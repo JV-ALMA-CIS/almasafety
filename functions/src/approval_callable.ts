@@ -16,7 +16,15 @@
  * person's other memberships; `addOrganizationMembership` places an
  * already-active user into an additional organization. Every one of them
  * funnels through `requireApprover`, so the authorization boundary below
- * applies to all of them identically.
+ * applies to all of them identically. A tenth, `changeMembershipRole`, is
+ * Admin-only and checks that directly (see its own doc comment).
+ *
+ * SAFETY OFFICER (`safetyOfficer`). Only an Admin may grant the role
+ * (`grantableRoles`), change a membership into or out of it
+ * (`changeMembershipRole`), or suspend/reinstate a Safety Officer's
+ * membership or account — a Site Manager or Foreman is refused all of these
+ * (see `refuseNonAdminOnSafetyOfficer`). A Safety Officer membership always
+ * has an empty `siteIds`.
  *
  * MULTI-ORGANIZATION MEMBERSHIP MODEL
  *
@@ -124,6 +132,7 @@ import {HttpsError, CallableRequest, onCall} from "firebase-functions/v2/https";
 import {
   AccountStatus,
   AppRole,
+  SAFETY_OFFICER_ROLE,
   WorkerTypeValue,
   addMembership,
   approveAccount,
@@ -134,6 +143,7 @@ import {
   isWorkerType,
   reinstateAccount,
 } from "./account_approval";
+import {requireSafetyOversightRead} from "./safety_oversight";
 
 /**
  * The single refusal returned for every authorization failure.
@@ -584,6 +594,108 @@ async function requireGrantWithinScope(
   }
 }
 
+/**
+ * Refuses a person who must never become a Safety Officer as-is: one whose
+ * profile carries any `platformRole` (an `admin`, or a provisional
+ * org-less `siteManager` — `organization_callable.ts`'s
+ * `requireActiveCaller` still treats that marker as Site Manager standing),
+ * or one listed in the organization's `managedBy` (which
+ * `requireOrganizationScopedManager` honours as Site Manager authority
+ * regardless of membership role). Either would leave the Safety Officer
+ * holding Site Manager powers through a side door, so the grant is refused
+ * and an Admin must clear that standing first, deliberately.
+ *
+ * @param {string} uid the person being made a Safety Officer.
+ * @param {Record<string, unknown> | undefined} profile their profile.
+ * @param {Record<string, unknown> | undefined} organization the target
+ * organization document.
+ */
+function refuseIneligibleSafetyOfficer(
+  uid: string,
+  profile: Record<string, unknown> | undefined,
+  organization: Record<string, unknown> | undefined
+): void {
+  if (profile?.platformRole !== undefined && profile?.platformRole !== null) {
+    throw new HttpsError(
+      "failed-precondition",
+      "That account holds a platform role and cannot also be a Safety " +
+        "Officer."
+    );
+  }
+  const managedBy = organization?.managedBy;
+  if (Array.isArray(managedBy) && managedBy.includes(uid)) {
+    throw new HttpsError(
+      "failed-precondition",
+      "That person is listed as a manager of this organization. Remove " +
+        "them as a manager before making them a Safety Officer."
+    );
+  }
+}
+
+/**
+ * Validates a grant of the `safetyOfficer` role (via approval or a new
+ * membership) beyond the hierarchy check [targetRole] already made: the
+ * organization must be named and must exist, no site ids may be assigned
+ * (the role's scope is the whole organization), and the person must not
+ * carry another standing that would confer Site Manager authority — see
+ * [refuseIneligibleSafetyOfficer].
+ *
+ * @param {string} uid the person being made a Safety Officer.
+ * @param {string | null} organizationId the organization they join.
+ * @param {string[]} siteIds the site ids the request asked to assign.
+ * @return {Promise<void>} resolves when the grant may proceed.
+ */
+async function requireSafetyOfficerGrantable(
+  uid: string,
+  organizationId: string | null,
+  siteIds: readonly string[]
+): Promise<void> {
+  if (siteIds.length > 0) {
+    throw new HttpsError(
+      "invalid-argument",
+      "A Safety Officer covers every site in the organization, so no site " +
+        "may be assigned."
+    );
+  }
+  if (organizationId === null) {
+    throw new HttpsError("invalid-argument", "organizationId is required.");
+  }
+  const [orgSnapshot, userSnapshot] = await Promise.all([
+    getFirestore().doc(`organizations/${organizationId}`).get(),
+    getFirestore().doc(`users/${uid}`).get(),
+  ]);
+  if (!orgSnapshot.exists) {
+    throw new HttpsError("not-found", "That organization does not exist.");
+  }
+  refuseIneligibleSafetyOfficer(uid, userSnapshot.data(), orgSnapshot.data());
+}
+
+/**
+ * Refuses a non-Admin reviewer acting on the account or membership of
+ * anyone holding a `safetyOfficer` membership in ANY organization. Only an
+ * Admin may suspend or reinstate a Safety Officer: a Site Manager (whose
+ * projects she oversees) or a Foreman must not be able to switch her off —
+ * and an ACCOUNT-level suspension would switch off every membership she
+ * holds, so the check covers all of them, not just the reviewer's own
+ * organization.
+ *
+ * @param {string} uid the account being acted on.
+ * @param {Approver} approver the authorized, reviewing caller.
+ * @return {Promise<void>} resolves when the action may proceed.
+ */
+async function refuseNonAdminOnSafetyOfficer(
+  uid: string,
+  approver: Approver
+): Promise<void> {
+  if (approver.role === "admin") return;
+  const snapshot = await getFirestore()
+    .collection(`users/${uid}/memberships`)
+    .where("role", "==", SAFETY_OFFICER_ROLE)
+    .limit(1)
+    .get();
+  if (!snapshot.empty) throw denied();
+}
+
 /** A pending account as shown in the approvals inbox. */
 interface PendingAccount {
   uid: string;
@@ -656,14 +768,19 @@ export const approvePendingAccount = onCall(async (request) => {
   const workerType = targetWorkerType(request);
   const organizationId = resolveTargetOrganization(request, approver, role);
 
+  const siteIds = requestSiteIds(request);
+
   await requirePendingTarget(uid);
   await requireGrantWithinScope(request, approver, role, organizationId);
+  if (role === SAFETY_OFFICER_ROLE) {
+    await requireSafetyOfficerGrantable(uid, organizationId, siteIds);
+  }
   await approveAccount({
     uid,
     organizationId,
     role,
     workerType,
-    siteIds: requestSiteIds(request),
+    siteIds,
     approvedBy: approver.uid,
   });
 
@@ -721,6 +838,11 @@ async function requireSameOrganizationMembershipTarget(
   if (!membership) {
     throw new HttpsError("not-found", "That membership does not exist.");
   }
+
+  // Only an Admin may suspend/reinstate a Safety Officer — see
+  // [refuseNonAdminOnSafetyOfficer]. Checked before any role-specific
+  // branch so no reviewer shape can reach one.
+  await refuseNonAdminOnSafetyOfficer(uid, approver);
 
   if (approver.role === "siteManager") {
     const managedOrgIds = await resolveManagedOrganizationIds(approver.uid);
@@ -800,14 +922,65 @@ interface OrganizationUserRow {
  * per-organization state.
  */
 export const listOrganizationUsers = onCall(async (request) => {
+  // PHASE 2 (Safety Officer): a narrow, READ-ONLY path, taken only when the
+  // caller's own membership in the requested organization is a Safety
+  // Officer one. It lists ACTIVE accounts of THAT organization only, with
+  // phone numbers withheld (names, roles and sites are what oversight
+  // screens need), and is fully re-validated by requireSafetyOversightRead.
+  // It confers none of the reviewer powers below — the Safety Officer
+  // remains unable to approve, suspend or reinstate anyone.
+  const requestedOrganizationId = optionalRequestOrganizationId(request);
+  const callerUid = request.auth?.uid;
+  if (requestedOrganizationId !== null && callerUid) {
+    const ownMembership = await loadOwnMembership(
+      callerUid,
+      requestedOrganizationId
+    );
+    if (ownMembership?.role === SAFETY_OFFICER_ROLE) {
+      await requireSafetyOversightRead(request, requestedOrganizationId);
+      if (targetListStatus(request) !== "active") throw denied();
+      return {
+        users: await organizationUserRows(
+          requestedOrganizationId,
+          "active",
+          {includePhone: false}
+        ),
+      };
+    }
+  }
+
   const approver = await requireApprover(request);
   const status = targetListStatus(request);
+  return {
+    users: await organizationUserRows(approver.organizationId, status, {
+      includePhone: true,
+    }),
+  };
+});
 
+/**
+ * Builds [listOrganizationUsers]'s rows: every membership of
+ * [organizationId] (or of every organization, when null — Admin only),
+ * joined to its profile and narrowed to profiles whose `accountStatus` is
+ * [status].
+ *
+ * @param {string | null} organizationId the organization to list, or null
+ * for every organization.
+ * @param {string} status the account status to keep.
+ * @param {object} options projection options.
+ * @param {boolean} options.includePhone whether to return phone numbers.
+ * @return {Promise<OrganizationUserRow[]>} the rows.
+ */
+async function organizationUserRows(
+  organizationId: string | null,
+  status: Exclude<AccountStatus, "pending">,
+  options: {includePhone: boolean}
+): Promise<OrganizationUserRow[]> {
   let query: FirebaseFirestore.Query = getFirestore().collectionGroup(
     "memberships"
   );
-  if (approver.organizationId !== null) {
-    query = query.where("organizationId", "==", approver.organizationId);
+  if (organizationId !== null) {
+    query = query.where("organizationId", "==", organizationId);
   }
   const membershipSnapshot = await query.get();
 
@@ -833,7 +1006,9 @@ export const listOrganizationUsers = onCall(async (request) => {
       uid,
       name: typeof profile.name === "string" ? profile.name : "",
       email: typeof profile.email === "string" ? profile.email : "",
-      phone: typeof profile.phone === "string" ? profile.phone : null,
+      phone: options.includePhone && typeof profile.phone === "string" ?
+        profile.phone :
+        null,
       accountStatus: status,
       organizationId,
       role: typeof membership.role === "string" ? membership.role : null,
@@ -853,8 +1028,8 @@ export const listOrganizationUsers = onCall(async (request) => {
     });
   }));
 
-  return {users: rows};
-});
+  return rows;
+}
 
 /**
  * Suspends an active account, withdrawing its operational access without
@@ -944,19 +1119,30 @@ function membershipStatusCallable(newStatus: "active" | "suspended") {
         "You cannot act on your own account."
       );
     }
-    if (approver.organizationId === null) {
-      // admin is not organization-scoped; membership status is inherently
-      // per-organization, so admin must still say which one — the same
-      // requireRequestOrganizationId enforced inside requireApprover for
-      // every non-admin caller. For symmetry and simplicity, admin uses the
-      // same required-argument path here rather than a separate one.
-      throw denied();
+    let organizationId: string;
+    if (approver.role === "admin") {
+      // Admin is not organization-scoped, so it must name the membership's
+      // organization explicitly. Admin's membership-status authority is
+      // deliberately limited to SAFETY OFFICER memberships (the one role
+      // only an Admin may suspend/reinstate): every other target is still
+      // refused for Admin exactly as before this role existed, so no
+      // existing permission is widened here.
+      organizationId = requireRequestOrganizationId(request);
+      const membership = await loadOwnMembershipOf(uid, organizationId);
+      if (!membership) {
+        throw new HttpsError("not-found", "That membership does not exist.");
+      }
+      if (membership.role !== SAFETY_OFFICER_ROLE) throw denied();
+    } else {
+      if (approver.organizationId === null) throw denied();
+      organizationId = approver.organizationId;
+      // Also refuses any non-Admin acting on a Safety Officer — see
+      // [refuseNonAdminOnSafetyOfficer].
+      await requireSameOrganizationMembershipTarget(uid, approver);
     }
 
-    await requireSameOrganizationMembershipTarget(uid, approver);
-
     const membershipRef = getFirestore().doc(
-      `users/${uid}/memberships/${approver.organizationId}`
+      `users/${uid}/memberships/${organizationId}`
     );
     await membershipRef.update({
       status: newStatus,
@@ -964,18 +1150,18 @@ function membershipStatusCallable(newStatus: "active" | "suspended") {
     });
 
     await getFirestore().collection("audit_logs").add({
-      organizationId: approver.organizationId,
+      organizationId,
       actorUid: approver.uid,
       action: `membership.${newStatus}`,
       targetDocId: uid,
       targetCollection: "users",
-      metadata: {organizationId: approver.organizationId},
+      metadata: {organizationId},
       createdAt: FieldValue.serverTimestamp(),
     });
 
     return {
       uid,
-      organizationId: approver.organizationId,
+      organizationId,
       membershipStatus: newStatus,
     };
   });
@@ -1045,15 +1231,195 @@ export const addOrganizationMembership = onCall(async (request) => {
     );
   }
 
+  const siteIds = requestSiteIds(request);
   await requireGrantWithinScope(request, approver, role, organizationId);
+  if (role === SAFETY_OFFICER_ROLE) {
+    await requireSafetyOfficerGrantable(uid, organizationId, siteIds);
+  }
   await addMembership({
     uid,
     organizationId,
     role,
     workerType,
-    siteIds: requestSiteIds(request),
+    siteIds,
     approvedBy: approver.uid,
   });
 
   return {uid, organizationId, role};
+});
+
+/**
+ * The roles [changeMembershipRole] may move a membership between. `admin`
+ * is never among them: it is a platform role held on the profile, never on
+ * a membership, and only the operator script can grant it.
+ */
+const ROLE_CHANGE_ROLES: readonly AppRole[] = [
+  "siteManager",
+  "foreman",
+  "worker",
+  SAFETY_OFFICER_ROLE,
+];
+
+/**
+ * Changes the `role` on ONE existing membership — Admin only.
+ *
+ * SCOPE (deliberately narrow for this milestone): only a change INTO or OUT
+ * OF `safetyOfficer` is accepted — e.g. `foreman -> safetyOfficer` or
+ * `safetyOfficer -> siteManager`. Any other transition (e.g.
+ * `worker -> foreman`) is refused with `invalid-argument`, so this callable
+ * opens no new general-purpose promotion path for any other role.
+ *
+ * Request: `{uid, organizationId, role}` (optional `siteIds`, which must be
+ * absent or empty — this callable never assigns sites).
+ *
+ * Authorization and validation, all server-side:
+ *  - the caller is identified only by `request.auth.uid`, and must have an
+ *    `active` profile with `platformRole == 'admin'`;
+ *  - a caller may not change their own membership;
+ *  - the organization and the target's membership in it must exist —
+ *    this callable never creates a membership, moves anyone between
+ *    organizations, or touches organization ownership (`managedBy`);
+ *  - making someone a Safety Officer refuses a target with a platform role
+ *    or listed in the organization's `managedBy`, and always writes
+ *    `siteIds: []` — see [refuseIneligibleSafetyOfficer].
+ *
+ * Every other membership field (status, workerType, trade, supervisorUid,
+ * approvedAt/By, createdAt) is preserved. Leaving the Safety Officer role
+ * keeps `siteIds` empty; sites are assigned afterwards through the usual
+ * site-assignment flow.
+ *
+ * The membership update and its `membership.roleChanged` audit entry are
+ * written in ONE transaction: either both land or neither does, so a
+ * failed change can never leave an audit record claiming success.
+ */
+export const changeMembershipRole = onCall(async (request) => {
+  const actorUid = request.auth?.uid;
+  if (!actorUid) throw denied();
+
+  const db = getFirestore();
+  const actorSnapshot = await db.doc(`users/${actorUid}`).get();
+  const actor = actorSnapshot.data();
+  if (!actorSnapshot.exists || !actor) throw denied();
+  if (actor.accountStatus !== "active") throw denied();
+  if (actor.platformRole !== "admin") throw denied();
+
+  const uid = targetUid(request);
+  if (uid === actorUid) {
+    throw new HttpsError(
+      "failed-precondition",
+      "You cannot act on your own account."
+    );
+  }
+  const organizationId = requireRequestOrganizationId(request);
+
+  const newRole = (request.data ?? {}).role;
+  if (!isAppRole(newRole) || !ROLE_CHANGE_ROLES.includes(newRole)) {
+    throw new HttpsError("invalid-argument", "A valid role is required.");
+  }
+  if (requestSiteIds(request).length > 0) {
+    throw new HttpsError(
+      "invalid-argument",
+      newRole === SAFETY_OFFICER_ROLE ?
+        "A Safety Officer covers every site in the organization, so no " +
+          "site may be assigned." :
+        "Changing a role does not assign sites."
+    );
+  }
+
+  const userRef = db.doc(`users/${uid}`);
+  const membershipRef = db.doc(`users/${uid}/memberships/${organizationId}`);
+  const organizationRef = db.doc(`organizations/${organizationId}`);
+  const auditRef = db.collection("audit_logs").doc();
+
+  const result = await db.runTransaction(async (transaction) => {
+    const [organizationSnapshot, userSnapshot, membershipSnapshot] =
+      await Promise.all([
+        transaction.get(organizationRef),
+        transaction.get(userRef),
+        transaction.get(membershipRef),
+      ]);
+    if (!organizationSnapshot.exists) {
+      throw new HttpsError("not-found", "That organization does not exist.");
+    }
+    if (!userSnapshot.exists) {
+      throw new HttpsError("not-found", "That account no longer exists.");
+    }
+    const membership = membershipSnapshot.data();
+    if (!membershipSnapshot.exists || !membership) {
+      throw new HttpsError("not-found", "That membership does not exist.");
+    }
+
+    const previousRole: unknown = membership.role;
+    if (!isAppRole(previousRole) || !ROLE_CHANGE_ROLES.includes(previousRole)) {
+      throw new HttpsError(
+        "failed-precondition",
+        "That membership's current role cannot be changed here."
+      );
+    }
+    if (previousRole === newRole) {
+      throw new HttpsError(
+        "failed-precondition",
+        "That membership already has that role."
+      );
+    }
+    if (
+      previousRole !== SAFETY_OFFICER_ROLE &&
+      newRole !== SAFETY_OFFICER_ROLE
+    ) {
+      throw new HttpsError(
+        "invalid-argument",
+        "Only changes into or out of the Safety Officer role are supported."
+      );
+    }
+    if (newRole === SAFETY_OFFICER_ROLE) {
+      refuseIneligibleSafetyOfficer(
+        uid,
+        userSnapshot.data(),
+        organizationSnapshot.data()
+      );
+    }
+
+    const previousSiteIds: string[] = Array.isArray(membership.siteIds) ?
+      membership.siteIds.filter(
+        (id: unknown): id is string => typeof id === "string"
+      ) :
+      [];
+    const newSiteIds = newRole === SAFETY_OFFICER_ROLE ? [] : previousSiteIds;
+
+    transaction.update(membershipRef, {
+      role: newRole,
+      siteIds: newSiteIds,
+      roleChangedAt: FieldValue.serverTimestamp(),
+      roleChangedBy: actorUid,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    transaction.set(auditRef, {
+      organizationId,
+      actorUid,
+      action: "membership.roleChanged",
+      targetCollection: "users",
+      targetDocId: uid,
+      metadata: {
+        organizationId,
+        targetUid: uid,
+        previousRole,
+        newRole,
+        previousSiteIds,
+        newSiteIds,
+        actorName: typeof actor.name === "string" ? actor.name : null,
+        actorEmail: typeof actor.email === "string" ? actor.email : null,
+      },
+      createdAt: FieldValue.serverTimestamp(),
+    });
+
+    return {previousRole, newRole};
+  });
+
+  return {
+    uid,
+    organizationId,
+    previousRole: result.previousRole,
+    role: result.newRole,
+    auditLogId: auditRef.id,
+  };
 });

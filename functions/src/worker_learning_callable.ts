@@ -102,7 +102,8 @@
 import {FieldValue, getFirestore, Timestamp} from "firebase-admin/firestore";
 import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
 import {neededToday, neededTomorrow} from "./daily_learning_plan";
-import {isAppRole} from "./account_approval";
+import {SAFETY_OFFICER_ROLE, isAppRole} from "./account_approval";
+import {isSafetyOversightMembership} from "./safety_oversight";
 
 /**
  * The AUTHORITATIVE, server-computed outcome of a worker's knowledge-check
@@ -1835,6 +1836,13 @@ async function requireReviewer(
   const membership = membershipSnapshot.data();
   if (!membershipSnapshot.exists || !membership) throw denied();
   if (membership.status !== "active") throw denied();
+
+  // A Safety Officer reads every worker's records organization-wide, like a
+  // Site Manager — READ ONLY (this helper serves only
+  // `getCrewLearningRecords`). See `safety_oversight.ts`.
+  if (isSafetyOversightMembership(membership)) {
+    return {role: SAFETY_OFFICER_ROLE, siteIds: []};
+  }
 
   const role = membership.role;
   if (!isAppRole(role) || (role !== "siteManager" && role !== "foreman")) {

@@ -64,7 +64,7 @@ export function isAccountStatus(value: unknown): value is AccountStatus {
 }
 
 /**
- * The four platform authorization roles (PROJECT_CONTEXT.md §12-19),
+ * The platform authorization roles (PROJECT_CONTEXT.md §12-19),
  * mirroring `lib/features/authentication/domain/app_role.dart` and stored on
  * `users/{uid}.platformRole`. Keep the two lists in sync — this is the
  * server-side source of truth for what is a valid role.
@@ -83,15 +83,60 @@ export function isAccountStatus(value: unknown): value is AccountStatus {
  * registration or the in-app review callables; only
  * `scripts/approve_account.ts`'s `bootstrap-admin` command, gated on
  * possession of service-account credentials, can grant it.
+ *
+ * `safetyOfficer` (display name "Safety Officer") is a FIFTH, separate role:
+ * a JV ALMA C.I.S. employee responsible for safety oversight across every
+ * project and site of the organization they belong to. It is deliberately
+ * NOT the historical `safetyManager` value — that string was folded into
+ * `siteManager` and is still rejected by [isAppRole], so any stale document
+ * carrying it can never silently gain this role's authority. A
+ * `safetyOfficer`:
+ *  - is granted, changed and suspended by `admin` only (see
+ *    [grantableRoles] and `approval_callable.ts`);
+ *  - is not a reviewer role and grants nothing to anyone;
+ *  - always has an EMPTY membership `siteIds` — their scope is the whole
+ *    organization, never a physical site assignment (see
+ *    [requireSafetyOfficerSiteIds]).
+ * Which records a `safetyOfficer` may read or act on is granted feature by
+ * feature in later phases; adding the role grants no feature access itself.
  */
 export const APP_ROLES = [
   "admin",
   "siteManager",
   "foreman",
   "worker",
+  "safetyOfficer",
 ] as const;
 
 export type AppRole = (typeof APP_ROLES)[number];
+
+/** The Safety Officer role id — see [APP_ROLES]. */
+export const SAFETY_OFFICER_ROLE: AppRole = "safetyOfficer";
+
+/**
+ * Refuses a `safetyOfficer` membership carrying any site id.
+ *
+ * A Safety Officer's scope is their whole organization; `siteIds` on a
+ * membership is a SITE-SCOPED authorization field for Foremen and Workers
+ * (and, e.g., lets a Foreman act on anyone sharing one of their sites), so
+ * it must stay empty for this role. Enforced here, at the lowest write
+ * layer, so every path that creates a membership — the callables AND the
+ * operator script — is covered, not only the ones that validate first.
+ *
+ * @param {AppRole} role the role being written.
+ * @param {string[]} siteIds the site ids being written with it.
+ */
+export function requireSafetyOfficerSiteIds(
+  role: AppRole,
+  siteIds: readonly string[]
+): void {
+  if (role === SAFETY_OFFICER_ROLE && siteIds.length > 0) {
+    throw new Error(
+      "A Safety Officer membership must not carry site ids: its scope is " +
+        "the whole organization."
+    );
+  }
+}
 
 /** Roles authorized to review pending accounts and assign role/org/type. */
 const REVIEWER_ROLES: readonly AppRole[] = [
@@ -141,6 +186,10 @@ export function canReviewPendingAccounts(role: AppRole): boolean {
  *    manage.
  *  - `foreman` may grant `worker` only, within their own assigned site(s).
  *  - `worker` may grant nothing: it is not a reviewer role at all.
+ *  - `admin` may also grant `safetyOfficer`, and is the ONLY role that may:
+ *    a Site Manager (whose projects the Safety Officer oversees) or a
+ *    Foreman can never mint one, even by calling a callable directly.
+ *  - `safetyOfficer` may grant nothing: it is not a reviewer role.
  *
  * No reviewer may ever grant a role equal to or above their own — this
  * table encodes that directly: no entry lists its own key or anything
@@ -153,12 +202,14 @@ export function canReviewPendingAccounts(role: AppRole): boolean {
 export function grantableRoles(reviewerRole: AppRole): readonly AppRole[] {
   switch (reviewerRole) {
   case "admin":
-    return ["siteManager"];
+    return ["siteManager", "safetyOfficer"];
   case "siteManager":
     return ["foreman"];
   case "foreman":
     return ["worker"];
   case "worker":
+    return [];
+  case "safetyOfficer":
     return [];
   }
 }
@@ -265,6 +316,7 @@ export async function approveAccount(params: {
   if (!organizationId && role !== "siteManager") {
     throw new Error("organizationId is required to approve an account.");
   }
+  requireSafetyOfficerSiteIds(role, siteIds ?? []);
 
   const ref = getFirestore().doc(`users/${uid}`);
   const snapshot = await ref.get();
@@ -370,6 +422,7 @@ export async function addMembership(params: {
     uid, organizationId, role, workerType, approvedBy,
     trade = null, siteIds = [], supervisorUid = null,
   } = params;
+  requireSafetyOfficerSiteIds(role, siteIds ?? []);
 
   const userRef = getFirestore().doc(`users/${uid}`);
   const userSnapshot = await userRef.get();

@@ -43,6 +43,7 @@
 import {FieldValue, getFirestore} from "firebase-admin/firestore";
 import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
 import {createNotification} from "./notification_callable";
+import {isSafetyOversightMembership} from "./safety_oversight";
 import {resolveTodaysContext} from "./daily_learning_plan";
 import {meetingAuditEntry} from "./meeting_audit";
 import {changeConcerns} from "./meeting_concern_count";
@@ -740,7 +741,10 @@ export const getSiteCrewPreStartChecks = onCall(async (request) => {
     const isSiteForeman = membership.role === "foreman" &&
       Array.isArray(membership.siteIds) &&
       membership.siteIds.includes(siteId);
-    if (!isSiteManager && !isSiteForeman) throw denied();
+    // A Safety Officer reads every site's crew Pre-Start results
+    // organization-wide — read only (see `safety_oversight.ts`).
+    const isSafetyOfficer = isSafetyOversightMembership(membership);
+    if (!isSiteManager && !isSiteForeman && !isSafetyOfficer) throw denied();
   }
 
   const site = (

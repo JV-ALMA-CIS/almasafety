@@ -4015,3 +4015,404 @@ describe("the Daily Pre-Start Check foundation", () => {
         .doc(CHECK).update({outcome: "go"}));
     });
 });
+
+describe("the Safety Officer role (Phase 2: org-wide READ access)", () => {
+  // ORG_A plays JV ALMA C.I.S.: two projects, three sites, records spread
+  // across them. ORG_B is an unrelated tenant with the same shape. The
+  // Safety Officer holds ONE active `safetyOfficer` membership in ORG_A with
+  // `siteIds: []` — organization-wide, never site-assigned.
+
+  const SO = "safety-officer-a";
+  const A = `organizations/${ORG_A}`;
+  const B = `organizations/${ORG_B}`;
+  const MEETING_3 = "daily_safety_meetings/meeting-3";
+
+  // Every safety record the Safety Officer may now read, per organization.
+  function safetyDocs(root) {
+    return {
+      project2: `${root}/projects/project-2`,
+      site2: `${root}/sites/site-2`,
+      site3: `${root}/sites/site-3`,
+      activity: `${root}/activities/activity-3`,
+      meeting: `${root}/${MEETING_3}`,
+      attendance: `${root}/${MEETING_3}/attendance/w-1`,
+      concern: `${root}/${MEETING_3}/concerns/c-1`,
+      pointNote: `${root}/${MEETING_3}/point_notes/p-1`,
+      foremanPoint: `${root}/${MEETING_3}/foreman_points/f-1`,
+      evidence: `${root}/${MEETING_3}/evidence/e-1`,
+      preStart: `${root}/pre_start_checks/w-1_2026-11-21`,
+      incident: `${root}/incidents/incident-2`,
+      inspection: `${root}/inspections/inspection-3`,
+      template: `${root}/inspection_templates/template-1`,
+      weeklyMeeting: `${root}/safety_meetings/weekly-1`,
+      learningRecord: `${root}/worker_learning_records/w-1_learning-1`,
+      learning: `${root}/safety_learning/learning-1`,
+      requirement: `${root}/safety_requirements/requirement-1`,
+      hazard: `${root}/hazards/hazard-3`,
+      correctiveAction: `${root}/corrective_actions/action-3`,
+      alert: `${root}/safety_alerts/alert-2`,
+      riskAssessment: `${root}/risk_assessments/aha-3`,
+      manHours: `${root}/man_hours/site-3_2026-10`,
+    };
+  }
+
+  // Top-level and nested collections, listed with NO site filter.
+  function safetyCollections(root) {
+    return [
+      `${root}/projects`,
+      `${root}/sites`,
+      `${root}/activities`,
+      `${root}/daily_safety_meetings`,
+      `${root}/${MEETING_3}/attendance`,
+      `${root}/${MEETING_3}/concerns`,
+      `${root}/${MEETING_3}/point_notes`,
+      `${root}/${MEETING_3}/foreman_points`,
+      `${root}/${MEETING_3}/evidence`,
+      `${root}/pre_start_checks`,
+      `${root}/incidents`,
+      `${root}/inspections`,
+      `${root}/inspection_templates`,
+      `${root}/safety_meetings`,
+      `${root}/worker_learning_records`,
+      `${root}/safety_learning`,
+      `${root}/safety_requirements`,
+      `${root}/hazards`,
+      `${root}/corrective_actions`,
+      `${root}/safety_alerts`,
+      `${root}/risk_assessments`,
+      `${root}/man_hours`,
+    ];
+  }
+
+  async function seedOrgRecords(db, organizationId, root) {
+    const docs = safetyDocs(root);
+    const base = {organizationId};
+    await db.doc(docs.project2).set({...base, name: "Italian Embassy"});
+    await db.doc(docs.site2).set({...base, projectId: "project-1",
+      name: "Rosslyn Block B", status: "active"});
+    await db.doc(docs.site3).set({...base, projectId: "project-2",
+      name: "Embassy Main", status: "active"});
+    await db.doc(docs.activity).set({...base, siteId: "site-3",
+      name: "Electrical", status: "active"});
+    await db.doc(docs.meeting).set({...base, siteId: "site-3",
+      projectId: "project-2", foremanId: "foreman-x", status: "completed",
+      date: "2026-11-21"});
+    await db.doc(docs.attendance).set({present: true});
+    await db.doc(docs.concern).set({status: "open"});
+    await db.doc(docs.pointNote).set({note: "Discussed ladders"});
+    await db.doc(docs.foremanPoint).set({title: "Heat"});
+    await db.doc(docs.evidence).set({type: "photo", storagePath: "x"});
+    await db.doc(docs.preStart).set({...base, workerUid: "w-1",
+      siteId: "site-3", outcome: "stop"});
+    await db.doc(docs.incident).set({...base, siteId: "site-2",
+      reportedByUid: "w-1", status: "underInvestigation",
+      severity: "moderate"});
+    await db.doc(docs.inspection).set({...base, siteId: "site-3",
+      status: "submitted"});
+    await db.doc(docs.template).set({...base, name: "Daily site"});
+    await db.doc(docs.weeklyMeeting).set({...base, siteId: "site-3"});
+    await db.doc(docs.learningRecord).set({...base, workerUid: "w-1",
+      status: "completed"});
+    await db.doc(docs.learning).set({...base, title: "Ladders",
+      status: "active"});
+    await db.doc(`${docs.learning}/knowledge_check_questions/q-1`)
+      .set({correctOptionId: "a"});
+    await db.doc(docs.requirement).set({...base, title: "Work at height"});
+    await db.doc(docs.hazard).set({...base, siteId: "site-3",
+      status: "acknowledged"});
+    await db.doc(docs.correctiveAction).set({...base, siteId: "site-3",
+      status: "submittedForReview", assignedTo: "w-1"});
+    await db.doc(docs.alert).set({...base, siteId: "site-2",
+      status: "active"});
+    await db.doc(docs.riskAssessment).set({...base, siteId: "site-3",
+      status: "draft"});
+    await db.doc(docs.manHours).set({...base, siteId: "site-3",
+      month: "2026-10", hours: 1200, workers: 14});
+  }
+
+  function so() {
+    return actor(SO, `${SO}@example.com`);
+  }
+
+  async function seedSafetyOfficer(overrides = {}, accountStatus = "active") {
+    await seed(async (db) => {
+      await db.doc(userPath(SO)).set(profile(SO, accountStatus));
+      await db.doc(`users/${SO}/memberships/${ORG_A}`).set(membership(
+        SO, ORG_A, {role: "safetyOfficer", siteIds: [], ...overrides}
+      ));
+    });
+  }
+
+  /** Re-throws with the path that failed, so a red test names it. */
+  async function named(label, promise) {
+    try {
+      return await promise;
+    } catch (error) {
+      throw new Error(`${label}: ${error.message}`);
+    }
+  }
+
+  beforeEach(async () => {
+    await seed(async (db) => {
+      await seedOrgRecords(db, ORG_A, A);
+      await seedOrgRecords(db, ORG_B, B);
+      // A Foreman of site-2 only.
+      await db.doc(userPath("foreman-2")).set(profile("foreman-2", "active"));
+      await db.doc(`users/foreman-2/memberships/${ORG_A}`).set(membership(
+        "foreman-2", ORG_A, {role: "foreman", siteIds: ["site-2"]}
+      ));
+    });
+    await seedSafetyOfficer();
+  });
+
+  // ---- A. organization-wide reads ----------------------------------------
+
+  test("reads every approved safety record, across both projects and all " +
+    "three sites", async () => {
+    const db = so();
+    for (const [name, docPath] of Object.entries(safetyDocs(A))) {
+      await named(name, assertSucceeds(db.doc(docPath).get()));
+    }
+    await assertSucceeds(db.doc(`${A}/projects/project-1`).get());
+    await assertSucceeds(db.doc(`${A}/sites/site-1`).get());
+  });
+
+  test("lists every approved collection with NO site filter (rules are " +
+    "not filters)", async () => {
+    const db = so();
+    for (const collectionPath of safetyCollections(A)) {
+      const snapshot = await named(
+        collectionPath,
+        assertSucceeds(db.collection(collectionPath).get())
+      );
+      expect(snapshot.size).toBeGreaterThan(0);
+    }
+  });
+
+  test("site-filtered and multi-project queries also succeed", async () => {
+    const db = so();
+    const atSite3 = await assertSucceeds(db
+      .collection(`${A}/daily_safety_meetings`)
+      .where("siteId", "==", "site-3").get());
+    expect(atSite3.size).toBe(1);
+    const sites = await assertSucceeds(db.collection(`${A}/sites`)
+      .where("projectId", "in", ["project-1", "project-2"]).get());
+    expect(sites.size).toBe(3);
+    await assertSucceeds(db.collection(`${A}/activities`)
+      .where("siteId", "==", "site-3").get());
+    await assertSucceeds(db.collection(`${A}/pre_start_checks`)
+      .where("siteId", "==", "site-3").get());
+  });
+
+  test("still cannot read knowledge-check answers, other people's " +
+    "notifications, daily learning plans or audit logs", async () => {
+    const db = so();
+    await seed(async (admin) => {
+      await admin.doc(`${A}/notifications/n-1`)
+        .set({organizationId: ORG_A, recipientUid: "someone-else"});
+      await admin.doc("audit_logs/log-1").set({organizationId: ORG_A});
+      await admin.doc(`${A}/daily_learning_plans/w-1_2026-11-21`)
+        .set({organizationId: ORG_A});
+    });
+    await assertFails(db.collection(
+      `${A}/safety_learning/learning-1/knowledge_check_questions`).get());
+    await assertFails(db.doc(
+      `${A}/safety_learning/learning-1/knowledge_check_questions/q-1`).get());
+    await assertFails(db.doc(`${A}/notifications/n-1`).get());
+    await assertFails(db.doc("audit_logs/log-1").get());
+    await assertFails(db.doc(`${A}/daily_learning_plans/w-1_2026-11-21`)
+      .get());
+  });
+
+  // ---- B. independent of site assignment ---------------------------------
+
+  test("reads sites she is not assigned to — no site assignment needed, " +
+    "and an unrelated work-location field changes nothing", async () => {
+    await assertSucceeds(so().doc(safetyDocs(A).meeting).get());
+    await seedSafetyOfficer({workLocationSiteId: "site-1"});
+    await assertSucceeds(so().doc(safetyDocs(A).meeting).get());
+    await assertSucceeds(so().doc(safetyDocs(A).preStart).get());
+    await assertSucceeds(so().collection(`${A}/incidents`).get());
+  });
+
+  // ---- C. tenant isolation -----------------------------------------------
+
+  test("reads NOTHING of an unrelated tenant — documents or lists",
+    async () => {
+      const db = so();
+      await assertFails(db.doc(B).get());
+      for (const [name, docPath] of Object.entries(safetyDocs(B))) {
+        await named(name, assertFails(db.doc(docPath).get()));
+      }
+      for (const collectionPath of safetyCollections(B)) {
+        await named(
+          collectionPath,
+          assertFails(db.collection(collectionPath).get())
+        );
+      }
+    });
+
+  // ---- D. membership validation ------------------------------------------
+
+  // Records only an organization-wide reader (not every member) may read.
+  const oversightOnly = (root) => {
+    const docs = safetyDocs(root);
+    return [
+      docs.meeting, docs.attendance, docs.concern, docs.evidence,
+      docs.preStart, docs.incident, docs.inspection, docs.learningRecord,
+      docs.site3, docs.activity,
+    ];
+  };
+
+  test.each([
+    ["a suspended account", {}, "suspended"],
+    ["a suspended membership", {status: "suspended"}, "active"],
+    ["the Worker role", {role: "worker"}, "active"],
+    ["an unknown role (historical safetyManager)",
+      {role: "safetyManager"}, "active"],
+    ["a malformed Safety Officer membership with site ids",
+      {siteIds: ["site-3"]}, "active"],
+  ])("%s gets none of the organization-wide oversight reads",
+    async (_label, membershipOverrides, accountStatus) => {
+      await seedSafetyOfficer(membershipOverrides, accountStatus);
+      for (const docPath of oversightOnly(A)) {
+        await named(docPath, assertFails(so().doc(docPath).get()));
+      }
+      await assertFails(so().collection(`${A}/daily_safety_meetings`).get());
+      await assertFails(so().collection(`${A}/sites`).get());
+      await assertFails(so().collection(`${A}/worker_learning_records`)
+        .get());
+    });
+
+  test("the Foreman role (another site) gets none of the site-scoped " +
+    "oversight reads (incidents/inspections excepted — see below)",
+  async () => {
+    await seedSafetyOfficer({role: "foreman", siteIds: ["site-1"]});
+    const docs = safetyDocs(A);
+    for (const docPath of [
+      docs.meeting, docs.attendance, docs.concern, docs.evidence,
+      docs.preStart, docs.learningRecord, docs.site3, docs.activity,
+    ]) {
+      await named(docPath, assertFails(so().doc(docPath).get()));
+    }
+    await assertFails(so().collection(`${A}/sites`).get());
+    // PRE-EXISTING, unchanged by Phase 2: any Foreman of the organization
+    // reads every incident and inspection (`role in ['admin',
+    // 'siteManager', 'foreman']`, no site check). Pinned here so a future
+    // tightening is a deliberate, visible change.
+    await assertSucceeds(so().doc(docs.incident).get());
+    await assertSucceeds(so().doc(docs.inspection).get());
+  });
+
+  test("a malformed (non-empty siteIds) Safety Officer membership is not " +
+    "even an organization member", async () => {
+    await seedSafetyOfficer({siteIds: ["site-3"]});
+    await assertFails(so().doc(A).get());
+    await assertFails(so().doc(safetyDocs(A).hazard).get());
+    await assertFails(so().collection(`${A}/corrective_actions`).get());
+  });
+
+  test("a Safety Officer membership in ANOTHER organization grants " +
+    "nothing here", async () => {
+    await seed(async (db) => {
+      await db.doc(`users/${SO}/memberships/${ORG_A}`).delete();
+      await db.doc(`users/${SO}/memberships/${ORG_B}`).set(membership(
+        SO, ORG_B, {role: "safetyOfficer", siteIds: []}));
+    });
+    for (const docPath of oversightOnly(A)) {
+      await named(docPath, assertFails(so().doc(docPath).get()));
+    }
+    await assertFails(so().doc(safetyDocs(A).hazard).get());
+  });
+
+  // ---- E. writes stay denied ---------------------------------------------
+
+  test("cannot create, update or delete ANY record she can read — status, " +
+    "approval, verification, closure and assignment included", async () => {
+    const db = so();
+    const docs = safetyDocs(A);
+    const changes = {
+      meeting: {status: "inProgress"},
+      attendance: {present: false},
+      concern: {status: "resolved"},
+      pointNote: {note: "edited"},
+      foremanPoint: {title: "edited"},
+      evidence: {type: "other"},
+      preStart: {outcome: "go"},
+      incident: {status: "closed", rootCause: "x"},
+      inspection: {status: "signedOff"},
+      template: {name: "edited"},
+      weeklyMeeting: {siteId: "site-1"},
+      learningRecord: {status: "completed", knowledgeCheckResult: {}},
+      learning: {status: "inactive"},
+      requirement: {title: "edited"},
+      hazard: {status: "closed"},
+      correctiveAction: {status: "completed", assignedTo: SO},
+      alert: {status: "resolved"},
+      riskAssessment: {status: "accepted"},
+      manHours: {hours: 1},
+      project2: {name: "edited"},
+      site2: {name: "edited"},
+      site3: {status: "closed"},
+      activity: {name: "edited"},
+    };
+    for (const [name, update] of Object.entries(changes)) {
+      const ref = db.doc(docs[name]);
+      await named(`update ${name}`, assertFails(ref.update(update)));
+      await named(`set ${name}`,
+        assertFails(ref.set({...update, organizationId: ORG_A})));
+      await named(`delete ${name}`, assertFails(ref.delete()));
+    }
+    for (const collectionPath of safetyCollections(A)) {
+      await named(`create in ${collectionPath}`, assertFails(
+        db.collection(collectionPath)
+          .add({organizationId: ORG_A, siteId: "site-3"})
+      ));
+    }
+    await assertFails(db.doc(`users/${SO}/memberships/${ORG_A}`)
+      .update({role: "siteManager"}));
+    await assertFails(db.doc(`users/${SO}/memberships/${ORG_A}`)
+      .update({siteIds: ["site-3"]}));
+    await assertFails(db.doc("audit_logs/new").set({organizationId: ORG_A}));
+  });
+
+  // ---- F. existing roles unchanged ---------------------------------------
+
+  test("Site Manager and Admin reads are unchanged", async () => {
+    const manager = actor("approver-a", "approver-a@example.com");
+    const admin = actor("sysadmin-a", "sysadmin-a@example.com");
+    for (const db of [manager, admin]) {
+      for (const docPath of oversightOnly(A)) {
+        await named(docPath, assertSucceeds(db.doc(docPath).get()));
+      }
+      await assertSucceeds(db.collection(`${A}/sites`).get());
+      await assertSucceeds(db.collection(`${A}/daily_safety_meetings`).get());
+    }
+    // A Site Manager of ORG_A still sees nothing of ORG_B.
+    await assertFails(manager.doc(safetyDocs(B).meeting).get());
+  });
+
+  test("a Foreman stays site-scoped and a Worker gains nothing", async () => {
+    const foreman = actor("foreman-2", "foreman-2@example.com");
+    const docs = safetyDocs(A);
+    await assertSucceeds(foreman.doc(docs.site2).get());
+    await assertFails(foreman.doc(docs.site3).get());
+    await assertFails(foreman.doc(docs.meeting).get()); // not their meeting
+    await assertFails(foreman.doc(docs.preStart).get()); // site-3
+    await assertFails(foreman.collection(`${A}/sites`).get());
+    await assertFails(foreman.doc(docs.learningRecord).get());
+
+    const worker = actor("active-a", "active-a@example.com");
+    for (const docPath of oversightOnly(A)) {
+      await named(docPath, assertFails(worker.doc(docPath).get()));
+    }
+    await assertFails(worker.collection(`${A}/incidents`).get());
+  });
+
+  test("nothing becomes readable without signing in", async () => {
+    const anonymous = testEnv.unauthenticatedContext().firestore();
+    for (const docPath of Object.values(safetyDocs(A))) {
+      await assertFails(anonymous.doc(docPath).get());
+    }
+  });
+});

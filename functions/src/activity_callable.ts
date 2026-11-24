@@ -33,6 +33,7 @@ import {
   requireOrganizationScopedManager,
 } from "./organization_callable";
 import type {CallableRequest} from "firebase-functions/v2/https";
+import {isSafetyOversightMembership} from "./safety_oversight";
 
 /**
  * The single refusal returned for every authorization failure in this
@@ -258,7 +259,14 @@ export const getSiteActivities = onCall(async (request) => {
     if (!membershipSnapshot.exists || !membership) throw denied();
     if (membership.status !== "active") throw denied();
 
-    if (membership.role !== "siteManager" && membership.role !== "admin") {
+    // A Safety Officer reads every site's activities organization-wide
+    // (read only — see `safety_oversight.ts`); an invalid Safety Officer
+    // membership falls through to the refusal below.
+    if (isSafetyOversightMembership(membership)) {
+      // allowed: organization-wide read
+    } else if (
+      membership.role !== "siteManager" && membership.role !== "admin"
+    ) {
       if (membership.role !== "foreman" && membership.role !== "worker") {
         throw denied();
       }

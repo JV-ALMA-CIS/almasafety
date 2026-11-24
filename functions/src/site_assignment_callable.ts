@@ -66,6 +66,7 @@ import {
   OrganizationScopedActor,
   requireOrganizationScopedManagerOrForeman,
 } from "./organization_callable";
+import {SAFETY_OFFICER_ROLE} from "./account_approval";
 
 /**
  * Reads and validates a required non-empty string argument. Mirrors
@@ -190,6 +191,18 @@ export const assignWorkerToSite = onCall(async (request) => {
   const siteId = requireString(request, "siteId");
 
   const targetRole = await requireWorkerInOrganization(uid, organizationId);
+  // A Safety Officer's membership must keep an EMPTY `siteIds` — their
+  // scope is the whole organization, not a site (see
+  // `requireSafetyOfficerSiteIds` in `account_approval.ts`). Refused for
+  // every caller, Admin included, since it is a data invariant rather than
+  // an authority question.
+  if (targetRole === SAFETY_OFFICER_ROLE) {
+    throw new HttpsError(
+      "failed-precondition",
+      "A Safety Officer covers every site in the organization and cannot " +
+        "be assigned to a site."
+    );
+  }
   requireForemanCanActOnWorkerAtSite(actor, targetRole, siteId);
   await requireSiteInOrganization(organizationId, siteId);
 

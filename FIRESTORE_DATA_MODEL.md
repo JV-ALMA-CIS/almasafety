@@ -99,7 +99,10 @@ on the profile cannot represent that.
 
 ```
 organizationId: string      // == the document id, denormalized for queries
-role: string                 // siteManager | foreman | worker — never "admin"; Admin holds no memberships
+role: string                 // siteManager | foreman | worker | safetyOfficer — never "admin"; Admin holds no memberships
+                              // safetyOfficer: granted/changed/suspended by Admin only; siteIds always [] (organization-wide scope)
+                              //   Phase 2: READ-ONLY across every project/site of the org (firestore.rules
+                              //   isOrgWideSafetyReader; functions/src/safety_oversight.ts) — no writes of any kind
 workerType: string?          // jvaEmployee | contractor | subcontractor | other (typically worker-only)
 trade: string?                // e.g. "Electrician", "Mason", "Plumber" (worker-only; never named "role")
 siteIds: string[]             // explicit site assignment within this organization; default []
@@ -164,7 +167,10 @@ Append-only, Admin-SDK-only writes (which bypass rules). Captures privileged act
 ```
 organizationId: string
 actorUid: string
-action: string              // e.g. "meeting.completed", "user.roleChanged"
+action: string              // e.g. "meeting.completed", "membership.roleChanged"
+                            // membership.roleChanged metadata: {organizationId, targetUid, previousRole, newRole,
+                            //   previousSiteIds, newSiteIds, actorName, actorEmail} — written in the same
+                            //   transaction as the membership change (changeMembershipRole, Admin only)
 targetCollection: string
 targetDocId: string
 metadata: map

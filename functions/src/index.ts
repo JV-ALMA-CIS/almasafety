@@ -61,6 +61,7 @@ export {
   suspendMembership,
   reinstateMembership,
   addOrganizationMembership,
+  changeMembershipRole,
 } from "./approval_callable";
 
 export {
