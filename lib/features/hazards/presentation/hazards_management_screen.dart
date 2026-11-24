@@ -295,8 +295,9 @@ class _HazardsManagementScreenState extends State<HazardsManagementScreen> {
   Future<void> _openDetail(
     String organizationId,
     Hazard hazard,
-    String siteName,
-  ) async {
+    String siteName, {
+    bool readOnly = false,
+  }) async {
     final names = await _people.namesFor(organizationId);
     if (!mounted) return;
     await Navigator.of(context, rootNavigator: true).push(
@@ -310,6 +311,7 @@ class _HazardsManagementScreenState extends State<HazardsManagementScreen> {
           correctiveActionRepository: _correctiveActionRepositoryFor(
             organizationId,
           ),
+          readOnly: readOnly,
           onAcknowledge: () => _acknowledge(organizationId, hazard),
           onClose: () => _confirmClose(organizationId, hazard),
           onCreateCorrectiveAction: () =>
@@ -325,9 +327,13 @@ class _HazardsManagementScreenState extends State<HazardsManagementScreen> {
     final profile = sessionController.profile;
     final isPlatformAdministrator = profile?.isPlatformAdministrator ?? false;
     final membershipRole = sessionController.activeMembership?.role;
+    // PHASE 2: a Safety Officer sees every hazard read-only — the list and
+    // details, never Acknowledge / Create Corrective Action / Close.
+    final readOnly = sessionController.isSafetyOversightReadOnly;
     final canManage =
         isPlatformAdministrator ||
-        (membershipRole?.canReviewPendingAccounts ?? false);
+        (membershipRole?.canReviewPendingAccounts ?? false) ||
+        readOnly;
     final organizationId = isPlatformAdministrator
         ? _selectedOrganizationId
         : sessionController.activeOrganizationId;
@@ -511,11 +517,13 @@ class _HazardsManagementScreenState extends State<HazardsManagementScreen> {
                                   'Unknown site',
                               action: actionsById[hazard.correctiveActionId],
                               isSaving: _isSaving,
+                              readOnly: readOnly,
                               onTap: () => _openDetail(
                                 organizationId,
                                 hazard,
                                 sitesById[hazard.siteId]?.name ??
                                     'Unknown site',
+                                readOnly: readOnly,
                               ),
                               onAcknowledge: () =>
                                   _acknowledge(organizationId, hazard),
@@ -552,10 +560,14 @@ class _HazardManagementRow extends StatelessWidget {
     required this.onAcknowledge,
     required this.onClose,
     required this.onCreateCorrectiveAction,
+    this.readOnly = false,
   });
 
   final Hazard hazard;
   final String siteName;
+
+  /// PHASE 2 read-only oversight: no row actions at all.
+  final bool readOnly;
 
   /// Its linked corrective action, when it has one — decides the tag.
   final CorrectiveAction? action;
@@ -568,8 +580,9 @@ class _HazardManagementRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final category = hazard.category;
-    final reported = hazard.status == HazardStatus.reported;
-    final acknowledged = hazard.status == HazardStatus.acknowledged;
+    final reported = !readOnly && hazard.status == HazardStatus.reported;
+    final acknowledged =
+        !readOnly && hazard.status == HazardStatus.acknowledged;
     return AccentCard(
       color: category.color,
       icon: category.icon,
@@ -660,11 +673,16 @@ class _HazardDetailScreen extends StatelessWidget {
     required this.onAcknowledge,
     required this.onClose,
     required this.onCreateCorrectiveAction,
+    this.readOnly = false,
   });
 
   final String organizationId;
   final Hazard hazard;
   final String siteName;
+
+  /// PHASE 2 read-only oversight: every detail and the linked corrective
+  /// action (opened read-only), with no reviewer actions.
+  final bool readOnly;
 
   /// uid → name, so people show by name — see [PeopleDirectory].
   final Map<String, String> names;
@@ -802,6 +820,7 @@ class _HazardDetailScreen extends StatelessWidget {
                                   .read<SessionController>()
                                   .profile
                                   ?.uid,
+                              canReview: !readOnly,
                             ),
                           ),
                         ),
@@ -830,6 +849,8 @@ class _HazardDetailScreen extends StatelessWidget {
                                         .profile
                                         ?.uid
                                 ? 'Tap to submit your evidence ›'
+                                : readOnly
+                                ? 'Tap to view ›'
                                 : 'Tap to view or review ›',
                             style: AppTextStyles.label.copyWith(
                               color: AppColors.correctiveActions,
@@ -844,8 +865,9 @@ class _HazardDetailScreen extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.md),
           ],
-          if (hazard.status == HazardStatus.reported ||
-              hazard.status == HazardStatus.acknowledged) ...[
+          if (!readOnly &&
+              (hazard.status == HazardStatus.reported ||
+                  hazard.status == HazardStatus.acknowledged)) ...[
             Wrap(
               spacing: AppSpacing.sm,
               runSpacing: AppSpacing.sm,

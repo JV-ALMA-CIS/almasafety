@@ -306,6 +306,33 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Review & sign off'), findsNothing);
     });
+
+    testWidgets('a Safety Officer (Phase 2) sees submitted inspections '
+        'read-only — no sign-off, start, install or checklist editing', (
+      tester,
+    ) async {
+      tall(tester);
+      await seedInspection(status: 'submitted', inspector: 'foreman-1');
+      await firestore.doc('organizations/org/inspection_templates/t1').set({
+        'organizationId': 'org',
+        'name': 'Daily site inspection',
+        'kind': 'daily',
+        'status': 'active',
+        'siteIds': const <String>[],
+        'sections': const <Object>[],
+      });
+      final service = _FakeService(firestore);
+      await tester.pumpWidget(page(AppRole.safetyOfficer, service));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Awaiting sign-off'), findsWidgets);
+      expect(find.text('Review & sign off'), findsNothing);
+      expect(find.text('Start inspection'), findsNothing);
+      expect(find.text('Checklists'), findsNothing);
+      expect(find.text('Install standard checklists'), findsNothing);
+      expect(find.text('Deficiency Log'), findsOneWidget);
+      expect(service.signOffs, isEmpty);
+    });
   });
 
   testWidgets('a checklist used only at other sites is not offered', (

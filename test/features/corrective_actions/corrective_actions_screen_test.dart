@@ -369,4 +369,23 @@ void main() {
       });
     },
   );
+
+  group('CorrectiveActionsScreen (Safety Officer, Phase 2 read-only)', () {
+    testWidgets('lists every action but offers no status moves or review '
+        'decisions', (tester) async {
+      await seedOrg('alpha');
+      await seedAction('alpha', 'a1', status: 'submittedForReview');
+      await seedAction('alpha', 'a2', status: 'open');
+
+      await tester.pumpWidget(
+        wrap(role: AppRole.safetyOfficer, organizationId: 'alpha'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Action a1'), findsOneWidget);
+      expect(find.text('Action a2'), findsOneWidget);
+      expect(find.text('Review submission'), findsNothing);
+      expect(find.text('Move to:'), findsNothing);
+    });
+  });
 }

@@ -780,6 +780,65 @@ void main() {
       expect(find.text(AppRole.worker.label), findsNothing);
       expect(find.text(AppRole.admin.label), findsNothing);
     });
+
+    testWidgets('may grant Safety Officer, which requires an organization and '
+        'sends no sites', (tester) async {
+      await seedOrg('org-jv', name: 'JV ALMA CIS', code: 'JVA');
+      final service = _FakeApprovalService(accounts: [account('alice')]);
+
+      await tester.pumpWidget(wrap(service, reviewerRole: AppRole.admin));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Approve').first);
+      await tester.pumpAndSettle();
+
+      expect(find.text(AppRole.safetyOfficer.label), findsOneWidget);
+      await tester.ensureVisible(find.text(AppRole.safetyOfficer.label));
+      await tester.tap(find.text(AppRole.safetyOfficer.label));
+      await tester.pumpAndSettle();
+
+      // No organization picked: the dialog refuses to submit.
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Approve').last);
+      await tester.pumpAndSettle();
+      expect(service.approvedCalls, isEmpty);
+      expect(
+        find.text('Choose the organization this Safety Officer covers.'),
+        findsOneWidget,
+      );
+
+      await tester.ensureVisible(find.text('JV ALMA CIS').last);
+      await tester.tap(find.text('JV ALMA CIS').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Approve').last);
+      await tester.pumpAndSettle();
+
+      expect(service.approvedCalls, hasLength(1));
+      final call = service.approvedCalls.single;
+      expect(call.role, AppRole.safetyOfficer);
+      expect(call.organizationId, 'org-jv');
+      expect(call.siteIds ?? const <String>[], isEmpty);
+    });
+  });
+
+  group('PendingApprovalsScreen (Safety Officer grant is Admin-only)', () {
+    for (final reviewerRole in [AppRole.siteManager, AppRole.foreman]) {
+      testWidgets('a ${reviewerRole.name} is never offered Safety Officer', (
+        tester,
+      ) async {
+        final service = _FakeApprovalService(accounts: [account('alice')]);
+        await tester.pumpWidget(
+          wrap(
+            service,
+            reviewerRole: reviewerRole,
+            reviewerSiteIds: const ['site-1'],
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Approve').first);
+        await tester.pumpAndSettle();
+
+        expect(find.text(AppRole.safetyOfficer.label), findsNothing);
+      });
+    }
   });
 
   group('PendingApprovalsScreen (non-reviewer)', () {

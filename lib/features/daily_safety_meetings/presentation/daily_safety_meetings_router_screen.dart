@@ -73,7 +73,11 @@ class DailySafetyMeetingsRouterScreen extends StatelessWidget {
         profile?.platformRole ?? sessionController.activeMembership?.role;
     final isPlatformAdministrator = profile?.isPlatformAdministrator ?? false;
 
-    if (role == null || !role.canReviewDailySafetyMeetings) {
+    // PHASE 2: a Safety Officer gets the read-only organization-wide review
+    // list too, never the Foreman's recording workspace.
+    if (role == null ||
+        !(role.canReviewDailySafetyMeetings ||
+            sessionController.isSafetyOversightReadOnly)) {
       return const DailySafetyMeetingScreen();
     }
 

@@ -127,10 +127,13 @@ class _SafetyLearningComplianceScreenState
     final isPlatformAdministrator = profile?.isPlatformAdministrator ?? false;
     final activeMembership = sessionController.activeMembership;
     final isForeman = activeMembership?.role == AppRole.foreman;
+    // PHASE 2: an active Safety Officer reviews every site's compliance —
+    // this screen only reads (records, requirements, assignments).
     final canManage =
         isPlatformAdministrator ||
         activeMembership?.role.canManageOrgContent == true ||
-        isForeman;
+        isForeman ||
+        sessionController.isSafetyOversightReadOnly;
     final organizationId = isPlatformAdministrator
         ? _selectedOrganizationId
         : sessionController.activeOrganizationId;

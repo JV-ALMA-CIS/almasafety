@@ -771,4 +771,129 @@ void main() {
       }
     });
   });
+
+  group('authRedirect (Safety Officer, Phase 2 read-only oversight)', () {
+    test('an active Safety Officer reaches every oversight route', () {
+      for (final route in safetyOfficerRoutes) {
+        expect(
+          authRedirect(AuthStatus.authenticated, route, isSafetyOfficer: true),
+          isNull,
+          reason: 'a Safety Officer should reach $route',
+        );
+      }
+      // Includes the read-only administration drill-downs.
+      for (final route in [
+        AppRoutes.projects,
+        AppRoutes.manageSites,
+        AppRoutes.manageActivities,
+        AppRoutes.manageSafetyRequirements,
+        AppRoutes.hazards,
+        AppRoutes.incidents,
+        AppRoutes.correctiveActions,
+        AppRoutes.dailySafetyMeetings,
+        AppRoutes.inspections,
+        AppRoutes.riskAssessments,
+        AppRoutes.safetyLearningCompliance,
+        AppRoutes.reports,
+        AppRoutes.analytics,
+      ]) {
+        expect(safetyOfficerRoutes, contains(route));
+      }
+    });
+
+    test('management, workforce and authoring routes stay closed to her', () {
+      for (final route in [
+        AppRoutes.administration,
+        AppRoutes.pendingApprovals,
+        AppRoutes.activeUsers,
+        AppRoutes.suspendedUsers,
+        AppRoutes.workers,
+        AppRoutes.manageSiteWorkers,
+        AppRoutes.manageActivityWorkers,
+        AppRoutes.manageSafetyLearning,
+        AppRoutes.manageSafetyMeetingPoints,
+        AppRoutes.manageDailySafetyMeetings,
+        AppRoutes.manHours,
+        AppRoutes.reportSafetyIssue,
+        AppRoutes.safetyLearning,
+      ]) {
+        expect(
+          authRedirect(AuthStatus.authenticated, route, isSafetyOfficer: true),
+          AppRoutes.dashboard,
+          reason: 'a Safety Officer must not reach $route',
+        );
+      }
+      for (final route in _protectedRoutes) {
+        if (safetyOfficerRoutes.contains(route)) continue;
+        expect(
+          authRedirect(AuthStatus.authenticated, route, isSafetyOfficer: true),
+          AppRoutes.dashboard,
+          reason: 'a Safety Officer must not reach $route',
+        );
+      }
+    });
+
+    test('a SUSPENDED Safety Officer keeps only dashboard, notifications and '
+        'settings', () {
+      for (final route in [
+        AppRoutes.dashboard,
+        AppRoutes.notifications,
+        AppRoutes.settings,
+      ]) {
+        expect(
+          authRedirect(
+            AuthStatus.authenticated,
+            route,
+            isSafetyOfficer: true,
+            safetyOfficerActive: false,
+          ),
+          isNull,
+        );
+      }
+      for (final route in [
+        AppRoutes.hazards,
+        AppRoutes.incidents,
+        AppRoutes.projects,
+        AppRoutes.manageSites,
+        AppRoutes.reports,
+      ]) {
+        expect(
+          authRedirect(
+            AuthStatus.authenticated,
+            route,
+            isSafetyOfficer: true,
+            safetyOfficerActive: false,
+          ),
+          AppRoutes.dashboard,
+        );
+      }
+    });
+
+    test('the flags default off: other roles are unaffected', () {
+      expect(authRedirect(AuthStatus.authenticated, AppRoutes.hazards), isNull);
+      expect(
+        authRedirect(AuthStatus.authenticated, AppRoutes.manageSites),
+        AppRoutes.dashboard,
+      );
+      expect(
+        authRedirect(
+          AuthStatus.authenticated,
+          AppRoutes.projects,
+          canManageOrgContent: true,
+        ),
+        isNull,
+      );
+    });
+
+    test('a non-authenticated status still wins over the flag', () {
+      expect(
+        authRedirect(
+          AuthStatus.suspended,
+          AppRoutes.dashboard,
+          isSafetyOfficer: true,
+        ),
+        AppRoutes.accessDenied,
+      );
+    });
+  });
 }

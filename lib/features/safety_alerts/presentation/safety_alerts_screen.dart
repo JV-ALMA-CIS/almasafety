@@ -238,8 +238,13 @@ class _SafetyAlertsScreenState extends State<SafetyAlertsScreen> {
     // Admin and Site Manager work across the whole organization; a Foreman
     // raises and manages alerts only at their own site(s) — the server
     // enforces the same rule (`requireForemanSiteScope`).
+    // PHASE 2: a Safety Officer also sees every site's alerts — read only:
+    // canManage stays false for her, so no New Alert / Acknowledge /
+    // Resolve.
     final isOrganizationWide =
-        isPlatformAdministrator || membership?.role == AppRole.siteManager;
+        isPlatformAdministrator ||
+        membership?.role == AppRole.siteManager ||
+        sessionController.isSafetyOversightReadOnly;
     final isForeman =
         !isPlatformAdministrator && membership?.role == AppRole.foreman;
     final organizationId = isPlatformAdministrator

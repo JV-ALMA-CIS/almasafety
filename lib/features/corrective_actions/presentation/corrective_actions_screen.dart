@@ -101,6 +101,10 @@ class _CorrectiveActionsScreenState extends State<CorrectiveActionsScreen> {
           siteName: siteName,
           currentUid: context.read<SessionController>().profile?.uid,
           service: _service,
+          // PHASE 2: a Safety Officer views every action read-only.
+          canReview: !context
+              .read<SessionController>()
+              .isSafetyOversightReadOnly,
         ),
       ),
     );
@@ -203,9 +207,13 @@ class _CorrectiveActionsScreenState extends State<CorrectiveActionsScreen> {
     final currentUid = profile?.uid;
     final isPlatformAdministrator = profile?.isPlatformAdministrator ?? false;
     final membershipRole = sessionController.activeMembership?.role;
+    // PHASE 2: a Safety Officer sees every corrective action read-only —
+    // no status moves, no review decisions (see _CorrectiveActionRow).
+    final readOnly = sessionController.isSafetyOversightReadOnly;
     final canManage =
         isPlatformAdministrator ||
-        (membershipRole?.canReviewPendingAccounts ?? false);
+        (membershipRole?.canReviewPendingAccounts ?? false) ||
+        readOnly;
     final organizationId = isPlatformAdministrator
         ? _selectedOrganizationId
         : sessionController.activeOrganizationId;
@@ -368,6 +376,7 @@ class _CorrectiveActionsScreenState extends State<CorrectiveActionsScreen> {
                             stored: action.assignedToName,
                           ),
                           isMine: action.assignedTo == currentUid,
+                          readOnly: readOnly,
                           onSubmit: () => _openSubmit(organizationId, action),
                           isSaving: _isSaving,
                           onStatusChange: (status) =>
@@ -406,6 +415,7 @@ class _CorrectiveActionsScreenState extends State<CorrectiveActionsScreen> {
                           stored: action.assignedToName,
                         ),
                         isMine: action.assignedTo == currentUid,
+                        readOnly: readOnly,
                         onSubmit: () => _openSubmit(organizationId, action),
                         isSaving: _isSaving,
                         onStatusChange: (status) =>
@@ -444,10 +454,15 @@ class _CorrectiveActionRow extends StatelessWidget {
     required this.isSaving,
     required this.onStatusChange,
     required this.onOpen,
+    this.readOnly = false,
   });
 
   /// Assigned to the signed-in reviewer themselves — they can submit it.
   final bool isMine;
+
+  /// PHASE 2 read-only oversight: no status moves and no review button.
+  /// (Work assigned to the viewer themselves can still be submitted.)
+  final bool readOnly;
   final VoidCallback onSubmit;
 
   bool get _canSubmit =>
@@ -472,6 +487,7 @@ class _CorrectiveActionRow extends StatelessWidget {
   /// `open`/`inProgress` is how a reviewer rejects the assignee's claim,
   /// since there is no separate "rejected" status.
   List<CorrectiveActionStatus> get _availableTransitions {
+    if (readOnly) return const [];
     // Submitted work is approved or sent back on the review screen, where
     // its evidence is in view; "Completed" is never a blind one-tap move.
     if (action.status == CorrectiveActionStatus.submittedForReview ||
@@ -546,7 +562,8 @@ class _CorrectiveActionRow extends StatelessWidget {
             onPressed: isSaving ? null : onSubmit,
           ),
         if (action.status == CorrectiveActionStatus.submittedForReview &&
-            !isMine)
+            !isMine &&
+            !readOnly)
           AccentButton(
             label: 'Review submission',
             icon: Icons.fact_check,

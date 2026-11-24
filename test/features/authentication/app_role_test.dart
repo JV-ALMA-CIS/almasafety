@@ -124,8 +124,10 @@ void main() {
     });
   });
 
-  test('AppRole has exactly four values', () {
-    expect(AppRole.values, hasLength(4));
+  // Was "exactly four values" before the Safety Officer role was added
+  // (Phase 1); still pins the full set so no role can appear unnoticed.
+  test('AppRole has exactly five values', () {
+    expect(AppRole.values, hasLength(5));
     expect(
       AppRole.values,
       containsAll(<AppRole>[
@@ -133,7 +135,77 @@ void main() {
         AppRole.siteManager,
         AppRole.foreman,
         AppRole.worker,
+        AppRole.safetyOfficer,
       ]),
     );
+  });
+
+  group('AppRole.safetyOfficer', () {
+    test('is stored as "safetyOfficer" and labelled "Safety Officer"', () {
+      expect(AppRole.safetyOfficer.id, 'safetyOfficer');
+      expect(AppRole.safetyOfficer.label, 'Safety Officer');
+      expect(AppRole.tryFromId('safetyOfficer'), AppRole.safetyOfficer);
+    });
+
+    test('the historical safetyManager value is NOT mapped to it', () {
+      expect(AppRole.tryFromId('safetyManager'), isNull);
+      expect(AppRole.tryFromId('SafetyOfficer'), isNull);
+      expect(AppRole.tryFromId('safety_officer'), isNull);
+    });
+
+    test('holds none of the existing capability flags', () {
+      const role = AppRole.safetyOfficer;
+      expect(role.isPlatformLevel, isFalse);
+      expect(role.canReviewPendingAccounts, isFalse);
+      expect(role.canAssignRole, isFalse);
+      expect(role.isAuthorizedReviewerRole, isFalse);
+      expect(role.canReviewDailySafetyMeetings, isFalse);
+      expect(role.canCreateOrganization, isFalse);
+      expect(role.canManageSafetyLearningLibrary, isFalse);
+      expect(role.canAuthorSafetyVideos, isFalse);
+      expect(role.canManageSafetyMeetingPointLibrary, isFalse);
+      expect(role.canApproveForemen, isFalse);
+      expect(role.canApproveWorkers, isFalse);
+      expect(role.canManageOrgContent, isFalse);
+    });
+
+    test('canOverseeSafety (Phase 2): Admin, Site Manager and Safety Officer '
+        'only — a read-oversight flag, not management', () {
+      expect(AppRole.admin.canOverseeSafety, isTrue);
+      expect(AppRole.siteManager.canOverseeSafety, isTrue);
+      expect(AppRole.safetyOfficer.canOverseeSafety, isTrue);
+      expect(AppRole.foreman.canOverseeSafety, isFalse);
+      expect(AppRole.worker.canOverseeSafety, isFalse);
+      // Holding it grants the Safety Officer no management authority.
+      expect(AppRole.safetyOfficer.canManageOrgContent, isFalse);
+      expect(AppRole.safetyOfficer.canReviewPendingAccounts, isFalse);
+    });
+
+    test('existing roles keep exactly their previous capability flags', () {
+      // [admin, siteManager, foreman, worker]
+      List<bool> flags(bool Function(AppRole) f) => [
+        f(AppRole.admin),
+        f(AppRole.siteManager),
+        f(AppRole.foreman),
+        f(AppRole.worker),
+      ];
+      expect(flags((r) => r.canReviewPendingAccounts), [
+        true,
+        true,
+        true,
+        false,
+      ]);
+      expect(flags((r) => r.canReviewDailySafetyMeetings), [
+        true,
+        true,
+        false,
+        false,
+      ]);
+      expect(flags((r) => r.canCreateOrganization), [true, true, false, false]);
+      expect(flags((r) => r.canAuthorSafetyVideos), [true, true, false, false]);
+      expect(flags((r) => r.canApproveForemen), [true, true, false, false]);
+      expect(flags((r) => r.canApproveWorkers), [true, true, true, false]);
+      expect(flags((r) => r.canManageOrgContent), [true, true, false, false]);
+    });
   });
 }

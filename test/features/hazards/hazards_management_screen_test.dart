@@ -336,4 +336,32 @@ void main() {
       );
     });
   });
+
+  group('HazardsManagementScreen (Safety Officer, Phase 2 read-only)', () {
+    testWidgets('lists hazards org-wide but offers no Acknowledge, Create '
+        'Corrective Action or Close', (tester) async {
+      await seedOrg('alpha');
+      await seedHazard('alpha', 'h1', description: 'Loose scaffolding');
+      await seedHazard(
+        'alpha',
+        'h2',
+        description: 'Open trench',
+        status: 'acknowledged',
+        siteId: 'site-2',
+      );
+
+      await tester.pumpWidget(
+        wrap(role: AppRole.safetyOfficer, organizationId: 'alpha'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Hazard Management'), findsOneWidget);
+      expect(find.text('Loose scaffolding'), findsOneWidget);
+
+      await tester.tap(find.text('All'));
+      await tester.pumpAndSettle();
+      expect(find.text('Acknowledge'), findsNothing);
+      expect(find.text('Create Corrective Action'), findsNothing);
+      expect(find.text('Close Hazard'), findsNothing);
+    });
+  });
 }

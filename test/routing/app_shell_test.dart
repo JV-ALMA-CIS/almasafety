@@ -18,6 +18,7 @@ class _FakeSession extends SessionController {
   _FakeSession({
     required AppRole? role,
     bool transientSiteManagerMarker = false,
+    MembershipStatus membershipStatus = MembershipStatus.active,
   }) : _profile = UserProfile(
          uid: 'uid-1',
          name: 'Test User',
@@ -32,7 +33,7 @@ class _FakeSession extends SessionController {
            : Membership(
                organizationId: 'org-a',
                role: role,
-               status: MembershipStatus.active,
+               status: membershipStatus,
              );
 
   final UserProfile _profile;
@@ -67,6 +68,7 @@ void main() {
   Widget wrap({
     required AppRole? role,
     bool transientSiteManagerMarker = false,
+    MembershipStatus membershipStatus = MembershipStatus.active,
     Size viewport = const Size(1600, 900),
     void Function(_FakeSession session)? onSessionCreated,
   }) {
@@ -109,6 +111,7 @@ void main() {
             final session = _FakeSession(
               role: role,
               transientSiteManagerMarker: transientSiteManagerMarker,
+              membershipStatus: membershipStatus,
             );
             onSessionCreated?.call(session);
             return session;
@@ -496,11 +499,114 @@ void main() {
       });
     }
 
+    testWidgets('an active Safety Officer (Phase 2) sees the read-only '
+        'oversight menu and no administration', (tester) async {
+      tester.view.physicalSize = const Size(1600, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(wrap(role: AppRole.safetyOfficer));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Safety Officer'), findsWidgets); // sidebar role
+      for (final shown in [
+        'Projects',
+        'Hazards',
+        'Incidents',
+        'Inspections',
+        'Risk Assessments (AHA)',
+        'Corrective Actions',
+        'Safety Alerts',
+        'Daily Safety Meetings',
+        'Weekly & Monthly Meetings',
+        'Safety Videos',
+        'Safety Requirements',
+        'Analytics',
+        'Reports',
+        'Learning Compliance',
+      ]) {
+        await tester.scrollUntilVisible(
+          find.text(shown),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text(shown), findsOneWidget, reason: '$shown is shown');
+      }
+      for (final hidden in [
+        'Report a Safety Issue',
+        'Monthly Man-Hours',
+        'Administration',
+        'Pending Approvals',
+        'My Workers',
+        'Safety Learning Library',
+        'Safety Meeting Points',
+        'Crew Compliance',
+      ]) {
+        expect(find.text(hidden), findsNothing, reason: '$hidden is hidden');
+      }
+    });
+
+    testWidgets('a suspended Safety Officer sees only Dashboard and Settings', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1600, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        wrap(
+          role: AppRole.safetyOfficer,
+          membershipStatus: MembershipStatus.suspended,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Settings'), findsOneWidget);
+      for (final hidden in ['Projects', 'Hazards', 'Reports', 'Incidents']) {
+        expect(find.text(hidden), findsNothing, reason: '$hidden is hidden');
+      }
+    });
+
+    testWidgets('an active Safety Officer on a phone gets her oversight '
+        'tabs', (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(wrap(role: AppRole.safetyOfficer));
+      await tester.pumpAndSettle();
+      final bar = find.byType(NavigationBar);
+      expect(bar, findsOneWidget);
+      for (final tab in ['Home', 'Meetings', 'Hazards', 'Insights']) {
+        expect(
+          find.descendant(of: bar, matching: find.text(tab)),
+          findsOneWidget,
+        );
+      }
+    });
+
+    testWidgets('a suspended Safety Officer on a phone gets no bottom bar '
+        '(one destination cannot make a bar)', (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        wrap(
+          role: AppRole.safetyOfficer,
+          membershipStatus: MembershipStatus.suspended,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(NavigationBar), findsNothing);
+    });
+
     for (final role in [
       AppRole.admin,
       AppRole.siteManager,
       AppRole.foreman,
       AppRole.worker,
+      AppRole.safetyOfficer,
     ]) {
       testWidgets('${role.name}: Settings is the last menu entry', (
         tester,

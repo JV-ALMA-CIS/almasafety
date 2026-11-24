@@ -42,10 +42,12 @@ class CorrectiveActionsRouterScreen extends StatelessWidget {
     final sessionController = context.watch<SessionController>();
     final profile = sessionController.profile;
     final isPlatformAdministrator = profile?.isPlatformAdministrator ?? false;
+    // A Safety Officer (PHASE 2) gets the organization-wide, read-only view.
     final canManage =
         isPlatformAdministrator ||
         (sessionController.activeMembership?.role.canReviewPendingAccounts ??
-            false);
+            false) ||
+        sessionController.isSafetyOversightReadOnly;
 
     if (!canManage) {
       return MyCorrectiveActionsScreen(

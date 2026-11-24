@@ -22,6 +22,7 @@ import '../../../core/widgets/accent_card.dart';
 import '../../../core/widgets/feature_header.dart';
 import '../../../core/widgets/color_choice_chips.dart';
 import '../../../core/widgets/mobile_title.dart';
+import '../../authentication/domain/membership.dart';
 
 /// Lists the projects belonging to one organization. A System Administrator
 /// (any organization) or an [AppRole.siteManager] of THIS organization may
@@ -179,8 +180,18 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                 ?.role
                 .canManageOrgContent ==
             true;
+    // PHASE 2: an active Safety Officer of THIS organization views it
+    // read-only — every create/edit control below is already gated on
+    // canManage, which stays false for her.
+    final oversightMembership = sessionController.membershipFor(
+      widget.organization.id,
+    );
+    final readOnly =
+        !canManage &&
+        oversightMembership?.role == AppRole.safetyOfficer &&
+        oversightMembership?.status == MembershipStatus.active;
 
-    if (!canManage) {
+    if (!canManage && !readOnly) {
       return const Center(
         child: Padding(
           padding: EdgeInsets.all(AppSpacing.lg),

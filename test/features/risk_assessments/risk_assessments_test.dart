@@ -251,6 +251,18 @@ void main() {
       expect(find.text('Prepare AHA'), findsOneWidget);
     });
 
+    testWidgets('a Safety Officer (Phase 2) sees every AHA — drafts and '
+        'other sites — but cannot prepare one', (tester) async {
+      tall(tester);
+      await seed('a2', status: 'draft', feature: 'Draft one');
+      await seed('a3', siteId: 'site-2', feature: 'Other site');
+      await tester.pumpWidget(page(AppRole.safetyOfficer));
+      await tester.pumpAndSettle();
+      expect(find.text('Draft one'), findsOneWidget);
+      expect(find.text('Other site'), findsOneWidget);
+      expect(find.text('Prepare AHA'), findsNothing);
+    });
+
     testWidgets('preparing from the standard Removals draft', (tester) async {
       tall(tester);
       await tester.pumpWidget(page(AppRole.siteManager));

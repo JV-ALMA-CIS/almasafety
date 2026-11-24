@@ -109,9 +109,12 @@ class _SafetyMeetingsScreenState extends State<SafetyMeetingsScreen> {
         role == AppRole.admin ||
         role == AppRole.siteManager;
     final isForeman = role == AppRole.foreman;
+    // PHASE 2: a Safety Officer sees every weekly/monthly meeting, read
+    // only — she records none here.
+    final readOnly = session.isSafetyOversightReadOnly;
     final mySiteIds = session.activeMembership?.siteIds ?? const <String>[];
 
-    if (organizationId == null || !(isManager || isForeman)) {
+    if (organizationId == null || !(isManager || isForeman || readOnly)) {
       return const Center(
         child: Padding(
           padding: EdgeInsets.all(AppSpacing.lg),
@@ -134,6 +137,7 @@ class _SafetyMeetingsScreenState extends State<SafetyMeetingsScreen> {
         final visible = [
           for (final meeting in snapshot.data ?? const <SafetyMeeting>[])
             if (isManager ||
+                readOnly ||
                 meeting.siteId == null ||
                 mySiteIds.contains(meeting.siteId))
               meeting,
@@ -176,7 +180,8 @@ class _SafetyMeetingsScreenState extends State<SafetyMeetingsScreen> {
                 ],
                 loading: loading,
                 canRecord:
-                    kind == SafetyMeetingKind.weeklyEmployee || isManager,
+                    !readOnly &&
+                    (kind == SafetyMeetingKind.weeklyEmployee || isManager),
                 onRecord: () => _record(organizationId, kind),
               ),
             ],

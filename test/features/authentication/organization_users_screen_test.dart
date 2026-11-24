@@ -86,6 +86,20 @@ class _FakeApprovalService extends AccountApprovalService {
     if (error != null) throw error;
     reinstatedMemberships.add((uid: uid, organizationId: organizationId));
   }
+
+  final List<({String uid, String organizationId, AppRole role})>
+  roleChanges = [];
+
+  @override
+  Future<void> changeMembershipRole(
+    String uid, {
+    required String organizationId,
+    required AppRole role,
+  }) async {
+    final error = decisionError;
+    if (error != null) throw error;
+    roleChanges.add((uid: uid, organizationId: organizationId, role: role));
+  }
 }
 
 /// A session controller reporting a fixed profile/membership, so the
@@ -128,6 +142,7 @@ void main() {
     AccountStatus status = AccountStatus.active,
     String? name,
     MembershipStatus? membershipStatus,
+    AppRole role = AppRole.worker,
   }) {
     return OrganizationUser(
       uid: uid,
@@ -135,7 +150,7 @@ void main() {
       email: '$uid@example.com',
       phone: '+254700000000',
       accountStatus: status,
-      role: AppRole.worker,
+      role: role,
       workerType: WorkerType.contractor,
       organizationId: 'jv-alma-cis',
       membershipStatus: membershipStatus,
@@ -594,5 +609,134 @@ void main() {
         );
       },
     );
+  });
+
+  group('OrganizationUsersScreen (Safety Officer, Phase 1)', () {
+    List<OrganizationUser> rows() => [
+      user(
+        'so',
+        role: AppRole.safetyOfficer,
+        membershipStatus: MembershipStatus.active,
+      ),
+      user('wk', membershipStatus: MembershipStatus.active),
+    ];
+
+    testWidgets('a Site Manager is offered no suspend action on a Safety '
+        'Officer row (Admin only), but still on a worker row, and never '
+        'Change role', (tester) async {
+      final service = _FakeApprovalService(
+        usersByStatus: {AccountStatus.active: rows()},
+      );
+      await tester.pumpWidget(
+        wrap(service, statuses: const [AccountStatus.active]),
+      );
+      await tester.pumpAndSettle();
+
+      // Only the worker row carries suspend actions.
+      expect(find.text('Suspend account'), findsOneWidget);
+      expect(find.text('Suspend assignment'), findsOneWidget);
+      expect(find.text('Change role'), findsNothing);
+      expect(find.text('Safety Officer'), findsOneWidget); // the role label
+    });
+
+    testWidgets('an Admin is offered suspend actions and Change role on a '
+        'Safety Officer row', (tester) async {
+      final service = _FakeApprovalService(
+        usersByStatus: {AccountStatus.active: rows()},
+      );
+      await tester.pumpWidget(
+        wrap(
+          service,
+          statuses: const [AccountStatus.active],
+          reviewerRole: AppRole.admin,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Suspend account'), findsNWidgets(2));
+      expect(find.text('Suspend assignment'), findsNWidgets(2));
+      expect(find.text('Change role'), findsNWidgets(2));
+    });
+
+    testWidgets('Admin: Change role on a worker offers only Safety Officer and '
+        'calls changeMembershipRole, updating the row in place', (
+      tester,
+    ) async {
+      final service = _FakeApprovalService(
+        usersByStatus: {
+          AccountStatus.active: [
+            user('wk', membershipStatus: MembershipStatus.active),
+          ],
+        },
+      );
+      await tester.pumpWidget(
+        wrap(
+          service,
+          statuses: const [AccountStatus.active],
+          reviewerRole: AppRole.admin,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Change role'));
+      await tester.pumpAndSettle();
+
+      // The only allowed target, preselected.
+      expect(find.text('Safety Officer'), findsOneWidget);
+      expect(find.text('Site Manager / Site Superintendent'), findsNothing);
+      expect(find.text('Foreman / Site Supervisor'), findsNothing);
+
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Change role'));
+      await tester.pumpAndSettle();
+
+      expect(service.roleChanges, [
+        (uid: 'wk', organizationId: 'jv-alma-cis', role: AppRole.safetyOfficer),
+      ]);
+      expect(find.text('Safety Officer'), findsOneWidget);
+      expect(find.text('Worker'), findsNothing);
+    });
+
+    testWidgets('Admin: Change role on a Safety Officer offers the other '
+        'membership roles and needs a choice before confirming', (
+      tester,
+    ) async {
+      final service = _FakeApprovalService(
+        usersByStatus: {
+          AccountStatus.active: [
+            user(
+              'so',
+              role: AppRole.safetyOfficer,
+              membershipStatus: MembershipStatus.active,
+            ),
+          ],
+        },
+      );
+      await tester.pumpWidget(
+        wrap(
+          service,
+          statuses: const [AccountStatus.active],
+          reviewerRole: AppRole.admin,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Change role'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Site Manager / Site Superintendent'), findsOneWidget);
+      expect(find.text('Foreman / Site Supervisor'), findsOneWidget);
+      expect(find.text('Worker'), findsOneWidget);
+      final confirm = tester.widget<ElevatedButton>(
+        find.widgetWithText(ElevatedButton, 'Change role'),
+      );
+      expect(confirm.onPressed, isNull);
+
+      await tester.tap(find.text('Foreman / Site Supervisor'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Change role'));
+      await tester.pumpAndSettle();
+
+      expect(service.roleChanges.single.role, AppRole.foreman);
+    });
   });
 }

@@ -202,6 +202,21 @@ class AccountApprovalService {
     'organizationId': organizationId,
   });
 
+  /// Changes the role on [uid]'s existing membership in [organizationId] —
+  /// Admin only, and only into or out of [AppRole.safetyOfficer]
+  /// (`changeMembershipRole` refuses every other caller and transition).
+  /// The server preserves the membership's other fields, clears `siteIds`
+  /// when [role] is Safety Officer, and records an audit entry atomically.
+  Future<void> changeMembershipRole(
+    String uid, {
+    required String organizationId,
+    required AppRole role,
+  }) => _call<Object?>('changeMembershipRole', {
+    'uid': uid,
+    'organizationId': organizationId,
+    'role': role.id,
+  });
+
   Future<T> _call<T>(String name, [Map<String, Object?>? data]) async {
     try {
       final callable = _require().httpsCallable(name);

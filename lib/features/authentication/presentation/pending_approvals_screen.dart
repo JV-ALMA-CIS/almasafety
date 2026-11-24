@@ -650,14 +650,25 @@ class _RoleAssignmentDialogState extends State<_RoleAssignmentDialog> {
   /// [AppRole.canReviewPendingAccounts] and the matching server-side check.
   /// No reviewer is ever offered a role equal to or above their own — the
   /// approval hierarchy forbids self-escalation and peer/superior grants.
+  ///
+  /// [AppRole.safetyOfficer] is offered to an Admin only — the server
+  /// refuses it from anyone else — and, unlike a Site Manager, always needs
+  /// an organization (see [_needsOrganization]).
   List<AppRole> get _grantableRoles => switch (widget.reviewerRole) {
-    AppRole.admin => const [AppRole.siteManager],
+    AppRole.admin => const [AppRole.siteManager, AppRole.safetyOfficer],
     AppRole.siteManager => const [AppRole.foreman],
     AppRole.foreman => const [AppRole.worker],
     AppRole.worker => const [],
+    AppRole.safetyOfficer => const [],
   };
 
   bool get _isAdminReviewer => widget.reviewerRole == AppRole.admin;
+
+  /// A Safety Officer covers every project and site of ONE organization, so
+  /// an Admin granting that role must pick it — the Admin's organization
+  /// picker is otherwise optional (a new Site Manager creates their own).
+  bool get _needsOrganization =>
+      _isAdminReviewer && _role == AppRole.safetyOfficer;
 
   @override
   void initState() {
@@ -826,8 +837,14 @@ class _RoleAssignmentDialogState extends State<_RoleAssignmentDialog> {
                 AuthErrorBanner(message: _organizationsError!)
               else if (_isAdminReviewer)
                 ChoiceList<Organization>(
-                  // Optional: left unselected, they create their own.
-                  label: 'Organization (optional)',
+                  // Optional for a Site Manager (left unselected, they
+                  // create their own); required for a Safety Officer.
+                  label: _needsOrganization
+                      ? 'Organization'
+                      : 'Organization (optional)',
+                  validator: (value) => _needsOrganization && value == null
+                      ? 'Choose the organization this Safety Officer covers.'
+                      : null,
                   items: [
                     for (final organization in _organizations)
                       ChoiceItem(
@@ -1047,4 +1064,5 @@ IconData _roleIcon(AppRole role) => switch (role) {
   AppRole.siteManager => Icons.apartment,
   AppRole.foreman => Icons.engineering,
   AppRole.worker => Icons.construction,
+  AppRole.safetyOfficer => Icons.health_and_safety,
 };

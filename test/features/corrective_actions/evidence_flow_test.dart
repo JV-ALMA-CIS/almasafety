@@ -238,6 +238,34 @@ void main() {
       expect(service.updates.single, {'status': 'completed', 'feedback': null});
     });
 
+    testWidgets('read-only (canReview: false, a Phase 2 Safety Officer) shows '
+        'the submission and evidence but no Approve or Send back', (
+      tester,
+    ) async {
+      tall(tester);
+      final service = _FakeService();
+      await tester.pumpWidget(
+        host(
+          ReviewCorrectiveActionScreen(
+            organizationId: 'org-alpha',
+            action: submitted(),
+            assignedToName: 'Peter Otieno',
+            siteName: 'Embassy',
+            service: service,
+            canReview: false,
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Rail fitted'), findsOneWidget);
+      expect(find.text('Approve & complete'), findsNothing);
+      expect(find.text('Send back'), findsNothing);
+      expect(find.textContaining('read-only'), findsOneWidget);
+      expect(service.updates, isEmpty);
+    });
+
     testWidgets('sending back records the reason', (tester) async {
       tall(tester);
       final service = _FakeService();

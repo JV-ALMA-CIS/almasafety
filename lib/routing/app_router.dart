@@ -13,6 +13,7 @@ import '../core/widgets/organization_scope_selector.dart';
 import '../core/widgets/placeholder_screen.dart';
 import '../features/dashboard/presentation/dashboard_router_screen.dart';
 import '../features/authentication/domain/account_status.dart';
+import '../features/authentication/domain/app_role.dart';
 import '../features/authentication/presentation/access_denied_screen.dart';
 import '../features/authentication/presentation/administration_screen.dart';
 import '../features/authentication/presentation/login_screen.dart';
@@ -58,6 +59,48 @@ import 'route_extra_codec.dart';
 /// else is operational and requires [AuthStatus.authenticated].
 const Set<String> _publicRoutes = {AppRoutes.login, AppRoutes.register};
 
+/// The only routes an [AppRole.safetyOfficer] may open — see [authRedirect].
+///
+/// PHASE 2 (organization-wide, READ-ONLY oversight): every screen here
+/// renders read-only for her (see `SessionController.isSafetyOversightReadOnly`
+/// and each screen's own gate), and the rules/callables enforce the same
+/// boundary. Deliberately absent: account review and user lists, Site and
+/// Activity Workers (workforce assignment), the learning library and
+/// meeting-point authoring, man-hours entry, Report a Safety Issue, and every
+/// other administration route.
+const Set<String> safetyOfficerRoutes = {
+  AppRoutes.dashboard,
+  AppRoutes.notifications,
+  AppRoutes.settings,
+  // Projects -> Sites -> Activities (read-only drill-down).
+  AppRoutes.projects,
+  AppRoutes.manageSites,
+  AppRoutes.manageActivities,
+  // BRIEF / WORK / REPORT / CORRECT.
+  AppRoutes.dailySafetyMeetings,
+  AppRoutes.safetyMeetings,
+  AppRoutes.hazards,
+  AppRoutes.incidents,
+  AppRoutes.inspections,
+  AppRoutes.riskAssessments,
+  AppRoutes.correctiveActions,
+  AppRoutes.safetyAlerts,
+  // LEARN / PROVE.
+  AppRoutes.safetyVideos,
+  AppRoutes.safetyLearningCompliance,
+  AppRoutes.manageSafetyRequirements,
+  AppRoutes.analytics,
+  AppRoutes.reports,
+};
+
+/// A SUSPENDED Safety Officer membership reaches only its dashboard (which
+/// shows the suspension notice), notifications and Settings.
+const Set<String> _suspendedSafetyOfficerRoutes = {
+  AppRoutes.dashboard,
+  AppRoutes.notifications,
+  AppRoutes.settings,
+};
+
 /// App-wide router configuration.
 ///
 /// Route guarding reads [SessionController.status]:
@@ -96,12 +139,21 @@ const Set<String> _publicRoutes = {AppRoutes.login, AppRoutes.register};
 /// tested directly. Returns the path to redirect to, or null to allow the
 /// current [matchedLocation] to render. Every branch returns null when
 /// already at its destination, so no redirect loop is possible.
+///
+/// [isSafetyOfficer]: the active membership's role is
+/// [AppRole.safetyOfficer]. She reaches only [safetyOfficerRoutes] (PHASE 2:
+/// the read-only oversight screens) — or, when [safetyOfficerActive] is
+/// false (a suspended membership), only the dashboard, notifications and
+/// Settings. Every other route sends her to the dashboard. Like every other
+/// check here, UX only; the rules and callables enforce the same boundary.
 String? authRedirect(
   AuthStatus status,
   String matchedLocation, {
   bool canReviewPendingAccounts = false,
   bool isPlatformAdministrator = false,
   bool canManageOrgContent = false,
+  bool isSafetyOfficer = false,
+  bool safetyOfficerActive = true,
 }) {
   final publicRoute = _publicRoutes.contains(matchedLocation);
   final pendingRoute = matchedLocation == AppRoutes.pendingApproval;
@@ -155,6 +207,16 @@ String? authRedirect(
       if (publicRoute || pendingRoute || deniedRoute || loadingRoute) {
         return AppRoutes.dashboard;
       }
+      // Decisive for a Safety Officer: her allowlist is the whole answer
+      // (it includes a few read-only drill-downs that the manager-only
+      // administration check below would otherwise refuse). A SUSPENDED
+      // Safety Officer membership keeps only the minimal set.
+      if (isSafetyOfficer && !isPlatformAdministrator) {
+        final allowed = safetyOfficerActive
+            ? safetyOfficerRoutes
+            : _suspendedSafetyOfficerRoutes;
+        return allowed.contains(matchedLocation) ? null : AppRoutes.dashboard;
+      }
       // Role-gated routes. An active user whose role does not authorize one
       // is treated exactly as they would be for any route they cannot
       // reach — sent to the dashboard, told nothing about what exists
@@ -199,6 +261,9 @@ GoRouter buildAppRouter(SessionController session) {
       canManageOrgContent:
           (session.profile?.canManageOrgContent ?? false) ||
           (session.activeMembership?.role.canManageOrgContent ?? false),
+      isSafetyOfficer:
+          session.activeMembership?.role == AppRole.safetyOfficer,
+      safetyOfficerActive: session.isSafetyOversightReadOnly,
     ),
     routes: [
       GoRoute(

@@ -158,9 +158,16 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
     final isManager =
         isPlatformAdmin || role == AppRole.admin || role == AppRole.siteManager;
     final isForeman = role == AppRole.foreman;
+    // PHASE 2: a Safety Officer sees every inspection, its findings and its
+    // sign-off state, read-only — no starting, checklist editing, installing
+    // or signing off (all of which stay manager/foreman-only).
+    final readOnly = session.isSafetyOversightReadOnly;
+    final seesAll = isManager || readOnly;
     final mySiteIds = session.activeMembership?.siteIds ?? const <String>[];
 
-    if (organizationId == null || uid == null || !(isManager || isForeman)) {
+    if (organizationId == null ||
+        uid == null ||
+        !(isManager || isForeman || readOnly)) {
       return const Center(
         child: Padding(
           padding: EdgeInsets.all(AppSpacing.lg),
@@ -185,7 +192,7 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
           builder: (context, snapshot) {
             final all = [
               for (final inspection in snapshot.data ?? const <Inspection>[])
-                if (isManager || mySiteIds.contains(inspection.siteId))
+                if (seesAll || mySiteIds.contains(inspection.siteId))
                   inspection,
             ];
             final mine = all
@@ -233,27 +240,30 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
                       ),
                     ],
                   ),
-                  if (isManager) ...[
+                  if (seesAll) ...[
                     const SizedBox(height: AppSpacing.sm),
                     Wrap(
                       spacing: AppSpacing.sm,
                       runSpacing: AppSpacing.sm,
                       children: [
-                        OutlinedButton.icon(
-                          onPressed: () =>
-                              Navigator.of(context, rootNavigator: true).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => InspectionTemplatesScreen(
-                                    organizationId: organizationId,
-                                    repository: repository,
-                                    service: _service,
-                                    siteRepository: widget.siteRepository,
+                        // The checklist editor is configuration — never
+                        // offered read-only.
+                        if (isManager)
+                          OutlinedButton.icon(
+                            onPressed: () =>
+                                Navigator.of(context, rootNavigator: true).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => InspectionTemplatesScreen(
+                                      organizationId: organizationId,
+                                      repository: repository,
+                                      service: _service,
+                                      siteRepository: widget.siteRepository,
+                                    ),
                                   ),
                                 ),
-                              ),
-                          icon: const Icon(Icons.checklist),
-                          label: const Text('Checklists'),
-                        ),
+                            icon: const Icon(Icons.checklist),
+                            label: const Text('Checklists'),
+                          ),
                         OutlinedButton.icon(
                           onPressed: () =>
                               Navigator.of(context, rootNavigator: true).push(
@@ -273,7 +283,9 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
                     const SizedBox(height: AppSpacing.md),
                     AuthErrorBanner(message: _errorMessage!),
                   ],
-                  if (templateSnapshot.hasData && templates.isEmpty) ...[
+                  if (templateSnapshot.hasData &&
+                      templates.isEmpty &&
+                      !readOnly) ...[
                     const SizedBox(height: AppSpacing.md),
                     EmptyState(
                       icon: Icons.checklist,
@@ -370,7 +382,8 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
                   ],
                 ],
               ),
-              floatingActionButton: templates.any((t) => t.isActive)
+              floatingActionButton:
+                  !readOnly && templates.any((t) => t.isActive)
                   ? FloatingActionButton.extended(
                       heroTag: 'start-inspection',
                       backgroundColor: AppColors.inspections,

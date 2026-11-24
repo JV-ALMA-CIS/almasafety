@@ -9,6 +9,8 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../activities/data/activity_repository.dart';
 import '../../activities/domain/activity.dart';
+import '../../authentication/domain/app_role.dart';
+import '../../authentication/domain/membership.dart';
 import '../../authentication/presentation/auth_error_banner.dart';
 import '../../organizations/data/project_repository.dart';
 import '../../organizations/data/site_repository.dart';
@@ -221,8 +223,15 @@ class _SafetyRequirementsScreenState extends State<SafetyRequirementsScreen> {
             true;
     final canManage =
         profile?.isPlatformAdministrator == true || canManageOrgContent;
+    // PHASE 2: an active Safety Officer of THIS organization reads every
+    // requirement and what it requires — no New Requirement, no Edit.
+    final membership = sessionController.membershipFor(widget.organization.id);
+    final readOnly =
+        !canManage &&
+        membership?.role == AppRole.safetyOfficer &&
+        membership?.status == MembershipStatus.active;
 
-    if (!canManage) {
+    if (!canManage && !readOnly) {
       return const Center(
         child: Padding(
           padding: EdgeInsets.all(AppSpacing.lg),
@@ -260,6 +269,7 @@ class _SafetyRequirementsScreenState extends State<SafetyRequirementsScreen> {
                       projects,
                       sites,
                       activities,
+                      readOnly: readOnly,
                     );
                   },
                 );
@@ -275,8 +285,9 @@ class _SafetyRequirementsScreenState extends State<SafetyRequirementsScreen> {
     List<SafetyLearning> learningItems,
     List<Project> projects,
     List<Site> sites,
-    List<Activity> activities,
-  ) {
+    List<Activity> activities, {
+    required bool readOnly,
+  }) {
     return LiveStreamBuilder<List<SafetyRequirement>>(
       streamKey: _repository,
       stream: () => _repository.watchAll(),
@@ -311,26 +322,28 @@ class _SafetyRequirementsScreenState extends State<SafetyRequirementsScreen> {
                         '${requirements.where((r) => r.risk == risk).length} ${risk.label.toLowerCase()} risk',
                   ),
               ],
-              footer: Tooltip(
-                message: 'Add requirement',
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: AppColors.hazards,
-                    minimumSize: const Size(0, AppSpacing.minTouchTarget),
-                  ),
-                  onPressed: _isSaving
-                      ? null
-                      : () => _openCreateDialog(
-                          learningItems,
-                          projects,
-                          sites,
-                          activities,
+              footer: readOnly
+                  ? null
+                  : Tooltip(
+                      message: 'Add requirement',
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: AppColors.hazards,
+                          minimumSize: const Size(0, AppSpacing.minTouchTarget),
                         ),
-                  icon: const Icon(Icons.add),
-                  label: const Text('New Requirement'),
-                ),
-              ),
+                        onPressed: _isSaving
+                            ? null
+                            : () => _openCreateDialog(
+                                learningItems,
+                                projects,
+                                sites,
+                                activities,
+                              ),
+                        icon: const Icon(Icons.add),
+                        label: const Text('New Requirement'),
+                      ),
+                    ),
             ),
 
             if ((_errorMessage ?? streamError) != null) ...[
@@ -361,13 +374,15 @@ class _SafetyRequirementsScreenState extends State<SafetyRequirementsScreen> {
                   siteNamesById,
                   activityNamesById,
                 ),
-                onEdit: () => _openEditDialog(
-                  requirement,
-                  learningItems,
-                  projects,
-                  sites,
-                  activities,
-                ),
+                onEdit: readOnly
+                    ? null
+                    : () => _openEditDialog(
+                        requirement,
+                        learningItems,
+                        projects,
+                        sites,
+                        activities,
+                      ),
               ),
               const SizedBox(height: AppSpacing.md),
             ],
@@ -417,7 +432,9 @@ class _SafetyRequirementCard extends StatelessWidget {
   final SafetyRequirement requirement;
   final List<SafetyLearning> learningItems;
   final String? scopeLabel;
-  final VoidCallback onEdit;
+
+  /// Null for a read-only viewer (PHASE 2 Safety Officer): no Edit button.
+  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -508,21 +525,23 @@ class _SafetyRequirementCard extends StatelessWidget {
                   ? 'No required learning items.'
                   : 'Requires: ${requiredTitles.join(', ')}',
             ),
-            const SizedBox(height: AppSpacing.md),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  minHeight: AppSpacing.minTouchTarget,
-                  minWidth: 140,
-                ),
-                child: OutlinedButton.icon(
-                  onPressed: onEdit,
-                  icon: const Icon(Icons.edit_outlined),
-                  label: const Text('Edit'),
+            if (onEdit != null) ...[
+              const SizedBox(height: AppSpacing.md),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: AppSpacing.minTouchTarget,
+                    minWidth: 140,
+                  ),
+                  child: OutlinedButton.icon(
+                    onPressed: onEdit,
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Edit'),
+                  ),
                 ),
               ),
-            ),
+            ],
           ],
         ),
       ),

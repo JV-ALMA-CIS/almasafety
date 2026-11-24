@@ -318,4 +318,46 @@ void main() {
       );
     });
   });
+
+  group('ProjectsScreen (Safety Officer, Phase 2 read-only)', () {
+    testWidgets('sees every project of her organization, can open its '
+        'sites, but cannot add or edit', (tester) async {
+      await seedProject('org-alpha', 'p1');
+      await seedProject('org-alpha', 'p2');
+
+      await tester.pumpWidget(
+        wrap(
+          _FakeAdminService(),
+          reviewerRole: AppRole.safetyOfficer,
+          organizationId: 'org-alpha',
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Project p1'), findsOneWidget);
+      expect(find.text('Project p2'), findsOneWidget);
+      expect(find.text('Add Project'), findsNothing);
+      expect(find.text('Edit'), findsNothing);
+      expect(find.text('Sites'), findsWidgets);
+    });
+
+    testWidgets('a Safety Officer of ANOTHER organization is refused', (
+      tester,
+    ) async {
+      await seedProject('org-alpha', 'p1');
+      await tester.pumpWidget(
+        wrap(
+          _FakeAdminService(),
+          reviewerRole: AppRole.safetyOfficer,
+          organizationId: 'org-beta',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('You do not have permission to manage projects.'),
+        findsOneWidget,
+      );
+      expect(find.text('Project p1'), findsNothing);
+    });
+  });
 }

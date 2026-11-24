@@ -28,11 +28,17 @@ class ReviewCorrectiveActionScreen extends StatefulWidget {
     required this.siteName,
     this.currentUid,
     this.service,
+    this.canReview = true,
   });
 
   /// The signed-in person. When it is the assignee, this screen offers
   /// **Complete & Submit** (and never lets them approve their own work).
   final String? currentUid;
+
+  /// Whether **Approve & complete** / **Send back** are offered on a
+  /// submission. False for a read-only viewer (a Safety Officer in PHASE 2),
+  /// who sees the same details and evidence with no decision controls.
+  final bool canReview;
 
   final String organizationId;
   final CorrectiveAction action;
@@ -264,7 +270,15 @@ class _ReviewCorrectiveActionScreenState
               style: AppTextStyles.bodyMedium,
             ),
           ],
-          if (awaitingReview && !_isMine) ...[
+          if (awaitingReview && !_isMine && !widget.canReview) ...[
+            const SizedBox(height: AppSpacing.lg),
+            const Text(
+              'Awaiting review by a Site Manager. You are viewing this '
+              'record read-only.',
+              style: AppTextStyles.bodyMedium,
+            ),
+          ],
+          if (awaitingReview && !_isMine && widget.canReview) ...[
             const SizedBox(height: AppSpacing.xl),
             SizedBox(
               height: AppSpacing.minTouchTarget,

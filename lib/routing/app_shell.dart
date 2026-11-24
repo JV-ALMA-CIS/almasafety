@@ -88,20 +88,32 @@ class AppShell extends StatelessWidget {
     final canManageSafetyLearningLibrary =
         profile?.canManageSafetyLearningLibrary ?? false;
 
-    final sections = _sectionsFor(
-      isPlatformAdministrator: isPlatformAdministrator,
-      canReviewPendingAccounts: canReviewPendingAccounts,
-      canManageOrgContent: canManageOrgContent,
-      canReviewDailySafetyMeetings: canReviewDailySafetyMeetings,
-      canManageSafetyLearningLibrary: canManageSafetyLearningLibrary,
-      isForeman: membershipRole == AppRole.foreman,
-    );
+    // PHASE 1: a Safety Officer sees only the placeholder Dashboard and
+    // Settings — no safety records, no administration — until later phases
+    // grant the role feature access (see authRedirect's safetyOfficerRoutes).
+    final isSafetyOfficer =
+        !isPlatformAdministrator && membershipRole == AppRole.safetyOfficer;
+    final safetyOfficerActive = sessionController.isSafetyOversightReadOnly;
+    final sections = isSafetyOfficer
+        ? safetyOfficerSections(active: safetyOfficerActive)
+        : _sectionsFor(
+            isPlatformAdministrator: isPlatformAdministrator,
+            canReviewPendingAccounts: canReviewPendingAccounts,
+            canManageOrgContent: canManageOrgContent,
+            canReviewDailySafetyMeetings: canReviewDailySafetyMeetings,
+            canManageSafetyLearningLibrary: canManageSafetyLearningLibrary,
+            isForeman: membershipRole == AppRole.foreman,
+          );
 
     final parent = parentOf(matchedLocation, routerState.extra);
-    final tabs = tabsFor(
-      canManageOrgContent: canManageOrgContent,
-      isForeman: membershipRole == AppRole.foreman,
-    );
+    // A bottom bar needs at least two destinations; a suspended Safety
+    // Officer has only Dashboard, so gets the menu alone.
+    final tabs = isSafetyOfficer
+        ? (safetyOfficerActive ? safetyOfficerTabs : null)
+        : tabsFor(
+            canManageOrgContent: canManageOrgContent,
+            isForeman: membershipRole == AppRole.foreman,
+          );
     final showMeetingHistory =
         location == AppRoutes.dailySafetyMeetings &&
         membershipRole == AppRole.foreman &&
@@ -335,6 +347,194 @@ class AppShell extends StatelessWidget {
         AppRoutes.reports => AppRoutes.analytics,
         _ => matchedLocation,
       };
+
+  /// The whole menu for a Safety Officer, kept separate from [_sectionsFor]
+  /// so no existing role's menu changes.
+  ///
+  /// PHASE 2, [active] membership: the organization-wide, READ-ONLY
+  /// oversight screens (each renders without actions for her — see
+  /// `SessionController.isSafetyOversightReadOnly`). It mirrors
+  /// `safetyOfficerRoutes` in app_router.dart exactly. Deliberately absent:
+  /// Report a Safety Issue, Monthly Man-Hours, personal Safety Learning, and
+  /// the whole Administration section. A suspended membership ([active]
+  /// false) keeps only Dashboard and Settings.
+  static List<NavSection> safetyOfficerSections({required bool active}) => [
+    const NavSection(
+      entries: [
+        NavSectionEntry(
+          icon: Icons.dashboard_outlined,
+          selectedIcon: Icons.dashboard,
+          label: 'Dashboard',
+          route: AppRoutes.dashboard,
+          color: AppColors.dashboard,
+        ),
+      ],
+    ),
+    if (active) ...const [
+      NavSection(
+        title: 'Operations',
+        entries: [
+          NavSectionEntry(
+            icon: Icons.apartment_outlined,
+            selectedIcon: Icons.apartment,
+            label: 'Projects',
+            route: AppRoutes.projects,
+            color: AppColors.projects,
+          ),
+        ],
+      ),
+      NavSection(
+        title: 'Safety',
+        entries: [
+          NavSectionEntry(
+            icon: Icons.warning_amber_outlined,
+            selectedIcon: Icons.warning_amber,
+            label: 'Hazards',
+            route: AppRoutes.hazards,
+            color: AppColors.hazards,
+          ),
+          NavSectionEntry(
+            icon: Icons.personal_injury_outlined,
+            selectedIcon: Icons.personal_injury,
+            label: 'Incidents',
+            route: AppRoutes.incidents,
+            color: AppColors.stop,
+          ),
+          NavSectionEntry(
+            icon: Icons.fact_check_outlined,
+            selectedIcon: Icons.fact_check,
+            label: 'Inspections',
+            route: AppRoutes.inspections,
+            color: AppColors.inspections,
+          ),
+          NavSectionEntry(
+            icon: Icons.assignment_late_outlined,
+            selectedIcon: Icons.assignment_late,
+            label: 'Risk Assessments (AHA)',
+            route: AppRoutes.riskAssessments,
+            color: AppColors.riskAssessments,
+          ),
+          NavSectionEntry(
+            icon: Icons.build_outlined,
+            selectedIcon: Icons.build,
+            label: 'Corrective Actions',
+            route: AppRoutes.correctiveActions,
+            color: AppColors.correctiveActions,
+          ),
+          NavSectionEntry(
+            icon: Icons.campaign_outlined,
+            selectedIcon: Icons.campaign,
+            label: 'Safety Alerts',
+            route: AppRoutes.safetyAlerts,
+            color: AppColors.safetyAlerts,
+          ),
+        ],
+      ),
+      NavSection(
+        title: 'Meetings & Learning',
+        entries: [
+          NavSectionEntry(
+            icon: Icons.fact_check_outlined,
+            selectedIcon: Icons.fact_check,
+            label: 'Daily Safety Meetings',
+            route: AppRoutes.dailySafetyMeetings,
+            color: AppColors.meetings,
+          ),
+          NavSectionEntry(
+            icon: Icons.groups_outlined,
+            selectedIcon: Icons.groups,
+            label: 'Weekly & Monthly Meetings',
+            route: AppRoutes.safetyMeetings,
+            color: AppColors.teamMeetings,
+          ),
+          NavSectionEntry(
+            icon: Icons.play_circle_outline,
+            selectedIcon: Icons.play_circle,
+            label: 'Safety Videos',
+            route: AppRoutes.safetyVideos,
+            color: AppColors.videos,
+          ),
+          NavSectionEntry(
+            icon: Icons.checklist_outlined,
+            selectedIcon: Icons.checklist,
+            label: 'Safety Requirements',
+            route: AppRoutes.manageSafetyRequirements,
+            color: AppColors.requirements,
+          ),
+        ],
+      ),
+      NavSection(
+        title: 'Insights',
+        entries: [
+          NavSectionEntry(
+            icon: Icons.bar_chart_outlined,
+            selectedIcon: Icons.bar_chart,
+            label: 'Analytics',
+            route: AppRoutes.analytics,
+            color: AppColors.analytics,
+          ),
+          NavSectionEntry(
+            icon: Icons.summarize_outlined,
+            selectedIcon: Icons.summarize,
+            label: 'Reports',
+            route: AppRoutes.reports,
+            color: AppColors.reports,
+          ),
+          NavSectionEntry(
+            icon: Icons.verified_user_outlined,
+            selectedIcon: Icons.verified_user,
+            label: 'Learning Compliance',
+            route: AppRoutes.safetyLearningCompliance,
+            color: AppColors.compliance,
+          ),
+        ],
+      ),
+    ],
+    const NavSection(
+      entries: [
+        NavSectionEntry(
+          icon: Icons.settings_outlined,
+          selectedIcon: Icons.settings,
+          label: 'Settings',
+          route: AppRoutes.settings,
+          color: AppColors.primaryBright,
+        ),
+      ],
+    ),
+  ];
+
+  /// An active Safety Officer's phone tabs (PHASE 2) — her main oversight
+  /// destinations, all also in her menu.
+  static const List<NavSectionEntry> safetyOfficerTabs = [
+    NavSectionEntry(
+      icon: Icons.home_outlined,
+      selectedIcon: Icons.home,
+      label: 'Home',
+      route: AppRoutes.dashboard,
+      color: AppColors.dashboard,
+    ),
+    NavSectionEntry(
+      icon: Icons.fact_check_outlined,
+      selectedIcon: Icons.fact_check,
+      label: 'Meetings',
+      route: AppRoutes.dailySafetyMeetings,
+      color: AppColors.meetings,
+    ),
+    NavSectionEntry(
+      icon: Icons.warning_amber_outlined,
+      selectedIcon: Icons.warning_amber,
+      label: 'Hazards',
+      route: AppRoutes.hazards,
+      color: AppColors.hazards,
+    ),
+    NavSectionEntry(
+      icon: Icons.bar_chart_outlined,
+      selectedIcon: Icons.bar_chart,
+      label: 'Insights',
+      route: AppRoutes.analytics,
+      color: AppColors.analytics,
+    ),
+  ];
 
   /// The one place nav visibility per role is decided. Every entry maps to
   /// an existing route; see AppRoutes for what each one requires.

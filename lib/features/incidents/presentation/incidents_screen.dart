@@ -144,7 +144,12 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
     );
   }
 
-  void _openDetail(String organizationId, Incident incident, bool canManage) {
+  void _openDetail(
+    String organizationId,
+    Incident incident,
+    bool canManage, {
+    bool readOnlyOversight = false,
+  }) {
     final session = context.read<SessionController>();
     final role = session.activeMembership?.role;
     // Investigating (start, add actions, close) is the Site Manager's /
@@ -162,6 +167,7 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
           incidentId: incident.id,
           canManage: canManage,
           canInvestigate: canInvestigate,
+          readOnlyOversight: readOnlyOversight,
           repository: _repositoryFor(organizationId),
           correctiveActionRepository: _actionRepositoryFor(organizationId),
           service: widget.service,
@@ -179,6 +185,10 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
     final canManage =
         isPlatformAdministrator ||
         (session.activeMembership?.role.canReviewPendingAccounts ?? false);
+    // PHASE 2: a Safety Officer sees every incident (canView) but acts on
+    // none — canManage stays false for her, and the report button is hidden.
+    final readOnlyOversight = session.isSafetyOversightReadOnly;
+    final canView = canManage || readOnlyOversight;
     final uid = session.profile?.uid;
     final organizationId = isPlatformAdministrator
         ? _selectedOrganizationId
@@ -209,19 +219,17 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
     }
 
     final repository = _repositoryFor(organizationId);
-    final stream = canManage
+    final stream = canView
         ? repository.watchForOrganization()
         : repository.watchReportedBy(uid);
 
     return Scaffold(
       body: LiveStreamBuilder<List<Incident>>(
-        streamKey: (repository, canManage, uid),
+        streamKey: (repository, canView, uid),
         stream: () => stream,
         builder: (context, snapshot) {
           final all = snapshot.data ?? const <Incident>[];
-          final incidents = canManage
-              ? all.where(_filter.matches).toList()
-              : all;
+          final incidents = canView ? all.where(_filter.matches).toList() : all;
           final isLoading = snapshot.connectionState == ConnectionState.waiting;
 
           return ListView(
@@ -233,8 +241,8 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
             ),
             children: [
               FeatureHeader(
-                title: canManage ? 'Incidents' : 'My Incident Reports',
-                subtitle: canManage
+                title: canView ? 'Incidents' : 'My Incident Reports',
+                subtitle: canView
                     ? 'Everything that actually happened on site, and its '
                           'investigation.'
                     : 'Incidents you have reported and their status.',
@@ -258,7 +266,7 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
                       setState(() => _selectedOrganizationId = value),
                   repository: widget.organizationRepository,
                 ),
-              if (canManage) ...[
+              if (canView) ...[
                 ColorChoiceChips<_IncidentFilter>(
                   selected: _filter,
                   onSelected: (value) => setState(() => _filter = value),
@@ -305,11 +313,12 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
                           IncidentCard(
                             incident: incident,
                             actions: byIncident[incident.id] ?? const [],
-                            showReporting: canManage,
+                            showReporting: canView,
                             onTap: () => _openDetail(
                               organizationId,
                               incident,
                               canManage,
+                              readOnlyOversight: readOnlyOversight,
                             ),
                           ),
                           const SizedBox(height: AppSpacing.sm),
@@ -322,14 +331,16 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
           );
         },
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'report-incident',
-        backgroundColor: AppColors.stop,
-        foregroundColor: AppColors.onColor(AppColors.stop),
-        onPressed: _openReport,
-        icon: const Icon(Icons.campaign),
-        label: const Text('Report a Safety Issue'),
-      ),
+      floatingActionButton: readOnlyOversight
+          ? null
+          : FloatingActionButton.extended(
+              heroTag: 'report-incident',
+              backgroundColor: AppColors.stop,
+              foregroundColor: AppColors.onColor(AppColors.stop),
+              onPressed: _openReport,
+              icon: const Icon(Icons.campaign),
+              label: const Text('Report a Safety Issue'),
+            ),
     );
   }
 }
@@ -406,6 +417,7 @@ class IncidentDetailScreen extends StatefulWidget {
     required this.incidentId,
     required this.canManage,
     this.canInvestigate = false,
+    this.readOnlyOversight = false,
     this.printReport,
     required this.repository,
     required this.correctiveActionRepository,
@@ -424,6 +436,14 @@ class IncidentDetailScreen extends StatefulWidget {
   /// May start the investigation, raise corrective actions and close the
   /// incident — Site Manager/Admin only (see `requireIncidentInvestigator`).
   final bool canInvestigate;
+
+  /// PHASE 2: a Safety Officer's read-only view — every detail, the
+  /// reporting record and linked corrective actions (opened read-only), with
+  /// no investigation, review or reporting controls.
+  final bool readOnlyOversight;
+
+  /// Whether the organization-wide view applies (names, reporting record).
+  bool get _canView => canManage || readOnlyOversight;
 
   /// Injected in tests; defaults to the device's print window.
   final ReportPrinter? printReport;
@@ -456,7 +476,7 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
   @override
   void initState() {
     super.initState();
-    if (widget.canManage) {
+    if (widget._canView) {
       PeopleDirectory(
         service: widget.approvalService,
       ).namesFor(widget.organizationId).then((names) {
@@ -525,6 +545,7 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
           ),
           siteName: siteName,
           currentUid: context.read<SessionController>().profile?.uid,
+          canReview: widget.canManage,
         ),
       ),
     );
@@ -805,7 +826,7 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
         if (incident.closedAt != null)
           _DetailRow('Closed', _formatDateTime(incident.closedAt!)),
         const SizedBox(height: AppSpacing.md),
-        if (widget.canManage || incident.reportingLevel != null) ...[
+        if (widget._canView || incident.reportingLevel != null) ...[
           IncidentReportingSection(
             incident: incident,
             canEdit: widget.canInvestigate,
@@ -827,7 +848,7 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
               color: AppColors.correctiveActions,
               icon: Icons.build_circle,
               title: action.title,
-              onTap: widget.canManage || _isMine(action)
+              onTap: widget._canView || _isMine(action)
                   ? () async => _openAction(
                       action,
                       await _siteNameFor(incident.siteId) ?? 'Unknown site',

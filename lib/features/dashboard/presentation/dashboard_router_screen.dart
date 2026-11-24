@@ -16,9 +16,11 @@ import '../../organizations/data/organization_repository.dart';
 import '../../organizations/data/project_repository.dart';
 import '../../organizations/data/site_repository.dart';
 import '../../safety_learning_compliance/data/safety_compliance_repository.dart';
+import '../../safety_alerts/data/safety_alert_repository.dart';
 import '../../safety_requirements/data/safety_requirement_repository.dart';
 import 'admin_dashboard_screen.dart';
 import 'foreman_dashboard_screen.dart';
+import 'safety_officer_dashboard_screen.dart';
 import 'site_manager_dashboard_screen.dart';
 import 'worker_dashboard_screen.dart';
 
@@ -53,6 +55,7 @@ class DashboardRouterScreen extends StatelessWidget {
     this.analyticsRepository,
     this.projectRepository,
     this.organizationRepository,
+    this.safetyAlertRepository,
   });
 
   /// Injected in tests, threaded through to [WorkerDashboardScreen],
@@ -72,6 +75,9 @@ class DashboardRouterScreen extends StatelessWidget {
   final AnalyticsRepository? analyticsRepository;
   final ProjectRepository? projectRepository;
   final OrganizationRepository? organizationRepository;
+
+  /// Injected in tests — the Safety Officer dashboard's alert count.
+  final SafetyAlertRepository? safetyAlertRepository;
 
   @override
   Widget build(BuildContext context) {
@@ -114,6 +120,17 @@ class DashboardRouterScreen extends StatelessWidget {
 
     final role = sessionController.activeMembership?.role;
     return switch (role) {
+      // PHASE 2: a read-only organization-wide overview (no actions).
+      AppRole.safetyOfficer => SafetyOfficerDashboardScreen(
+        membershipStatus: sessionController.activeMembership!.status,
+        organizationId: sessionController.activeOrganizationId,
+        userName: sessionController.profile?.name,
+        hazardRepository: hazardRepository,
+        incidentRepository: incidentRepository,
+        correctiveActionRepository: correctiveActionRepository,
+        safetyAlertRepository: safetyAlertRepository,
+        siteRepository: siteRepository,
+      ),
       AppRole.siteManager => SiteManagerDashboardScreen(
         analyticsRepository: analyticsRepository,
         hazardRepository: hazardRepository,

@@ -322,4 +322,29 @@ void main() {
       );
     });
   });
+
+  group('SitesScreen (Safety Officer, Phase 2 read-only)', () {
+    testWidgets('sees every site and can open its activities, but cannot '
+        'add, edit, change emergency contacts or manage workers', (
+      tester,
+    ) async {
+      await seedSite('org-alpha', 's1', projectId: 'project-1');
+
+      await tester.pumpWidget(
+        wrap(
+          _FakeAdminService(),
+          reviewerRole: AppRole.safetyOfficer,
+          organizationId: 'org-alpha',
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Site s1'), findsOneWidget);
+      expect(find.text('Activities'), findsOneWidget);
+      expect(find.text('Add Site'), findsNothing);
+      expect(find.text('Edit'), findsNothing);
+      expect(find.text('Workers'), findsNothing);
+      expect(find.text('Add emergency'), findsNothing);
+    });
+  });
 }

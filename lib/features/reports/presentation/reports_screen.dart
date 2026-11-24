@@ -184,9 +184,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
     final profile = sessionController.profile;
     final isPlatformAdministrator = profile?.isPlatformAdministrator ?? false;
     final membershipRole = sessionController.activeMembership?.role;
+    // PHASE 2: an active Safety Officer reads organization-wide reports too
+    // (this screen only reads and prints).
     final canManage =
         isPlatformAdministrator ||
-        (membershipRole?.canReviewPendingAccounts ?? false);
+        (membershipRole?.canReviewPendingAccounts ?? false) ||
+        sessionController.isSafetyOversightReadOnly;
     final organizationId = isPlatformAdministrator
         ? _selectedOrganizationId
         : sessionController.activeOrganizationId;

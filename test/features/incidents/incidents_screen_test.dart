@@ -508,4 +508,21 @@ void main() {
       findsOneWidget,
     );
   });
+
+  group('IncidentsScreen (Safety Officer, Phase 2 read-only)', () {
+    testWidgets('sees every incident org-wide, with no report button', (
+      tester,
+    ) async {
+      await seedIncident('one', description: 'Cut hand');
+      await seedIncident('two', reportedBy: 'worker-2', description: 'Fall');
+
+      await tester.pumpWidget(wrap(role: AppRole.safetyOfficer, uid: 'so-1'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('My Incident Reports'), findsNothing);
+      expect(find.text('Cut hand'), findsOneWidget);
+      expect(find.text('Fall'), findsOneWidget);
+      expect(find.text('Report a Safety Issue'), findsNothing);
+    });
+  });
 }

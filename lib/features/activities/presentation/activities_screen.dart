@@ -24,6 +24,8 @@ import '../../../core/widgets/accent_card.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../pre_start_checks/presentation/pre_start_visuals.dart';
 import '../../../core/widgets/mobile_title.dart';
+import '../../authentication/domain/app_role.dart';
+import '../../authentication/domain/membership.dart';
 
 /// Lists the activities belonging to one site and lets an authorized admin
 /// create or edit one.
@@ -154,8 +156,17 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
                 ?.role
                 .canManageOrgContent ==
             true;
+    // PHASE 2: an active Safety Officer of THIS organization views it
+    // read-only — no New Activity, Edit or Workers.
+    final oversightMembership = sessionController.membershipFor(
+      widget.organization.id,
+    );
+    final readOnly =
+        !canManage &&
+        oversightMembership?.role == AppRole.safetyOfficer &&
+        oversightMembership?.status == MembershipStatus.active;
 
-    if (!canManage) {
+    if (!canManage && !readOnly) {
       return const Center(
         child: Padding(
           padding: EdgeInsets.all(AppSpacing.lg),
@@ -188,19 +199,21 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
                   '${widget.organization.name} · ${widget.project.name} · ${widget.site.name}',
               icon: Icons.engineering,
               color: AppColors.projects,
-              footer: Tooltip(
-                message: 'Add activity',
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: AppColors.projects,
-                    minimumSize: const Size(0, AppSpacing.minTouchTarget),
-                  ),
-                  onPressed: _isSaving ? null : _openCreateDialog,
-                  icon: const Icon(Icons.add),
-                  label: const Text('New Activity'),
-                ),
-              ),
+              footer: readOnly
+                  ? null
+                  : Tooltip(
+                      message: 'Add activity',
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: AppColors.projects,
+                          minimumSize: const Size(0, AppSpacing.minTouchTarget),
+                        ),
+                        onPressed: _isSaving ? null : _openCreateDialog,
+                        icon: const Icon(Icons.add),
+                        label: const Text('New Activity'),
+                      ),
+                    ),
             ),
 
             if ((_errorMessage ?? streamError) != null) ...[
@@ -225,8 +238,8 @@ class _ActivitiesScreenState extends State<ActivitiesScreen> {
             for (final activity in activities) ...[
               _ActivityCard(
                 activity: activity,
-                onEdit: () => _openEditDialog(activity),
-                onWorkers: () => _openWorkers(activity),
+                onEdit: readOnly ? null : () => _openEditDialog(activity),
+                onWorkers: readOnly ? null : () => _openWorkers(activity),
               ),
               const SizedBox(height: AppSpacing.md),
             ],
@@ -245,8 +258,10 @@ class _ActivityCard extends StatelessWidget {
   });
 
   final Activity activity;
-  final VoidCallback onEdit;
-  final VoidCallback onWorkers;
+
+  /// Both null for a read-only viewer (PHASE 2 Safety Officer).
+  final VoidCallback? onEdit;
+  final VoidCallback? onWorkers;
 
   @override
   Widget build(BuildContext context) {
@@ -281,35 +296,37 @@ class _ActivityCard extends StatelessWidget {
                 icon: Icons.description_outlined,
                 value: activity.description!,
               ),
-            const SizedBox(height: AppSpacing.md),
-            Wrap(
-              spacing: AppSpacing.sm,
-              runSpacing: AppSpacing.sm,
-              children: [
-                ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    minHeight: AppSpacing.minTouchTarget,
-                    minWidth: 140,
+            if (onEdit != null || onWorkers != null) ...[
+              const SizedBox(height: AppSpacing.md),
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                children: [
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minHeight: AppSpacing.minTouchTarget,
+                      minWidth: 140,
+                    ),
+                    child: OutlinedButton.icon(
+                      onPressed: onEdit,
+                      icon: const Icon(Icons.edit_outlined),
+                      label: const Text('Edit'),
+                    ),
                   ),
-                  child: OutlinedButton.icon(
-                    onPressed: onEdit,
-                    icon: const Icon(Icons.edit_outlined),
-                    label: const Text('Edit'),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minHeight: AppSpacing.minTouchTarget,
+                      minWidth: 140,
+                    ),
+                    child: ElevatedButton.icon(
+                      onPressed: onWorkers,
+                      icon: const Icon(Icons.groups_outlined),
+                      label: const Text('Workers'),
+                    ),
                   ),
-                ),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    minHeight: AppSpacing.minTouchTarget,
-                    minWidth: 140,
-                  ),
-                  child: ElevatedButton.icon(
-                    onPressed: onWorkers,
-                    icon: const Icon(Icons.groups_outlined),
-                    label: const Text('Workers'),
-                  ),
-                ),
-              ],
-            ),
+                ],
+              ),
+            ],
           ],
         ),
       ),

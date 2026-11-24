@@ -47,10 +47,13 @@ class HazardsRouterScreen extends StatelessWidget {
     final sessionController = context.watch<SessionController>();
     final profile = sessionController.profile;
     final isPlatformAdministrator = profile?.isPlatformAdministrator ?? false;
+    // A Safety Officer (PHASE 2) gets the organization-wide screen too —
+    // which renders it read-only for her (see HazardsManagementScreen).
     final canManage =
         isPlatformAdministrator ||
         (sessionController.activeMembership?.role.canReviewPendingAccounts ??
-            false);
+            false) ||
+        sessionController.isSafetyOversightReadOnly;
 
     if (!canManage) {
       return MyHazardsScreen(hazardRepository: hazardRepository);

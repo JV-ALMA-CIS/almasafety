@@ -314,4 +314,24 @@ void main() {
       );
     });
   });
+
+  group('SafetyAlertsScreen (Safety Officer, Phase 2 read-only)', () {
+    testWidgets('sees alerts at every site but cannot create, acknowledge '
+        'or resolve', (tester) async {
+      await seedOrg('alpha');
+      await seedSite('alpha', 'site-1');
+      await seedSite('alpha', 'site-2');
+      await seedAlert('alpha', 'x1', siteId: 'site-2');
+
+      await tester.pumpWidget(
+        wrap(role: AppRole.safetyOfficer, organizationId: 'alpha'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Alert x1'), findsOneWidget);
+      expect(find.text('New Alert'), findsNothing);
+      expect(find.text('Acknowledge'), findsNothing);
+      expect(find.text('Resolve'), findsNothing);
+    });
+  });
 }

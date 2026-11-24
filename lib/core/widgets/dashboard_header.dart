@@ -32,6 +32,7 @@ class DashboardHeader extends StatelessWidget {
     AppRole.siteManager => AppColors.secondary,
     AppRole.foreman => AppColors.hazards,
     AppRole.worker => AppColors.people,
+    AppRole.safetyOfficer => AppColors.compliance,
   };
 
   @override

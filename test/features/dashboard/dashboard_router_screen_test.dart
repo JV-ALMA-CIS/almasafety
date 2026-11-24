@@ -23,11 +23,15 @@ import 'package:jva_safety/features/organizations/data/project_repository.dart';
 import 'package:jva_safety/features/organizations/data/site_repository.dart';
 import 'package:jva_safety/features/safety_learning_compliance/data/safety_compliance_repository.dart';
 import 'package:jva_safety/features/safety_learning_compliance/domain/activity_compliance_summary.dart';
+import 'package:jva_safety/features/safety_alerts/data/safety_alert_repository.dart';
 import 'package:jva_safety/features/safety_requirements/data/safety_requirement_repository.dart';
 
 class _FakeSession extends SessionController {
-  _FakeSession({required AppRole? role, String? organizationId})
-    : _profile = UserProfile(
+  _FakeSession({
+    required AppRole? role,
+    String? organizationId,
+    MembershipStatus membershipStatus = MembershipStatus.active,
+  }) : _profile = UserProfile(
         uid: 'uid-1',
         name: 'Test User',
         email: 'user@example.com',
@@ -40,7 +44,7 @@ class _FakeSession extends SessionController {
           : Membership(
               organizationId: organizationId,
               role: role,
-              status: MembershipStatus.active,
+              status: membershipStatus,
             );
 
   final UserProfile _profile;
@@ -96,11 +100,19 @@ void main() {
     });
   }
 
-  Widget wrap({required AppRole? role, String? organizationId}) {
+  Widget wrap({
+    required AppRole? role,
+    String? organizationId,
+    MembershipStatus membershipStatus = MembershipStatus.active,
+  }) {
     final resolvedOrganizationId = organizationId ?? 'org-alpha';
     final firestoreService = FirestoreService(firestore: firestore);
     return ChangeNotifierProvider<SessionController>(
-      create: (_) => _FakeSession(role: role, organizationId: organizationId),
+      create: (_) => _FakeSession(
+        role: role,
+        organizationId: organizationId,
+        membershipStatus: membershipStatus,
+      ),
       child: MaterialApp(
         home: Scaffold(
           body: DashboardRouterScreen(
@@ -147,6 +159,10 @@ void main() {
               firestoreService: firestoreService,
             ),
             safetyComplianceRepository: _FakeComplianceRepository(
+              firestoreService: firestoreService,
+              organizationId: resolvedOrganizationId,
+            ),
+            safetyAlertRepository: SafetyAlertRepository(
               firestoreService: firestoreService,
               organizationId: resolvedOrganizationId,
             ),
@@ -219,4 +235,63 @@ void main() {
       expect(find.textContaining('Your dashboard will appear'), findsOneWidget);
     },
   );
+
+  testWidgets('an active Safety Officer sees the Phase 2 read-only overview '
+      '— live counts that open the oversight screens — and no other role '
+      'dashboard', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await firestore.doc('organizations/org-alpha/hazards/h1').set({
+      'organizationId': 'org-alpha',
+      'projectId': 'project-1',
+      'siteId': 'site-1',
+      'reportedByUid': 'worker-1',
+      'category': 'electrical',
+      'description': 'Exposed wire',
+      'status': 'reported',
+      'createdAt': Timestamp.now(),
+    });
+
+    await tester.pumpWidget(
+      wrap(role: AppRole.safetyOfficer, organizationId: 'org-alpha'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Safety overview'), findsOneWidget);
+    for (final label in [
+      'open hazards',
+      'open incidents',
+      'open corrective actions',
+      'overdue actions',
+      'awaiting verification',
+      'active alerts',
+    ]) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+    expect(find.text("Today's Pre-Start"), findsOneWidget);
+    expect(find.text('Browse every JV project and site'), findsOneWidget);
+    expect(find.text('Safety Officer'), findsWidgets); // the role badge
+    // None of the other roles' dashboards rendered.
+    expect(find.text('Site KPIs'), findsNothing);
+    expect(find.text('Organization KPIs'), findsNothing);
+    expect(find.text('Ready for Today'), findsNothing);
+  });
+
+  testWidgets('a suspended Safety Officer is not treated as active', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      wrap(
+        role: AppRole.safetyOfficer,
+        organizationId: 'org-alpha',
+        membershipStatus: MembershipStatus.suspended,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('currently suspended'), findsOneWidget);
+    expect(find.text('Safety overview'), findsNothing);
+    expect(find.text('open hazards'), findsNothing);
+  });
 }

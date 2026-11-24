@@ -231,6 +231,21 @@ void main() {
       );
     });
 
+    testWidgets('a Safety Officer (Phase 2) sees every meeting but records '
+        'none', (tester) async {
+      tall(tester);
+      await seedMeeting(
+        'm1',
+        SafetyMeetingKind.weeklyEmployee,
+        '2026-10-05',
+        siteId: 'site-9',
+      );
+      await tester.pumpWidget(page(AppRole.safetyOfficer));
+      await tester.pumpAndSettle();
+      expect(find.text('Record meeting'), findsNothing);
+      expect(find.text('Run by Fred Foreman'), findsOneWidget);
+    });
+
     testWidgets('a past meeting opens with its subjects and attendees', (
       tester,
     ) async {

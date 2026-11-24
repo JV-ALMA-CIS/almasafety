@@ -18,6 +18,7 @@ import '../../activities/domain/activity.dart';
 import '../../authentication/data/account_approval_service.dart';
 import '../../authentication/domain/account_status.dart';
 import '../../authentication/domain/app_role.dart';
+import '../../authentication/domain/membership.dart';
 import '../../authentication/domain/organization_user.dart';
 import '../../corrective_actions/data/corrective_action_repository.dart';
 import '../../corrective_actions/domain/corrective_action.dart';
@@ -191,12 +192,15 @@ class _AdminDailySafetyMeetingsScreenState
     final isPlatformAdministrator = profile?.isPlatformAdministrator ?? false;
     // Checked against membershipFor(widget.organization.id) SPECIFICALLY,
     // not activeMembership — see ProjectsScreen's matching comment for why.
-    final membershipRole = sessionController
-        .membershipFor(widget.organization.id)
-        ?.role;
+    final membership = sessionController.membershipFor(widget.organization.id);
+    final membershipRole = membership?.role;
+    // PHASE 2: an ACTIVE Safety Officer of THIS organization also reviews
+    // every meeting here — this screen is read-only (list, details, print).
     final canManage =
         isPlatformAdministrator ||
-        (membershipRole?.canReviewDailySafetyMeetings ?? false);
+        (membershipRole?.canReviewDailySafetyMeetings ?? false) ||
+        (membershipRole == AppRole.safetyOfficer &&
+            membership?.status == MembershipStatus.active);
 
     if (!canManage) {
       return const Center(

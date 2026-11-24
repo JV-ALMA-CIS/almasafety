@@ -35,11 +35,23 @@
 /// [worker] has no approval or assignment authority at all over other
 /// accounts. [foreman] approves/manages [worker] accounts within their own
 /// assigned site(s) only.
+///
+/// [safetyOfficer] ("Safety Officer") is a fifth, separate role added after
+/// that migration — a JV ALMA C.I.S. employee responsible for safety
+/// oversight across every project and site of their organization. It is
+/// NOT the historical `safetyManager` value, which stays unrecognised by
+/// [tryFromId] (fail closed), so no stale document can silently become one.
+/// Only an Admin grants, changes or suspends it (enforced in
+/// `functions/src/approval_callable.ts`); it reviews no accounts, manages
+/// no organization content, and its membership `siteIds` is always empty —
+/// its scope is the whole organization. Feature access for this role is
+/// added in later phases; every capability flag below is `false` for it.
 enum AppRole {
   admin,
   siteManager,
   foreman,
-  worker;
+  worker,
+  safetyOfficer;
 
   /// The value stored in the Firestore `platformRole` field.
   String get id => name;
@@ -49,6 +61,7 @@ enum AppRole {
     AppRole.siteManager => 'Site Manager / Site Superintendent',
     AppRole.foreman => 'Foreman / Site Supervisor',
     AppRole.worker => 'Worker',
+    AppRole.safetyOfficer => 'Safety Officer',
   };
 
   /// Whether this role may review pending accounts (approve/reject) and
@@ -65,6 +78,7 @@ enum AppRole {
     AppRole.siteManager => true,
     AppRole.foreman => true,
     AppRole.worker => false,
+    AppRole.safetyOfficer => false,
   };
 
   /// Whether this role has platform-wide authority not scoped to any single
@@ -90,6 +104,7 @@ enum AppRole {
     AppRole.siteManager => true,
     AppRole.foreman => false,
     AppRole.worker => false,
+    AppRole.safetyOfficer => false,
   };
 
   /// Whether this role may assign [AppRole] values to other users.
@@ -113,6 +128,7 @@ enum AppRole {
     AppRole.siteManager => true,
     AppRole.foreman => false,
     AppRole.worker => false,
+    AppRole.safetyOfficer => false,
   };
 
   /// Whether this role manages the company-wide Safety Learning library —
@@ -130,6 +146,7 @@ enum AppRole {
     AppRole.siteManager => true,
     AppRole.foreman => false,
     AppRole.worker => false,
+    AppRole.safetyOfficer => false,
   };
 
   /// Whether this role manages the company-wide Safety Meeting Point
@@ -144,6 +161,7 @@ enum AppRole {
     AppRole.siteManager => true,
     AppRole.foreman => false,
     AppRole.worker => false,
+    AppRole.safetyOfficer => false,
   };
 
   /// Whether this role may approve/register Worker accounts within its own
@@ -153,6 +171,7 @@ enum AppRole {
     AppRole.siteManager => true,
     AppRole.foreman => true,
     AppRole.worker => false,
+    AppRole.safetyOfficer => false,
   };
 
   /// Whether this role may manage projects/sites/activities and the
@@ -163,6 +182,27 @@ enum AppRole {
     AppRole.siteManager => true,
     AppRole.foreman => false,
     AppRole.worker => false,
+    AppRole.safetyOfficer => false,
+  };
+
+  /// Whether this role may READ safety information across every project and
+  /// site of its organization (meetings, pre-starts, incidents, hazards,
+  /// corrective actions, inspections, learning compliance, ...) — PHASE 2.
+  ///
+  /// Deliberately separate from [canManageOrgContent] and
+  /// [canReviewPendingAccounts]: it says nothing about writing, approving,
+  /// assigning or administering. [safetyOfficer] holds it with no other
+  /// authority (read-only oversight); [admin] and [siteManager] hold it
+  /// alongside their existing management powers. Mirrors
+  /// `isOrgWideSafetyReader` in `firestore.rules` and
+  /// `functions/src/safety_oversight.ts` for the Safety Officer — the real
+  /// authority; this only decides what the UI offers.
+  bool get canOverseeSafety => switch (this) {
+    AppRole.admin => true,
+    AppRole.siteManager => true,
+    AppRole.foreman => false,
+    AppRole.worker => false,
+    AppRole.safetyOfficer => true,
   };
 
   /// Parses a stored value, returning null when [id] is unrecognised.

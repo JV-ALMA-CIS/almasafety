@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../features/authentication/data/membership_repository.dart';
 import '../../features/authentication/data/user_profile_repository.dart';
 import '../../features/authentication/domain/account_status.dart';
+import '../../features/authentication/domain/app_role.dart';
 import '../../features/authentication/domain/membership.dart';
 import '../../features/authentication/domain/user_profile.dart';
 import '../errors/app_exception.dart';
@@ -206,6 +207,31 @@ class SessionController extends ChangeNotifier {
       if (membership.organizationId == organizationId) return membership;
     }
     return null;
+  }
+
+  /// PHASE 2: whether the signed-in user may READ safety information across
+  /// every project and site of their active organization — an Admin, or an
+  /// ACTIVE membership whose role has [AppRole.canOverseeSafety]. UI only;
+  /// the rules and callables enforce the same boundary.
+  bool get canOverseeSafety {
+    if (profile?.isPlatformAdministrator ?? false) return true;
+    final membership = activeMembership;
+    return membership != null &&
+        membership.status == MembershipStatus.active &&
+        membership.role.canOverseeSafety;
+  }
+
+  /// PHASE 2: true only for an ACTIVE Safety Officer membership — the one
+  /// role whose organization-wide safety view is READ-ONLY. Screens use it
+  /// to show their organization-wide lists while hiding every action (add,
+  /// edit, acknowledge, assign, approve, verify, close, delete). Never true
+  /// for an Admin, even one who also holds memberships.
+  bool get isSafetyOversightReadOnly {
+    if (profile?.isPlatformAdministrator ?? false) return false;
+    final membership = activeMembership;
+    return membership != null &&
+        membership.status == MembershipStatus.active &&
+        membership.role == AppRole.safetyOfficer;
   }
 
   /// The caller's own [Membership] for [organizationId] specifically, or

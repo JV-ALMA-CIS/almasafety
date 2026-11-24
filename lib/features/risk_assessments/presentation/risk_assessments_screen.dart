@@ -116,6 +116,10 @@ class _RiskAssessmentsScreenState extends State<RiskAssessmentsScreen> {
         (session.profile?.isPlatformAdministrator ?? false) ||
         role == AppRole.admin ||
         role == AppRole.siteManager;
+    // PHASE 2: a Safety Officer sees every AHA (drafts, in use and earlier
+    // revisions) read-only — Prepare / Accept / Edit / Discard / Revise all
+    // stay manager-only.
+    final seesAll = isManager || session.isSafetyOversightReadOnly;
     final mySiteIds = session.activeMembership?.siteIds ?? const <String>[];
 
     if (organizationId == null) {
@@ -129,7 +133,7 @@ class _RiskAssessmentsScreenState extends State<RiskAssessmentsScreen> {
       builder: (context, snapshot) {
         final all = [
           for (final aha in snapshot.data ?? const <RiskAssessment>[])
-            if (isManager ||
+            if (seesAll ||
                 (aha.status == RiskAssessmentStatus.accepted &&
                     mySiteIds.contains(aha.siteId)))
               aha,
@@ -182,7 +186,7 @@ class _RiskAssessmentsScreenState extends State<RiskAssessmentsScreen> {
                     icon: Icons.verified,
                     label: '${inUse.length} in use',
                   ),
-                  if (isManager)
+                  if (seesAll)
                     FeatureChip(
                       icon: Icons.edit_note,
                       label:

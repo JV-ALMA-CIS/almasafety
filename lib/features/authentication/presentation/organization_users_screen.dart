@@ -7,7 +7,9 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../data/account_approval_service.dart';
 import '../domain/account_status.dart';
+import '../domain/app_role.dart';
 import '../domain/membership.dart';
+import '../../../core/widgets/choice_list.dart';
 import '../domain/organization_user.dart';
 import 'auth_error_banner.dart';
 import '../../../core/widgets/feature_header.dart';
@@ -160,12 +162,57 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
     newMembershipStatus: MembershipStatus.active,
   );
 
+  /// The roles an Admin may move [role] to through `changeMembershipRole`:
+  /// only into or out of [AppRole.safetyOfficer] (the server refuses every
+  /// other transition). Empty when no change is available.
+  static List<AppRole> roleChangeTargets(AppRole role) => switch (role) {
+    AppRole.safetyOfficer => const [
+      AppRole.siteManager,
+      AppRole.foreman,
+      AppRole.worker,
+    ],
+    AppRole.siteManager ||
+    AppRole.foreman ||
+    AppRole.worker => const [AppRole.safetyOfficer],
+    AppRole.admin => const [],
+  };
+
+  /// Admin only: asks which role to give [user]'s membership, then calls
+  /// `changeMembershipRole`. The server is the authority; this only offers
+  /// the transitions it accepts.
+  Future<void> _changeRole(OrganizationUser user) async {
+    final organizationId = user.organizationId;
+    final currentRole = user.role;
+    if (organizationId == null || currentRole == null) return;
+    final newRole = await showDialog<AppRole>(
+      context: context,
+      builder: (_) => _ChangeRoleDialog(
+        userName: user.name,
+        currentRole: currentRole,
+        targets: roleChangeTargets(currentRole),
+      ),
+    );
+    if (newRole == null || !mounted) return;
+    await _decide(
+      user,
+      action: () => _service.changeMembershipRole(
+        user.uid,
+        organizationId: organizationId,
+        role: newRole,
+      ),
+      successMessage: '${user.name} is now ${newRole.label}.',
+      removeFromList: false,
+      newRole: newRole,
+    );
+  }
+
   Future<void> _decide(
     OrganizationUser user, {
     required Future<void> Function() action,
     required String successMessage,
     bool removeFromList = true,
     MembershipStatus? newMembershipStatus,
+    AppRole? newRole,
   }) async {
     if (_busyUids.contains(user.uid)) return;
     setState(() {
@@ -190,10 +237,10 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
                         candidate.organizationId == user.organizationId),
               )
               .toList(growable: false);
-        } else if (newMembershipStatus != null) {
+        } else if (newMembershipStatus != null || newRole != null) {
           // A membership-level decision does not remove the row from an
           // account-status-scoped list (the account itself is untouched) —
-          // update just its membershipStatus in place instead.
+          // update just its membershipStatus / role in place instead.
           _users = [
             for (final candidate in _users)
               if (candidate.uid == user.uid &&
@@ -204,12 +251,17 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
                   email: candidate.email,
                   accountStatus: candidate.accountStatus,
                   phone: candidate.phone,
-                  role: candidate.role,
+                  role: newRole ?? candidate.role,
                   workerType: candidate.workerType,
+                  trade: candidate.trade,
                   organizationId: candidate.organizationId,
-                  membershipStatus: newMembershipStatus,
+                  membershipStatus:
+                      newMembershipStatus ?? candidate.membershipStatus,
                   registeredAt: candidate.registeredAt,
-                  siteIds: candidate.siteIds,
+                  // The server clears sites when making a Safety Officer.
+                  siteIds: newRole == AppRole.safetyOfficer
+                      ? const []
+                      : candidate.siteIds,
                 )
               else
                 candidate,
@@ -255,10 +307,13 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
       );
     }
 
-    return RefreshIndicator(onRefresh: _load, child: _buildBody());
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: _buildBody(isAdmin: profile?.isPlatformAdministrator == true),
+    );
   }
 
-  Widget _buildBody() {
+  Widget _buildBody({required bool isAdmin}) {
     if (_isLoading && _users.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -303,28 +358,119 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
             ),
           ),
         for (final user in _users) ...[
-          _OrganizationUserCard(
-            user: user,
-            isBusy: _busyUids.contains(user.uid),
-            onSuspend: user.accountStatus == AccountStatus.active
-                ? () => _suspend(user)
-                : null,
-            onReinstate: user.accountStatus == AccountStatus.suspended
-                ? () => _reinstate(user)
-                : null,
-            onSuspendMembership:
-                user.organizationId != null &&
-                    user.membershipStatus == MembershipStatus.active
-                ? () => _suspendMembership(user, user.organizationId!)
-                : null,
-            onReinstateMembership:
-                user.organizationId != null &&
-                    user.membershipStatus == MembershipStatus.suspended
-                ? () => _reinstateMembership(user, user.organizationId!)
-                : null,
-          ),
+          _buildUserCard(user, isAdmin: isAdmin),
           const SizedBox(height: AppSpacing.md),
         ],
+      ],
+    );
+  }
+
+  /// One row with only the actions the viewer may take. Only an Admin may
+  /// suspend or reinstate a Safety Officer (account or membership), so a
+  /// Site Manager/Foreman is offered none of those on such a row — the
+  /// server refuses them regardless. Only an Admin is offered Change role.
+  Widget _buildUserCard(OrganizationUser user, {required bool isAdmin}) {
+    final canActOnStatus = isAdmin || user.role != AppRole.safetyOfficer;
+    final organizationId = user.organizationId;
+    final role = user.role;
+    return _OrganizationUserCard(
+      user: user,
+      isBusy: _busyUids.contains(user.uid),
+      onSuspend: canActOnStatus && user.accountStatus == AccountStatus.active
+          ? () => _suspend(user)
+          : null,
+      onReinstate:
+          canActOnStatus && user.accountStatus == AccountStatus.suspended
+          ? () => _reinstate(user)
+          : null,
+      onSuspendMembership:
+          canActOnStatus &&
+              organizationId != null &&
+              user.membershipStatus == MembershipStatus.active
+          ? () => _suspendMembership(user, organizationId)
+          : null,
+      onReinstateMembership:
+          canActOnStatus &&
+              organizationId != null &&
+              user.membershipStatus == MembershipStatus.suspended
+          ? () => _reinstateMembership(user, organizationId)
+          : null,
+      onChangeRole:
+          isAdmin &&
+              organizationId != null &&
+              role != null &&
+              roleChangeTargets(role).isNotEmpty
+          ? () => _changeRole(user)
+          : null,
+    );
+  }
+}
+
+/// Admin-only picker for [_OrganizationUsersScreenState._changeRole]: the
+/// allowed target roles as coloured choice rows (no dropdowns), confirmed
+/// with an explicit button.
+class _ChangeRoleDialog extends StatefulWidget {
+  const _ChangeRoleDialog({
+    required this.userName,
+    required this.currentRole,
+    required this.targets,
+  });
+
+  final String userName;
+  final AppRole currentRole;
+  final List<AppRole> targets;
+
+  @override
+  State<_ChangeRoleDialog> createState() => _ChangeRoleDialogState();
+}
+
+class _ChangeRoleDialogState extends State<_ChangeRoleDialog> {
+  late AppRole? _selected = widget.targets.length == 1
+      ? widget.targets.single
+      : null;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Change role for ${widget.userName}'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Currently: ${widget.currentRole.label}. The change is '
+              'recorded in the audit log.',
+              style: AppTextStyles.bodyMedium,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            ChoiceList<AppRole>(
+              label: 'New role',
+              items: [
+                for (final role in widget.targets)
+                  ChoiceItem(
+                    value: role,
+                    title: role.label,
+                    color: DashboardHeader.roleColor(role),
+                  ),
+              ],
+              selected: _selected,
+              onChanged: (value) => setState(() => _selected = value),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          onPressed: _selected == null
+              ? null
+              : () => Navigator.of(context).pop(_selected),
+          child: const Text('Change role'),
+        ),
       ],
     );
   }
@@ -349,6 +495,7 @@ class _OrganizationUserCard extends StatelessWidget {
     required this.onReinstate,
     required this.onSuspendMembership,
     required this.onReinstateMembership,
+    this.onChangeRole,
   });
 
   final OrganizationUser user;
@@ -357,6 +504,7 @@ class _OrganizationUserCard extends StatelessWidget {
   final VoidCallback? onReinstate;
   final VoidCallback? onSuspendMembership;
   final VoidCallback? onReinstateMembership;
+  final VoidCallback? onChangeRole;
 
   @override
   Widget build(BuildContext context) {
@@ -364,7 +512,8 @@ class _OrganizationUserCard extends StatelessWidget {
         onSuspend != null ||
         onReinstate != null ||
         onSuspendMembership != null ||
-        onReinstateMembership != null;
+        onReinstateMembership != null ||
+        onChangeRole != null;
 
     return Card(
       margin: EdgeInsets.zero,
@@ -485,6 +634,15 @@ class _OrganizationUserCard extends StatelessWidget {
                     isBusy: isBusy,
                     icon: Icons.how_to_reg_outlined,
                     label: 'Reinstate assignment',
+                  ),
+                if (onChangeRole != null)
+                  _ActionButton(
+                    onPressed: isBusy ? null : onChangeRole,
+                    isBusy: isBusy,
+                    icon: Icons.swap_horiz,
+                    label: 'Change role',
+                    outlined: true,
+                    color: AppColors.compliance,
                   ),
               ],
             ),
