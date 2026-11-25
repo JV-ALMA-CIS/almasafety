@@ -29,6 +29,7 @@ class ReviewCorrectiveActionScreen extends StatefulWidget {
     this.currentUid,
     this.service,
     this.canReview = true,
+    this.canSubmit = false,
   });
 
   /// The signed-in person. When it is the assignee, this screen offers
@@ -39,6 +40,14 @@ class ReviewCorrectiveActionScreen extends StatefulWidget {
   /// submission. False for a read-only viewer (a Safety Officer in PHASE 2),
   /// who sees the same details and evidence with no decision controls.
   final bool canReview;
+
+  /// Whether the signed-in person is STILL eligible to submit remediation
+  /// work in this organization (see
+  /// `SessionController.canSubmitCorrectiveActionWork`). **Complete &
+  /// Submit** / **Resubmit evidence** need this AND being the assignee.
+  /// Defaults to false so a caller that cannot establish eligibility hides
+  /// the button (fail closed); reviewer controls are unaffected.
+  final bool canSubmit;
 
   final String organizationId;
   final CorrectiveAction action;
@@ -101,6 +110,7 @@ class _ReviewCorrectiveActionScreenState
 
   bool get _canSubmit =>
       _isMine &&
+      widget.canSubmit &&
       (widget.action.status == CorrectiveActionStatus.open ||
           widget.action.status == CorrectiveActionStatus.inProgress);
 

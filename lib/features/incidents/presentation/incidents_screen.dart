@@ -505,8 +505,13 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
   bool _isMine(CorrectiveAction action) =>
       action.assignedTo == context.read<SessionController>().profile?.uid;
 
+  /// Assignee AND still eligible to submit remediation work here (fails
+  /// closed — see `SessionController.canSubmitCorrectiveActionWork`).
   bool _canSubmit(CorrectiveAction action) =>
       _isMine(action) &&
+      context.read<SessionController>().canSubmitCorrectiveActionWork(
+        widget.organizationId,
+      ) &&
       (action.status == CorrectiveActionStatus.open ||
           action.status == CorrectiveActionStatus.inProgress);
 
@@ -546,6 +551,9 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
           siteName: siteName,
           currentUid: context.read<SessionController>().profile?.uid,
           canReview: widget.canManage,
+          canSubmit: context
+              .read<SessionController>()
+              .canSubmitCorrectiveActionWork(widget.organizationId),
         ),
       ),
     );
@@ -679,7 +687,9 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
     if (!mounted) return;
     final candidates = [
       for (final user in people)
-        if (user.siteIds.contains(incident.siteId)) user.uid,
+        if (user.isAssignableForCorrectiveAction &&
+            user.siteIds.contains(incident.siteId))
+          user.uid,
     ]..sort();
 
     final result = await Navigator.of(context, rootNavigator: true)

@@ -317,4 +317,98 @@ void main() {
       expect(find.text('Nothing has been submitted yet.'), findsOneWidget);
     });
   });
+
+  group('ReviewCorrectiveActionScreen — Complete & Submit eligibility', () {
+    Future<void> open(
+      WidgetTester tester,
+      CorrectiveAction action, {
+      bool? canSubmit,
+      String currentUid = 'worker-1',
+      bool canReview = true,
+    }) async {
+      tall(tester);
+      await tester.pumpWidget(
+        host(
+          canSubmit == null
+              ? ReviewCorrectiveActionScreen(
+                  organizationId: 'org-alpha',
+                  action: action,
+                  assignedToName: 'Peter Otieno',
+                  siteName: 'Embassy',
+                  currentUid: currentUid,
+                  service: _FakeService(),
+                  canReview: canReview,
+                )
+              : ReviewCorrectiveActionScreen(
+                  organizationId: 'org-alpha',
+                  action: action,
+                  assignedToName: 'Peter Otieno',
+                  siteName: 'Embassy',
+                  currentUid: currentUid,
+                  service: _FakeService(),
+                  canReview: canReview,
+                  canSubmit: canSubmit,
+                ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('an eligible assignee is offered Complete & Submit', (
+      tester,
+    ) async {
+      await open(tester, _action(), canSubmit: true);
+      expect(find.text('Complete & Submit'), findsOneWidget);
+    });
+
+    testWidgets('an assignee who is no longer eligible is not', (tester) async {
+      await open(tester, _action(), canSubmit: false);
+      expect(find.text('Complete & Submit'), findsNothing);
+      expect(find.text('Nothing has been submitted yet.'), findsOneWidget);
+    });
+
+    testWidgets('fails closed: a caller that does not establish eligibility '
+        'hides it', (tester) async {
+      await open(tester, _action());
+      expect(find.text('Complete & Submit'), findsNothing);
+    });
+
+    CorrectiveAction sentBack() => _action(
+      status: CorrectiveActionStatus.inProgress,
+      completionNote: 'First try',
+      submittedAt: DateTime(2026, 10, 12),
+      reviewFeedback: 'Photo is blurry',
+    );
+
+    testWidgets('Resubmit evidence is offered to an eligible assignee', (
+      tester,
+    ) async {
+      await open(tester, sentBack(), canSubmit: true);
+      expect(find.text('Resubmit evidence'), findsOneWidget);
+    });
+
+    testWidgets('Resubmit evidence is hidden from an ineligible assignee', (
+      tester,
+    ) async {
+      await open(tester, sentBack(), canSubmit: false);
+      expect(find.text('Resubmit evidence'), findsNothing);
+    });
+
+    testWidgets('eligibility of the viewer does not affect reviewer actions on '
+        'a submission by another person', (tester) async {
+      await open(
+        tester,
+        _action(
+          status: CorrectiveActionStatus.submittedForReview,
+          completionNote: 'Rail fitted',
+          submittedAt: DateTime(2026, 10, 12),
+        ),
+        currentUid: 'reviewer-1',
+        canSubmit: false,
+      );
+      expect(find.text('Approve & complete'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, 'Send back'), findsOneWidget);
+    });
+  });
 }

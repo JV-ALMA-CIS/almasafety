@@ -234,6 +234,27 @@ class SessionController extends ChangeNotifier {
         membership.role == AppRole.safetyOfficer;
   }
 
+  /// Whether the signed-in user may still SUBMIT corrective-action work
+  /// (**Complete & Submit**) in [organizationId]: an ACTIVE account, an
+  /// explicitly ACTIVE membership in that organization, and a role on the
+  /// allowlist [AppRole.canHoldCorrectiveActionWork] (Site Manager,
+  /// Foreman, Worker). Fails closed — no profile, no membership there, or
+  /// any other status or role returns false. An Admin's platform role is
+  /// not a membership, so it does not qualify on its own.
+  ///
+  /// UI only: mirrors `assigneeEligibility`, which
+  /// `submitCorrectiveActionForReview` re-checks from the stored records.
+  bool canSubmitCorrectiveActionWork(String organizationId) {
+    if (profile?.accountStatus != AccountStatus.active) return false;
+    final active = activeMembership;
+    final membership = active?.organizationId == organizationId
+        ? active
+        : membershipFor(organizationId);
+    return membership != null &&
+        membership.status == MembershipStatus.active &&
+        membership.role.canHoldCorrectiveActionWork;
+  }
+
   /// The caller's own [Membership] for [organizationId] specifically, or
   /// null if they hold none there.
   ///

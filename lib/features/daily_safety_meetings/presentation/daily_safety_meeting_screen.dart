@@ -4233,8 +4233,21 @@ class _ConcernsSectionState extends State<_ConcernsSection> {
   }
 
   Future<void> _openCreateCorrectiveActionDialog(MeetingConcern concern) async {
-    final workerIds = await _rosterFor(widget.meeting.activityIds);
+    final roster = await _rosterFor(widget.meeting.activityIds);
     if (!mounted) return;
+    // Only people who may hold corrective-action work are offered: an
+    // active account, an active membership, and an allowlisted role (Site
+    // Manager, Foreman or Worker). Someone with no member row to establish
+    // that is left out too. The server
+    // (`createCorrectiveAction`) enforces the same rule regardless.
+    final assignable = {
+      for (final member in widget.members)
+        if (member.isAssignableForCorrectiveAction) member.uid,
+    };
+    final workerIds = [
+      for (final uid in roster)
+        if (assignable.contains(uid)) uid,
+    ];
     final result = await Navigator.of(context, rootNavigator: true)
         .push<_CorrectiveActionFormResult>(
           MaterialPageRoute(

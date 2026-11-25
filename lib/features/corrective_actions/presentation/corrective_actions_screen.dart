@@ -105,6 +105,9 @@ class _CorrectiveActionsScreenState extends State<CorrectiveActionsScreen> {
           canReview: !context
               .read<SessionController>()
               .isSafetyOversightReadOnly,
+          canSubmit: context
+              .read<SessionController>()
+              .canSubmitCorrectiveActionWork(organizationId),
         ),
       ),
     );
@@ -224,6 +227,11 @@ class _CorrectiveActionsScreenState extends State<CorrectiveActionsScreen> {
     final foremanSiteIds = membershipRole == AppRole.foreman
         ? sessionController.activeMembership?.siteIds
         : null;
+    // Whether the viewer may still submit work assigned to them here; fails
+    // closed when it cannot be established (no organization selected).
+    final canSubmitWork =
+        organizationId != null &&
+        sessionController.canSubmitCorrectiveActionWork(organizationId);
 
     if (!canManage) {
       return const Center(
@@ -377,6 +385,7 @@ class _CorrectiveActionsScreenState extends State<CorrectiveActionsScreen> {
                           ),
                           isMine: action.assignedTo == currentUid,
                           readOnly: readOnly,
+                          canSubmitWork: canSubmitWork,
                           onSubmit: () => _openSubmit(organizationId, action),
                           isSaving: _isSaving,
                           onStatusChange: (status) =>
@@ -416,6 +425,7 @@ class _CorrectiveActionsScreenState extends State<CorrectiveActionsScreen> {
                         ),
                         isMine: action.assignedTo == currentUid,
                         readOnly: readOnly,
+                        canSubmitWork: canSubmitWork,
                         onSubmit: () => _openSubmit(organizationId, action),
                         isSaving: _isSaving,
                         onStatusChange: (status) =>
@@ -455,18 +465,27 @@ class _CorrectiveActionRow extends StatelessWidget {
     required this.onStatusChange,
     required this.onOpen,
     this.readOnly = false,
+    this.canSubmitWork = false,
   });
 
   /// Assigned to the signed-in reviewer themselves — they can submit it.
   final bool isMine;
 
   /// PHASE 2 read-only oversight: no status moves and no review button.
-  /// (Work assigned to the viewer themselves can still be submitted.)
+  /// (An action assigned to the viewer is still shown as theirs, but it can
+  /// be submitted only when the viewer is the current assignee AND passes
+  /// the corrective-action eligibility checks — see [canSubmitWork].)
   final bool readOnly;
+
+  /// The viewer is STILL eligible to submit remediation work here
+  /// (`SessionController.canSubmitCorrectiveActionWork`). False hides
+  /// **Complete & Submit** even on their own action (fail closed).
+  final bool canSubmitWork;
   final VoidCallback onSubmit;
 
   bool get _canSubmit =>
       isMine &&
+      canSubmitWork &&
       (action.status == CorrectiveActionStatus.open ||
           action.status == CorrectiveActionStatus.inProgress);
 
@@ -524,7 +543,10 @@ class _CorrectiveActionRow extends StatelessWidget {
       body: action.description,
       details: [
         AccentDetail(icon: Icons.place, text: 'Site: $siteName'),
-        if (_canSubmit && action.reviewFeedback != null)
+        if (isMine &&
+            (action.status == CorrectiveActionStatus.open ||
+                action.status == CorrectiveActionStatus.inProgress) &&
+            action.reviewFeedback != null)
           AccentDetail(
             icon: Icons.reply,
             text: 'Sent back: ${action.reviewFeedback}',

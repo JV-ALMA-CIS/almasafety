@@ -247,6 +247,7 @@ class _HazardsManagementScreenState extends State<HazardsManagementScreen> {
           users
               .where(
                 (u) =>
+                    u.isAssignableForCorrectiveAction &&
                     u.uid != hazard.reportedByUid &&
                     u.siteIds.contains(hazard.siteId),
               )
@@ -821,6 +822,11 @@ class _HazardDetailScreen extends StatelessWidget {
                                   .profile
                                   ?.uid,
                               canReview: !readOnly,
+                              canSubmit: context
+                                  .read<SessionController>()
+                                  .canSubmitCorrectiveActionWork(
+                                    organizationId,
+                                  ),
                             ),
                           ),
                         ),

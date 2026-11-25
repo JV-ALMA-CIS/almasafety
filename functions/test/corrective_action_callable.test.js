@@ -19,7 +19,11 @@
  */
 
 const {initializeApp, getApps, deleteApp} = require("firebase-admin/app");
-const {getFirestore, Timestamp} = require("firebase-admin/firestore");
+const {
+  getFirestore,
+  FieldValue,
+  Timestamp,
+} = require("firebase-admin/firestore");
 
 const PROJECT_ID = "jva-safety-rules-test";
 const ORG_A = "org-alpha";
@@ -29,6 +33,7 @@ let app;
 let db;
 let updateCorrectiveActionStatus;
 let submitCorrectiveActionForReview;
+let createCorrectiveAction;
 
 beforeAll(() => {
   process.env.GCLOUD_PROJECT = PROJECT_ID;
@@ -41,8 +46,11 @@ beforeAll(() => {
 
   // Imported after the emulator env vars are set, so the Admin SDK the
   // callable module resolves via getFirestore() talks to the emulator.
-  ({updateCorrectiveActionStatus, submitCorrectiveActionForReview} =
-    require("../lib/corrective_action_callable"));
+  ({
+    updateCorrectiveActionStatus,
+    submitCorrectiveActionForReview,
+    createCorrectiveAction,
+  } = require("../lib/corrective_action_callable"));
 });
 
 afterAll(async () => {
@@ -395,6 +403,14 @@ describe("updateCorrectiveActionStatus", () => {
 });
 
 describe("submitCorrectiveActionForReview", () => {
+  // Submitting now requires the assignee to STILL be eligible (active
+  // account, active membership, an allowlisted role), so the assignee these
+  // tests act as is seeded as an ordinary active worker.
+  beforeEach(async () => {
+    await db.doc("users/worker-1").set(profile("worker-1"));
+    await seedMembership("worker-1", ORG_A, "worker", ["site-1"]);
+  });
+
   const folder = `organizations/${ORG_A}/corrective_actions/`;
   const photo = (actionId) => ({
     storagePath: `${folder}${actionId}/after.jpg`,
@@ -594,5 +610,493 @@ describe("submitCorrectiveActionForReview", () => {
     await expect(
       callSubmitForReview("worker-1", "action-26")
     ).rejects.toThrow(/open or in progress/);
+  });
+});
+
+describe("assignee eligibility — Safety Officer and membership status", () => {
+  const dueDate = new Date(Date.now() + 7 * 86400000).toISOString();
+
+  function assign(assignedTo, extra = {}) {
+    return createCorrectiveAction.run(callRequest("reviewer-a", {
+      organizationId: ORG_A,
+      hazardId: "hz-1",
+      title: "Isolate the cable",
+      description: "Exposed cable at the east stair",
+      assignedTo,
+      dueDate,
+      ...extra,
+    }));
+  }
+
+  /**
+   * An active profile plus (unless [membership] is null) a membership with
+   * the given overrides. `removeStatus` deletes the membership's `status`.
+   */
+  async function seedPerson(
+    uid, role, membership = {}, account = {}, removeStatus = false
+  ) {
+    await db.doc(`users/${uid}`).set(profile(uid, account));
+    if (membership === null) return;
+    await seedMembership(uid, ORG_A, role, [], membership);
+    if (removeStatus) {
+      await db.doc(`users/${uid}/memberships/${ORG_A}`)
+        .update({status: FieldValue.delete()});
+    }
+  }
+
+  async function actionCount() {
+    return (await db.collection(`organizations/${ORG_A}/corrective_actions`)
+      .get()).size;
+  }
+
+  beforeEach(async () => {
+    await seedHazard("hz-1", {status: "acknowledged"});
+  });
+
+  // ---- assignment --------------------------------------------------------
+
+  test("an active, eligible member can be assigned", async () => {
+    await seedPerson("worker-2", "worker");
+    const result = await assign("worker-2");
+    expect((await getAction(result.id)).assignedTo).toBe("worker-2");
+  });
+
+  test.each([
+    ["an active Safety Officer", "safetyOfficer", {}, {}, false],
+    ["a suspended membership", "worker", {status: "suspended"}, {}, false],
+    ["a membership with any other status", "worker", {status: "disabled"},
+      {}, false],
+    ["a membership with NO status field", "worker", {}, {}, true],
+    ["an inactive account", "worker", {}, {accountStatus: "suspended"},
+      false],
+  ])("%s cannot be assigned",
+    async (_label, role, membership, account, removeStatus) => {
+      await seedPerson("candidate", role, membership, account, removeStatus);
+      await expect(assign("candidate"))
+        .rejects.toMatchObject({code: "failed-precondition"});
+      expect(await actionCount()).toBe(0);
+      expect((await getHazard("hz-1")).correctiveActionId).toBeNull();
+    });
+
+  test("a person with no membership in the organization cannot be " +
+    "assigned", async () => {
+    await seedPerson("outsider", "worker", null);
+    await expect(assign("outsider"))
+      .rejects.toMatchObject({code: "failed-precondition"});
+    expect(await actionCount()).toBe(0);
+  });
+
+  test("client-supplied role/status values cannot bypass the check",
+    async () => {
+      await seedPerson("so-1", "safetyOfficer");
+      await expect(assign("so-1", {
+        assigneeRole: "worker",
+        role: "worker",
+        status: "active",
+        membershipStatus: "active",
+        assignedToRole: "worker",
+      })).rejects.toMatchObject({code: "failed-precondition"});
+      expect(await actionCount()).toBe(0);
+    });
+
+  test("the refusal does not reveal which membership condition failed",
+    async () => {
+      await seedPerson("so-1", "safetyOfficer");
+      await seedPerson("susp", "worker", {status: "suspended"});
+      const messages = [];
+      for (const uid of ["so-1", "susp"]) {
+        try {
+          await assign(uid);
+        } catch (error) {
+          messages.push(error.message);
+        }
+      }
+      expect(messages).toHaveLength(2);
+      expect(messages[0]).toBe(messages[1]);
+      expect(messages[0]).not.toMatch(/safety|officer|suspend/i);
+    });
+
+  // ---- evidence submission -----------------------------------------------
+
+  function submitAs(uid, actionId, extra = {}) {
+    return submitCorrectiveActionForReview.run(
+      callRequest(uid, {organizationId: ORG_A, actionId, ...extra})
+    );
+  }
+
+  test("an active, eligible assignee can submit evidence", async () => {
+    await seedPerson("worker-2", "worker");
+    await seedAction("sub-ok", {assignedTo: "worker-2"});
+    await submitAs("worker-2", "sub-ok");
+    expect((await getAction("sub-ok")).status).toBe("submittedForReview");
+  });
+
+  test.each([
+    ["a Safety Officer named on a legacy record", "safetyOfficer", {}, {}],
+    ["a suspended assignee", "worker", {status: "suspended"}, {}],
+    ["an assignee whose account is inactive", "worker", {},
+      {accountStatus: "suspended"}],
+  ])("%s cannot submit evidence",
+    async (_label, role, membership, account) => {
+      await seedPerson("named", role, membership, account);
+      // Written directly, as a legacy or manually created record would be.
+      await seedAction("legacy", {assignedTo: "named"});
+      await expect(submitAs("named", "legacy", {completionNote: "Done"}))
+        .rejects.toMatchObject({code: "permission-denied"});
+      const action = await getAction("legacy");
+      expect(action.status).toBe("open");
+      expect(action.submittedBy).toBeUndefined();
+    });
+
+  test("an assignee with no membership any more cannot submit evidence",
+    async () => {
+      await seedPerson("gone", "worker", null);
+      await seedAction("gone-1", {assignedTo: "gone"});
+      await expect(submitAs("gone", "gone-1"))
+        .rejects.toMatchObject({code: "permission-denied"});
+      expect((await getAction("gone-1")).status).toBe("open");
+    });
+
+  test("client-supplied role/status values cannot bypass submission",
+    async () => {
+      await seedPerson("so-1", "safetyOfficer");
+      await seedAction("so-legacy", {assignedTo: "so-1"});
+      await expect(submitAs("so-1", "so-legacy", {
+        role: "worker",
+        status: "active",
+        membershipStatus: "active",
+      })).rejects.toMatchObject({code: "permission-denied"});
+      expect((await getAction("so-legacy")).status).toBe("open");
+    });
+
+  test("someone who is not the current assignee still cannot submit",
+    async () => {
+      await seedPerson("worker-2", "worker");
+      await seedPerson("worker-3", "worker");
+      await seedAction("other", {assignedTo: "worker-2"});
+      await expect(submitAs("worker-3", "other"))
+        .rejects.toMatchObject({code: "permission-denied"});
+      expect((await getAction("other")).status).toBe("open");
+    });
+
+  test("self-verification is still refused", async () => {
+    await seedAction("self", {
+      status: "submittedForReview",
+      assignedTo: "reviewer-a",
+    });
+    await expect(callUpdateStatus("reviewer-a", "self", "completed"))
+      .rejects.toThrow(/another reviewer/);
+    expect((await getAction("self")).status).toBe("submittedForReview");
+  });
+});
+
+describe("assignee eligibility — explicit role allowlist", () => {
+  const dueDate = new Date(Date.now() + 7 * 86400000).toISOString();
+  const MISSING = Symbol("missing role field");
+
+  // Every role value that must NOT be able to hold remediation work.
+  const INELIGIBLE_ROLES = [
+    ["a missing role field", MISSING],
+    ["a null role", null],
+    ["an empty role", ""],
+    ["the legacy safetyManager role", "safetyManager"],
+    ["the admin role", "admin"],
+    ["a misspelled role", "Worker"],
+    ["an unrecognised role", "wroker"],
+    ["the safetyOfficer role", "safetyOfficer"],
+  ];
+  const ELIGIBLE_ROLES = ["siteManager", "foreman", "worker"];
+
+  /** Active profile + ACTIVE membership whose stored role is [role]. */
+  async function seedWithRole(uid, role) {
+    await db.doc(`users/${uid}`).set(profile(uid));
+    await seedMembership(uid, ORG_A, role === MISSING ? "worker" : role,
+      ["site-1"]);
+    if (role === MISSING) {
+      await db.doc(`users/${uid}/memberships/${ORG_A}`)
+        .update({role: FieldValue.delete()});
+    }
+  }
+
+  function assign(assignedTo, extra = {}) {
+    return createCorrectiveAction.run(callRequest("reviewer-a", {
+      organizationId: ORG_A,
+      hazardId: "hz-1",
+      title: "Isolate the cable",
+      description: "Exposed cable at the east stair",
+      assignedTo,
+      dueDate,
+      ...extra,
+    }));
+  }
+
+  function submitAs(uid, actionId, extra = {}) {
+    return submitCorrectiveActionForReview.run(
+      callRequest(uid, {organizationId: ORG_A, actionId, ...extra})
+    );
+  }
+
+  async function actionCount() {
+    return (await db.collection(`organizations/${ORG_A}/corrective_actions`)
+      .get()).size;
+  }
+
+  beforeEach(async () => {
+    await seedHazard("hz-1", {status: "acknowledged"});
+  });
+
+  test.each(INELIGIBLE_ROLES)("%s cannot be assigned", async (_label, role) => {
+    await seedWithRole("candidate", role);
+    await expect(assign("candidate"))
+      .rejects.toMatchObject({code: "failed-precondition"});
+    expect(await actionCount()).toBe(0);
+    expect((await getHazard("hz-1")).correctiveActionId).toBeNull();
+  });
+
+  test.each(INELIGIBLE_ROLES)("%s cannot submit evidence on a legacy record",
+    async (_label, role) => {
+      await seedWithRole("named", role);
+      await seedAction("legacy", {assignedTo: "named"});
+      await expect(submitAs("named", "legacy", {completionNote: "Done"}))
+        .rejects.toMatchObject({code: "permission-denied"});
+      const action = await getAction("legacy");
+      expect(action.status).toBe("open");
+      expect(action.submittedBy).toBeUndefined();
+    });
+
+  test.each(ELIGIBLE_ROLES)("an active %s can be assigned", async (role) => {
+    await seedWithRole("candidate", role);
+    const result = await assign("candidate");
+    expect((await getAction(result.id)).assignedTo).toBe("candidate");
+  });
+
+  test.each(ELIGIBLE_ROLES)("an active %s assignee can submit evidence",
+    async (role) => {
+      await seedWithRole("named", role);
+      await seedAction("ok", {assignedTo: "named"});
+      await submitAs("named", "ok");
+      expect((await getAction("ok")).status).toBe("submittedForReview");
+    });
+
+  test.each(ELIGIBLE_ROLES)(
+    "an allowlisted %s still needs an active account and active membership",
+    async (role) => {
+      await seedWithRole("acct", role);
+      await db.doc("users/acct").update({accountStatus: "suspended"});
+      await seedWithRole("memb", role);
+      await db.doc(`users/memb/memberships/${ORG_A}`)
+        .update({status: "suspended"});
+      for (const uid of ["acct", "memb"]) {
+        await expect(assign(uid))
+          .rejects.toMatchObject({code: "failed-precondition"});
+        await seedAction(`a-${uid}`, {assignedTo: uid});
+        await expect(submitAs(uid, `a-${uid}`))
+          .rejects.toMatchObject({code: "permission-denied"});
+        expect((await getAction(`a-${uid}`)).status).toBe("open");
+      }
+      expect(await actionCount()).toBe(2); // only the seeded records
+    });
+
+  test("a client-supplied allowlisted role cannot override a stored " +
+    "ineligible role", async () => {
+    await seedWithRole("adm", "admin");
+    await seedWithRole("legacy-sm", "safetyManager");
+    const spoof = {
+      role: "worker",
+      assigneeRole: "worker",
+      membershipRole: "worker",
+      status: "active",
+      membershipStatus: "active",
+      accountStatus: "active",
+    };
+    for (const uid of ["adm", "legacy-sm"]) {
+      await expect(assign(uid, spoof))
+        .rejects.toMatchObject({code: "failed-precondition"});
+      await seedAction(`s-${uid}`, {assignedTo: uid});
+      await expect(submitAs(uid, `s-${uid}`, spoof))
+        .rejects.toMatchObject({code: "permission-denied"});
+      expect((await getAction(`s-${uid}`)).status).toBe("open");
+    }
+  });
+
+  test("every role refusal uses the same opaque message", async () => {
+    const messages = new Set();
+    for (const [index, [, role]] of INELIGIBLE_ROLES.entries()) {
+      await seedWithRole(`r-${index}`, role);
+      try {
+        await assign(`r-${index}`);
+      } catch (error) {
+        messages.add(error.message);
+      }
+    }
+    expect(messages.size).toBe(1);
+    expect([...messages][0]).not.toMatch(/role|safety|admin|officer/i);
+  });
+});
+
+describe("submittedForReview is entered only by assignee submission", () => {
+  const folder = `organizations/${ORG_A}/corrective_actions/`;
+  const photo = (actionId) => ({
+    storagePath: `${folder}${actionId}/after.jpg`,
+    downloadUrl: "https://example.com/after.jpg",
+  });
+
+  beforeEach(async () => {
+    // worker-1 is the default assignee: an active, allowlisted Worker.
+    await db.doc("users/worker-1").set(profile("worker-1"));
+    await seedMembership("worker-1", ORG_A, "worker", ["site-1"]);
+  });
+
+  function reviewerSets(uid, actionId, status, extra = {}) {
+    return updateCorrectiveActionStatus.run(
+      callRequest(uid, {organizationId: ORG_A, actionId, status, ...extra})
+    );
+  }
+
+  function assigneeSubmits(uid, actionId, extra = {}) {
+    return submitCorrectiveActionForReview.run(
+      callRequest(uid, {organizationId: ORG_A, actionId, ...extra})
+    );
+  }
+
+  async function expectUntouched(actionId, status) {
+    const action = await getAction(actionId);
+    expect(action.status).toBe(status);
+    expect(action.submittedAt).toBeUndefined();
+    expect(action.submittedBy).toBeUndefined();
+    expect(action.completedAt).toBeNull();
+  }
+
+  test.each(["open", "inProgress", "overdue"])(
+    "a reviewer cannot move a %s action directly to submittedForReview",
+    async (from) => {
+      await seedAction("direct", {status: from});
+      await expect(reviewerSets("reviewer-a", "direct", "submittedForReview"))
+        .rejects.toMatchObject({code: "failed-precondition"});
+      await expectUntouched("direct", from);
+    });
+
+  test("the refusal names no internal detail", async () => {
+    await seedAction("msg", {status: "open"});
+    const error = await reviewerSets("reviewer-a", "msg", "submittedForReview")
+      .catch((e) => e);
+    expect(error.code).toBe("failed-precondition");
+    expect(error.message).not.toMatch(/callable|assigneeEligibility|uid/i);
+  });
+
+  test("a reviewer cannot bypass the evidence requirement: no fake " +
+    "submission, so no completion either", async () => {
+    await seedAction("needs-photo", {
+      status: "open",
+      evidenceRequired: true,
+      evidenceKinds: ["photo", "confirmation"],
+    });
+    await expect(
+      reviewerSets("reviewer-a", "needs-photo", "submittedForReview")
+    ).rejects.toMatchObject({code: "failed-precondition"});
+    // A second reviewer cannot complete it either — it was never submitted.
+    await seedReviewer("reviewer-b");
+    await expect(reviewerSets("reviewer-b", "needs-photo", "completed"))
+      .rejects.toThrow(/submitted for review/);
+    await expectUntouched("needs-photo", "open");
+    expect((await getAction("needs-photo")).evidencePhotos).toBeUndefined();
+  });
+
+  test("a reviewer cannot use it on their OWN action to skip the " +
+    "assignee checks", async () => {
+    await seedAction("own", {status: "open", assignedTo: "reviewer-a"});
+    await expect(reviewerSets("reviewer-a", "own", "submittedForReview"))
+      .rejects.toMatchObject({code: "failed-precondition"});
+    await expectUntouched("own", "open");
+  });
+
+  test("a reviewer cannot submit on behalf of an assignee who is no longer " +
+    "eligible, and the assignee's own submission is still refused",
+  async () => {
+    await db.doc(`users/worker-1/memberships/${ORG_A}`)
+      .update({status: "suspended"});
+    await seedAction("susp", {status: "open"});
+    await expect(reviewerSets("reviewer-a", "susp", "submittedForReview"))
+      .rejects.toMatchObject({code: "failed-precondition"});
+    await expect(assigneeSubmits("worker-1", "susp", {completionNote: "Done"}))
+      .rejects.toMatchObject({code: "permission-denied"});
+    await expectUntouched("susp", "open");
+  });
+
+  test("a non-reviewer is still refused with permission-denied first",
+    async () => {
+      await seedAction("nr", {status: "open"});
+      await expect(reviewerSets("worker-1", "nr", "submittedForReview"))
+        .rejects.toMatchObject({code: "permission-denied"});
+      await expectUntouched("nr", "open");
+    });
+
+  test("the legitimate path still works end to end: the assignee submits " +
+    "with evidence, a reviewer completes it", async () => {
+    await seedAction("legit", {
+      status: "inProgress",
+      evidenceRequired: true,
+      evidenceKinds: ["photo"],
+    });
+    await assigneeSubmits("worker-1", "legit", {
+      completionNote: "Rail fitted",
+      evidencePhotos: [photo("legit")],
+    });
+    let action = await getAction("legit");
+    expect(action.status).toBe("submittedForReview");
+    expect(action.submittedBy).toBe("worker-1");
+    expect(action.evidencePhotos).toHaveLength(1);
+
+    await reviewerSets("reviewer-a", "legit", "completed");
+    action = await getAction("legit");
+    expect(action.status).toBe("completed");
+    expect(action.completedBy).toBe("reviewer-a");
+  });
+
+  test("a reviewer can still send submitted work back with feedback, and " +
+    "the assignee can resubmit", async () => {
+    await seedAction("back", {status: "open"});
+    await assigneeSubmits("worker-1", "back", {completionNote: "First try"});
+    await reviewerSets("reviewer-a", "back", "inProgress", {
+      reviewFeedback: "Show the bolts",
+    });
+    let action = await getAction("back");
+    expect(action.status).toBe("inProgress");
+    expect(action.reviewFeedback).toBe("Show the bolts");
+
+    await assigneeSubmits("worker-1", "back", {completionNote: "Bolts shown"});
+    action = await getAction("back");
+    expect(action.status).toBe("submittedForReview");
+    expect(action.reviewFeedback).toBeNull();
+  });
+
+  test("ordinary reviewer moves are unaffected", async () => {
+    await seedAction("moves", {status: "open"});
+    await reviewerSets("reviewer-a", "moves", "inProgress");
+    await reviewerSets("reviewer-a", "moves", "overdue");
+    await reviewerSets("reviewer-a", "moves", "open");
+    expect((await getAction("moves")).status).toBe("open");
+  });
+
+  test("self-verification is still refused on genuinely submitted work",
+    async () => {
+      await seedReviewer("sm-2");
+      await seedAction("self-2", {status: "open", assignedTo: "sm-2"});
+      await assigneeSubmits("sm-2", "self-2", {completionNote: "Done"});
+      await expect(reviewerSets("sm-2", "self-2", "completed"))
+        .rejects.toThrow(/another reviewer/);
+      expect((await getAction("self-2")).status).toBe("submittedForReview");
+    });
+
+  test("completed actions stay terminal", async () => {
+    await seedAction("done", {
+      status: "completed",
+      completedAt: Timestamp.now(),
+    });
+    for (const status of ["submittedForReview", "open", "inProgress"]) {
+      await expect(reviewerSets("reviewer-a", "done", status))
+        .rejects.toMatchObject({code: "failed-precondition"});
+    }
+    expect((await getAction("done")).status).toBe("completed");
   });
 });

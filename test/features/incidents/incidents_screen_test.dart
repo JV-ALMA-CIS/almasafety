@@ -20,13 +20,16 @@ import 'package:jva_safety/features/incidents/presentation/report_incident_scree
 import 'package:jva_safety/features/organizations/data/site_repository.dart';
 
 class _FakeSession extends SessionController {
-  _FakeSession({required AppRole role, this.uid = 'worker-1'})
-    : _membership = Membership(
-        organizationId: 'alpha',
-        role: role,
-        siteIds: const ['site-1'],
-        status: MembershipStatus.active,
-      );
+  _FakeSession({
+    required AppRole role,
+    this.uid = 'worker-1',
+    MembershipStatus membershipStatus = MembershipStatus.active,
+  }) : _membership = Membership(
+         organizationId: 'alpha',
+         role: role,
+         siteIds: const ['site-1'],
+         status: membershipStatus,
+       );
 
   final String uid;
   final Membership _membership;
@@ -147,10 +150,15 @@ void main() {
     required AppRole role,
     String uid = 'worker-1',
     IncidentService? service,
+    MembershipStatus membershipStatus = MembershipStatus.active,
   }) {
     final firestoreService = FirestoreService(firestore: firestore);
     return ChangeNotifierProvider<SessionController>(
-      create: (_) => _FakeSession(role: role, uid: uid),
+      create: (_) => _FakeSession(
+        role: role,
+        uid: uid,
+        membershipStatus: membershipStatus,
+      ),
       child: MaterialApp(
         home: Scaffold(
           body: IncidentsScreen(
@@ -331,6 +339,42 @@ void main() {
       expect(find.text('Close Incident'), findsOneWidget);
       expect(find.text('Complete & Submit'), findsNothing);
       expect(find.textContaining('Fred Foreman'), findsOneWidget);
+    });
+
+    testWidgets('an assignee whose membership is suspended is not offered '
+        'Complete & Submit', (tester) async {
+      useTallSurface(tester);
+      await seedIncident('a', status: 'underInvestigation', severity: 'minor');
+      await seedAction(assignedTo: 'foreman-1');
+
+      await tester.pumpWidget(
+        wrap(
+          role: AppRole.foreman,
+          uid: 'foreman-1',
+          membershipStatus: MembershipStatus.suspended,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cut hand on sheet metal'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Assigned to you'), findsOneWidget);
+      expect(find.text('Complete & Submit'), findsNothing);
+    });
+
+    testWidgets('a Safety Officer named on a legacy action is not offered '
+        'Complete & Submit', (tester) async {
+      useTallSurface(tester);
+      await seedIncident('a', status: 'underInvestigation', severity: 'minor');
+      await seedAction(assignedTo: 'so-1');
+
+      await tester.pumpWidget(wrap(role: AppRole.safetyOfficer, uid: 'so-1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cut hand on sheet metal'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Assigned to you'), findsOneWidget);
+      expect(find.text('Complete & Submit'), findsNothing);
     });
   });
 

@@ -205,6 +205,23 @@ enum AppRole {
     AppRole.safetyOfficer => true,
   };
 
+  /// Whether a membership with this role may HOLD corrective-action
+  /// remediation work — be assigned an action and submit its evidence.
+  ///
+  /// An explicit allowlist: exactly [siteManager], [foreman] and [worker].
+  /// [safetyOfficer] verifies, never remediates; [admin] is a platform
+  /// role, not a site crew member. A legacy or unrecognised stored value
+  /// never reaches here ([tryFromId] returns null), so it is refused too.
+  /// Mirrors `CORRECTIVE_ACTION_ASSIGNABLE_ROLES` in
+  /// `functions/src/corrective_action_callable.ts` — the real authority.
+  bool get canHoldCorrectiveActionWork => switch (this) {
+    AppRole.admin => false,
+    AppRole.siteManager => true,
+    AppRole.foreman => true,
+    AppRole.worker => true,
+    AppRole.safetyOfficer => false,
+  };
+
   /// Parses a stored value, returning null when [id] is unrecognised.
   ///
   /// Never throws: unlike [AccountStatus], a malformed role must fail closed

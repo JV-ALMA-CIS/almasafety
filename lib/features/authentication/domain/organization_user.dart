@@ -61,6 +61,21 @@ class OrganizationUser {
   /// When the account originally registered.
   final DateTime? registeredAt;
 
+  /// Whether this person may be OFFERED as a corrective-action assignee:
+  /// an active account, an explicitly ACTIVE membership, and a role on the
+  /// explicit allowlist [AppRole.canHoldCorrectiveActionWork] (Site Manager,
+  /// Foreman, Worker only — never Safety Officer or Admin). Missing
+  /// information — no membership status, a missing, legacy or unrecognised
+  /// role — counts as not assignable.
+  ///
+  /// UI filtering only. `createCorrectiveAction` (`assigneeEligibility` in
+  /// `corrective_action_callable.ts`) enforces the same rule server-side
+  /// from the stored records, whatever the client offers.
+  bool get isAssignableForCorrectiveAction =>
+      accountStatus == AccountStatus.active &&
+      membershipStatus == MembershipStatus.active &&
+      (role?.canHoldCorrectiveActionWork ?? false);
+
   /// Parses one entry of the callable's `users` list.
   ///
   /// Callable payloads arrive as `Map<Object?, Object?>` with dynamically

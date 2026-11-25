@@ -5,9 +5,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:jva_safety/core/services/firestore_service.dart';
 import 'package:jva_safety/core/services/session_controller.dart';
+import 'package:jva_safety/features/authentication/data/account_approval_service.dart';
 import 'package:jva_safety/features/authentication/domain/account_status.dart';
 import 'package:jva_safety/features/authentication/domain/app_role.dart';
 import 'package:jva_safety/features/authentication/domain/membership.dart';
+import 'package:jva_safety/features/authentication/domain/organization_user.dart';
 import 'package:jva_safety/features/authentication/domain/user_profile.dart';
 import 'package:jva_safety/features/corrective_actions/data/corrective_action_repository.dart';
 import 'package:jva_safety/features/hazards/data/hazard_repository.dart';
@@ -44,6 +46,19 @@ class _FakeSession extends SessionController {
 
   @override
   Membership? get activeMembership => _membership;
+}
+
+/// Returns a fixed set of organization users for the assignee picker.
+class _FakeApprovalService extends AccountApprovalService {
+  _FakeApprovalService(this.users);
+
+  final List<OrganizationUser> users;
+
+  @override
+  Future<List<OrganizationUser>> listUsers({
+    AccountStatus status = AccountStatus.active,
+    String? organizationId,
+  }) async => users;
 }
 
 void main() {
@@ -88,7 +103,11 @@ void main() {
     });
   }
 
-  Widget wrap({required AppRole? role, String? organizationId}) {
+  Widget wrap({
+    required AppRole? role,
+    String? organizationId,
+    AccountApprovalService? approvalService,
+  }) {
     const fallbackOrganizationId = 'alpha';
     final resolvedOrganizationId = organizationId ?? fallbackOrganizationId;
     return ChangeNotifierProvider<SessionController>(
@@ -111,6 +130,7 @@ void main() {
             organizationRepository: OrganizationRepository(
               firestoreService: FirestoreService(firestore: firestore),
             ),
+            approvalService: approvalService,
           ),
         ),
       ),
@@ -362,6 +382,99 @@ void main() {
       expect(find.text('Acknowledge'), findsNothing);
       expect(find.text('Create Corrective Action'), findsNothing);
       expect(find.text('Close Hazard'), findsNothing);
+    });
+  });
+
+  group('Create Corrective Action — assignee eligibility', () {
+    OrganizationUser person(
+      String uid,
+      String name, {
+      AppRole? role = AppRole.worker,
+      MembershipStatus? membershipStatus = MembershipStatus.active,
+      AccountStatus accountStatus = AccountStatus.active,
+    }) => OrganizationUser(
+      uid: uid,
+      name: name,
+      email: '$uid@example.com',
+      accountStatus: accountStatus,
+      role: role,
+      membershipStatus: membershipStatus,
+      organizationId: 'alpha',
+      siteIds: const ['site-1'],
+    );
+
+    Future<void> openForm(
+      WidgetTester tester,
+      List<OrganizationUser> users,
+    ) async {
+      tester.view.physicalSize = const Size(1200, 2600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await seedOrg('alpha');
+      await seedHazard('alpha', 'h1', status: 'reported');
+      await tester.pumpWidget(
+        wrap(
+          role: AppRole.siteManager,
+          organizationId: 'alpha',
+          approvalService: _FakeApprovalService(users),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Create Corrective Action'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('offers only active, non-Safety-Officer members with a known '
+        'role — Safety Officers, suspended or inactive memberships and '
+        'incomplete records are absent', (tester) async {
+      await openForm(tester, [
+        person('w-ok', 'Wanjiru Active'),
+        person('fm-ok', 'Fred Foreman', role: AppRole.foreman),
+        person('so', 'Sofia Safety', role: AppRole.safetyOfficer),
+        person(
+          'w-susp',
+          'Sam Suspended',
+          membershipStatus: MembershipStatus.suspended,
+        ),
+        person(
+          'w-inactive',
+          'Ian Inactive',
+          accountStatus: AccountStatus.suspended,
+        ),
+        person('w-nostatus', 'Mo NoStatus', membershipStatus: null),
+        person('w-norole', 'Una Unknown', role: null),
+      ]);
+
+      expect(find.text('Wanjiru Active'), findsOneWidget);
+      expect(find.text('Fred Foreman'), findsOneWidget);
+      for (final hidden in [
+        'Sofia Safety',
+        'Sam Suspended',
+        'Ian Inactive',
+        'Mo NoStatus',
+        'Una Unknown',
+      ]) {
+        expect(find.text(hidden), findsNothing, reason: hidden);
+      }
+    });
+
+    testWidgets('with no eligible member, the form says so rather than '
+        'offering an ineligible one', (tester) async {
+      await openForm(tester, [
+        person('so', 'Sofia Safety', role: AppRole.safetyOfficer),
+        person(
+          'w-susp',
+          'Sam Suspended',
+          membershipStatus: MembershipStatus.suspended,
+        ),
+      ]);
+
+      expect(
+        find.text('No eligible worker is assigned to this site yet.'),
+        findsOneWidget,
+      );
+      expect(find.text('Sofia Safety'), findsNothing);
+      expect(find.text('Sam Suspended'), findsNothing);
     });
   });
 }

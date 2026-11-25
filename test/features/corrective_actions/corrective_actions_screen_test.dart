@@ -17,24 +17,28 @@ import 'package:jva_safety/features/organizations/data/organization_repository.d
 import 'package:jva_safety/features/organizations/data/site_repository.dart';
 
 class _FakeSession extends SessionController {
-  _FakeSession({required AppRole? role, String? organizationId})
-    : _profile = UserProfile(
-        uid: 'uid-1',
-        name: 'Test User',
-        email: 'user@example.com',
-        accountStatus: AccountStatus.active,
-        // platformRole is admin-only now; every other role lives on the
-        // active Membership instead.
-        platformRole: role == AppRole.admin ? role : null,
-      ),
-      _membership =
-          role == null || role == AppRole.admin || organizationId == null
-          ? null
-          : Membership(
-              organizationId: organizationId,
-              role: role,
-              status: MembershipStatus.active,
-            );
+  _FakeSession({
+    required AppRole? role,
+    String? organizationId,
+    MembershipStatus membershipStatus = MembershipStatus.active,
+    AccountStatus accountStatus = AccountStatus.active,
+  }) : _profile = UserProfile(
+         uid: 'uid-1',
+         name: 'Test User',
+         email: 'user@example.com',
+         accountStatus: accountStatus,
+         // platformRole is admin-only now; every other role lives on the
+         // active Membership instead.
+         platformRole: role == AppRole.admin ? role : null,
+       ),
+       _membership =
+           role == null || role == AppRole.admin || organizationId == null
+           ? null
+           : Membership(
+               organizationId: organizationId,
+               role: role,
+               status: membershipStatus,
+             );
 
   final UserProfile _profile;
   final Membership? _membership;
@@ -92,7 +96,12 @@ void main() {
     });
   }
 
-  Widget wrap({required AppRole? role, String? organizationId}) {
+  Widget wrap({
+    required AppRole? role,
+    String? organizationId,
+    MembershipStatus membershipStatus = MembershipStatus.active,
+    AccountStatus accountStatus = AccountStatus.active,
+  }) {
     // Built even when `organizationId` starts null (an Admin with no
     // membership): OrganizationScopeSelector now auto-selects a sole
     // seeded organization rather than leaving the picker showing forever,
@@ -102,7 +111,12 @@ void main() {
     const fallbackOrganizationId = 'alpha';
     final resolvedOrganizationId = organizationId ?? fallbackOrganizationId;
     return ChangeNotifierProvider<SessionController>(
-      create: (_) => _FakeSession(role: role, organizationId: organizationId),
+      create: (_) => _FakeSession(
+        role: role,
+        organizationId: organizationId,
+        membershipStatus: membershipStatus,
+        accountStatus: accountStatus,
+      ),
       child: MaterialApp(
         home: Scaffold(
           body: CorrectiveActionsScreen(
@@ -387,5 +401,87 @@ void main() {
       expect(find.text('Review submission'), findsNothing);
       expect(find.text('Move to:'), findsNothing);
     });
+  });
+
+  group('CorrectiveActionsScreen — Complete & Submit only while eligible', () {
+    void tall(WidgetTester tester) {
+      tester.view.physicalSize = const Size(800, 1800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+    }
+
+    testWidgets('a Site Manager assignee is offered it, and still reviews '
+        'submissions by other people', (tester) async {
+      tall(tester);
+      await seedOrg('alpha');
+      await seedAction('alpha', 'mine', assignedTo: 'uid-1');
+      await seedAction('alpha', 'theirs', status: 'submittedForReview');
+
+      await tester.pumpWidget(
+        wrap(role: AppRole.siteManager, organizationId: 'alpha'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Complete & Submit'), findsWidgets);
+      expect(find.text('Review submission'), findsWidgets);
+    });
+
+    testWidgets('a Safety Officer named on a legacy record sees it as theirs '
+        'but is not offered Complete & Submit — in the list or the detail', (
+      tester,
+    ) async {
+      tall(tester);
+      await seedOrg('alpha');
+      await seedAction('alpha', 'legacy', assignedTo: 'uid-1');
+
+      await tester.pumpWidget(
+        wrap(role: AppRole.safetyOfficer, organizationId: 'alpha'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Assigned to you'), findsWidgets);
+      expect(find.text('Complete & Submit'), findsNothing);
+
+      await tester.tap(find.text('Action legacy').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Complete & Submit'), findsNothing);
+      expect(find.text('Nothing has been submitted yet.'), findsOneWidget);
+    });
+
+    for (final (label, membershipStatus, accountStatus) in [
+      (
+        'a suspended Foreman membership',
+        MembershipStatus.suspended,
+        AccountStatus.active,
+      ),
+      (
+        'a Foreman whose account is suspended',
+        MembershipStatus.active,
+        AccountStatus.suspended,
+      ),
+    ]) {
+      testWidgets('$label is not offered Complete & Submit', (tester) async {
+        tall(tester);
+        await seedOrg('alpha');
+        await seedAction('alpha', 'mine', assignedTo: 'uid-1');
+
+        await tester.pumpWidget(
+          wrap(
+            role: AppRole.foreman,
+            organizationId: 'alpha',
+            membershipStatus: membershipStatus,
+            accountStatus: accountStatus,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Action mine'), findsWidgets);
+        expect(find.text('Complete & Submit'), findsNothing);
+
+        await tester.tap(find.text('Action mine').first);
+        await tester.pumpAndSettle();
+        expect(find.text('Complete & Submit'), findsNothing);
+      });
+    }
   });
 }

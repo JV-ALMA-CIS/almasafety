@@ -98,7 +98,11 @@
 
 import {FieldValue, getFirestore} from "firebase-admin/firestore";
 import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
-import {AppRole, canReviewPendingAccounts, isAppRole} from "./account_approval";
+import {
+  AppRole,
+  canReviewPendingAccounts,
+  isAppRole,
+} from "./account_approval";
 import {requireOwnMeeting} from "./daily_safety_meeting_callable";
 import {meetingAuditEntry} from "./meeting_audit";
 
@@ -188,13 +192,93 @@ async function requireMeetingConcern(
   }
 }
 
+/** Why a person can or cannot hold corrective-action remediation work. */
+type AssigneeEligibility =
+  | "eligible"
+  | "noAccount"
+  | "inactiveAccount"
+  | "noMembership"
+  | "notAssignable";
+
 /**
- * Validates that [assignedTo] refers to an existing, ACTIVE user who
- * belongs to [organizationId] — re-fetched fresh, never trusted from the
- * request payload. Mirrors `requireWorkerAtSite` in
- * `daily_safety_meeting_callable.ts`, but scoped to organization membership
- * only (not a specific site) since a corrective action's assignee may be a
- * supervisor overseeing the site rather than a worker assigned to it.
+ * The ONLY membership roles that may hold corrective-action remediation
+ * work. An allowlist, not a denylist, so a new or unrecognised role is
+ * refused until someone deliberately adds it here (and to the Flutter
+ * mirror `AppRole.canHoldCorrectiveActionWork`).
+ */
+const CORRECTIVE_ACTION_ASSIGNABLE_ROLES: readonly AppRole[] = [
+  "siteManager",
+  "foreman",
+  "worker",
+];
+
+/**
+ * Whether [uid] may hold (or act on) corrective-action remediation work in
+ * [organizationId], read fresh from the AUTHORITATIVE server-side records
+ * — the user's profile and their own membership document for this
+ * organization — never from the request payload or from token claims.
+ *
+ * Eligible only when ALL hold:
+ *  - the profile exists and `accountStatus == 'active'`;
+ *  - a membership for [organizationId] exists;
+ *  - that membership's `status` is EXPLICITLY `'active'` (a missing or any
+ *    other status is not active);
+ *  - that membership's `role` is one of
+ *    [CORRECTIVE_ACTION_ASSIGNABLE_ROLES] (`siteManager`, `foreman`,
+ *    `worker`). `safetyOfficer` (verifies, never remediates — restructuring
+ *    proposal v2, section G.1 #3), `admin`, the legacy `safetyManager`, and
+ *    a missing, null, empty or unrecognised role are all refused.
+ *
+ * Shared by assignment ([requireActiveOrganizationMember]) and evidence
+ * submission (`submitCorrectiveActionForReview`), so the two can never
+ * disagree.
+ *
+ * @param {string} organizationId the organization the action belongs to.
+ * @param {string} uid the person being checked.
+ * @return {Promise<AssigneeEligibility>} the eligibility outcome.
+ */
+async function assigneeEligibility(
+  organizationId: string,
+  uid: string
+): Promise<AssigneeEligibility> {
+  const snapshot = await getFirestore().doc(`users/${uid}`).get();
+  const profile = snapshot.data();
+  if (!snapshot.exists || !profile) return "noAccount";
+  if (profile.accountStatus !== "active") return "inactiveAccount";
+
+  // Organization membership lives on the person's own membership document
+  // for this organization, not a scalar profile field.
+  const membershipSnapshot = await getFirestore()
+    .doc(`users/${uid}/memberships/${organizationId}`)
+    .get();
+  const membership = membershipSnapshot.data();
+  if (!membershipSnapshot.exists || !membership) return "noMembership";
+  if (membership.status !== "active") return "notAssignable";
+  // Explicit allowlist: only these roles may hold remediation work. Every
+  // other value — safetyOfficer, admin, the legacy `safetyManager`, a
+  // missing/null/empty role or any unrecognised string — is refused.
+  if (
+    !isAppRole(membership.role) ||
+    !CORRECTIVE_ACTION_ASSIGNABLE_ROLES.includes(membership.role)
+  ) {
+    return "notAssignable";
+  }
+  return "eligible";
+}
+
+/**
+ * Validates that [assignedTo] may be given corrective-action remediation
+ * work in [organizationId] — see [assigneeEligibility] for every condition
+ * (active account, ACTIVE membership, an allowlisted role), all re-fetched
+ * fresh and never trusted from the request payload. Mirrors
+ * `requireWorkerAtSite` in `daily_safety_meeting_callable.ts`, but scoped
+ * to organization membership only (not a specific site) since a corrective
+ * action's assignee may be a supervisor overseeing the site rather than a
+ * worker assigned to it.
+ *
+ * The membership-level refusal deliberately does not say WHICH condition
+ * failed (suspended vs. Safety Officer), so the error reveals nothing about
+ * another person's membership.
  *
  * @param {string} organizationId the organization the action targets.
  * @param {string} assignedTo the candidate assignee's uid.
@@ -204,30 +288,29 @@ async function requireActiveOrganizationMember(
   organizationId: string,
   assignedTo: string
 ): Promise<void> {
-  const snapshot = await getFirestore().doc(`users/${assignedTo}`).get();
-  const profile = snapshot.data();
-  if (!snapshot.exists || !profile) {
+  switch (await assigneeEligibility(organizationId, assignedTo)) {
+  case "eligible":
+    return;
+  case "noAccount":
     throw new HttpsError(
       "failed-precondition",
       "That assignee does not exist."
     );
-  }
-  if (profile.accountStatus !== "active") {
+  case "inactiveAccount":
     throw new HttpsError(
       "failed-precondition",
       "That assignee is not an active member of this organization."
     );
-  }
-
-  // Organization membership lives on the assignee's own membership document
-  // for this organization, not a scalar profile field.
-  const membershipSnapshot = await getFirestore()
-    .doc(`users/${assignedTo}/memberships/${organizationId}`)
-    .get();
-  if (!membershipSnapshot.exists) {
+  case "noMembership":
     throw new HttpsError(
       "failed-precondition",
       "That assignee does not belong to the given organization."
+    );
+  case "notAssignable":
+    throw new HttpsError(
+      "failed-precondition",
+      "That person cannot be assigned corrective actions in this " +
+        "organization."
     );
   }
 }
@@ -860,13 +943,16 @@ export const createCorrectiveAction = onCall(async (request) => {
  *
  * `completed` is only reachable FROM `submittedForReview` — a reviewer
  * cannot skip straight from `open`/`inProgress` to `completed` without the
- * assignee having reported the work done first. This is the
- * "assignee-reports, reviewer-verifies" split: `submittedForReview` is the
- * assignee's claim, `completed` is the reviewer's verification of that
- * claim. A reviewer who disagrees moves a `submittedForReview` action back
- * to `open`/`inProgress` (an ordinary, allowed transition) rather than
- * completing it — there is no separate "reject" status; sending it back to
- * an earlier status IS the rejection.
+ * assignee having reported the work done first. Nor can a reviewer SET
+ * `submittedForReview` here: that status is entered only through
+ * `submitCorrectiveActionForReview` (assignee identity, eligibility and
+ * evidence checks), so it cannot be used to fake the assignee's claim.
+ * This is the "assignee-reports, reviewer-verifies" split:
+ * `submittedForReview` is the assignee's claim, `completed` is the
+ * reviewer's verification of that claim. A reviewer who disagrees moves a
+ * `submittedForReview` action back to `open`/`inProgress` (an ordinary,
+ * allowed transition) rather than completing it — there is no separate
+ * "reject" status; sending it back to an earlier status IS the rejection.
  *
  * `completed` is a TERMINAL state, mirroring `resolveSafetyAlert` in
  * `safety_alert_callable.ts`: once an action's stored `status` is
@@ -896,6 +982,20 @@ export const updateCorrectiveActionStatus = onCall(async (request) => {
   const status = requireCorrectiveActionStatus(request);
 
   const uid = await requireOrganizationScopedReviewer(request, organizationId);
+
+  // `submittedForReview` is the ASSIGNEE's claim that the work is done, and
+  // is entered ONLY through `submitCorrectiveActionForReview`, which checks
+  // that the caller is the assignee, is still eligible, and has supplied
+  // the required evidence. Letting a reviewer set it here would allow one
+  // reviewer to move an action open -> submittedForReview -> completed with
+  // no assignee evidence at all.
+  if (status === "submittedForReview") {
+    throw new HttpsError(
+      "failed-precondition",
+      "Work is submitted for review by its assignee, with their evidence — " +
+        "not through a status change."
+    );
+  }
 
   const db = getFirestore();
   const ref = db.doc(
@@ -1041,6 +1141,15 @@ export const submitCorrectiveActionForReview = onCall(async (request) => {
     );
   }
   if (action.assignedTo !== uid) throw denied();
+  // Being named in `assignedTo` is not enough: the caller must STILL be an
+  // eligible assignee right now — active account, ACTIVE membership, and
+  // an allowlisted role (Site Manager, Foreman, Worker). Re-checked here,
+  // not only at assignment time, so a legacy or manually created record
+  // naming a Safety Officer, or an assignee suspended since, cannot submit
+  // remediation evidence. Same opaque refusal as any other caller.
+  if ((await assigneeEligibility(organizationId, uid)) !== "eligible") {
+    throw denied();
+  }
   if (action.status !== "open" && action.status !== "inProgress") {
     throw new HttpsError(
       "failed-precondition",

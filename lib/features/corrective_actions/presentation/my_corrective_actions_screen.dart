@@ -49,8 +49,16 @@ class _MyCorrectiveActionsScreenState extends State<MyCorrectiveActionsScreen> {
 
   Future<void> _open(String organizationId, CorrectiveAction action) async {
     final navigator = Navigator.of(context, rootNavigator: true);
+    final canSubmit = context
+        .read<SessionController>()
+        .canSubmitCorrectiveActionWork(organizationId);
     final bool? done;
-    if (_isToDo(action)) {
+    // Only open/in-progress work goes to the submit form, and only for an
+    // assignee who is still eligible. Everything else — an overdue action
+    // (a reviewer must reopen it first), work awaiting review or done, or
+    // an assignee no longer eligible (suspended, role changed to Safety
+    // Officer, ...) — opens the read-only detail instead (fail closed).
+    if (_isSubmittableStatus(action) && canSubmit) {
       done = await navigator.push<bool>(
         MaterialPageRoute(
           builder: (_) => SubmitCorrectiveActionScreen(
@@ -71,6 +79,7 @@ class _MyCorrectiveActionsScreenState extends State<MyCorrectiveActionsScreen> {
             siteName: '',
             currentUid: uid,
             service: _service,
+            canSubmit: canSubmit,
           ),
         ),
       );
@@ -107,6 +116,7 @@ class _MyCorrectiveActionsScreenState extends State<MyCorrectiveActionsScreen> {
           firestoreService: FirestoreService(),
           organizationId: organizationId,
         );
+    final canSubmitWork = session.canSubmitCorrectiveActionWork(organizationId);
 
     return LiveStreamBuilder<List<CorrectiveAction>>(
       streamKey: (organizationId, uid),
@@ -148,6 +158,7 @@ class _MyCorrectiveActionsScreenState extends State<MyCorrectiveActionsScreen> {
             for (final action in list) ...[
               _MyActionCard(
                 action: action,
+                canSubmitWork: canSubmitWork,
                 onOpen: () => _open(organizationId, action),
               ),
               const SizedBox(height: AppSpacing.sm),
@@ -228,15 +239,32 @@ bool _isToDo(CorrectiveAction action) =>
     action.status == CorrectiveActionStatus.inProgress ||
     action.status == CorrectiveActionStatus.overdue;
 
+/// Open or in progress — the only statuses `submitCorrectiveActionForReview`
+/// accepts. Excludes [CorrectiveActionStatus.overdue], which is still listed
+/// under To do ([_isToDo]) but must be reopened by a reviewer first.
+bool _isSubmittableStatus(CorrectiveAction action) =>
+    action.status == CorrectiveActionStatus.open ||
+    action.status == CorrectiveActionStatus.inProgress;
+
 class _MyActionCard extends StatelessWidget {
-  const _MyActionCard({required this.action, required this.onOpen});
+  const _MyActionCard({
+    required this.action,
+    required this.onOpen,
+    this.canSubmitWork = false,
+  });
 
   final CorrectiveAction action;
   final VoidCallback onOpen;
 
-  bool get _canSubmit =>
-      action.status == CorrectiveActionStatus.open ||
-      action.status == CorrectiveActionStatus.inProgress;
+  /// The viewer is STILL eligible to submit remediation work
+  /// (`SessionController.canSubmitCorrectiveActionWork`); false hides
+  /// **Complete & Submit** (fail closed).
+  final bool canSubmitWork;
+
+  /// Open or in progress — evidence could be submitted on it.
+  bool get _isSubmittable => _isSubmittableStatus(action);
+
+  bool get _canSubmit => canSubmitWork && _isSubmittable;
 
   @override
   Widget build(BuildContext context) {
@@ -246,7 +274,7 @@ class _MyActionCard extends StatelessWidget {
         !action.isCompleted &&
         action.status != CorrectiveActionStatus.submittedForReview &&
         DateUtils.dateOnly(action.dueDate).isBefore(today);
-    final sentBack = _canSubmit && action.reviewFeedback != null;
+    final sentBack = _isSubmittable && action.reviewFeedback != null;
 
     return AccentCard(
       color: color,
