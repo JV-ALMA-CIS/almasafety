@@ -45,6 +45,8 @@ rules_version = '2';
 //     reads Storage independently of a Firestore metadata row, and nothing
 //     surfaces an orphaned file's contents to any other user. It is a low-
 //     severity storage-quota/cleanup concern, not a data-exposure one.
+//   - Listing and deleting are denied in every organization folder (D2
+//     M1a), so files cannot be enumerated or removed by clients.
 //   - A signed-in user COULD still directly read another organization's
 //     already-uploaded files if they somehow learned the exact
 //     download URL/path — the same trade-off `hazards`' pre-existing upload
@@ -72,22 +74,49 @@ service firebase.storage {
       allow read, write: if false;
     }
 
-    // Every organization folder EXCEPT `safety_learning` (below).
-    match /organizations/{organizationId}/{folder}/{rest=**} {
-      // Any signed-in user may read/write here — see this file's header
-      // note for why organization isolation is enforced by the callables'
-      // Firestore metadata writes, not by a Storage-level membership check.
-      // Rewrites stay allowed: e.g. the offline outbox may re-upload to the
-      // same path after a retry.
-      allow read: if isSignedIn();
-      // `allow write` covers create/update AND delete — `request.resource`
-      // is null on a delete (there is no new resource to size-check), so
-      // the size condition is skipped for delete via `request.resource ==
-      // null` rather than being evaluated against a null `.size`, which
-      // errors rather than returning false.
-      allow write: if isSignedIn()
-        && folder != 'safety_learning'
-        && (request.resource == null || isUnderSizeLimit());
+    // ---- Legacy evidence folders (D2 M1a — TRANSITIONAL) ----
+    //
+    // The five folders today's clients upload evidence to, each matched
+    // EXPLICITLY. There is deliberately no `organizations/{org}/{folder}`
+    // wildcard: Storage rules have no deny that overrides an allow, so a
+    // wildcard here would also grant these permissions to any other folder
+    // (including a future `evidence/` path). Anything not matched below
+    // falls through to the catch-all deny above.
+    //
+    // Per folder, for any signed-in user (released clients send no
+    // metadata, so none is required):
+    //   - get: yes — clients call getDownloadURL() right after uploading.
+    //   - create / update: yes, under the size limit — update keeps the
+    //     offline outbox able to re-upload to the same path on a retry.
+    //   - list: NO — no client lists, and listing exposed every file.
+    //   - delete: NO — no client deletes, and evidence must not vanish.
+    //
+    // This is containment, NOT the final design: signed-in users can still
+    // get, create and overwrite files at exact paths in any organization's
+    // legacy folders until later D2 milestones replace this.
+    match /organizations/{organizationId}/hazards/{rest=**} {
+      allow get: if isSignedIn();
+      allow create, update: if isSignedIn() && isUnderSizeLimit();
+    }
+
+    match /organizations/{organizationId}/incidents/{rest=**} {
+      allow get: if isSignedIn();
+      allow create, update: if isSignedIn() && isUnderSizeLimit();
+    }
+
+    match /organizations/{organizationId}/inspections/{rest=**} {
+      allow get: if isSignedIn();
+      allow create, update: if isSignedIn() && isUnderSizeLimit();
+    }
+
+    match /organizations/{organizationId}/corrective_actions/{rest=**} {
+      allow get: if isSignedIn();
+      allow create, update: if isSignedIn() && isUnderSizeLimit();
+    }
+
+    match /organizations/{organizationId}/daily_safety_meetings/{rest=**} {
+      allow get: if isSignedIn();
+      allow create, update: if isSignedIn() && isUnderSizeLimit();
     }
 
     // The Safety Learning library's own files (JVA videos, documents):
@@ -100,9 +129,11 @@ service firebase.storage {
     // (`learning_upload_callable.ts`), which checks the caller is a library
     // author for the organization and copies their staged upload in with
     // the Admin SDK. No client can create, overwrite or delete a training
-    // file here.
+    // file here. Signed-in clients may `get` a file but not `list` the
+    // folder (D2 M1a); published files are normally opened through their
+    // stored download URL.
     match /organizations/{organizationId}/safety_learning/{uploadId}/{fileName} {
-      allow read: if isSignedIn();
+      allow get: if isSignedIn();
     }
 
     // A library author's own staging area for an upload awaiting

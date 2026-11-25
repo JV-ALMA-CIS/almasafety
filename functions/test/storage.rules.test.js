@@ -46,6 +46,7 @@ const {
   uploadBytes,
   getBytes,
   deleteObject,
+  list,
 } = require("firebase/storage");
 
 const PROJECT_ID = "jva-safety-rules-test";
@@ -128,9 +129,10 @@ describe("organization-scoped Storage access (signed-in only)", () => {
     await assertSucceeds(getBytes(fileRef));
   });
 
-  test("a signed-in user can access a DIFFERENT organization's path too " +
-    "— organization isolation is enforced by the callables' Firestore " +
-    "metadata, not by this Storage-level check", async () => {
+  test("TRANSITIONAL (D2 M1a): a signed-in user can still upload to a " +
+    "DIFFERENT organization's legacy folder — intentionally left open " +
+    "until a later D2 milestone; isolation is enforced by the callables' " +
+    "Firestore metadata, not by this Storage-level check", async () => {
     const storage = storageFor("worker-a");
     const fileRef = ref(
       storage,
@@ -185,17 +187,18 @@ describe("existing Hazard photo upload path (regression)", () => {
     await assertFails(uploadBytes(fileRef, tooLarge));
   });
 
-  test("a signed-in user can delete a file under an organization's path",
-    async () => {
-      const storage = storageFor("foreman-a");
-      const fileRef = ref(
-        storage,
-        `organizations/${ORG_A}/hazards/hazard-42/photo-1.jpg`
-      );
-      await assertSucceeds(uploadBytes(fileRef, SOME_BYTES));
+  test("a signed-in user can NOT delete a file under an organization's " +
+    "path, not even their own upload (D2 M1a)", async () => {
+    const storage = storageFor("foreman-a");
+    const fileRef = ref(
+      storage,
+      `organizations/${ORG_A}/hazards/hazard-42/photo-1.jpg`
+    );
+    await assertSucceeds(uploadBytes(fileRef, SOME_BYTES));
 
-      await assertSucceeds(deleteObject(fileRef));
-    });
+    await assertFails(deleteObject(fileRef));
+    await assertSucceeds(getBytes(fileRef));
+  });
 });
 
 describe("Daily Safety Meeting evidence upload path (regression)", () => {
@@ -364,8 +367,8 @@ describe("Safety Learning library files (published server-side only)", () => {
       }
     });
 
-  test("other organization folders still allow rewrites and deletes " +
-    "(regression: e.g. the offline outbox re-uploading)", async () => {
+  test("legacy organization folders still allow rewrites (regression: " +
+    "e.g. the offline outbox re-uploading)", async () => {
     const storage = storageFor("worker-a");
     const fileRef = ref(
       storage,
@@ -373,6 +376,150 @@ describe("Safety Learning library files (published server-side only)", () => {
     );
     await assertSucceeds(uploadBytes(fileRef, SOME_BYTES));
     await assertSucceeds(uploadBytes(fileRef, new Uint8Array([5])));
-    await assertSucceeds(deleteObject(fileRef));
   });
+
+  test("legacy organization folders no longer allow deletes (D2 M1a)",
+    async () => {
+      const storage = storageFor("worker-a");
+      const fileRef = ref(
+        storage,
+        `organizations/${ORG_A}/corrective_actions/action-1/2_photo.jpg`
+      );
+      await assertSucceeds(uploadBytes(fileRef, SOME_BYTES));
+      await assertFails(deleteObject(fileRef));
+    });
+
+  test("a published library file can be fetched but the library folder " +
+    "cannot be listed (D2 M1a)", async () => {
+    await publishAsServer();
+    const storage = storageFor("worker-b");
+    await assertSucceeds(getBytes(ref(storage, libraryPath())));
+    await assertFails(
+      list(ref(storage, `organizations/${ORG_A}/safety_learning/${uploadId}`),
+        {maxResults: 10})
+    );
+    await assertFails(
+      list(ref(storage, `organizations/${ORG_A}/safety_learning`),
+        {maxResults: 10})
+    );
+  });
+});
+
+describe("D2 M1a: explicit legacy evidence folders", () => {
+  const LEGACY_FOLDERS = [
+    "hazards",
+    "incidents",
+    "inspections",
+    "corrective_actions",
+    "daily_safety_meetings",
+  ];
+  const OVER_LIMIT = 25 * 1024 * 1024 + 1;
+
+  // A fresh path per test — `clearStorage()` does not reliably remove
+  // nested files between tests, and "create" must hit a new object.
+  let counter = 0;
+  const freshPath = (folder) => {
+    counter += 1;
+    return `organizations/${ORG_A}/${folder}/rec-${Date.now()}-${counter}/` +
+      "photo.jpg";
+  };
+
+  /** Writes a file the way the Admin SDK would, bypassing rules. */
+  async function seedAsServer(filePath) {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await uploadBytes(ref(context.storage(), filePath), SOME_BYTES);
+    });
+  }
+
+  test.each(LEGACY_FOLDERS)(
+    "%s: a signed-in user can create, get and rewrite (update)",
+    async (folder) => {
+      const fileRef = ref(storageFor("worker-a"), freshPath(folder));
+      await assertSucceeds(uploadBytes(fileRef, SOME_BYTES));
+      await assertSucceeds(getBytes(fileRef));
+      await assertSucceeds(uploadBytes(fileRef, new Uint8Array([7, 7])));
+      const bytes = await getBytes(fileRef);
+      expect(new Uint8Array(bytes)).toEqual(new Uint8Array([7, 7]));
+    });
+
+  test.each(LEGACY_FOLDERS)(
+    "%s: an anonymous caller cannot get, create or rewrite",
+    async (folder) => {
+      const existing = freshPath(folder);
+      await seedAsServer(existing);
+      const anon = anonymousStorage();
+      await assertFails(getBytes(ref(anon, existing)));
+      await assertFails(uploadBytes(ref(anon, existing), new Uint8Array([9])));
+      await assertFails(uploadBytes(ref(anon, freshPath(folder)), SOME_BYTES));
+    });
+
+  test.each(LEGACY_FOLDERS)(
+    "%s: delete is refused for the uploader and for another user",
+    async (folder) => {
+      const filePath = freshPath(folder);
+      await assertSucceeds(
+        uploadBytes(ref(storageFor("worker-a"), filePath), SOME_BYTES)
+      );
+      await assertFails(deleteObject(ref(storageFor("worker-a"), filePath)));
+      await assertFails(deleteObject(ref(storageFor("worker-b"), filePath)));
+      await assertSucceeds(getBytes(ref(storageFor("worker-a"), filePath)));
+    });
+
+  test.each(LEGACY_FOLDERS)(
+    "%s: listing is refused at the folder and inside a record",
+    async (folder) => {
+      const filePath = freshPath(folder);
+      await seedAsServer(filePath);
+      const storage = storageFor("worker-a");
+      await assertFails(
+        list(ref(storage, `organizations/${ORG_A}/${folder}`),
+          {maxResults: 10})
+      );
+      await assertFails(
+        list(ref(storage, filePath.slice(0, filePath.lastIndexOf("/"))),
+          {maxResults: 10})
+      );
+    });
+
+  test.each(LEGACY_FOLDERS)(
+    "%s: the 25MB limit applies to both create and rewrite",
+    async (folder) => {
+      const storage = storageFor("worker-a");
+      await assertFails(
+        uploadBytes(ref(storage, freshPath(folder)), new Uint8Array(OVER_LIMIT))
+      );
+      const existing = ref(storage, freshPath(folder));
+      await assertSucceeds(uploadBytes(existing, SOME_BYTES));
+      await assertFails(uploadBytes(existing, new Uint8Array(OVER_LIMIT)));
+      const bytes = await getBytes(existing);
+      expect(new Uint8Array(bytes)).toEqual(SOME_BYTES);
+    });
+
+  test("listing an organization's root (or all organizations) is refused",
+    async () => {
+      await seedAsServer(freshPath("hazards"));
+      const storage = storageFor("worker-a");
+      await assertFails(
+        list(ref(storage, `organizations/${ORG_A}`), {maxResults: 10})
+      );
+      await assertFails(list(ref(storage, "organizations"), {maxResults: 10}));
+    });
+
+  test.each([
+    ["an unknown organization folder", "misc"],
+    ["the future evidence/ path", "evidence/hazards/rec-1/worker-a"],
+  ])("%s denies get, create, update, delete and list to a signed-in user",
+    async (_label, folder) => {
+      const base = `organizations/${ORG_A}/${folder}`;
+      const existing = `${base}/x-${Date.now()}.jpg`;
+      await seedAsServer(existing);
+      const storage = storageFor("worker-a");
+      await assertFails(getBytes(ref(storage, existing)));
+      await assertFails(uploadBytes(ref(storage, existing), SOME_BYTES));
+      await assertFails(
+        uploadBytes(ref(storage, `${base}/new-${Date.now()}.jpg`), SOME_BYTES)
+      );
+      await assertFails(deleteObject(ref(storage, existing)));
+      await assertFails(list(ref(storage, base), {maxResults: 10}));
+    });
 });
