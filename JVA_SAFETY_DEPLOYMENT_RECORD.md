@@ -236,3 +236,17 @@ groups documents by role; the uploader's name is stored with each new
 revision; the empty-project state explains what to do and links to
 Projects. Production data: no Firestore or Storage change; projects and
 sites are NOT restored (owner's decision).
+
+### 2026-12-02 — document and video release (commit `ae0d401`)
+
+| Step (UTC) | Result (verified) |
+|---|---|
+| 17:02–17:09 Functions | 173 by explicit name (adds `attachVideoLink`), all succeeded, all ACTIVE; Gemini excluded; live inventory = deploy list |
+| Checks | `attachVideoLink` public invoker, refuses unauthenticated (PERMISSION_DENIED); both Scheduler jobs ENABLED with targets |
+| 17:10:35–17:11:01 Hosting | Version `d2cb36583fb86c52`, released 17:10:58Z; live `main.dart.js` byte-identical to the build from `ae0d401` |
+| Rules | Unchanged (Firestore `2d0fb1fa-…`; Storage not deployed, D2) |
+| Data | No Firestore or Storage change; projects/sites not restored |
+
+Rollback: Hosting → `ffa9d828f77a0796` (768442c); functions → redeploy
+`768442c` (the server additions are `attachVideoLink` and the uploader
+name on new revisions).
