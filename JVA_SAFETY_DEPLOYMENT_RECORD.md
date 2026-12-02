@@ -130,3 +130,29 @@ mentions are doc comments. None is a Firestore trigger.
 Function rollback: the previous production functions match no commit
 (Reconciliation baseline). The retired ones are recoverable only by
 redeploying their source from `4fae10d`.
+
+### 2026-12-02 — demonstration release (COMPLETED, commit `386bb3d`)
+
+Source: `386bb3d` (deploy switch) on `511bdc2` on `da143a4`; clean tree;
+not pushed. Deploy switch OFF (no `functions/.env*`). Verified before
+deploy: callables 973/973, Firestore rules 295/295, Storage rules 56/56;
+Flutter 1148/1148; eslint and analyze clean.
+
+| Step (UTC) | Result (verified) |
+|---|---|
+| 12:45–12:54 Functions | 171 deployed by explicit name (80 updated, 91 created), all ACTIVE, us-central1, default runtime identity (unchanged). Quota 429s retried by the CLI (failed creates cleaned up and re-created). `runSafetyPlanAiExtraction` NOT deployed |
+| Health | Callables respond; invoker policy read for all 191 HTTP services before removal: every callable public (auth in code); the 3 scheduled functions private. Scheduler: `sendDailyReminders` 06:00 Africa/Nairobi, `retryNotificationPushes` every 5 min, ENABLED |
+| 13:04:52–13:05:18 Removal | The 29 inventoried obsolete functions deleted (29/29); their scheduler job (`finishPendingLearningDeletions`) removed with it. Live inventory = exactly the 171 |
+| 13:05:56–13:06:14 Firestore rules | Ruleset `2d0fb1fa-dc5d-4e98-ae8b-dd8431193c54`, byte-identical to the committed `firestore.rules`. No new client write path versus the previous ruleset |
+| 13:06:35–13:06:57 Hosting | Version `655ab6fcf418ecf3`, released 13:06:55Z, https://jva-safety.web.app. Live `main.dart.js` and `firebase-messaging-sw.js` byte-identical to the build from `386bb3d` |
+| Storage rules | NOT deployed (D2). Live ruleset still `787f3d27-…` (2026-10-29) |
+| Unauthenticated probes | Callables refuse (some validate input before auth); Firestore REST 403; Storage list 403 |
+
+Rollback: Hosting → version `8010b707a34bf6bb`; Firestore rules →
+ruleset `2d728933-…`; functions → redeploy a previous commit (the 29
+retired ones from `4fae10d`). Indexes are additive.
+
+Not yet verified in production: the role workflows (no signed-in role
+sessions were available to the deploying agent) and push delivery to a
+worker device. Production has no Safety Plan, schedule, video, briefing
+requirement or Safety Officer membership yet.
