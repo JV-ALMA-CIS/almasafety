@@ -192,3 +192,17 @@ documents are in the verified export
 (10:44Z, 250 documents). Not restored — needs the owner's decision.
 Orphaned references: the Foreman and Worker memberships still list the
 deleted site `Bsoyefbl9hWgBZD5iGdq`.
+
+### 2026-12-02 — defect-fix release (commit `768442c`)
+
+| Step (UTC) | Result (verified) |
+|---|---|
+| 16:00–16:08 Functions | 172 by explicit name (171 + new `startPlanInspection`), Gemini still excluded. 171 succeeded; `sendDailyReminders` failed on its Scheduler update ("URL cannot be empty") |
+| 16:09–16:12 Functions | `sendDailyReminders` redeployed alone: succeeded; job ENABLED, 06:00 Africa/Nairobi, target set |
+| Inventory | 172 live = the deploy list, all ACTIVE; `startPlanInspection` public invoker (auth in code; refuses unauthenticated) |
+| 16:12:25–16:12:48 Hosting | Version `ffa9d828f77a0796`, released 16:12:46Z; live `main.dart.js` and service worker byte-identical to the build from `768442c` |
+| Firestore / Storage rules | Unchanged (Firestore `2d0fb1fa-…`; Storage not deployed, D2) |
+
+Rollback: Hosting → `655ab6fcf418ecf3` (386bb3d) or `8010b707a34bf6bb`;
+functions → redeploy `386bb3d` (the only server addition is
+`startPlanInspection`).
