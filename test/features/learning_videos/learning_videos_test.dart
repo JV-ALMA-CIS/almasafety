@@ -1,0 +1,1231 @@
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:jva_safety/core/services/firestore_service.dart';
+import 'package:jva_safety/core/services/session_controller.dart';
+import 'package:jva_safety/features/authentication/domain/account_status.dart';
+import 'package:jva_safety/features/authentication/domain/app_role.dart';
+import 'package:jva_safety/features/authentication/domain/membership.dart';
+import 'package:jva_safety/features/authentication/domain/user_profile.dart';
+import 'package:jva_safety/features/learning_videos/data/video_service.dart';
+import 'package:jva_safety/features/learning_videos/domain/video_models.dart';
+import 'package:jva_safety/features/learning_videos/presentation/briefings_screen.dart';
+import 'package:jva_safety/features/learning_videos/presentation/learning_concerns_screen.dart';
+import 'package:jva_safety/features/learning_videos/presentation/learning_player_screen.dart';
+import 'package:jva_safety/features/learning_videos/presentation/video_library_screen.dart';
+import 'package:jva_safety/features/organizations/data/organization_repository.dart';
+import 'package:jva_safety/features/organizations/data/site_repository.dart';
+import 'package:jva_safety/features/work_schedule/data/safety_review_service.dart';
+import 'package:jva_safety/features/work_schedule/domain/safety_review_models.dart';
+import 'package:jva_safety/routing/app_router.dart';
+import 'package:jva_safety/routing/app_routes.dart';
+
+/// R4 video and briefing screens. ALL MATERIAL IS SYNTHETIC. The fake
+/// service stands in for the R4 callables; the screens hold no rules, so
+/// these tests check what each role is OFFERED and that the server's
+/// statuses are shown honestly.
+
+const _org = 'org-alpha';
+
+class _Session extends SessionController {
+  _Session(this.role);
+  final AppRole role;
+
+  @override
+  UserProfile? get profile => UserProfile(
+    uid: 'me',
+    name: 'Me',
+    email: 'me@example.com',
+    accountStatus: AccountStatus.active,
+    platformRole: role == AppRole.admin ? role : null,
+  );
+
+  Membership? get _membership => role == AppRole.admin
+      ? null
+      : Membership(
+          organizationId: _org,
+          role: role,
+          status: MembershipStatus.active,
+          siteIds: role == AppRole.foreman || role == AppRole.worker
+              ? const ['site-1']
+              : const [],
+        );
+
+  @override
+  String? get activeOrganizationId => _membership?.organizationId;
+
+  @override
+  Membership? get activeMembership => _membership;
+}
+
+Map<String, Object?> _briefing({
+  String worker = 'me',
+  String status = 'required',
+  Map<String, Object?>? satisfiedBy,
+  String? followUp,
+  bool video = true,
+  bool alternativeAllowed = false,
+  List<Map<String, Object?>> pending = const [],
+}) => {
+  'requirementId': 'v-1_act-1_$worker',
+  'workerUid': worker,
+  'siteId': 'site-1',
+  'siteName': 'SYNTHETIC site',
+  'activityItemId': 'act-1',
+  'activityName': 'SYNTHETIC remove roof',
+  'reason': 'initial',
+  'status': status,
+  'onCurrentBaseline': true,
+  'satisfiedBy': satisfiedBy,
+  'videoWatched': satisfiedBy?['kind'] == 'video',
+  'videoFollowUp': followUp,
+  'alternativeBriefingAllowed': alternativeAllowed,
+  'alternativeBriefingsAwaitingAcknowledgement': pending,
+  'video': video
+      ? {
+          'videoId': 'vid-1',
+          'versionId': 'ver-1',
+          'versionNumber': 1,
+          'title': 'SYNTHETIC video',
+          'languages': {
+            'en': {'durationSeconds': 100},
+            'sw': {'durationSeconds': 100},
+          },
+          'coverage': <String, Object?>{},
+        }
+      : null,
+};
+
+class _FakeService extends VideoService {
+  _FakeService({this.mine = const [], this.crew, this.detailData});
+
+  final List<Map<String, Object?>> mine;
+  final Map<String, Object?>? crew;
+  final Map<String, Object?>? detailData;
+  final calls = <String>[];
+
+  @override
+  Future<({List<BriefingItem> briefings, List<LearningConcern> concerns})>
+  myBriefings(String org) async => (
+    briefings: [for (final m in mine) BriefingItem.fromMap(m)],
+    concerns: const <LearningConcern>[],
+  );
+
+  @override
+  Future<CrewBriefings> crewBriefings(String org, String siteId) async =>
+      CrewBriefings.fromMap(crew!);
+
+  @override
+  Future<VideoDetail> detail(String org, String videoId) async =>
+      VideoDetail.fromMap(detailData!);
+
+  @override
+  Future<void> acknowledge({
+    required String organizationId,
+    required Map<String, Object?> subject,
+    required bool sharedDevice,
+    String? question,
+  }) async {
+    calls.add('ack:${subject['kind']}:${sharedDevice ? 'shared' : 'own'}');
+  }
+
+  @override
+  Future<void> recordAssisted({
+    required String organizationId,
+    required String workerUid,
+    required String workerIdToken,
+    required Map<String, Object?> subject,
+    List<List<double>>? segments,
+    String? question,
+  }) async {
+    calls.add('assisted:$workerUid:$workerIdToken');
+  }
+
+  @override
+  Future<void> raiseConcern(
+    String org,
+    Map<String, Object?> subject,
+    String? text, {
+    String? requestedLanguage,
+  }) async {
+    calls.add('concern:${requestedLanguage ?? text}');
+  }
+
+  List<Map<String, Object?>> concernData = const [];
+  bool canRespond = false;
+
+  // R4 completion (Area E).
+  Map<Object?, Object?> complianceData = const {
+    'canRaiseFindings': false,
+    'sites': [],
+    'activities': [],
+    'workers': [],
+    'languageGaps': {},
+  };
+
+  @override
+  Future<LearningCompliance> compliance(String org, {String? siteId}) async =>
+      LearningCompliance.fromMap(complianceData);
+
+  // R4 completion (Area A).
+  Map<String, Object?>? workspaceData;
+  List<Map<String, Object?>> queueData = const [];
+
+  @override
+  Future<VideoWorkspace> workspace(String org, String siteId) async =>
+      VideoWorkspace.fromMap(workspaceData!);
+
+  @override
+  Future<List<PreparationItem>> preparationQueue(String org) async => [
+    for (final m in queueData) PreparationItem.fromMap(m),
+  ];
+
+  @override
+  Future<void> setVersionDetails({
+    required String organizationId,
+    required String videoId,
+    required String versionId,
+    required String description,
+    required List<String> learningObjectives,
+  }) async {
+    calls.add('details:$description:${learningObjectives.join('|')}');
+  }
+
+  @override
+  Future<void> archive(String org, String videoId, String reason) async {
+    calls.add('archive:$reason');
+  }
+
+  @override
+  Future<void> restore(String org, String videoId, String reason) async {
+    calls.add('restore:$reason');
+  }
+
+  @override
+  Future<
+    ({
+      List<LearningConcern> concerns,
+      bool canRespond,
+      Map<String, String> names,
+    })
+  >
+  concerns(String org) async => (
+    concerns: [for (final c in concernData) LearningConcern.fromMap(c)],
+    canRespond: canRespond,
+    names: const {'w-1': 'Wanjiru Worker'},
+  );
+}
+
+class _FakeConfirmer extends WorkerCredentialConfirmer {
+  const _FakeConfirmer(this.uid);
+  final String uid;
+
+  @override
+  Future<({String uid, String idToken})> confirm(
+    String email,
+    String password,
+  ) async => (uid: uid, idToken: 'token-$uid');
+}
+
+Future<void> _pump(WidgetTester tester, AppRole role, Widget child) async {
+  tester.view.physicalSize = const Size(1200, 3200);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    ChangeNotifierProvider<SessionController>.value(
+      value: _Session(role),
+      child: MaterialApp(home: Scaffold(body: child)),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<SiteRepository> _sites() async {
+  final firestore = FakeFirebaseFirestore();
+  await firestore.doc('organizations/$_org/sites/site-1').set({
+    'organizationId': _org,
+    'projectId': 'p-1',
+    'name': 'SYNTHETIC site',
+    'code': 'S1',
+    'status': 'active',
+  });
+  return SiteRepository(
+    firestoreService: FirestoreService(firestore: firestore),
+    organizationId: _org,
+  );
+}
+
+void main() {
+  group('models', () {
+    test('a briefing met in person is never shown as a watched video', () {
+      final briefed = BriefingItem.fromMap(
+        _briefing(
+          status: 'satisfied',
+          satisfiedBy: {'kind': 'alternativeBriefing'},
+          followUp: 'awaitingVideo',
+          video: false,
+        ),
+      );
+      expect(briefed.videoWatched, isFalse);
+      expect(briefed.statusLabel, contains('Briefed in person'));
+      expect(briefed.statusLabel, isNot(contains('video watched')));
+      final watched = BriefingItem.fromMap(
+        _briefing(status: 'satisfied', satisfiedBy: {'kind': 'video'}),
+      );
+      expect(watched.statusLabel, contains('video watched'));
+      expect(
+        BriefingItem.fromMap(_briefing()).statusLabel,
+        contains('work is blocked'),
+      );
+    });
+
+    test('playback tracking counts only what was played, not seeks', () {
+      final tracker = PlaybackTracker();
+      for (var s = 0.0; s <= 30; s += 0.5) {
+        tracker.onPosition(s, playing: true);
+      }
+      tracker.onPosition(90, playing: true); // a seek forward
+      for (var s = 90.5; s <= 100; s += 0.5) {
+        tracker.onPosition(s, playing: true);
+      }
+      expect(tracker.coverage(100), closeTo(0.4, 0.01));
+      expect(tracker.segments.length, 2);
+    });
+
+    test('isoWithOffset always carries a zone', () {
+      expect(
+        isoWithOffset(DateTime(2026, 11, 27, 9, 30)),
+        matches(RegExp(r'^2026-11-27T09:30:00[+-]\d{2}:\d{2}$')),
+      );
+    });
+  });
+
+  group('Briefings screen', () {
+    testWidgets('a worker sees outstanding, completed, reassigned and '
+        'superseded learning apart; only outstanding is to watch now', (
+      tester,
+    ) async {
+      Map<String, Object?> withState(
+        Map<String, Object?> m,
+        String state,
+        String activity,
+      ) => {
+        ...m,
+        'requirementId': 'r-$state',
+        'learningState': state,
+        'activityName': activity,
+      };
+      await _pump(
+        tester,
+        AppRole.worker,
+        BriefingsScreen(
+          service: _FakeService(
+            mine: [
+              withState(_briefing(), 'outstanding', 'SYNTHETIC A'),
+              withState(
+                _briefing(status: 'satisfied', satisfiedBy: {'kind': 'video'}),
+                'completed',
+                'SYNTHETIC B',
+              ),
+              withState(_briefing(), 'reassigned', 'SYNTHETIC C'),
+              withState(_briefing(), 'superseded', 'SYNTHETIC D'),
+            ],
+          ),
+          siteRepository: await _sites(),
+        ),
+      );
+      expect(find.text('To do now (1)'), findsOneWidget);
+      expect(find.text('Done (1)'), findsOneWidget);
+      expect(find.text('No longer assigned (1)'), findsOneWidget);
+      expect(
+        find.text('Replaced by an updated Safety Plan (1)'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('kept for the record'), findsNWidgets(2));
+      // Only the outstanding one offers "Watch and acknowledge".
+      expect(find.text('Watch and acknowledge'), findsOneWidget);
+    });
+
+    testWidgets('a worker sees an outstanding briefing to watch', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        AppRole.worker,
+        BriefingsScreen(
+          service: _FakeService(mine: [_briefing()]),
+          siteRepository: await _sites(),
+        ),
+      );
+      expect(find.text('SYNTHETIC remove roof'), findsOneWidget);
+      expect(find.text('Watch and acknowledge'), findsOneWidget);
+      expect(find.textContaining('work is blocked'), findsOneWidget);
+      expect(find.text('My crew'), findsNothing);
+      expect(find.text('Record in-person briefing'), findsNothing);
+    });
+
+    testWidgets('an in-person briefing awaiting the worker is shown, and a '
+        'met one is labelled honestly', (tester) async {
+      await _pump(
+        tester,
+        AppRole.worker,
+        BriefingsScreen(
+          service: _FakeService(
+            mine: [
+              _briefing(
+                video: false,
+                pending: [
+                  {'briefingId': 'b-1', 'deliveredBy': 'foreman-1'},
+                ],
+              ),
+              {
+                ..._briefing(
+                  status: 'satisfied',
+                  satisfiedBy: {'kind': 'alternativeBriefing'},
+                  followUp: 'awaitingVideo',
+                  video: false,
+                ),
+                'requirementId': 'other',
+                'activityName': 'SYNTHETIC gutters',
+              },
+            ],
+          ),
+          siteRepository: await _sites(),
+        ),
+      );
+      expect(find.text('Acknowledge in-person briefing'), findsOneWidget);
+      expect(
+        find.text('Briefed in person — video not yet available'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('video watched'), findsNothing);
+    });
+
+    testWidgets('a Foreman sees the crew, can record an in-person briefing '
+        'and offer assisted viewing', (tester) async {
+      await _pump(
+        tester,
+        AppRole.foreman,
+        BriefingsScreen(
+          service: _FakeService(
+            mine: const [],
+            crew: {
+              'siteId': 'site-1',
+              'canRecordAlternative': true,
+              'canAssist': true,
+              'names': {'w-1': 'Wanjiru Worker'},
+              'briefings': [
+                // A video exists but w-1 has not watched it: the server
+                // still allows an in-person briefing (the video stays due).
+                _briefing(worker: 'w-1', alternativeAllowed: true),
+              ],
+            },
+          ),
+          siteRepository: await _sites(),
+        ),
+      );
+      expect(find.text('My crew'), findsOneWidget);
+      expect(find.text('Assisted viewing: Wanjiru Worker'), findsOneWidget);
+      expect(find.text('Record in-person briefing'), findsOneWidget);
+    });
+
+    testWidgets('while no video exists the Foreman may brief in person', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        AppRole.foreman,
+        BriefingsScreen(
+          service: _FakeService(
+            crew: {
+              'siteId': 'site-1',
+              'canRecordAlternative': true,
+              'canAssist': true,
+              'names': {'w-1': 'Wanjiru Worker'},
+              'briefings': [
+                _briefing(
+                  worker: 'w-1',
+                  video: false,
+                  alternativeAllowed: true,
+                ),
+              ],
+            },
+          ),
+          siteRepository: await _sites(),
+        ),
+      );
+      expect(find.text('Record in-person briefing'), findsOneWidget);
+      expect(find.text('No approved video yet'), findsOneWidget);
+    });
+
+    testWidgets('a Site Manager sees the crew read-only', (tester) async {
+      await _pump(
+        tester,
+        AppRole.siteManager,
+        BriefingsScreen(
+          service: _FakeService(
+            crew: {
+              'siteId': 'site-1',
+              'canRecordAlternative': false,
+              'canAssist': false,
+              'names': {'w-1': 'Wanjiru Worker'},
+              'briefings': [
+                _briefing(
+                  worker: 'w-1',
+                  video: false,
+                  alternativeAllowed: true,
+                ),
+              ],
+            },
+          ),
+          siteRepository: await _sites(),
+        ),
+      );
+      expect(find.text('Crew briefings'), findsOneWidget);
+      expect(find.text('My briefings'), findsNothing);
+      expect(find.text('Record in-person briefing'), findsNothing);
+      expect(find.textContaining('Assisted'), findsNothing);
+    });
+
+    testWidgets('the Admin is told briefings are not its role', (tester) async {
+      await _pump(
+        tester,
+        AppRole.admin,
+        BriefingsScreen(
+          service: _FakeService(),
+          siteRepository: await _sites(),
+        ),
+      );
+      expect(find.textContaining('not part of the system'), findsOneWidget);
+    });
+  });
+
+  group('acknowledging', () {
+    testWidgets('an in-person briefing: every statement and the device '
+        'must be given; it is the worker\'s own acknowledgement', (
+      tester,
+    ) async {
+      final service = _FakeService();
+      final item = BriefingItem.fromMap(_briefing(video: false));
+      await _pump(
+        tester,
+        AppRole.worker,
+        LearningPlayerScreen(
+          organizationId: _org,
+          item: item,
+          alternativeBriefing: const PendingAlternativeBriefing(
+            briefingId: 'b-1',
+            deliveredBy: 'foreman-1',
+            content: {'name': 'SYNTHETIC remove roof', 'ahas': []},
+          ),
+          service: service,
+        ),
+      );
+      expect(find.textContaining('does NOT mark any video'), findsOneWidget);
+      ElevatedButton button() => tester.widget<ElevatedButton>(
+        find.widgetWithText(ElevatedButton, 'Acknowledge'),
+      );
+      expect(button().onPressed, isNull);
+      for (final text in briefingAckStatements.values) {
+        await tester.tap(find.text(text));
+        await tester.pumpAndSettle();
+      }
+      expect(button().onPressed, isNull, reason: 'device not chosen yet');
+      await tester.tap(find.text('A shared site device I signed in to'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Acknowledge'));
+      await tester.pumpAndSettle();
+      expect(service.calls, ['ack:alternativeBriefing:shared']);
+    });
+
+    testWidgets('a video cannot be acknowledged before it is watched', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        AppRole.worker,
+        LearningPlayerScreen(
+          organizationId: _org,
+          item: BriefingItem.fromMap(_briefing()),
+          service: _FakeService(),
+        ),
+      );
+      expect(find.textContaining('watch the whole video'), findsOneWidget);
+      expect(find.widgetWithText(ElevatedButton, 'Acknowledge'), findsNothing);
+      expect(find.text('Language'), findsOneWidget);
+      expect(find.text('Kiswahili'), findsOneWidget);
+    });
+
+    testWidgets('Foreman-assisted: the worker signs in themselves; another '
+        "account is refused", (tester) async {
+      final item = BriefingItem.fromMap(_briefing(worker: 'w-1', video: false));
+      Future<void> run(String confirmedUid, _FakeService service) async {
+        await _pump(
+          tester,
+          AppRole.foreman,
+          LearningPlayerScreen(
+            key: UniqueKey(),
+            organizationId: _org,
+            item: item,
+            alternativeBriefing: const PendingAlternativeBriefing(
+              briefingId: 'b-1',
+              deliveredBy: 'me',
+              content: {'name': 'SYNTHETIC', 'ahas': []},
+            ),
+            mode: LearnerMode.assisted,
+            workerUid: 'w-1',
+            workerName: 'Wanjiru Worker',
+            service: service,
+            confirmer: _FakeConfirmer(confirmedUid),
+          ),
+        );
+        expect(find.text("Worker's password"), findsOneWidget);
+        expect(find.text('Which device is this?'), findsNothing);
+        for (final text in briefingAckStatements.values) {
+          await tester.tap(find.text(text));
+          await tester.pumpAndSettle();
+        }
+        await tester.enterText(
+          find.widgetWithText(TextField, "Worker's email"),
+          'w@example.com',
+        );
+        await tester.enterText(
+          find.widgetWithText(TextField, "Worker's password"),
+          'secret',
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Acknowledge'));
+        await tester.pumpAndSettle();
+      }
+
+      final wrong = _FakeService();
+      await run('someone-else', wrong);
+      expect(wrong.calls, isEmpty);
+      expect(find.textContaining('different account'), findsOneWidget);
+
+      final right = _FakeService();
+      await run('w-1', right);
+      expect(right.calls, ['assisted:w-1:token-w-1']);
+    });
+  });
+
+  group('video detail', () {
+    Map<String, Object?> detail({required bool canManage}) => {
+      'video': {
+        'videoId': 'vid-1',
+        'title': 'SYNTHETIC video',
+        'activityNames': ['SYNTHETIC remove roof'],
+        'latestVersionNumber': 1,
+        'latestStatus': 'inReview',
+        'published': null,
+        'reviewRequired': null,
+      },
+      'canManage': canManage,
+      'names': {'admin-1': 'Admin One'},
+      'versions': [
+        {
+          'versionId': 'ver-1',
+          'versionNumber': 1,
+          'status': 'inReview',
+          'briefBaselineVersionNumber': 1,
+          'languages': {
+            'en': {
+              'fileName': 'en.mp4',
+              'sizeBytes': 10,
+              'sha256': 'x',
+              'durationSeconds': 100,
+            },
+          },
+          'brief': {
+            'activities': [
+              {
+                'name': 'SYNTHETIC remove roof',
+                'ahas': [
+                  {
+                    'hazards': [
+                      {
+                        'description': 'SYNTHETIC fall',
+                        'controls': [
+                          {'description': 'SYNTHETIC harness'},
+                        ],
+                      },
+                    ],
+                  },
+                ],
+                'citations': [
+                  {'itemId': 'act-1'},
+                ],
+              },
+            ],
+          },
+        },
+      ],
+      'history': [],
+    };
+
+    testWidgets('the Admin records the decision; the Safety Officer only '
+        'reads', (tester) async {
+      await _pump(
+        tester,
+        AppRole.admin,
+        VideoDetailScreen(
+          key: UniqueKey(),
+          organizationId: _org,
+          videoId: 'vid-1',
+          service: _FakeService(detailData: detail(canManage: true)),
+        ),
+      );
+      expect(find.text('Record decision'), findsOneWidget);
+      expect(
+        find.textContaining('Hazard: SYNTHETIC fall — controls: SYNTHETIC'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('1 source citations'), findsOneWidget);
+      await tester.tap(find.text('Record decision'));
+      await tester.pumpAndSettle();
+      expect(find.text('CEO / Project Manager'), findsOneWidget);
+      expect(find.text('Quality Analyst'), findsOneWidget);
+      expect(find.textContaining('either is enough'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      await _pump(
+        tester,
+        AppRole.safetyOfficer,
+        VideoDetailScreen(
+          key: UniqueKey(),
+          organizationId: _org,
+          videoId: 'vid-1',
+          service: _FakeService(detailData: detail(canManage: false)),
+        ),
+      );
+      expect(find.text('Record decision'), findsNothing);
+      expect(find.text('New version'), findsNothing);
+    });
+  });
+
+  group('R4 completion — content governance (Area A)', () {
+    Map<String, Object?> draftDetail({
+      String? description,
+      List<String> objectives = const [],
+      Map<String, Object?>? archived,
+      String status = 'draft',
+    }) => {
+      'video': {
+        'videoId': 'vid-1',
+        'title': 'SYNTHETIC video',
+        'activityNames': ['SYNTHETIC remove roof'],
+        'latestVersionNumber': 1,
+        'latestStatus': status,
+        'published': null,
+        'reviewRequired': null,
+        'archived': archived,
+      },
+      'canManage': true,
+      'names': const <String, String>{},
+      'versions': [
+        {
+          'versionId': 'ver-1',
+          'versionNumber': 1,
+          'status': status,
+          'description': description,
+          'learningObjectives': objectives,
+          'languages': {
+            'en': {
+              'fileName': 'en.mp4',
+              'sizeBytes': 10,
+              'sha256': 'x',
+              'durationSeconds': 100,
+            },
+          },
+          'brief': {'activities': const <Object>[]},
+        },
+      ],
+      'history': const <Object>[],
+    };
+
+    Future<_FakeService> openDetail(
+      WidgetTester tester,
+      Map<String, Object?> data,
+    ) async {
+      final service = _FakeService(detailData: data);
+      await _pump(
+        tester,
+        AppRole.admin,
+        VideoDetailScreen(
+          key: UniqueKey(),
+          organizationId: _org,
+          videoId: 'vid-1',
+          service: service,
+        ),
+      );
+      return service;
+    }
+
+    testWidgets('a draft cannot be sent for review until it has a '
+        'description and objectives; the Admin adds them', (tester) async {
+      final service = await openDetail(tester, draftDetail());
+      expect(find.text('Send for in-person review'), findsNothing);
+      expect(find.text('No description yet'), findsOneWidget);
+      await tester.tap(find.text('Add description and objectives'));
+      await tester.pumpAndSettle();
+      expect(find.text('Save details'), findsOneWidget);
+      // Nothing entered: cannot save.
+      expect(
+        tester
+            .widget<ElevatedButton>(
+              find.widgetWithText(ElevatedButton, 'Save details'),
+            )
+            .onPressed,
+        isNull,
+      );
+      final fields = find.byType(TextField);
+      await tester.enterText(fields.at(0), 'SYNTHETIC roof hazards');
+      await tester.enterText(
+        fields.at(1),
+        'SYNTHETIC name the hazards\n\nSYNTHETIC wear the harness',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save details'));
+      await tester.pumpAndSettle();
+      expect(service.calls, [
+        'details:SYNTHETIC roof hazards:SYNTHETIC name the hazards|'
+            'SYNTHETIC wear the harness',
+      ]);
+    });
+
+    testWidgets('with details, the version shows them and can be sent for '
+        'review', (tester) async {
+      await openDetail(
+        tester,
+        draftDetail(
+          description: 'SYNTHETIC roof hazards',
+          objectives: ['SYNTHETIC name the hazards'],
+        ),
+      );
+      expect(find.text('SYNTHETIC roof hazards'), findsOneWidget);
+      expect(
+        find.text('Objective: SYNTHETIC name the hazards'),
+        findsOneWidget,
+      );
+      expect(find.text('Send for in-person review'), findsOneWidget);
+      expect(find.text('Edit description and objectives'), findsOneWidget);
+    });
+
+    testWidgets('an archived video says so, keeps its history, and can be '
+        'restored with a reason', (tester) async {
+      final service = await openDetail(
+        tester,
+        draftDetail(
+          status: 'withdrawn',
+          archived: {'reason': 'SYNTHETIC replaced', 'by': 'admin-1'},
+        ),
+      );
+      expect(find.text('Archived'), findsOneWidget);
+      expect(
+        find.textContaining('every version, decision and history'),
+        findsOneWidget,
+      );
+      expect(find.text('New version'), findsNothing);
+      await tester.tap(find.text('Restore to the library'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'SYNTHETIC needed again');
+      await tester.pump();
+      await tester.tap(find.text('Restore'));
+      await tester.pumpAndSettle();
+      expect(service.calls, ['restore:SYNTHETIC needed again']);
+    });
+
+    testWidgets('a finished, unpublished video can be archived', (
+      tester,
+    ) async {
+      final service = await openDetail(
+        tester,
+        draftDetail(status: 'withdrawn'),
+      );
+      await tester.tap(find.text('Archive'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'SYNTHETIC obsolete');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Archive'));
+      await tester.pumpAndSettle();
+      expect(service.calls, ['archive:SYNTHETIC obsolete']);
+    });
+
+    testWidgets('the Admin sees upcoming work to prepare learning for — '
+        'counts, never names — and filters archived videos', (tester) async {
+      final firestore = FakeFirebaseFirestore();
+      await firestore.doc('organizations/$_org').set({
+        'name': 'SYNTHETIC org',
+        'code': 'ALPHA',
+        'status': 'active',
+      });
+      final service = _FakeService()
+        ..queueData = [
+          {
+            'siteId': 'site-1',
+            'siteName': 'SYNTHETIC site',
+            'activityItemId': 'act-1',
+            'activityName': 'SYNTHETIC remove roof',
+            'firstScheduledDay': '2026-12-02',
+            'daysUntil': 1,
+            'peopleCount': 3,
+            'state': 'noVideo',
+          },
+          {
+            'siteId': 'site-1',
+            'siteName': 'SYNTHETIC site',
+            'activityItemId': 'act-2',
+            'activityName': 'SYNTHETIC scaffold',
+            'firstScheduledDay': '2026-12-04',
+            'daysUntil': 3,
+            'peopleCount': 1,
+            'state': 'languageGap',
+            'missingLanguages': ['sw'],
+          },
+        ]
+        ..workspaceData = {
+          'siteId': 'site-1',
+          'siteName': 'SYNTHETIC site',
+          'canManage': true,
+          'baseline': {'versionNumber': 2},
+          'activities': const <Object>[],
+          'videos': [
+            {
+              'videoId': 'vid-a',
+              'title': 'SYNTHETIC active video',
+              'activityNames': ['SYNTHETIC remove roof'],
+              'latestStatus': 'draft',
+              'latestVersionNumber': 1,
+            },
+            {
+              'videoId': 'vid-b',
+              'title': 'SYNTHETIC old video',
+              'activityNames': ['SYNTHETIC remove roof'],
+              'latestStatus': 'withdrawn',
+              'latestVersionNumber': 1,
+              'archived': {'reason': 'SYNTHETIC replaced'},
+            },
+          ],
+        };
+      final sites = await _sites();
+      await _pump(
+        tester,
+        AppRole.admin,
+        VideoLibraryScreen(
+          service: service,
+          organizationRepository: OrganizationRepository(
+            firestoreService: FirestoreService(firestore: firestore),
+          ),
+          siteRepositoryFor: (_) => sites,
+          contentIssueService: _NoIssues(),
+        ),
+      );
+      await tester.tap(find.text('SYNTHETIC org'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Learning to prepare for upcoming work (2)'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(
+          'SYNTHETIC remove roof · SYNTHETIC site — No video yet. '
+          'Scheduled tomorrow; 3 people.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Missing Kiswahili'), findsOneWidget);
+      expect(find.textContaining('The work is not blocked'), findsOneWidget);
+
+      await tester.tap(find.text('SYNTHETIC site').first);
+      await tester.pumpAndSettle();
+      expect(find.text('SYNTHETIC active video'), findsOneWidget);
+      expect(find.text('SYNTHETIC old video'), findsNothing);
+      await tester.tap(find.text('Archived videos'));
+      await tester.pumpAndSettle();
+      expect(find.text('SYNTHETIC old video'), findsOneWidget);
+      expect(find.text('SYNTHETIC active video'), findsNothing);
+      expect(find.text('Archived: SYNTHETIC replaced'), findsOneWidget);
+    });
+  });
+
+  group('R4 completion — learning compliance (Area E)', () {
+    final data = <Object?, Object?>{
+      'canRaiseFindings': true,
+      'sites': [
+        {
+          'siteId': 'site-1',
+          'siteName': 'SYNTHETIC site',
+          'counts': {
+            'outstanding': 1,
+            'completedByVideo': 2,
+            'completedInPerson': 1,
+            'inPersonVideoStillDue': 1,
+          },
+        },
+      ],
+      'activities': [
+        {
+          'siteId': 'site-1',
+          'siteName': 'SYNTHETIC site',
+          'activityItemId': 'act-1',
+          'activityName': 'SYNTHETIC remove roof',
+          'onCurrentBaseline': true,
+          'counts': {
+            'outstanding': 1,
+            'completedByVideo': 2,
+            'completedInPerson': 1,
+            'inPersonVideoStillDue': 1,
+          },
+          'video': {
+            'videoId': 'vid-1',
+            'title': 'SYNTHETIC video',
+            'missingLanguages': ['sw'],
+          },
+          'openConcerns': {'unsuitable': 1, 'language': 1},
+          'openP1Issues': 1,
+          'nextEntry': {'scheduleId': 's-1', 'entryId': 'e-1'},
+        },
+      ],
+      'workers': [
+        {
+          'uid': 'w-2',
+          'name': 'SYNTHETIC Baraka',
+          'counts': {'completedInPerson': 1},
+          'outstanding': <String>[],
+          'inPersonVideoDue': ['SYNTHETIC remove roof'],
+        },
+      ],
+      'languageGaps': {
+        'activitiesMissingALanguage': 1,
+        'openLanguageConcerns': 1,
+      },
+    };
+
+    testWidgets('the Safety Officer sees video and in-person completion '
+        'apart, language gaps, concerns and P1 issues; per person too', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        AppRole.safetyOfficer,
+        BriefingsScreen(
+          service: _FakeService(
+            crew: const {
+              'siteId': 'site-1',
+              'canRecordAlternative': false,
+              'canAssist': false,
+              'briefings': [],
+              'names': {},
+            },
+          )..complianceData = data,
+          siteRepository: await _sites(),
+        ),
+      );
+      expect(find.text('Learning compliance'), findsOneWidget);
+      expect(find.text('2 completed by video'), findsOneWidget);
+      expect(
+        find.text('1 briefed in person (1 with the video still due)'),
+        findsOneWidget,
+      );
+      expect(find.text('No Kiswahili'), findsOneWidget);
+      expect(find.text('1 open P1 issue(s)'), findsOneWidget);
+      expect(
+        find.text('1 content concern(s) · 1 language concern(s)'),
+        findsOneWidget,
+      );
+      expect(find.text('Raise content finding'), findsOneWidget);
+      await tester.tap(find.text('Person'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Video still due: SYNTHETIC remove roof'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a Site Manager reads it without the finding action; '
+        'workers do not see it', (tester) async {
+      await _pump(
+        tester,
+        AppRole.siteManager,
+        BriefingsScreen(
+          service: _FakeService(
+            crew: const {
+              'siteId': 'site-1',
+              'canRecordAlternative': false,
+              'canAssist': false,
+              'briefings': [],
+              'names': {},
+            },
+          )..complianceData = {...data, 'canRaiseFindings': false},
+          siteRepository: await _sites(),
+        ),
+      );
+      expect(find.text('Learning compliance'), findsOneWidget);
+      expect(find.text('Raise content finding'), findsNothing);
+    });
+
+    testWidgets('workers do not see compliance', (tester) async {
+      await _pump(
+        tester,
+        AppRole.worker,
+        BriefingsScreen(
+          service: _FakeService(mine: [_briefing()]),
+          siteRepository: await _sites(),
+        ),
+      );
+      expect(find.text('Learning compliance'), findsNothing);
+    });
+  });
+
+  group('separate briefing acknowledgement and language', () {
+    testWidgets('an in-person briefing shows its OWN statements, never the '
+        'video ones', (tester) async {
+      await _pump(
+        tester,
+        AppRole.worker,
+        LearningPlayerScreen(
+          organizationId: _org,
+          item: BriefingItem.fromMap(_briefing(video: false)),
+          alternativeBriefing: const PendingAlternativeBriefing(
+            briefingId: 'b-1',
+            deliveredBy: 'foreman-1',
+            content: {'name': 'SYNTHETIC', 'ahas': []},
+          ),
+          service: _FakeService(),
+        ),
+      );
+      expect(
+        find.text(briefingAckStatements['receivedInPerson']!),
+        findsOneWidget,
+      );
+      expect(find.text(ackStatements['received']!), findsNothing);
+    });
+
+    testWidgets('a worker can say the video is not in their language', (
+      tester,
+    ) async {
+      final service = _FakeService();
+      final englishOnly = {
+        ..._briefing(),
+        'video': {
+          'videoId': 'vid-1',
+          'versionId': 'ver-1',
+          'versionNumber': 1,
+          'title': 'SYNTHETIC',
+          'languages': {
+            'en': {'durationSeconds': 100},
+          },
+          'coverage': <String, Object?>{},
+        },
+      };
+      await _pump(
+        tester,
+        AppRole.worker,
+        LearningPlayerScreen(
+          organizationId: _org,
+          item: BriefingItem.fromMap(englishOnly),
+          service: service,
+        ),
+      );
+      await tester.tap(find.text('I need it in Kiswahili'));
+      await tester.pumpAndSettle();
+      expect(service.calls, ['concern:sw']);
+      expect(find.textContaining('in-person briefing'), findsOneWidget);
+    });
+  });
+
+  group('learning concerns screen', () {
+    final concern = {
+      'concernId': 'c-1',
+      'kind': 'languageUnavailable',
+      'requestedLanguage': 'sw',
+      'text': 'I need this video in Kiswahili.',
+      'status': 'open',
+      'raisedBy': 'w-1',
+      'subject': {'kind': 'video', 'title': 'SYNTHETIC video'},
+    };
+
+    testWidgets('the Safety Officer reviews and answers', (tester) async {
+      final service = _FakeService()
+        ..concernData = [concern]
+        ..canRespond = true;
+      await _pump(
+        tester,
+        AppRole.safetyOfficer,
+        LearningConcernsScreen(service: service),
+      );
+      expect(find.text('Needs Kiswahili'), findsOneWidget);
+      expect(find.text('From Wanjiru Worker'), findsOneWidget);
+      expect(find.text('Answer'), findsOneWidget);
+    });
+
+    testWidgets('a Site Manager reads only', (tester) async {
+      final service = _FakeService()..concernData = [concern];
+      await _pump(
+        tester,
+        AppRole.siteManager,
+        LearningConcernsScreen(service: service),
+      );
+      expect(find.text('From Wanjiru Worker'), findsOneWidget);
+      expect(find.text('Answer'), findsNothing);
+    });
+
+    testWidgets('the Admin sees no worker concern', (tester) async {
+      final service = _FakeService()
+        ..concernData = [concern]
+        ..canRespond = true;
+      await _pump(
+        tester,
+        AppRole.admin,
+        LearningConcernsScreen(service: service),
+      );
+      expect(find.textContaining('not part of the system'), findsOneWidget);
+      expect(find.text('From Wanjiru Worker'), findsNothing);
+    });
+  });
+
+  group('routes', () {
+    test('the Admin reaches the video library only — never briefings or '
+        'learning concerns', () {
+      String? go(String route) => authRedirect(
+        AuthStatus.authenticated,
+        route,
+        isPlatformAdministrator: true,
+      );
+      expect(go(AppRoutes.learningVideos), isNull);
+      // Learning concerns are operational records about workers.
+      expect(go(AppRoutes.learningConcerns), AppRoutes.dashboard);
+      expect(go(AppRoutes.briefings), AppRoutes.dashboard);
+      expect(
+        systemAdministratorRoutes,
+        isNot(contains(AppRoutes.learningConcerns)),
+      );
+    });
+
+    test('Safety Officers and crews reach briefings', () {
+      for (final route in [
+        AppRoutes.briefings,
+        AppRoutes.learningVideos,
+        AppRoutes.learningConcerns,
+      ]) {
+        expect(
+          authRedirect(AuthStatus.authenticated, route, isSafetyOfficer: true),
+          isNull,
+        );
+      }
+      expect(
+        authRedirect(AuthStatus.authenticated, AppRoutes.briefings),
+        isNull,
+      );
+    });
+  });
+}
+
+class _NoIssues extends SafetyReviewService {
+  @override
+  Future<({List<LearningContentIssue> issues, bool canRespond})> contentIssues(
+    String org,
+  ) async => (issues: const <LearningContentIssue>[], canRespond: false);
+}

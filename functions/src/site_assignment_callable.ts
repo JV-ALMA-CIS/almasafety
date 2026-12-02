@@ -183,9 +183,11 @@ async function requireSiteInOrganization(
  */
 export const assignWorkerToSite = onCall(async (request) => {
   const organizationId = requireString(request, "organizationId");
+  // Assigning people to sites is system administration: Admin admitted.
   const actor = await requireOrganizationScopedManagerOrForeman(
     request,
-    organizationId
+    organizationId,
+    {allowSystemAdmin: true}
   );
   const uid = requireString(request, "uid");
   const siteId = requireString(request, "siteId");
@@ -231,9 +233,11 @@ export const assignWorkerToSite = onCall(async (request) => {
  */
 export const removeWorkerFromSite = onCall(async (request) => {
   const organizationId = requireString(request, "organizationId");
+  // Assigning people to sites is system administration: Admin admitted.
   const actor = await requireOrganizationScopedManagerOrForeman(
     request,
-    organizationId
+    organizationId,
+    {allowSystemAdmin: true}
   );
   const uid = requireString(request, "uid");
   const siteId = requireString(request, "siteId");

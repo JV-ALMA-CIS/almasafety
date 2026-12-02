@@ -1,0 +1,681 @@
+/**
+ * P6 — AI extraction of a Safety Plan version into REVIEWABLE PROPOSALS.
+ *
+ * Records (server-only; no client rule exists for them, so the plan
+ * subtree's default denial applies):
+ *   organizations/{org}/safety_plans/{planId}/versions/{versionId}/
+ *     ai_extraction_runs/{runId}   — one per request (idempotent)
+ *     ai_proposals/{proposalId}    — one per proposed item or finding
+ *
+ * WHO: the Admin only (content governance), on a DRAFT version — the same
+ * authority that transcribes items by hand. The Safety Officer reviews the
+ * resulting ITEMS exactly as before; proposals never reach them.
+ *
+ * WHAT AI NEVER DOES: create items on its own, verify, approve, publish,
+ * resolve an issue, fill a gap or decide materiality. A proposal becomes
+ * content only when the Admin ADOPTS it — through the single item-creation
+ * path (`addPlanItemInTx`) as an ordinary UNVERIFIED item authored by the
+ * Admin, with provenance `origin.kind = "aiProposal"`. Adopting a finding
+ * raises an ordinary review issue (origin "ai", raised by the Admin). The
+ * Admin may also REJECT a proposal (optional reason) or DEFER it (a reason
+ * is required; it stays undecided and can later be adopted or rejected). A
+ * version cannot be submitted for review while any proposal is undecided —
+ * proposed or deferred.
+ *
+ * TRANSMISSION: only through `ai_extraction_provider.ts`, behind its gate
+ * (G6/G7 not cleared ⇒ nothing is sent).
+ */
+
+import {createHash} from "crypto";
+import {FieldValue, Timestamp, getFirestore} from "firebase-admin/firestore";
+import {getStorage} from "firebase-admin/storage";
+import {logger} from "firebase-functions";
+import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
+import {
+  AI_PERMITTED_DOCUMENT_ROLES,
+  AI_SUPPORTED_TYPES,
+  ExtractionDocument,
+  assertTransmittable,
+  MAX_INLINE_BYTES,
+  PROMPT_VERSION,
+  PROVIDER_ERROR_CODES,
+  ProviderError,
+  currentProvider,
+  extractionGate,
+} from "./ai_extraction_provider";
+import {
+  EXTRACTED_TYPES,
+  ExtractedType,
+  SentDocument,
+  normalizeExtraction,
+} from "./ai_extraction_model";
+import {
+  AI_EXTRACTION_FUNCTION_REGION_PARAM,
+  aiExtractionFunctionRegion,
+  aiExtractionServiceAccount,
+  functionRegionProblem,
+  runtimeConfigProblem,
+} from "./ai_runtime_config";
+import {requireContentGovernanceAdmin} from "./permissions";
+import {
+  addPlanItemInTx,
+  createIssue,
+  load,
+  planAudit,
+  planRefs,
+  requireStatus,
+} from "./safety_plan_callable";
+import {
+  PlanItemType,
+  requiredString,
+  validateCitations,
+  validateItemFields,
+} from "./safety_plan_model";
+
+type Data = FirebaseFirestore.DocumentData;
+
+/** A run still "running" after this long is treated as abandoned. */
+export const RUN_STALE_MS = 15 * 60 * 1000;
+
+/**
+ * The opaque refusal for every authorization failure.
+ *
+ * @return {HttpsError} the permission-denied error.
+ */
+function denied(): HttpsError {
+  return new HttpsError("permission-denied",
+    "You do not have permission to do that.");
+}
+
+/**
+ * A required string argument.
+ *
+ * @param {CallableRequest} request the request.
+ * @param {string} field the argument.
+ * @param {number} [max] the longest accepted value.
+ * @return {string} the value.
+ */
+function arg(request: CallableRequest, field: string, max = 200): string {
+  return requiredString((request.data ?? {})[field], field, max);
+}
+
+/**
+ * An optional string argument (absent or blank ⇒ null).
+ *
+ * @param {CallableRequest} request the request.
+ * @param {string} field the argument.
+ * @param {number} max the longest accepted value.
+ * @return {string | null} the value.
+ */
+function optionalArg(
+  request: CallableRequest, field: string, max: number
+): string | null {
+  const v = (request.data ?? {})[field];
+  if (v === undefined || v === null || (typeof v === "string" && !v.trim())) {
+    return null;
+  }
+  return requiredString(v, field, max);
+}
+
+/**
+ * Authorises an active Admin.
+ *
+ * @param {CallableRequest} request the request.
+ * @return {Promise<string>} the Admin's uid.
+ */
+async function requireAdmin(request: CallableRequest): Promise<string> {
+  const uid = request.auth?.uid;
+  if (!uid) throw denied();
+  const profile = (await getFirestore().doc(`users/${uid}`).get()).data();
+  try {
+    requireContentGovernanceAdmin(profile);
+  } catch {
+    throw denied();
+  }
+  return uid;
+}
+
+/**
+ * The version's extraction collections.
+ *
+ * @param {string} org the organization.
+ * @param {string} planId the plan.
+ * @param {string} versionId the version.
+ * @return {object} the references.
+ */
+function aiRefs(org: string, planId: string, versionId: string) {
+  const version = planRefs(org, planId).version(versionId);
+  return {
+    version,
+    runs: version.collection("ai_extraction_runs"),
+    proposals: version.collection("ai_proposals"),
+  };
+}
+
+/** A source document revision of a version. */
+interface Revision {
+  documentId: string;
+  documentRevisionId: string;
+  title: string;
+  role: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  sha256: string;
+  storagePath: string;
+}
+
+/**
+ * The current document revisions of a version.
+ *
+ * @param {string} org the organization.
+ * @param {string} planId the plan.
+ * @param {string[]} revisionIds the version's revision ids.
+ * @return {Promise<Revision[]>} the revisions, in the version's order.
+ */
+async function versionRevisions(
+  org: string, planId: string, revisionIds: string[]
+): Promise<Revision[]> {
+  const planRef = planRefs(org, planId).plan;
+  const documents = await planRef.collection("documents").get();
+  const found = new Map<string, Revision>();
+  for (const d of documents.docs) {
+    const revisions = await d.ref.collection("revisions").get();
+    for (const r of revisions.docs) {
+      if (!revisionIds.includes(r.id)) continue;
+      const v = r.data();
+      found.set(r.id, {
+        documentId: d.id, documentRevisionId: r.id,
+        title: String(d.data().title ?? v.fileName ?? "Document"),
+        role: String(d.data().role ?? "other"),
+        fileName: String(v.fileName ?? ""), contentType: String(v.contentType),
+        sizeBytes: Number(v.sizeBytes ?? 0), sha256: String(v.sha256),
+        storagePath: String(v.storagePath),
+      });
+    }
+  }
+  return revisionIds.map((id) => found.get(id))
+    .filter((r): r is Revision => r !== undefined);
+}
+
+/**
+ * Whether extraction may run here, and the version's runs and proposals.
+ * Admin only.
+ */
+export const getSafetyPlanAiExtraction = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  const planId = arg(request, "planId");
+  const versionId = arg(request, "versionId");
+  await requireAdmin(request);
+  const refs = aiRefs(organizationId, planId, versionId);
+  const [version, runs, proposals] = await Promise.all([
+    refs.version.get(), refs.runs.get(), refs.proposals.get(),
+  ]);
+  if (!version.exists) {
+    throw new HttpsError("not-found", "That plan version does not exist.");
+  }
+  const millis = (v: unknown) => (v as Timestamp | null)?.toMillis() ?? 0;
+  const runList = runs.docs.map((d) => ({id: d.id, ...d.data()}))
+    .sort((a, b) => millis((b as Data).startedAt) -
+      millis((a as Data).startedAt));
+  const completed = new Set(runList
+    .filter((r) => (r as Data).status === "completed").map((r) => r.id));
+  const gate = extractionGate();
+  return {
+    gate: {enabled: gate.enabled, reason: gate.reason,
+      message: gate.message},
+    // P15: the region runSafetyPlanAiExtraction is pinned to, so the app
+    // calls it there; null when not (validly) configured — never a
+    // default region.
+    runRegion: functionRegionProblem(
+      process.env[AI_EXTRACTION_FUNCTION_REGION_PARAM]) === null ?
+      process.env[AI_EXTRACTION_FUNCTION_REGION_PARAM] : null,
+    versionStatus: version.data()?.status ?? null,
+    runs: runList.map((r) => {
+      const d = r as Data;
+      return {
+        runId: r.id, status: d.status, model: d.model ?? null,
+        promptVersion: d.promptVersion ?? null,
+        startedAtMs: millis(d.startedAt) || null,
+        completedAtMs: millis(d.completedAt) || null,
+        documents: d.documents ?? [], skippedDocuments:
+          d.skippedDocuments ?? [], counts: d.counts ?? null,
+        dropped: d.dropped ?? [], truncated: d.truncated === true,
+        errorCode: d.errorCode ?? null, errorMessage: d.errorMessage ?? null,
+      };
+    }),
+    proposals: proposals.docs
+      .filter((d) => completed.has(d.data().runId))
+      .map((d) => {
+        const p = d.data();
+        return {
+          proposalId: d.id, runId: p.runId, order: p.order, kind: p.kind,
+          type: p.type ?? null, issueType: p.issueType ?? null,
+          fields: p.fields ?? null, description: p.description ?? null,
+          sourceText: p.sourceText ?? null, citation: p.citation,
+          flags: p.flags ?? [], parentProposalId: p.parentProposalId ?? null,
+          relatedProposalIds: p.relatedProposalIds ?? [],
+          status: p.status, adoptedItemId: p.adoptedItemId ?? null,
+          adoptedIssueId: p.adoptedIssueId ?? null,
+          rejectReason: p.rejectReason ?? null,
+          deferReason: p.deferReason ?? null,
+          decidedBy: p.decidedBy ?? null,
+          editedBeforeAdoption: p.editedBeforeAdoption === true,
+        };
+      })
+      .sort((a, b) => (a.runId === b.runId ? a.order - b.order :
+        a.runId < b.runId ? -1 : 1)),
+  };
+});
+
+/**
+ * Runs AI extraction on a DRAFT version's source documents. Admin only.
+ * Requires a client `requestId` (8–64 of [A-Za-z0-9_-]); repeating it
+ * returns the same run. Refused while another run is in progress, and
+ * whenever the transmission gate is closed (before anything is read).
+ */
+export const runSafetyPlanAiExtraction = onCall(
+  {
+    memory: "1GiB",
+    timeoutSeconds: 540,
+    // P15: this callable ONLY runs as its dedicated identity, in its
+    // pinned region — deploy parameters with no default (see
+    // ai_runtime_config.ts). Every other function is unchanged.
+    serviceAccount: aiExtractionServiceAccount,
+    region: aiExtractionFunctionRegion,
+  },
+  async (request) => {
+    const organizationId = arg(request, "organizationId");
+    const planId = arg(request, "planId");
+    const versionId = arg(request, "versionId");
+    const requestId = (request.data ?? {}).requestId;
+    if (typeof requestId !== "string" ||
+      !/^[A-Za-z0-9_-]{8,64}$/.test(requestId)) {
+      throw new HttpsError("invalid-argument",
+        "requestId must be 8-64 letters, digits, '-' or '_'.");
+    }
+    const uid = await requireAdmin(request);
+
+    // P15: refuse unless deployed with its dedicated identity and pinned
+    // region — checked even with a test provider, before anything is read.
+    const configProblem = runtimeConfigProblem();
+    if (configProblem) {
+      throw new HttpsError("failed-precondition", configProblem);
+    }
+
+    const gate = extractionGate();
+    if (!gate.enabled) {
+      throw new HttpsError("failed-precondition",
+        gate.message ?? "AI extraction is switched off.");
+    }
+
+    const db = getFirestore();
+    const refs = aiRefs(organizationId, planId, versionId);
+    const runId = createHash("sha256")
+      .update(`${organizationId}|${planId}|${versionId}|${requestId}`)
+      .digest("hex").slice(0, 40);
+    const runRef = refs.runs.doc(runId);
+
+    const started = await db.runTransaction(async (tx) => {
+      const existing = await tx.get(runRef);
+      if (existing.exists) return {existing: existing.data() as Data};
+      const version = await load(tx, refs.version, "plan version");
+      requireStatus(version, ["draft"], "run AI extraction on");
+      const running = await tx.get(
+        refs.runs.where("status", "==", "running"));
+      const now = Date.now();
+      for (const r of running.docs) {
+        const at = (r.data().startedAt as Timestamp | null)?.toMillis() ?? 0;
+        if (now - at < RUN_STALE_MS) {
+          throw new HttpsError("failed-precondition",
+            "An extraction is already running for this version.");
+        }
+        tx.update(r.ref, {status: "failed", errorCode: "abandoned",
+          errorMessage: "The run stopped before it finished.",
+          completedAt: FieldValue.serverTimestamp()});
+      }
+      tx.create(runRef, {
+        status: "running", requestedBy: uid, requestId,
+        startedAt: FieldValue.serverTimestamp(), completedAt: null,
+        provider: "gemini", model: null, promptVersion: PROMPT_VERSION,
+        // Where it is processed and which approval allowed that region
+        // (null for the local test provider).
+        region: process.env.GEMINI_LOCATION ?? null,
+        regionApprovalRef: process.env.GEMINI_REGION_APPROVAL_REF ?? null,
+        documents: [], skippedDocuments: [], counts: null, dropped: [],
+        truncated: false, errorCode: null, errorMessage: null,
+        responseSha256: null, usage: null,
+      });
+      planAudit(tx, {organizationId, planId, versionId, actorUid: uid,
+        action: "safetyPlan.aiExtractionStarted", metadata: {runId}});
+      return {existing: null, revisionIds:
+        (version.documentRevisionIds ?? []) as string[]};
+    });
+    if (started.existing) {
+      return {runId, status: started.existing.status, alreadyRequested: true};
+    }
+
+    const fail = async (code: string, message: string) => {
+      await runRef.update({status: "failed", errorCode: code,
+        errorMessage: message, completedAt: FieldValue.serverTimestamp()});
+      return {runId, status: "failed", errorCode: code, errorMessage: message};
+    };
+
+    try {
+      // Choose the documents: supported types, intact, within the budget.
+      const revisions = await versionRevisions(organizationId, planId,
+        started.revisionIds ?? []);
+      const sent: Array<Revision & {bytes: Buffer}> = [];
+      const skipped: Array<Record<string, unknown>> = [];
+      let budget = MAX_INLINE_BYTES;
+      const bucket = getStorage().bucket();
+      for (const r of revisions) {
+        const base = {documentId: r.documentId,
+          documentRevisionId: r.documentRevisionId, title: r.title};
+        // Scope first: a document of a role that may not be sent is never
+        // even read from Storage (approval evidence, drawings, other and
+        // unknown roles).
+        if (!AI_PERMITTED_DOCUMENT_ROLES.has(r.role)) {
+          skipped.push({...base, reason: "roleNotPermitted",
+            note: `Documents of role "${r.role}" are never sent to Gemini.`});
+          continue;
+        }
+        if (!AI_SUPPORTED_TYPES.has(r.contentType)) {
+          skipped.push({...base, reason: "unsupportedType",
+            note: `${r.contentType} cannot be read by Gemini; transcribe ` +
+              "it manually."});
+          continue;
+        }
+        if (r.sizeBytes > budget) {
+          skipped.push({...base, reason: "tooLarge",
+            note: "Too large for one extraction run; transcribe it " +
+              "manually or run it separately."});
+          continue;
+        }
+        const [bytes] = await bucket.file(r.storagePath).download();
+        if (createHash("sha256").update(bytes).digest("hex") !== r.sha256) {
+          skipped.push({...base, reason: "integrityCheckFailed",
+            note: "The stored file does not match its recorded SHA-256."});
+          continue;
+        }
+        budget -= bytes.length;
+        sent.push({...r, bytes});
+      }
+      const docsMeta = sent.map((r, i) => ({index: i + 1,
+        documentId: r.documentId, documentRevisionId: r.documentRevisionId,
+        title: r.title, role: r.role, contentType: r.contentType,
+        sha256: r.sha256}));
+      await runRef.update({documents: docsMeta, skippedDocuments: skipped});
+      if (sent.length === 0) {
+        return await fail("noSupportedDocuments",
+          "No document of this version can be sent for extraction.");
+      }
+
+      const provider = currentProvider();
+      const documents: ExtractionDocument[] = sent.map((r, i) => ({
+        index: i + 1, title: r.title, role: r.role, fileName: r.fileName,
+        contentType: r.contentType, bytes: r.bytes}));
+      let result;
+      try {
+        // Checked again immediately before transmission.
+        assertTransmittable(documents);
+        result = await provider.extract(documents);
+      } catch (e) {
+        if (e instanceof ProviderError) {
+          return await fail(e.code, e.message);
+        }
+        logger.error("AI extraction provider failed", e);
+        return await fail("unavailable", PROVIDER_ERROR_CODES.unavailable);
+      }
+
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(result.rawText);
+      } catch {
+        return await fail("invalidResponse",
+          PROVIDER_ERROR_CODES.invalidResponse);
+      }
+      const sentDocs: SentDocument[] = docsMeta.map((d) => ({index: d.index,
+        documentId: d.documentId, documentRevisionId: d.documentRevisionId,
+        title: d.title}));
+      let normalized;
+      try {
+        normalized = normalizeExtraction(parsed, sentDocs);
+      } catch {
+        return await fail("invalidResponse",
+          PROVIDER_ERROR_CODES.invalidResponse);
+      }
+
+      // Write the proposals (several batches), then complete the run: a
+      // run's proposals are shown and adoptable only once it completed.
+      const idOf = (i: number, kind: "i" | "f") =>
+        `${runId.slice(0, 20)}-${kind}${String(i).padStart(4, "0")}`;
+      const idByRef = new Map(normalized.items.map((p, i) =>
+        [p.ref, idOf(i, "i")]));
+      const writes: Array<[string, Record<string, unknown>]> = [];
+      normalized.items.forEach((p, i) => writes.push([idOf(i, "i"), {
+        runId, order: i, kind: "item", type: p.type, ref: p.ref,
+        parentProposalId: p.parentRef ? idByRef.get(p.parentRef) ?? null :
+          null,
+        fields: p.fields, sourceText: p.sourceText, citation: p.citation,
+        flags: p.flags, status: "proposed", model: result.model,
+        promptVersion: PROMPT_VERSION, createdAt: FieldValue.serverTimestamp(),
+      }]));
+      normalized.findings.forEach((f, i) => writes.push([idOf(i, "f"), {
+        runId, order: 100000 + i, kind: "finding", issueType: f.issueType,
+        description: f.description, citation: f.citation,
+        relatedProposalIds: f.relatedRefs.map((r) => idByRef.get(r))
+          .filter((x): x is string => typeof x === "string"),
+        flags: [], status: "proposed", model: result.model,
+        promptVersion: PROMPT_VERSION, createdAt: FieldValue.serverTimestamp(),
+      }]));
+      for (let i = 0; i < writes.length; i += 400) {
+        const batch = db.batch();
+        for (const [id, data] of writes.slice(i, i + 400)) {
+          batch.set(refs.proposals.doc(id), data);
+        }
+        await batch.commit();
+      }
+      const counts = {items: normalized.items.length,
+        findings: normalized.findings.length,
+        dropped: normalized.dropped.length,
+        flagged: normalized.items.filter((p) => p.flags.length > 0).length};
+      await db.runTransaction(async (tx) => {
+        tx.update(runRef, {
+          status: "completed", completedAt: FieldValue.serverTimestamp(),
+          model: result.model, counts,
+          dropped: normalized.dropped.slice(0, 50),
+          truncated: normalized.truncated,
+          responseSha256: createHash("sha256").update(result.rawText)
+            .digest("hex"),
+          usage: result.usage,
+        });
+        planAudit(tx, {organizationId, planId, versionId, actorUid: uid,
+          action: "safetyPlan.aiExtractionCompleted",
+          metadata: {runId, model: result.model, ...counts}});
+      });
+      return {runId, status: "completed", counts};
+    } catch (e) {
+      logger.error("AI extraction failed", e);
+      return await fail("internal", "The extraction could not be completed.");
+    }
+  }
+);
+
+/**
+ * Loads a proposal that is still undecided, inside [tx], and checks its run
+ * completed.
+ *
+ * @param {FirebaseFirestore.Transaction} tx the transaction.
+ * @param {FirebaseFirestore.DocumentReference} ref the proposal.
+ * @param {FirebaseFirestore.CollectionReference} runs the runs.
+ * @return {Promise<Data>} the proposal.
+ */
+async function undecidedProposal(
+  tx: FirebaseFirestore.Transaction,
+  ref: FirebaseFirestore.DocumentReference,
+  runs: FirebaseFirestore.CollectionReference
+): Promise<Data> {
+  const proposal = await load(tx, ref, "proposal");
+  // A DEFERRED proposal is still undecided: it may be adopted or rejected.
+  if (proposal.status !== "proposed" && proposal.status !== "deferred") {
+    throw new HttpsError("failed-precondition",
+      `That proposal was already ${proposal.status}.`);
+  }
+  const run = (await tx.get(runs.doc(proposal.runId))).data();
+  if (run?.status !== "completed") {
+    throw new HttpsError("failed-precondition",
+      "That proposal's extraction run did not complete.");
+  }
+  return proposal;
+}
+
+/**
+ * ADOPTS one proposal. Admin only, draft only. An item proposal becomes an
+ * ordinary UNVERIFIED item authored by the Admin (the Admin may correct its
+ * fields, citations and source text first, and must choose a parent when
+ * none is resolved); a finding proposal becomes an open review issue.
+ */
+export const adoptSafetyPlanAiProposal = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  const planId = arg(request, "planId");
+  const versionId = arg(request, "versionId");
+  const proposalId = arg(request, "proposalId", 128);
+  const data = (request.data ?? {}) as Record<string, unknown>;
+  const parentItemId = optionalArg(request, "parentItemId", 128);
+  const uid = await requireAdmin(request);
+  const db = getFirestore();
+  const refs = aiRefs(organizationId, planId, versionId);
+  const proposalRef = refs.proposals.doc(proposalId);
+
+  return db.runTransaction(async (tx) => {
+    const version = await load(tx, refs.version, "plan version");
+    requireStatus(version, ["draft"], "adopt proposals into");
+    const proposal = await undecidedProposal(tx, proposalRef, refs.runs);
+    const citations = data.citations ?? [{
+      documentRevisionId: proposal.citation.documentRevisionId,
+      page: proposal.citation.page, section: proposal.citation.section}];
+
+    if (proposal.kind === "finding") {
+      const description = data.description === undefined ?
+        proposal.description :
+        requiredString(data.description, "description", 2000);
+      // Related items: the adopted items of its related proposals.
+      const related = await Promise.all(
+        (proposal.relatedProposalIds ?? []).map((id: string) =>
+          tx.get(refs.proposals.doc(id))));
+      const itemIds = related.map((s) => s.data()?.adoptedItemId)
+        .filter((x): x is string => typeof x === "string");
+      const issueRef = refs.version.collection("issues").doc();
+      const valid = validateCitations(citations,
+        version.documentRevisionIds ?? [], true);
+      createIssue(tx, issueRef, {type: proposal.issueType, description,
+        itemIds, citations: valid, origin: "ai", raisedBy: uid});
+      tx.update(proposalRef, {status: "adopted", adoptedIssueId: issueRef.id,
+        decidedBy: uid, decidedAt: FieldValue.serverTimestamp()});
+      planAudit(tx, {organizationId, planId, versionId, actorUid: uid,
+        action: "safetyPlan.aiProposalAdopted",
+        metadata: {proposalId, issueId: issueRef.id, kind: "finding"}});
+      return {proposalId, issueId: issueRef.id};
+    }
+
+    const type = proposal.type as ExtractedType;
+    if (!(EXTRACTED_TYPES as readonly string[]).includes(type)) {
+      throw new HttpsError("failed-precondition", "Unknown proposal type.");
+    }
+    const edited = data.fields !== undefined ||
+      data.citations !== undefined || data.sourceText !== undefined;
+    const fields = validateItemFields(type as PlanItemType,
+      data.fields ?? proposal.fields);
+    const sourceText = data.sourceText === undefined ? proposal.sourceText :
+      requiredString(data.sourceText, "sourceText", 4000);
+
+    // The parent: chosen by the Admin, the adopted parent proposal, or —
+    // for a work package — the version's one active site item.
+    let parent = parentItemId;
+    if (!parent && type === "workPackage") {
+      const sites = await tx.get(refs.version.collection("items")
+        .where("type", "==", "site"));
+      const active = sites.docs.filter((d) => d.data().status === "active");
+      if (active.length !== 1) {
+        throw new HttpsError("failed-precondition",
+          "Add the site item first (or choose which site this belongs to).");
+      }
+      parent = active[0].id;
+    } else if (!parent && proposal.parentProposalId) {
+      const parentProposal = (await tx.get(
+        refs.proposals.doc(proposal.parentProposalId))).data();
+      parent = parentProposal?.status === "adopted" ?
+        parentProposal.adoptedItemId ?? null : null;
+    }
+    if (!parent) {
+      throw new HttpsError("failed-precondition",
+        "Adopt its parent proposal first, or choose an existing parent item.");
+    }
+
+    const itemId = await addPlanItemInTx(tx, {organizationId, planId,
+      versionId, version, type: type as PlanItemType, fields, sourceText,
+      citations, parentItemId: parent, createdBy: uid,
+      origin: {kind: "aiProposal", provider: "gemini", runId: proposal.runId,
+        proposalId, model: proposal.model ?? null,
+        promptVersion: proposal.promptVersion ?? null,
+        editedBeforeAdoption: edited}});
+    tx.update(proposalRef, {status: "adopted", adoptedItemId: itemId,
+      editedBeforeAdoption: edited, decidedBy: uid,
+      decidedAt: FieldValue.serverTimestamp()});
+    planAudit(tx, {organizationId, planId, versionId, actorUid: uid,
+      action: "safetyPlan.aiProposalAdopted",
+      metadata: {proposalId, itemId, kind: "item", type, edited}});
+    return {proposalId, itemId};
+  });
+});
+
+/** REJECTS one proposal (optional reason). Admin only, draft only. */
+export const rejectSafetyPlanAiProposal = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  const planId = arg(request, "planId");
+  const versionId = arg(request, "versionId");
+  const proposalId = arg(request, "proposalId", 128);
+  const reason = optionalArg(request, "reason", 1000);
+  const uid = await requireAdmin(request);
+  const refs = aiRefs(organizationId, planId, versionId);
+  const proposalRef = refs.proposals.doc(proposalId);
+  await getFirestore().runTransaction(async (tx) => {
+    const version = await load(tx, refs.version, "plan version");
+    requireStatus(version, ["draft"], "decide proposals on");
+    await undecidedProposal(tx, proposalRef, refs.runs);
+    tx.update(proposalRef, {status: "rejected", rejectReason: reason,
+      decidedBy: uid, decidedAt: FieldValue.serverTimestamp()});
+    planAudit(tx, {organizationId, planId, versionId, actorUid: uid,
+      action: "safetyPlan.aiProposalRejected", metadata: {proposalId}});
+  });
+  return {proposalId, status: "rejected"};
+});
+
+/**
+ * DEFERS one proposal: the Admin needs more information before deciding
+ * (a reason is required). It stays undecided — still blocking submission
+ * — and can be adopted or rejected later. Admin only, draft only. Deferring
+ * an already deferred proposal updates the reason (audited).
+ */
+export const deferSafetyPlanAiProposal = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  const planId = arg(request, "planId");
+  const versionId = arg(request, "versionId");
+  const proposalId = arg(request, "proposalId", 128);
+  const reason = arg(request, "reason", 1000);
+  const uid = await requireAdmin(request);
+  const refs = aiRefs(organizationId, planId, versionId);
+  const proposalRef = refs.proposals.doc(proposalId);
+  await getFirestore().runTransaction(async (tx) => {
+    const version = await load(tx, refs.version, "plan version");
+    requireStatus(version, ["draft"], "decide proposals on");
+    await undecidedProposal(tx, proposalRef, refs.runs);
+    tx.update(proposalRef, {status: "deferred", deferReason: reason,
+      deferredBy: uid, deferredAt: FieldValue.serverTimestamp()});
+    planAudit(tx, {organizationId, planId, versionId, actorUid: uid,
+      action: "safetyPlan.aiProposalDeferred",
+      metadata: {proposalId, reason}});
+  });
+  return {proposalId, status: "deferred"};
+});

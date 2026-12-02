@@ -58,7 +58,7 @@ enum AppRole {
 
   String get label => switch (this) {
     AppRole.admin => 'Admin',
-    AppRole.siteManager => 'Site Manager / Site Superintendent',
+    AppRole.siteManager => 'Site Manager',
     AppRole.foreman => 'Foreman / Site Supervisor',
     AppRole.worker => 'Worker',
     AppRole.safetyOfficer => 'Safety Officer',
@@ -100,7 +100,8 @@ enum AppRole {
   /// meeting history through the Meeting Workspace, which does not use this
   /// flag.
   bool get canReviewDailySafetyMeetings => switch (this) {
-    AppRole.admin => true,
+    // R1: the system-only Admin reviews no operational safety record.
+    AppRole.admin => false,
     AppRole.siteManager => true,
     AppRole.foreman => false,
     AppRole.worker => false,
@@ -131,10 +132,11 @@ enum AppRole {
     AppRole.safetyOfficer => false,
   };
 
-  /// Whether this role manages the company-wide Safety Learning library —
-  /// [admin] only; deliberately not delegated to [siteManager]
-  /// (PROJECT_CONTEXT.md §4, §12).
-  bool get canManageSafetyLearningLibrary => this == AppRole.admin;
+  /// Whether this role manages the NON-video Safety Learning library items.
+  /// R1: no role does — the system-only Admin no longer authors safety
+  /// content, and non-video learning is being retired (video-only model).
+  /// Existing items stay readable as historical records.
+  bool get canManageSafetyLearningLibrary => false;
 
   /// Whether this role may add, edit, deactivate and set quizzes on VIDEO
   /// learning items (Safety Videos) — organization-wide, not just their own
@@ -142,17 +144,18 @@ enum AppRole {
   /// only. Mirrors `requireLibraryAuthor` in `safety_learning_callable.ts`,
   /// which is the real authority: this only decides what the UI offers.
   bool get canAuthorSafetyVideos => switch (this) {
-    AppRole.admin => true,
+    // R1: the system-only Admin authors no safety content.
+    AppRole.admin => false,
     AppRole.siteManager => true,
     AppRole.foreman => false,
     AppRole.worker => false,
     AppRole.safetyOfficer => false,
   };
 
-  /// Whether this role manages the company-wide Safety Meeting Point
-  /// library — [admin] only; deliberately not delegated to [siteManager]
-  /// (PROJECT_CONTEXT.md §4).
-  bool get canManageSafetyMeetingPointLibrary => this == AppRole.admin;
+  /// Whether this role manages the Safety Meeting Point library — a Site
+  /// Manager, matching `requireOrganizationScopedManager` in
+  /// `safety_meeting_point_callable.ts`. R1: never the system-only Admin.
+  bool get canManageSafetyMeetingPointLibrary => this == AppRole.siteManager;
 
   /// Whether this role may approve/manage Foreman accounts within the
   /// organization(s) it manages (PROJECT_CONTEXT.md §16).
@@ -176,7 +179,10 @@ enum AppRole {
 
   /// Whether this role may manage projects/sites/activities and the
   /// workforce for the organization(s) it manages — [siteManager] and
-  /// [admin] (PROJECT_CONTEXT.md §12).
+  /// [admin] (PROJECT_CONTEXT.md §12). R1: for the system-only [admin] this
+  /// covers organization STRUCTURE and PEOPLE only (projects, sites, site
+  /// workers); activities, emergency information and every other safety
+  /// action are refused server-side and hidden in the app.
   bool get canManageOrgContent => switch (this) {
     AppRole.admin => true,
     AppRole.siteManager => true,
@@ -198,7 +204,8 @@ enum AppRole {
   /// `functions/src/safety_oversight.ts` for the Safety Officer — the real
   /// authority; this only decides what the UI offers.
   bool get canOverseeSafety => switch (this) {
-    AppRole.admin => true,
+    // R1: the system-only Admin has no safety oversight.
+    AppRole.admin => false,
     AppRole.siteManager => true,
     AppRole.foreman => false,
     AppRole.worker => false,

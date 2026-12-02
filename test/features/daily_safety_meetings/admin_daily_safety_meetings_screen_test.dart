@@ -13,6 +13,7 @@ import 'package:jva_safety/features/authentication/domain/organization_user.dart
 import 'package:jva_safety/features/authentication/domain/user_profile.dart';
 import 'package:jva_safety/features/authentication/domain/worker_type.dart';
 import 'package:jva_safety/features/daily_safety_meetings/data/daily_safety_meeting_repository.dart';
+import 'package:jva_safety/features/daily_safety_meetings/data/meeting_review_service.dart';
 import 'package:jva_safety/features/daily_safety_meetings/domain/daily_safety_meeting.dart';
 import 'package:jva_safety/features/daily_safety_meetings/presentation/admin_daily_safety_meetings_screen.dart';
 import 'package:jva_safety/features/organizations/data/project_repository.dart';
@@ -163,6 +164,7 @@ void main() {
     String? organizationId,
     List<OrganizationUser> users = const [],
     DailySafetyMeetingRepository? meetingRepository,
+    MeetingReviewService? reviewService,
   }) {
     return ChangeNotifierProvider<SessionController>(
       create: (_) => _FakeSession(role: role, organizationId: organizationId),
@@ -186,11 +188,76 @@ void main() {
               organizationId: 'org-alpha',
             ),
             approvalService: _FakeApprovalService(users: users),
+            reviewService: reviewService ?? _FakeReview(),
           ),
         ),
       ),
     );
   }
+
+  group('R4/P5 — expected meetings and review', () {
+    Future<_FakeReview> pumpAs(WidgetTester tester, AppRole role) async {
+      tester.view.physicalSize = const Size(1200, 4000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final review = _FakeReview(
+        rows: [
+          _row('m-missing', 'missing'),
+          _row('m-sub', 'submitted', submissions: 2),
+          _row('m-ret', 'returned', reason: 'SYNTHETIC fix attendance'),
+        ],
+      );
+      await tester.pumpWidget(
+        wrap(role: role, organizationId: 'org-alpha', reviewService: review),
+      );
+      await tester.pumpAndSettle();
+      return review;
+    }
+
+    testWidgets('the Site Manager sees missing, returned and resubmitted '
+        'meetings, and returns one with a reason or accepts it', (
+      tester,
+    ) async {
+      final review = await pumpAs(tester, AppRole.siteManager);
+      expect(find.text('Expected meetings'), findsOneWidget);
+      expect(find.text('Missing — no meeting recorded'), findsOneWidget);
+      expect(
+        find.text('Resubmitted (submission 2) — awaiting review'),
+        findsOneWidget,
+      );
+      expect(find.text('Returned: SYNTHETIC fix attendance'), findsOneWidget);
+      await tester.tap(find.text('Return for correction'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextField),
+        'SYNTHETIC late, not absent',
+      );
+      await tester.pump();
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Return'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Accept'));
+      await tester.pumpAndSettle();
+      expect(review.calls, [
+        'return:m-sub:SYNTHETIC late, not absent',
+        'accept:m-sub',
+      ]);
+    });
+
+    testWidgets('a Safety Officer sees the same, read-only; the Admin does '
+        'not see it', (tester) async {
+      await pumpAs(tester, AppRole.safetyOfficer);
+      expect(find.text('Missing — no meeting recorded'), findsOneWidget);
+      expect(find.text('Return for correction'), findsNothing);
+      expect(find.text('Accept'), findsNothing);
+    });
+
+    testWidgets('the Admin (no operational access) does not see it', (
+      tester,
+    ) async {
+      await pumpAs(tester, AppRole.admin);
+      expect(find.text('Expected meetings'), findsNothing);
+    });
+  });
 
   group('AdminDailySafetyMeetingsScreen (authorization)', () {
     testWidgets('an Admin can view the list', (tester) async {
@@ -210,6 +277,9 @@ void main() {
     testWidgets('a Site Manager of the matching organization can view', (
       tester,
     ) async {
+      tester.view.physicalSize = const Size(1200, 4000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       await seedSite('site-1');
       await seedProject('project-1');
       await seedMeeting('meeting-1');
@@ -666,4 +736,44 @@ void main() {
       expect(find.text('No safety points recorded.'), findsNothing);
     });
   });
+}
+
+OversightRow _row(
+  String id,
+  String state, {
+  int submissions = 1,
+  String? reason,
+}) => OversightRow(
+  siteId: 'site-1',
+  siteName: 'SYNTHETIC Site',
+  date: '2026-12-01',
+  foremanUid: 'f-1',
+  foremanName: 'SYNTHETIC Foreman',
+  meetingId: id,
+  activityNames: const ['SYNTHETIC Roof sheets'],
+  state: state,
+  submissionCount: submissions,
+  correctionReason: reason,
+);
+
+class _FakeReview extends MeetingReviewService {
+  _FakeReview({this.rows = const []});
+
+  final List<OversightRow> rows;
+  final calls = <String>[];
+
+  @override
+  Future<List<OversightRow>> oversight(String org, {int days = 7}) async =>
+      rows;
+
+  @override
+  Future<void> returnForCorrection(
+    String org,
+    String meetingId,
+    String reason,
+  ) async => calls.add('return:$meetingId:$reason');
+
+  @override
+  Future<void> accept(String org, String meetingId) async =>
+      calls.add('accept:$meetingId');
 }

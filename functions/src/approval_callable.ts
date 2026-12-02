@@ -144,6 +144,7 @@ import {
   reinstateAccount,
 } from "./account_approval";
 import {requireSafetyOversightRead} from "./safety_oversight";
+import {legacyManagedByGrants} from "./legacy_managed_by";
 
 /**
  * The single refusal returned for every authorization failure.
@@ -269,8 +270,24 @@ async function resolveManagedOrganizationIds(uid: string): Promise<string[]> {
       .where("status", "==", "active")
       .get(),
   ]);
-  const managed = new Set(orgSnapshot.docs.map((doc) => doc.id));
-  membershipSnapshot.docs.forEach((doc) => managed.add(doc.id));
+  const managed = new Set(membershipSnapshot.docs.map((doc) => doc.id));
+  // Organizations reached ONLY through the legacy `managedBy` list are
+  // still granted until its removal is approved, but logged — see
+  // `legacy_managed_by.ts`.
+  orgSnapshot.docs
+    .filter((doc) => !managed.has(doc.id))
+    .forEach((doc) => {
+      if (
+        legacyManagedByGrants(
+          doc.id,
+          doc.data(),
+          uid,
+          "resolveManagedOrganizationIds"
+        )
+      ) {
+        managed.add(doc.id);
+      }
+    });
   return Array.from(managed);
 }
 

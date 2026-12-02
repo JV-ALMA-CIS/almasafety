@@ -180,21 +180,19 @@ describe("createSafetyMeetingPoint", () => {
     ).rejects.toThrow();
   });
 
-  test("admin creates a meeting point in any organization, managed or " +
-    "not", async () => {
-    await seedProfile("admin-1", {platformRole: "admin"});
-    await seedOrg(ORG_A, ["someone-else"]);
+  test("R1: the system-only Admin cannot create a meeting point",
+    async () => {
+      await seedProfile("admin-1", {platformRole: "admin"});
+      await seedOrg(ORG_A, ["someone-else"]);
 
-    const result = await createSafetyMeetingPoint.run(
-      callRequest("admin-1", {
-        organizationId: ORG_A,
-        title: "Admin-created point",
-        category: "chemical",
-      })
-    );
-
-    expect(result.organizationId).toBe(ORG_A);
-  });
+      await expect(createSafetyMeetingPoint.run(
+        callRequest("admin-1", {
+          organizationId: ORG_A,
+          title: "Admin-created point",
+          category: "chemical",
+        })
+      )).rejects.toThrow(/permission/);
+    });
 
   test("a foreman is refused", async () => {
     await seedProfile("fm-1");

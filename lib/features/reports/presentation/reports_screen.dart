@@ -23,7 +23,6 @@ import '../domain/corrective_action_report_row.dart';
 import '../domain/daily_safety_meeting_report_row.dart';
 import '../domain/report_category.dart';
 import '../domain/safety_alert_report_row.dart';
-import '../domain/safety_learning_report_row.dart';
 import '../../../core/widgets/feature_header.dart';
 
 /// The Reports screen — read-only operational summaries across the four
@@ -85,7 +84,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
   List<DailySafetyMeetingReportRow> _meetingRows = const [];
   List<SafetyAlertReportRow> _alertRows = const [];
   List<CorrectiveActionReportRow> _actionRows = const [];
-  List<SafetyLearningReportRow> _learningRows = const [];
 
   ReportsRepository _repositoryFor(String organizationId) {
     final existing = _repository;
@@ -147,8 +145,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
             from: _from,
             to: _to,
           );
-        case ReportCategory.safetyLearning:
-          _learningRows = await repository.buildSafetyLearningReport();
       }
       if (!mounted) return;
       setState(() => _hasGenerated = true);
@@ -305,7 +301,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                     }),
                   ),
                 ],
-                if (_category != ReportCategory.safetyLearning) ...[
+                ...[
                   const SizedBox(height: AppSpacing.sm),
                   Text('Site', style: AppTextStyles.label),
                   const SizedBox(height: AppSpacing.xs),
@@ -367,7 +363,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
                     meetingRows: _meetingRows,
                     alertRows: _alertRows,
                     actionRows: _actionRows,
-                    learningRows: _learningRows,
                   ),
               ],
             );
@@ -384,14 +379,12 @@ class _ReportResults extends StatelessWidget {
     required this.meetingRows,
     required this.alertRows,
     required this.actionRows,
-    required this.learningRows,
   });
 
   final ReportCategory category;
   final List<DailySafetyMeetingReportRow> meetingRows;
   final List<SafetyAlertReportRow> alertRows;
   final List<CorrectiveActionReportRow> actionRows;
-  final List<SafetyLearningReportRow> learningRows;
 
   @override
   Widget build(BuildContext context) {
@@ -402,8 +395,6 @@ class _ReportResults extends StatelessWidget {
         return _SafetyAlertsReportView(rows: alertRows);
       case ReportCategory.correctiveActions:
         return _CorrectiveActionsReportView(rows: actionRows);
-      case ReportCategory.safetyLearning:
-        return _SafetyLearningReportView(rows: learningRows);
     }
   }
 }
@@ -439,14 +430,12 @@ Color _categoryColor(ReportCategory category) => switch (category) {
   ReportCategory.dailySafetyMeetings => AppColors.meetings,
   ReportCategory.safetyAlerts => AppColors.safetyAlerts,
   ReportCategory.correctiveActions => AppColors.correctiveActions,
-  ReportCategory.safetyLearning => AppColors.learning,
 };
 
 IconData _categoryIcon(ReportCategory category) => switch (category) {
   ReportCategory.dailySafetyMeetings => Icons.groups,
   ReportCategory.safetyAlerts => Icons.campaign,
   ReportCategory.correctiveActions => Icons.build_circle,
-  ReportCategory.safetyLearning => Icons.school,
 };
 
 /// The shape for one result row in a report, edged in its report's color.
@@ -712,77 +701,6 @@ class _CorrectiveActionsReportView extends StatelessWidget {
                   ),
                   Text(
                     'Due ${_formatDate(row.dueDate)} · ${row.status.label}',
-                    style: AppTextStyles.bodyMedium,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-        ],
-      ],
-    );
-  }
-}
-
-class _SafetyLearningReportView extends StatelessWidget {
-  const _SafetyLearningReportView({required this.rows});
-
-  final List<SafetyLearningReportRow> rows;
-
-  @override
-  Widget build(BuildContext context) {
-    if (rows.isEmpty) return const _EmptyReport();
-
-    final totalCompleted = rows.fold<int>(
-      0,
-      (sum, r) => sum + r.completedCount,
-    );
-    final totalOutstanding = rows.fold<int>(
-      0,
-      (sum, r) => sum + r.outstandingCount,
-    );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: _SummaryCard(label: 'Workers', value: '${rows.length}'),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: _SummaryCard(label: 'Completed', value: '$totalCompleted'),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: _SummaryCard(
-                label: 'Outstanding',
-                value: '$totalOutstanding',
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.md),
-        for (final row in rows) ...[
-          Card(
-            margin: EdgeInsets.zero,
-            shape: _rowShape(AppColors.learning),
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    row.workerName ?? 'Unknown person',
-                    style: AppTextStyles.titleLarge,
-                  ),
-                  Text(
-                    'Required: ${row.requiredCount} · '
-                    'Completed: ${row.completedCount} · '
-                    'In progress: ${row.inProgressCount} · '
-                    'Outstanding: ${row.outstandingCount}',
                     style: AppTextStyles.bodyMedium,
                   ),
                 ],

@@ -105,7 +105,7 @@ void main() {
       'organizationId': 'org-alpha',
       'siteId': 'site-1',
       'workerId': 'worker-1',
-      'status': 'late',
+      'status': 'excused',
     });
 
     expect(

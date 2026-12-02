@@ -1,0 +1,804 @@
+import 'package:flutter/material.dart';
+import 'package:printing/printing.dart';
+import 'package:provider/provider.dart';
+
+import '../../../core/errors/app_exception.dart';
+import '../../../core/services/session_controller.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/app_text_styles.dart';
+import '../../../core/widgets/accent_card.dart';
+import '../../../core/widgets/feature_header.dart';
+import '../data/safety_plan_repository.dart';
+import '../data/safety_plan_service.dart';
+import '../domain/safety_plan_models.dart';
+import 'ai_extraction_panel.dart';
+import 'safety_plan_dialogs.dart';
+import 'safety_plans_screen.dart';
+
+/// One plan version's workspace.
+///
+///  - Admin, `draft`: upload documents, transcribe/correct/withdraw items,
+///    raise issues, submit for the Safety Officer's verification; any
+///    open state: record the external approval evidence, withdraw;
+///    `reviewed`: publish or reopen.
+///  - Safety Officer, `inReview`: verify or dispute items, raise and
+///    resolve issues, determine an amendment's impact, complete the review
+///    or return it to the Admin.
+///  - Site Manager: a published or superseded baseline, read-only.
+///
+/// Every button calls an R2 callable; every refusal comes from the server
+/// and is shown as it is. Counts and blockers come from
+/// `getSafetyPlanVersionSummary`, never re-computed here.
+class SafetyPlanVersionScreen extends StatefulWidget {
+  const SafetyPlanVersionScreen({
+    super.key,
+    required this.organizationId,
+    required this.planId,
+    required this.versionId,
+    this.service,
+    this.repository,
+  });
+
+  final String organizationId;
+  final String planId;
+  final String versionId;
+  final SafetyPlanService? service;
+  final SafetyPlanRepository? repository;
+
+  @override
+  State<SafetyPlanVersionScreen> createState() =>
+      _SafetyPlanVersionScreenState();
+}
+
+class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
+  late final SafetyPlanService _service = widget.service ?? SafetyPlanService();
+  late final SafetyPlanRepository _repository =
+      widget.repository ??
+      SafetyPlanRepository(organizationId: widget.organizationId);
+  Future<PlanVersionSummary>? _summary;
+  Future<List<PlanDocumentRevision>>? _revisions;
+  bool _busy = false;
+  double? _uploadProgress;
+
+  String get _org => widget.organizationId;
+  String get _plan => widget.planId;
+  String get _version => widget.versionId;
+
+  void _reload(SafetyPlanViewer viewer) {
+    _revisions = _repository.loadRevisions(_plan);
+    _summary = viewer == SafetyPlanViewer.siteManager
+        ? null
+        : _service.summary(_org, _plan, _version);
+  }
+
+  /// Runs one server action, shows its refusal if any, then reloads.
+  Future<void> _run(
+    SafetyPlanViewer viewer,
+    String done,
+    Future<void> Function() action,
+  ) async {
+    setState(() => _busy = true);
+    try {
+      await action();
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(done)));
+      }
+    } on AppException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _uploadProgress = null;
+          _reload(viewer);
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final viewer = safetyPlanViewerOf(context.watch<SessionController>());
+    if (_revisions == null) _reload(viewer);
+
+    return StreamBuilder<PlanVersion?>(
+      stream: _repository.watchVersion(_plan, _version),
+      builder: (context, snapshot) {
+        final version = snapshot.data;
+        if (snapshot.hasError) {
+          return const Center(
+            child: Text('This plan version is not available to you.'),
+          );
+        }
+        if (version == null) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        return FutureBuilder<List<PlanDocumentRevision>>(
+          future: _revisions,
+          builder: (context, revisionsSnapshot) {
+            final revisions = <PlanDocumentRevision>[
+              for (final r
+                  in revisionsSnapshot.data ?? const <PlanDocumentRevision>[])
+                if (version.documentRevisionIds.contains(r.revisionId)) r,
+            ];
+            return StreamBuilder<List<PlanItem>>(
+              stream: _repository.watchItems(_plan, _version),
+              builder: (context, itemsSnapshot) => _buildWorkspace(
+                context,
+                viewer,
+                version,
+                revisions,
+                itemsSnapshot.data ?? const [],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildWorkspace(
+    BuildContext context,
+    SafetyPlanViewer viewer,
+    PlanVersion version,
+    List<PlanDocumentRevision> revisions,
+    List<PlanItem> items,
+  ) {
+    final isAdmin = viewer == SafetyPlanViewer.admin;
+    final isOfficer = viewer == SafetyPlanViewer.safetyOfficer;
+    final status = version.status;
+    final adminEdits = isAdmin && status == PlanVersionStatus.draft;
+    final officerReviews = isOfficer && status == PlanVersionStatus.inReview;
+    final open =
+        status == PlanVersionStatus.draft ||
+        status == PlanVersionStatus.inReview ||
+        status == PlanVersionStatus.reviewed;
+
+    final actions = <Widget>[
+      if (adminEdits) ...[
+        _action(
+          Icons.upload_file,
+          'Upload document',
+          () => _upload(viewer, revisions),
+        ),
+        _action(
+          Icons.post_add,
+          'Transcribe an item',
+          () => _addItem(viewer, items, revisions),
+        ),
+        _action(
+          Icons.send,
+          'Submit for Safety Officer review',
+          () => _run(
+            viewer,
+            'Submitted for review.',
+            () => _service.submitForReview(_org, _plan, _version),
+          ),
+        ),
+      ],
+      if ((adminEdits || officerReviews))
+        _action(
+          Icons.report_problem_outlined,
+          'Raise an issue',
+          () => _raiseIssue(viewer, items),
+        ),
+      if (officerReviews) ...[
+        _action(
+          Icons.verified,
+          'Complete the review',
+          () => _run(
+            viewer,
+            'Review completed.',
+            () => _service.completeReview(_org, _plan, _version),
+          ),
+        ),
+        _action(
+          Icons.undo,
+          'Return to the Admin',
+          () => _withReason(
+            viewer,
+            'Return to the Admin',
+            'What must be changed?',
+            'Returned to the Admin.',
+            (r) => _service.returnToAdmin(_org, _plan, _version, r),
+          ),
+        ),
+      ],
+      if (isOfficer &&
+          version.isAmendment &&
+          (status == PlanVersionStatus.inReview ||
+              status == PlanVersionStatus.reviewed))
+        _action(Icons.balance, 'Determine amendment impact', () async {
+          final result = await showImpactDetermination(context);
+          if (result == null) return;
+          await _run(
+            viewer,
+            'Impact determination recorded.',
+            () => _service.determineImpact(
+              organizationId: _org,
+              planId: _plan,
+              versionId: _version,
+              material: result.material,
+              affectedAreas: result.areas,
+              note: result.note,
+            ),
+          );
+        }),
+      if (isAdmin && open)
+        _action(Icons.how_to_reg, 'Record external approval', () async {
+          final evidence = await showApprovalEvidenceForm(
+            context,
+            amendment: version.isAmendment,
+          );
+          if (evidence == null) return;
+          await _run(
+            viewer,
+            'Approval evidence recorded.',
+            () => _service.recordApprovalEvidence(
+              organizationId: _org,
+              planId: _plan,
+              versionId: _version,
+              evidence: evidence,
+            ),
+          );
+        }),
+      if (isAdmin && status == PlanVersionStatus.reviewed) ...[
+        _action(
+          Icons.publish,
+          'Publish baseline',
+          () => _run(
+            viewer,
+            'Baseline published.',
+            () => _service.publish(_org, _plan, _version),
+          ),
+        ),
+        _action(
+          Icons.lock_open,
+          'Reopen for changes',
+          () => _withReason(
+            viewer,
+            'Reopen for changes',
+            'Why must it change?',
+            'Reopened.',
+            (r) => _service.reopen(_org, _plan, _version, r),
+          ),
+        ),
+      ],
+      if (isAdmin && open)
+        _action(
+          Icons.block,
+          'Withdraw this version',
+          () => _withReason(
+            viewer,
+            'Withdraw this version',
+            'Reason',
+            'Version withdrawn.',
+            (r) => _service.withdrawVersion(_org, _plan, _version, r),
+          ),
+        ),
+    ];
+
+    return ListView(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      children: [
+        FeatureHeader(
+          title: version.label,
+          subtitle: status.label,
+          icon: Icons.description,
+          color: AppColors.riskAssessments,
+        ),
+        if (version.returnedReason != null &&
+            status == PlanVersionStatus.draft) ...[
+          const SizedBox(height: AppSpacing.md),
+          AccentCard(
+            color: AppColors.warning,
+            icon: Icons.undo,
+            title: 'Returned by the Safety Officer',
+            body: version.returnedReason,
+          ),
+        ],
+        if (viewer == SafetyPlanViewer.siteManager &&
+            version.outstandingGapCount > 0) ...[
+          const SizedBox(height: AppSpacing.md),
+          AccentCard(
+            color: AppColors.stop,
+            icon: Icons.block,
+            title:
+                '${version.outstandingGapCount} outstanding gap(s) awaiting '
+                'an amendment',
+            body:
+                'Work in the affected scope cannot be normally scheduled or '
+                'carried out until an approved amendment resolves it.',
+          ),
+        ],
+        if (isAdmin) ...[
+          const SizedBox(height: AppSpacing.md),
+          AiExtractionPanel(
+            key: ValueKey('ai-$_version-${status.name}'),
+            organizationId: _org,
+            planId: _plan,
+            versionId: _version,
+            editable: adminEdits,
+            items: items,
+            service: _service,
+            onChanged: () => setState(() => _reload(viewer)),
+          ),
+        ],
+        if (_summary != null) ...[
+          const SizedBox(height: AppSpacing.md),
+          FutureBuilder<PlanVersionSummary>(
+            future: _summary,
+            builder: (context, snapshot) {
+              final summary = snapshot.data;
+              if (summary == null) return const LinearProgressIndicator();
+              final blockers = status == PlanVersionStatus.reviewed
+                  ? summary.publishBlockers
+                  : summary.reviewBlockers;
+              return AccentCard(
+                color: blockers.isEmpty ? AppColors.success : AppColors.warning,
+                icon: Icons.fact_check,
+                title: blockers.isEmpty
+                    ? 'Nothing is blocking the next step'
+                    : 'Before the next step',
+                details: [
+                  AccentDetail(
+                    icon: Icons.checklist,
+                    text:
+                        '${summary.activeItems} items · '
+                        '${summary.unverifiedItems} unverified · '
+                        '${summary.disputedItems} disputed · '
+                        '${summary.outdatedItems} cite a replaced document',
+                  ),
+                  AccentDetail(
+                    icon: Icons.report_problem_outlined,
+                    text: '${summary.openIssues} open issue(s)',
+                  ),
+                  AccentDetail(
+                    icon: Icons.how_to_reg,
+                    text: summary.approvalEvidenceRecorded
+                        ? 'External approval recorded'
+                        : 'External approval not recorded',
+                  ),
+                  for (final b in blockers.take(6))
+                    AccentDetail(icon: Icons.chevron_right, text: b),
+                ],
+              );
+            },
+          ),
+        ],
+        if (actions.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.md),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: actions,
+          ),
+        ],
+        if (_uploadProgress != null) ...[
+          const SizedBox(height: AppSpacing.sm),
+          LinearProgressIndicator(value: _uploadProgress),
+        ],
+        const SizedBox(height: AppSpacing.lg),
+        const Text('Source documents', style: AppTextStyles.titleLarge),
+        const SizedBox(height: AppSpacing.sm),
+        if (revisions.isEmpty)
+          const Text('No document yet.', style: AppTextStyles.bodyMedium),
+        for (final r in revisions)
+          ListTile(
+            leading: const Icon(Icons.picture_as_pdf),
+            title: Text(r.title),
+            subtitle: Text(
+              'Revision ${r.revisionNumber} · ${r.fileName} · '
+              '${(r.sizeBytes / 1024).ceil()} KB',
+            ),
+            trailing: IconButton(
+              tooltip: 'Download',
+              icon: const Icon(Icons.download),
+              onPressed: _busy ? null : () => _download(viewer, r),
+            ),
+          ),
+        const SizedBox(height: AppSpacing.lg),
+        const Text('Transcribed items', style: AppTextStyles.titleLarge),
+        const SizedBox(height: AppSpacing.sm),
+        if (items.isEmpty)
+          const Text(
+            'Nothing transcribed yet.',
+            style: AppTextStyles.bodyMedium,
+          ),
+        for (final entry in _ordered(items))
+          Padding(
+            padding: EdgeInsets.only(
+              left: entry.depth * 16.0,
+              bottom: AppSpacing.sm,
+            ),
+            child: _itemCard(
+              viewer,
+              entry.item,
+              items,
+              revisions,
+              adminEdits: adminEdits,
+              officerReviews: officerReviews,
+            ),
+          ),
+        const SizedBox(height: AppSpacing.lg),
+        if (viewer != SafetyPlanViewer.siteManager) ...[
+          const Text('Issues', style: AppTextStyles.titleLarge),
+          const SizedBox(height: AppSpacing.sm),
+          StreamBuilder<List<PlanIssue>>(
+            stream: _repository.watchIssues(_plan, _version),
+            builder: (context, snapshot) {
+              final issues = snapshot.data ?? const <PlanIssue>[];
+              if (issues.isEmpty) {
+                return const Text(
+                  'No issues raised.',
+                  style: AppTextStyles.bodyMedium,
+                );
+              }
+              return Column(
+                children: [
+                  for (final issue in issues)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                      child: AccentCard(
+                        color: issue.isOpen
+                            ? AppColors.stop
+                            : AppColors.success,
+                        icon: Icons.report_problem_outlined,
+                        title: issue.description,
+                        dimmed: !issue.isOpen,
+                        badges: [
+                          AccentBadge(
+                            label: issue.type,
+                            color: AppColors.hazards,
+                          ),
+                          if (issue.fromAi)
+                            const AccentBadge(
+                              label: 'AI-flagged',
+                              color: AppColors.primaryBright,
+                            ),
+                          AccentBadge(
+                            label: issue.isOpen
+                                ? 'Open'
+                                : (issue.resolution ?? 'Resolved'),
+                            color: AppColors.primary,
+                          ),
+                        ],
+                        body: issue.resolutionNote,
+                        actions: [
+                          if (officerReviews && issue.isOpen)
+                            TextButton(
+                              onPressed: () =>
+                                  _resolveIssue(viewer, issue, revisions),
+                              child: const Text('Resolve'),
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _action(IconData icon, String label, VoidCallback onPressed) =>
+      ElevatedButton.icon(
+        onPressed: _busy ? null : onPressed,
+        icon: Icon(icon),
+        label: Text(label),
+      );
+
+  Widget _itemCard(
+    SafetyPlanViewer viewer,
+    PlanItem item,
+    List<PlanItem> items,
+    List<PlanDocumentRevision> revisions, {
+    required bool adminEdits,
+    required bool officerReviews,
+  }) {
+    final status = item.verificationStatus;
+    return AccentCard(
+      color: switch (status) {
+        'verified' => AppColors.success,
+        'disputed' => AppColors.stop,
+        _ => AppColors.warning,
+      },
+      icon: Icons.segment,
+      title: '${item.type.label}: ${item.title}',
+      dimmed: !item.isActive,
+      badges: [
+        AccentBadge(
+          label: item.isActive ? status : 'withdrawn',
+          color: AppColors.primary,
+        ),
+        if (item.citationOutdated)
+          const AccentBadge(
+            label: 'cites a replaced document',
+            color: AppColors.stop,
+          ),
+        if (item.fromAiProposal)
+          const AccentBadge(
+            label: 'AI-proposed, adopted by Admin',
+            color: AppColors.learning,
+          ),
+        if (item.reverificationReason == 'dependsOnChangedItem' &&
+            status == 'unverified')
+          const AccentBadge(
+            label: 'item above changed',
+            color: AppColors.hazards,
+          ),
+      ],
+      details: [
+        for (final e in item.fields.entries)
+          AccentDetail(icon: Icons.notes, text: '${e.key}: ${e.value}'),
+        for (final c in item.citations)
+          AccentDetail(
+            icon: Icons.bookmark_border,
+            text: 'Page ${c.page}${c.section == null ? '' : ' · ${c.section}'}',
+          ),
+        AccentDetail(icon: Icons.format_quote, text: item.sourceText),
+        if (item.disputeNote != null)
+          AccentDetail(
+            icon: Icons.feedback_outlined,
+            text: 'Disputed: ${item.disputeNote}',
+          ),
+      ],
+      actions: [
+        if (adminEdits && item.isActive) ...[
+          TextButton(
+            onPressed: _busy
+                ? null
+                : () => _correctItem(viewer, item, items, revisions),
+            child: const Text('Correct'),
+          ),
+          TextButton(
+            onPressed: _busy
+                ? null
+                : () => _withReason(
+                    viewer,
+                    'Withdraw this item',
+                    'Reason',
+                    'Item withdrawn.',
+                    (r) => _service.withdrawItem(
+                      organizationId: _org,
+                      planId: _plan,
+                      versionId: _version,
+                      itemId: item.id,
+                      reason: r,
+                    ),
+                  ),
+            child: const Text('Withdraw'),
+          ),
+        ],
+        if (officerReviews && item.isActive) ...[
+          TextButton(
+            onPressed: _busy
+                ? null
+                : () => _run(
+                    viewer,
+                    'Item verified.',
+                    () => _service.reviewItem(
+                      organizationId: _org,
+                      planId: _plan,
+                      versionId: _version,
+                      itemId: item.id,
+                      verified: true,
+                    ),
+                  ),
+            child: const Text('Verify'),
+          ),
+          TextButton(
+            onPressed: _busy
+                ? null
+                : () => _withReason(
+                    viewer,
+                    'Dispute this item',
+                    'What is wrong?',
+                    'Item disputed.',
+                    (note) => _service.reviewItem(
+                      organizationId: _org,
+                      planId: _plan,
+                      versionId: _version,
+                      itemId: item.id,
+                      verified: false,
+                      note: note,
+                    ),
+                  ),
+            child: const Text('Dispute'),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// Items in hierarchy order with their depth — layout only.
+  List<({PlanItem item, int depth})> _ordered(List<PlanItem> items) {
+    final children = <String?, List<PlanItem>>{};
+    for (final item in items) {
+      children.putIfAbsent(item.parentItemId, () => []).add(item);
+    }
+    final ids = {for (final i in items) i.id};
+    final out = <({PlanItem item, int depth})>[];
+    void walk(String? parent, int depth) {
+      final list = [...?children[parent]]
+        ..sort((a, b) => a.type.index.compareTo(b.type.index));
+      for (final item in list) {
+        out.add((item: item, depth: depth));
+        walk(item.id, depth + 1);
+      }
+    }
+
+    walk(null, 0);
+    // Items whose parent is not loaded still appear, at the top level.
+    for (final item in items) {
+      if (item.parentItemId != null && !ids.contains(item.parentItemId)) {
+        out.add((item: item, depth: 0));
+      }
+    }
+    return out;
+  }
+
+  Future<void> _withReason(
+    SafetyPlanViewer viewer,
+    String title,
+    String label,
+    String done,
+    Future<void> Function(String reason) action,
+  ) async {
+    final reason = await promptForText(context, title: title, label: label);
+    if (reason == null) return;
+    await _run(viewer, done, () => action(reason));
+  }
+
+  Future<void> _upload(
+    SafetyPlanViewer viewer,
+    List<PlanDocumentRevision> revisions,
+  ) async {
+    final picked = await pickSourceDocument(context, existing: revisions);
+    if (picked == null) return;
+    setState(() => _uploadProgress = 0);
+    await _run(
+      viewer,
+      'Document uploaded.',
+      () => _service.uploadDocument(
+        organizationId: _org,
+        planId: _plan,
+        versionId: _version,
+        bytes: picked.bytes,
+        fileName: picked.fileName,
+        contentType: picked.contentType,
+        documentId: picked.documentId,
+        title: picked.title,
+        role: picked.role,
+        onProgress: (f) {
+          if (mounted) setState(() => _uploadProgress = f);
+        },
+      ),
+    );
+  }
+
+  Future<void> _download(
+    SafetyPlanViewer viewer,
+    PlanDocumentRevision revision,
+  ) async {
+    await _run(viewer, 'Document downloaded.', () async {
+      final bytes = await _service.readDocument(
+        organizationId: _org,
+        planId: _plan,
+        documentId: revision.documentId,
+        revisionId: revision.revisionId,
+      );
+      await Printing.sharePdf(bytes: bytes, filename: revision.fileName);
+    });
+  }
+
+  Future<void> _addItem(
+    SafetyPlanViewer viewer,
+    List<PlanItem> items,
+    List<PlanDocumentRevision> revisions,
+  ) async {
+    final result = await showItemForm(
+      context,
+      items: items,
+      revisions: revisions,
+    );
+    if (result == null) return;
+    await _run(
+      viewer,
+      'Item added.',
+      () => _service.addItem(
+        organizationId: _org,
+        planId: _plan,
+        versionId: _version,
+        type: result.type,
+        parentItemId: result.parentItemId,
+        fields: result.fields,
+        sourceText: result.sourceText ?? '',
+        citations: result.citations,
+      ),
+    );
+  }
+
+  Future<void> _correctItem(
+    SafetyPlanViewer viewer,
+    PlanItem item,
+    List<PlanItem> items,
+    List<PlanDocumentRevision> revisions,
+  ) async {
+    final result = await showItemForm(
+      context,
+      items: items,
+      revisions: revisions,
+      existing: item,
+    );
+    if (result == null) return;
+    await _run(
+      viewer,
+      'Correction saved — the item needs verifying again.',
+      () => _service.correctItem(
+        organizationId: _org,
+        planId: _plan,
+        versionId: _version,
+        itemId: item.id,
+        reason: result.reason ?? '',
+        fields: result.fields,
+        citations: result.citations,
+      ),
+    );
+  }
+
+  Future<void> _raiseIssue(
+    SafetyPlanViewer viewer,
+    List<PlanItem> items,
+  ) async {
+    final result = await showRaiseIssue(context, items: items);
+    if (result == null) return;
+    await _run(
+      viewer,
+      'Issue raised.',
+      () => _service.raiseIssue(
+        organizationId: _org,
+        planId: _plan,
+        versionId: _version,
+        type: result.type,
+        description: result.description,
+        itemIds: result.itemIds,
+      ),
+    );
+  }
+
+  Future<void> _resolveIssue(
+    SafetyPlanViewer viewer,
+    PlanIssue issue,
+    List<PlanDocumentRevision> revisions,
+  ) async {
+    final result = await showResolveIssue(
+      context,
+      issue: issue,
+      revisions: revisions,
+    );
+    if (result == null) return;
+    await _run(
+      viewer,
+      'Issue resolved.',
+      () => _service.resolveIssue(
+        organizationId: _org,
+        planId: _plan,
+        versionId: _version,
+        issueId: issue.id,
+        resolution: result.resolution,
+        note: result.note,
+        citations: [?result.citation],
+      ),
+    );
+  }
+}

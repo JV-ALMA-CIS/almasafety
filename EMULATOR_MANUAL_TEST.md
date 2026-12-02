@@ -19,6 +19,20 @@ Defined in `firebase.emulators.json` (emulators) and
 `lib/core/config/firebase_target.dart` (app). Scheduled functions do not run
 here (no Pub/Sub emulator); use **Finish deleting** in the app instead.
 
+## Required Functions parameters (P15)
+
+`runSafetyPlanAiExtraction` is configured through two deploy parameters
+with no defaults. Before starting the emulators, put local values in an
+uncommitted `functions/.env.local` (otherwise the CLI asks for them):
+
+```
+AI_EXTRACTION_SERVICE_ACCOUNT=ai-extraction-runtime@demo-jva-safety.iam.gserviceaccount.com
+AI_EXTRACTION_FUNCTION_REGION=us-central1
+```
+
+AI extraction itself never runs on the emulators (its gate refuses local
+environments).
+
 ## Test accounts (emulator only)
 
 Created by `functions/scripts/seed_emulators.js`. Password for all:

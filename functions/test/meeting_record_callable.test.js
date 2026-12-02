@@ -28,9 +28,6 @@ let db;
 let meetings;
 let createCorrectiveAction;
 let todaysMeetingDate;
-let rankSuggestions;
-let riskMatches;
-let submitPreStartCheck;
 
 beforeAll(() => {
   process.env.GCLOUD_PROJECT = PROJECT_ID;
@@ -42,10 +39,7 @@ beforeAll(() => {
 
   meetings = require("../lib/daily_safety_meeting_callable");
   ({createCorrectiveAction} = require("../lib/corrective_action_callable"));
-  ({todaysMeetingDate} = require("../lib/worker_learning_callable"));
-  ({rankSuggestions, riskMatches} =
-    require("../lib/meeting_point_suggestions"));
-  ({submitPreStartCheck} = require("../lib/pre_start_check_callable"));
+  ({todaysMeetingDate} = require("../lib/field_day_context"));
 });
 
 afterAll(async () => {
@@ -116,7 +110,9 @@ async function seedMeeting(orgId, id, overrides = {}) {
     siteId: "site-1",
     date: "2026-09-01",
     foremanId: "foreman-a",
-    activityIds: ["act-roof"],
+    // Schedule-linked: the only live meeting workflow since 2026-12-02.
+    source: "schedule",
+    activityIds: [],
     meetingPointIds: ["point-height"],
     status: "inProgress",
     concerns: [],
@@ -204,275 +200,9 @@ describe("meeting date (Africa/Nairobi)", () => {
     expect(todaysMeetingDate(new Date("2026-12-31T21:00:00Z")))
       .toBe("2027-01-01");
   });
-
-  test("createDailySafetyMeeting stores the Nairobi date", async () => {
-    await seedRoofingDay();
-    const result = await meetings.createDailySafetyMeeting.run(callRequest(
-      "foreman-a",
-      {organizationId: ORG_A, projectId: "project-1", siteId: "site-1",
-        activityIds: ["act-roof"]}
-    ));
-    expect((await meeting(ORG_A, result.id)).date).toBe(todaysMeetingDate());
-  });
-});
-
-describe("suggestion rules", () => {
-  test("riskMatches ignores case, punctuation and plural s", () => {
-    expect(riskMatches("Falls", "fall")).toBe(true);
-    expect(riskMatches("fall", "Falls from height!")).toBe(true);
-    expect(riskMatches("Electrocution", "Working at height")).toBe(false);
-    expect(riskMatches("", "anything")).toBe(false);
-  });
-
-  test("ranks activity + high-risk requirement matches above general " +
-    "points, with reasons for each", () => {
-    const result = rankSuggestions({
-      points: [
-        {id: "general", title: "PPE", applicableActivities: [],
-          applicableRisks: []},
-        {id: "activity", title: "Height", applicableActivities: ["roof"],
-          applicableRisks: []},
-        {id: "risk", title: "Fall arrest",
-          applicableActivities: ["other"], applicableRisks: ["Falls"]},
-        {id: "none", title: "Digging", applicableActivities: ["dig"],
-          applicableRisks: ["Collapse"]},
-      ],
-      activities: [{id: "roof", name: "Roofing"}],
-      requirements: [{name: "Working at height", category: "Falls",
-        risk: "high"}],
-      ahas: [],
-    });
-    expect(result.map((s) => s.pointId)).toEqual(
-      ["activity", "risk", "general"]
-    );
-    expect(result[0].reasons).toEqual(["Today's work: Roofing"]);
-    expect(result[1].reasons[0]).toContain("Working at height");
-    expect(result[1].reasons[0]).toContain("high risk");
-    expect(result[2].reasons).toEqual(["General safety point for any work"]);
-  });
-
-  test("a risk matching an accepted risk assessment's hazard is " +
-    "suggested", () => {
-    const result = rankSuggestions({
-      points: [{id: "p", title: "Cables", applicableActivities: ["x"],
-        applicableRisks: ["Electrocution"]}],
-      activities: [{id: "wire", name: "Wiring"}],
-      requirements: [],
-      ahas: [{featureOfWork: "Wiring", hazards: ["Electrocution", "Burns"]}],
-    });
-    expect(result).toEqual([{pointId: "p",
-      reasons: ["Risk \"Electrocution\" — risk assessment \"Wiring\""]}]);
-  });
-});
-
-describe("getMeetingPointSuggestions", () => {
-  test("uses activities, activity-scoped requirements and the site's " +
-    "accepted risk assessments", async () => {
-    await seedRoofingDay();
-    // Activity-scoped requirement for today's roofing -> "Falls" matches.
-    await db.doc(`organizations/${ORG_A}/safety_requirements/req-1`).set({
-      organizationId: ORG_A, name: "Falls from height", category: "Height",
-      risk: "high", activityId: "act-roof", requiredLearningIds: [],
-      status: "active",
-    });
-    // A requirement for another activity never contributes.
-    await db.doc(`organizations/${ORG_A}/safety_requirements/req-2`).set({
-      organizationId: ORG_A, name: "Electrocution", category: "Electrical",
-      risk: "high", activityId: "act-dig", requiredLearningIds: [],
-      status: "active",
-    });
-    // A rejected AHA never contributes.
-    await db.doc(`organizations/${ORG_A}/risk_assessments/aha-1`).set({
-      organizationId: ORG_A, siteId: "site-1", status: "draft",
-      featureOfWork: "Wiring", activityIds: [],
-      steps: [{text: "Pull cable", hazards: ["Electrocution"],
-        controls: ["Isolate"]}],
-    });
-
-    const result = await meetings.getMeetingPointSuggestions.run(callRequest(
-      "foreman-a",
-      {organizationId: ORG_A, siteId: "site-1", activityIds: ["act-roof"]}
-    ));
-    const ids = result.suggestions.map((s) => s.pointId);
-    expect(ids).toEqual(["point-height", "point-falls", "point-ppe"]);
-    expect(result.suggestions[1].reasons).toEqual([
-      "Risk \"Falls\" — safety requirement \"Falls from height\" (high risk)",
-    ]);
-    expect(ids).not.toContain("point-electric");
-    expect(ids).not.toContain("point-unrelated");
-  });
-
-  test("an accepted AHA covering the whole site makes a matching risk " +
-    "relevant", async () => {
-    await seedRoofingDay();
-    await db.doc(`organizations/${ORG_A}/risk_assessments/aha-1`).set({
-      organizationId: ORG_A, siteId: "site-1", status: "accepted",
-      featureOfWork: "Site works", activityIds: [],
-      steps: [{text: "Temporary power", hazards: ["Electrocution"],
-        controls: ["RCD"]}],
-    });
-    const result = await meetings.getMeetingPointSuggestions.run(callRequest(
-      "foreman-a",
-      {organizationId: ORG_A, siteId: "site-1", activityIds: ["act-roof"]}
-    ));
-    const electric = result.suggestions.find(
-      (s) => s.pointId === "point-electric"
-    );
-    expect(electric.reasons).toEqual(
-      ["Risk \"Electrocution\" — risk assessment \"Site works\""]
-    );
-  });
-
-  test("refuses an unauthenticated caller", async () => {
-    await seedRoofingDay();
-    await expect(meetings.getMeetingPointSuggestions.run(callRequest(
-      null, {organizationId: ORG_A, siteId: "site-1", activityIds: []}
-    ))).rejects.toMatchObject({code: "permission-denied"});
-  });
-
-  test("refuses a worker, and a foreman of another site or organization",
-    async () => {
-      await seedRoofingDay();
-      await seedUser("worker-a", ORG_A, "worker", ["site-1"]);
-      await seedUser("foreman-2", ORG_A, "foreman", ["site-2"]);
-      await seedUser("foreman-b", ORG_B, "foreman", ["site-1"]);
-      for (const uid of ["worker-a", "foreman-2", "foreman-b"]) {
-        await expect(meetings.getMeetingPointSuggestions.run(callRequest(
-          uid, {organizationId: ORG_A, siteId: "site-1", activityIds: []}
-        ))).rejects.toMatchObject({code: "permission-denied"});
-      }
-    });
-
-  test("refuses an activity from another site", async () => {
-    await seedRoofingDay();
-    await seedActivity(ORG_A, "act-far", "Far", "site-2");
-    await expect(meetings.getMeetingPointSuggestions.run(callRequest(
-      "foreman-a",
-      {organizationId: ORG_A, siteId: "site-1", activityIds: ["act-far"]}
-    ))).rejects.toMatchObject({code: "failed-precondition"});
-  });
-});
-
-describe("suggestion snapshot on the meeting", () => {
-  test("is stored at creation with reasons, and survives edits to " +
-    "meetingPointIds", async () => {
-    await seedRoofingDay();
-    const {id} = await meetings.createDailySafetyMeeting.run(callRequest(
-      "foreman-a",
-      {organizationId: ORG_A, projectId: "project-1", siteId: "site-1",
-        activityIds: ["act-roof"], meetingPointIds: ["point-height"]}
-    ));
-    const created = await meeting(ORG_A, id);
-    expect(created.suggestedPointIds).toEqual(["point-height", "point-ppe"]);
-    expect(created.suggestionReasons["point-height"])
-      .toEqual(["Today's work: Roofing"]);
-    expect(created.meetingPointIds).toEqual(["point-height"]);
-    expect(created.concernCount).toBe(0);
-
-    // Foreman removes the suggested point and adds one from the library,
-    // and changes the activities.
-    await meetings.updateDailySafetyMeeting.run(callRequest("foreman-a", {
-      organizationId: ORG_A, id,
-      meetingPointIds: ["point-unrelated"],
-      activityIds: ["act-paint"],
-    }));
-    const edited = await meeting(ORG_A, id);
-    expect(edited.meetingPointIds).toEqual(["point-unrelated"]);
-    expect(edited.suggestedPointIds).toEqual(["point-height", "point-ppe"]);
-    expect(edited.suggestionReasons).toEqual(created.suggestionReasons);
-  });
-
-  test("an update cannot write the snapshot fields", async () => {
-    await seedRoofingDay();
-    const {id} = await meetings.createDailySafetyMeeting.run(callRequest(
-      "foreman-a",
-      {organizationId: ORG_A, projectId: "project-1", siteId: "site-1",
-        activityIds: ["act-roof"]}
-    ));
-    await meetings.updateDailySafetyMeeting.run(callRequest("foreman-a", {
-      organizationId: ORG_A, id,
-      suggestedPointIds: ["forged"],
-      suggestionReasons: {forged: ["forged"]},
-      concernCount: 99,
-    }));
-    const after = await meeting(ORG_A, id);
-    expect(after.suggestedPointIds).toEqual(["point-height", "point-ppe"]);
-    expect(after.suggestionReasons.forged).toBeUndefined();
-    expect(after.concernCount).toBe(0);
-  });
 });
 
 describe("audit trail", () => {
-  test("records create, update (before/after), attendance, concerns and " +
-    "completion — with the actor and meeting", async () => {
-    await seedRoofingDay();
-    await seedUser("worker-a", ORG_A, "worker", ["site-1"]);
-    const {id} = await meetings.createDailySafetyMeeting.run(callRequest(
-      "foreman-a",
-      {organizationId: ORG_A, projectId: "project-1", siteId: "site-1",
-        activityIds: ["act-roof"], meetingPointIds: ["point-height"]}
-    ));
-    await meetings.updateDailySafetyMeeting.run(callRequest("foreman-a", {
-      organizationId: ORG_A, id, meetingPointIds: ["point-height", "point-ppe"],
-    }));
-    await meetings.recordMeetingAttendance.run(callRequest("foreman-a", {
-      organizationId: ORG_A, meetingId: id, workerId: "worker-a",
-      status: "absent",
-    }));
-    await meetings.recordMeetingAttendance.run(callRequest("foreman-a", {
-      organizationId: ORG_A, meetingId: id, workerId: "worker-a",
-      status: "present",
-    }));
-    const concern = await meetings.addMeetingConcern.run(callRequest(
-      "foreman-a",
-      {organizationId: ORG_A, meetingId: id,
-        description: "Mzee Juma's ladder is broken", category: "equipment"}
-    ));
-    await meetings.removeMeetingConcern.run(callRequest("foreman-a", {
-      organizationId: ORG_A, meetingId: id, concernId: concern.id,
-    }));
-    await meetings.completeDailySafetyMeeting.run(callRequest("foreman-a", {
-      organizationId: ORG_A, id, crewOutcome: "go",
-    }));
-
-    const entries = await auditEntries(id);
-    const actions = entries.map((e) => e.action).sort();
-    expect(actions).toEqual([
-      "meeting.attendanceRecorded",
-      "meeting.attendanceRecorded",
-      "meeting.completed",
-      "meeting.concernAdded",
-      "meeting.concernRemoved",
-      "meeting.created",
-      "meeting.updated",
-    ]);
-    for (const entry of entries) {
-      expect(entry.organizationId).toBe(ORG_A);
-      expect(entry.actorUid).toBe("foreman-a");
-      expect(entry.targetCollection).toBe("daily_safety_meetings");
-      expect(entry.targetDocId).toBe(id);
-      expect(entry.createdAt).toBeDefined();
-    }
-
-    const updated = entries.find((e) => e.action === "meeting.updated");
-    expect(updated.metadata).toEqual({
-      before: {meetingPointIds: ["point-height"]},
-      after: {meetingPointIds: ["point-height", "point-ppe"]},
-    });
-
-    const attendance = entries
-      .filter((e) => e.action === "meeting.attendanceRecorded")
-      .map((e) => e.metadata);
-    expect(attendance).toContainEqual({
-      workerId: "worker-a",
-      before: {status: "absent", briefedInPerson: false},
-      after: {status: "present", briefedInPerson: false},
-    });
-
-    // Free text a Foreman typed is never copied into the audit trail.
-    expect(JSON.stringify(entries)).not.toContain("ladder");
-  });
-
   test("an update that changes nothing writes no entry", async () => {
     await seedRoofingDay();
     await seedMeeting(ORG_A, "m1");
@@ -544,36 +274,6 @@ describe("concernCount", () => {
     ));
     expect((await meeting(ORG_A, "m1")).concernCount).toBe(5);
   });
-
-  test("a worker's Pre-Start STOP becoming a concern counts too",
-    async () => {
-      await seedRoofingDay();
-      await seedUser("worker-a", ORG_A, "worker", ["site-1"], "Wanjiru");
-      // Today's meeting already exists, so the STOP attaches straight to it.
-      const {id} = await meetings.createDailySafetyMeeting.run(callRequest(
-        "foreman-a",
-        {organizationId: ORG_A, projectId: "project-1", siteId: "site-1",
-          activityIds: ["act-roof"]}
-      ));
-      const questions = (await require("../lib/pre_start_check_callable")
-        .getMyPreStartCheck.run(callRequest(
-          "worker-a", {organizationId: ORG_A}
-        ))).questions;
-      await submitPreStartCheck.run(callRequest("worker-a", {
-        organizationId: ORG_A,
-        answers: questions.map((q, i) => ({
-          questionId: q.id,
-          answer: i === 0 ? "cannotFix" : "yes",
-          ...(i === 0 ? {note: "No harness"} : {}),
-        })),
-      }));
-      expect((await meeting(ORG_A, id)).concernCount).toBe(1);
-      const added = (await auditEntries(id))
-        .filter((e) => e.action === "meeting.concernAdded");
-      expect(added).toHaveLength(1);
-      expect(added[0].actorUid).toBe("worker-a");
-      expect(added[0].metadata.source).toBe("preStartCheck");
-    });
 });
 
 describe("corrective actions from a meeting", () => {

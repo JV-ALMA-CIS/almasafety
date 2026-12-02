@@ -1,0 +1,481 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+
+import '../../../core/errors/app_exception.dart';
+import '../../../core/services/firestore_service.dart';
+import '../../../core/services/session_controller.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/app_text_styles.dart';
+import '../../../core/widgets/accent_card.dart';
+import '../../../core/widgets/choice_list.dart';
+import '../../../core/widgets/feature_header.dart';
+import '../../../routing/app_routes.dart';
+import '../../authentication/domain/app_role.dart';
+import '../../authentication/domain/membership.dart';
+import '../../organizations/data/organization_repository.dart';
+import '../../organizations/data/project_repository.dart';
+import '../../organizations/data/site_repository.dart';
+import '../../organizations/domain/project.dart';
+import '../../organizations/domain/site.dart';
+import '../data/safety_plan_repository.dart';
+import '../data/safety_plan_service.dart';
+import '../domain/safety_plan_models.dart';
+
+/// Who is looking at the Safety Plan screens. Decided from the session for
+/// DISPLAY only — the callables and rules enforce every boundary.
+enum SafetyPlanViewer { admin, safetyOfficer, siteManager, none }
+
+/// The viewer kind for the signed-in user.
+SafetyPlanViewer safetyPlanViewerOf(SessionController session) {
+  if (session.profile?.isPlatformAdministrator ?? false) {
+    return SafetyPlanViewer.admin;
+  }
+  final membership = session.activeMembership;
+  if (membership == null || membership.status != MembershipStatus.active) {
+    return SafetyPlanViewer.none;
+  }
+  return switch (membership.role) {
+    AppRole.safetyOfficer => SafetyPlanViewer.safetyOfficer,
+    AppRole.siteManager => SafetyPlanViewer.siteManager,
+    _ => SafetyPlanViewer.none,
+  };
+}
+
+/// Resolves the organization: the active membership's, or — for the
+/// org-less Admin — the single JV ALMA CIS organization.
+Future<String?> resolveSafetyPlanOrganization(
+  SessionController session,
+  OrganizationRepository? repository,
+) async {
+  final active = session.activeOrganizationId;
+  if (active != null) return active;
+  final organizations =
+      await (repository ??
+              OrganizationRepository(firestoreService: FirestoreService()))
+          .getAll();
+  return organizations.length == 1 ? organizations.single.id : null;
+}
+
+/// R2 — the Safety Plans landing page.
+///
+///  - Admin: creates plan records and sees every plan and the versions in
+///    progress (draft, with the Safety Officer, or ready to publish).
+///  - Safety Officer: the REVIEW QUEUE of versions awaiting their
+///    verification, and every plan.
+///  - Site Manager: published baselines only.
+class SafetyPlansScreen extends StatefulWidget {
+  const SafetyPlansScreen({
+    super.key,
+    this.service,
+    this.repository,
+    this.organizationRepository,
+    this.projectRepository,
+    this.siteRepository,
+  });
+
+  final SafetyPlanService? service;
+  final SafetyPlanRepository? repository;
+  final OrganizationRepository? organizationRepository;
+  final ProjectRepository? projectRepository;
+  final SiteRepository? siteRepository;
+
+  @override
+  State<SafetyPlansScreen> createState() => _SafetyPlansScreenState();
+}
+
+class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
+  late final SafetyPlanService _service = widget.service ?? SafetyPlanService();
+  Future<String?>? _organization;
+  Future<List<PlanVersionSummary>>? _queue;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _organization ??= resolveSafetyPlanOrganization(
+      context.read<SessionController>(),
+      widget.organizationRepository,
+    );
+  }
+
+  void _loadQueue(String organizationId) {
+    _queue = _service.reviewQueue(organizationId);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final viewer = safetyPlanViewerOf(context.watch<SessionController>());
+    if (viewer == SafetyPlanViewer.none) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(AppSpacing.lg),
+          child: Text(
+            'Safety Plans are managed by the Admin and reviewed by the '
+            'Safety Officer.',
+            style: AppTextStyles.bodyMedium,
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
+    return FutureBuilder<String?>(
+      future: _organization,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final organizationId = snapshot.data;
+        if (organizationId == null) {
+          return const Center(
+            child: Text(
+              'JV ALMA CIS has not been set up yet.',
+              style: AppTextStyles.bodyMedium,
+            ),
+          );
+        }
+        if (viewer != SafetyPlanViewer.siteManager && _queue == null) {
+          _loadQueue(organizationId);
+        }
+        return _buildBody(context, viewer, organizationId);
+      },
+    );
+  }
+
+  Widget _buildBody(
+    BuildContext context,
+    SafetyPlanViewer viewer,
+    String organizationId,
+  ) {
+    final repository =
+        widget.repository ??
+        SafetyPlanRepository(organizationId: organizationId);
+    void open(String planId) => context.go(
+      Uri(
+        path: AppRoutes.safetyPlan,
+        queryParameters: {'org': organizationId, 'plan': planId},
+      ).toString(),
+    );
+    void openVersion(PlanVersionSummary s) => context.go(
+      Uri(
+        path: AppRoutes.safetyPlanVersion,
+        queryParameters: {
+          'org': organizationId,
+          'plan': s.planId,
+          'version': s.versionId,
+        },
+      ).toString(),
+    );
+
+    return RefreshIndicator(
+      onRefresh: () async => setState(() => _loadQueue(organizationId)),
+      child: ListView(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        children: [
+          FeatureHeader(
+            title: 'Safety Plans',
+            subtitle: switch (viewer) {
+              SafetyPlanViewer.admin =>
+                'Upload approved plans, transcribe them and publish baselines',
+              SafetyPlanViewer.safetyOfficer =>
+                'Independent review of every plan version',
+              _ => 'Published site baselines',
+            },
+            icon: Icons.menu_book,
+            color: AppColors.riskAssessments,
+            footer: viewer == SafetyPlanViewer.admin
+                ? ElevatedButton.icon(
+                    onPressed: () => _createPlan(context, organizationId),
+                    icon: const Icon(Icons.add),
+                    label: const Text('New Safety Plan'),
+                  )
+                : null,
+          ),
+          if (viewer != SafetyPlanViewer.siteManager) ...[
+            const SizedBox(height: AppSpacing.lg),
+            Text(
+              viewer == SafetyPlanViewer.safetyOfficer
+                  ? 'Awaiting your review'
+                  : 'In progress',
+              style: AppTextStyles.titleLarge,
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            FutureBuilder<List<PlanVersionSummary>>(
+              future: _queue,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return Text(
+                    snapshot.error is AppException
+                        ? (snapshot.error! as AppException).message
+                        : 'The review queue could not be loaded.',
+                  );
+                }
+                final entries = snapshot.data;
+                if (entries == null) return const LinearProgressIndicator();
+                if (entries.isEmpty) {
+                  return Text(
+                    viewer == SafetyPlanViewer.safetyOfficer
+                        ? 'Nothing is waiting for your review.'
+                        : 'No plan version is in progress.',
+                    style: AppTextStyles.bodyMedium,
+                  );
+                }
+                return Column(
+                  children: [
+                    for (final entry in entries)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                        child: PlanVersionSummaryCard(
+                          summary: entry,
+                          onTap: () => openVersion(entry),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ],
+          const SizedBox(height: AppSpacing.lg),
+          Text(
+            viewer == SafetyPlanViewer.siteManager
+                ? 'Published baselines'
+                : 'All plans',
+            style: AppTextStyles.titleLarge,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          StreamBuilder<List<SafetyPlan>>(
+            stream: repository.watchPlans(),
+            builder: (context, snapshot) {
+              final plans = snapshot.data;
+              if (plans == null) return const LinearProgressIndicator();
+              final shown = viewer == SafetyPlanViewer.siteManager
+                  ? plans.where((p) => p.hasPublishedBaseline).toList()
+                  : plans;
+              if (shown.isEmpty) {
+                return Text(
+                  viewer == SafetyPlanViewer.siteManager
+                      ? 'No baseline has been published yet.'
+                      : 'No Safety Plan yet.',
+                  style: AppTextStyles.bodyMedium,
+                );
+              }
+              return Column(
+                children: [
+                  for (final plan in shown)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                      child: AccentCard(
+                        color: AppColors.riskAssessments,
+                        icon: Icons.menu_book,
+                        title: plan.title,
+                        badges: [
+                          if (plan.hasPublishedBaseline)
+                            AccentBadge(
+                              label:
+                                  'Baseline v${plan.currentVersionNumber ?? '-'}',
+                              color: AppColors.success,
+                            ),
+                          if (plan.openVersionId != null &&
+                              viewer != SafetyPlanViewer.siteManager)
+                            const AccentBadge(
+                              label: 'Version in progress',
+                              color: AppColors.warning,
+                            ),
+                        ],
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => open(plan.id),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _createPlan(BuildContext context, String organizationId) async {
+    final result = await showDialog<_NewPlan>(
+      context: context,
+      builder: (_) => _NewPlanDialog(
+        projects:
+            (widget.projectRepository ??
+                    ProjectRepository(
+                      firestoreService: FirestoreService(),
+                      organizationId: organizationId,
+                    ))
+                .watchAll(),
+        sites:
+            (widget.siteRepository ??
+                    SiteRepository(
+                      firestoreService: FirestoreService(),
+                      organizationId: organizationId,
+                    ))
+                .watchAll(),
+      ),
+    );
+    if (result == null || !context.mounted) return;
+    try {
+      await _service.createPlan(
+        organizationId: organizationId,
+        projectId: result.projectId,
+        title: result.title,
+        siteId: result.siteId,
+      );
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Safety Plan created.')));
+      }
+    } on AppException catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    }
+  }
+}
+
+/// A server-computed version summary as a card: status, counts, and how
+/// many blockers remain.
+class PlanVersionSummaryCard extends StatelessWidget {
+  const PlanVersionSummaryCard({super.key, required this.summary, this.onTap});
+
+  final PlanVersionSummary summary;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return AccentCard(
+      color: switch (summary.status) {
+        PlanVersionStatus.inReview => AppColors.warning,
+        PlanVersionStatus.reviewed => AppColors.success,
+        _ => AppColors.riskAssessments,
+      },
+      icon: Icons.fact_check,
+      title:
+          '${summary.planTitle ?? 'Safety Plan'} · v${summary.versionNumber}'
+          '${summary.isAmendment ? ' (amendment)' : ''}',
+      badges: [AccentBadge(label: summary.status.label, color: AppColors.stop)],
+      details: [
+        AccentDetail(
+          icon: Icons.checklist,
+          text:
+              '${summary.activeItems} items · ${summary.unverifiedItems} '
+              'unverified · ${summary.disputedItems} disputed',
+        ),
+        AccentDetail(
+          icon: Icons.report_problem_outlined,
+          text: '${summary.openIssues} open issue(s)',
+        ),
+        if (summary.awaitingImpactDetermination)
+          const AccentDetail(
+            icon: Icons.balance,
+            text: 'Amendment impact not yet determined',
+          ),
+      ],
+      trailing: onTap == null ? null : const Icon(Icons.chevron_right),
+      onTap: onTap,
+    );
+  }
+}
+
+class _NewPlan {
+  const _NewPlan(this.title, this.projectId, this.siteId);
+  final String title;
+  final String projectId;
+  final String? siteId;
+}
+
+class _NewPlanDialog extends StatefulWidget {
+  const _NewPlanDialog({required this.projects, required this.sites});
+
+  final Stream<List<Project>> projects;
+  final Stream<List<Site>> sites;
+
+  @override
+  State<_NewPlanDialog> createState() => _NewPlanDialogState();
+}
+
+class _NewPlanDialogState extends State<_NewPlanDialog> {
+  final _title = TextEditingController();
+  String? _projectId;
+  String? _siteId;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('New Safety Plan'),
+      content: SizedBox(
+        width: 480,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: _title,
+                decoration: const InputDecoration(labelText: 'Title'),
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              StreamBuilder<List<Project>>(
+                stream: widget.projects,
+                builder: (context, snapshot) => ChoiceList<String>(
+                  label: 'Project',
+                  items: [
+                    for (final p in snapshot.data ?? const <Project>[])
+                      ChoiceItem(value: p.id, title: p.name, badge: p.code),
+                  ],
+                  selected: _projectId,
+                  onChanged: (v) => setState(() {
+                    _projectId = v;
+                    _siteId = null;
+                  }),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              StreamBuilder<List<Site>>(
+                stream: widget.sites,
+                builder: (context, snapshot) => ChoiceList<String>(
+                  label:
+                      'Existing site to link (optional — otherwise the site '
+                      'is created when the first baseline is published)',
+                  items: [
+                    for (final s in snapshot.data ?? const <Site>[])
+                      if (s.projectId == _projectId)
+                        ChoiceItem(value: s.id, title: s.name),
+                  ],
+                  selected: _siteId,
+                  onChanged: (v) => setState(() => _siteId = v),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          onPressed: _projectId == null || _title.text.trim().isEmpty
+              ? null
+              : () => Navigator.of(
+                  context,
+                ).pop(_NewPlan(_title.text.trim(), _projectId!, _siteId)),
+          child: const Text('Create'),
+        ),
+      ],
+    );
+  }
+}

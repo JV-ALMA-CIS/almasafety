@@ -59,6 +59,17 @@ void main() {
       expect(site.status, OrganizationRecordStatus.active);
     });
 
+    test('R3: the time zone defaults to Africa/Nairobi', () async {
+      final unset = Site.fromFirestore(await seedSite('tz-1', validData()));
+      expect(unset.timeZone, isNull);
+      expect(unset.effectiveTimeZone, 'Africa/Nairobi');
+      final set = Site.fromFirestore(
+        await seedSite('tz-2', {...validData(), 'timeZone': 'Africa/Kigali'}),
+      );
+      expect(set.timeZone, 'Africa/Kigali');
+      expect(set.effectiveTimeZone, 'Africa/Kigali');
+    });
+
     test('location/description are optional', () async {
       final doc = await seedSite('site-2', validData());
 

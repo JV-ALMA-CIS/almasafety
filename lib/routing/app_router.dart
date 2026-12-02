@@ -1,15 +1,19 @@
 import '../features/man_hours/presentation/man_hours_screen.dart';
+import '../features/work_schedule/presentation/work_schedule_screen.dart';
+import '../features/learning_videos/presentation/briefings_screen.dart';
+import '../features/learning_videos/presentation/learning_concerns_screen.dart';
+import '../features/learning_videos/presentation/video_library_screen.dart';
+import '../features/safety_plans/presentation/safety_plan_screen.dart';
+import '../features/safety_plans/presentation/safety_plan_version_screen.dart';
+import '../features/safety_plans/presentation/safety_plans_screen.dart';
 import 'package:flutter/material.dart';
 import '../features/inspections/presentation/inspections_screen.dart';
 import '../features/risk_assessments/presentation/risk_assessments_screen.dart';
 import '../features/safety_meetings/presentation/safety_meetings_screen.dart';
 import '../features/safety_reporting/presentation/report_safety_issue_screen.dart';
-import '../core/widgets/live_stream_builder.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
-import '../core/services/firestore_service.dart';
 import '../core/services/session_controller.dart';
-import '../core/widgets/organization_scope_selector.dart';
 import '../core/widgets/placeholder_screen.dart';
 import '../features/dashboard/presentation/dashboard_router_screen.dart';
 import '../features/authentication/domain/account_status.dart';
@@ -22,10 +26,6 @@ import '../features/authentication/presentation/pending_approval_screen.dart';
 import '../features/authentication/presentation/pending_approvals_screen.dart';
 import '../features/authentication/presentation/register_screen.dart';
 import '../features/authentication/presentation/session_loading_screen.dart';
-import '../features/activities/domain/activity.dart';
-import '../features/activities/presentation/activities_screen.dart';
-import '../features/activities/presentation/activity_workers_screen.dart';
-import '../features/organizations/data/organization_repository.dart';
 import '../features/organizations/domain/organization.dart';
 import '../features/organizations/domain/project.dart';
 import '../features/organizations/domain/site.dart';
@@ -33,10 +33,7 @@ import '../features/organizations/presentation/my_workers_screen.dart';
 import '../features/organizations/presentation/projects_router_screen.dart';
 import '../features/organizations/presentation/site_workers_screen.dart';
 import '../features/organizations/presentation/sites_screen.dart';
-import '../features/safety_learning/presentation/todays_safety_readiness_screen.dart';
-import '../features/safety_learning/presentation/safety_learning_library_screen.dart';
 import '../features/safety_meeting_points/presentation/my_safety_meeting_points_screen.dart';
-import '../features/safety_videos/presentation/safety_videos_screen.dart';
 import '../features/safety_meeting_points/presentation/safety_meeting_points_screen.dart';
 import '../features/daily_safety_meetings/presentation/admin_daily_safety_meetings_screen.dart';
 import '../features/daily_safety_meetings/presentation/daily_safety_meetings_router_screen.dart';
@@ -47,8 +44,6 @@ import '../features/corrective_actions/presentation/corrective_actions_router_sc
 import '../features/notifications/presentation/notifications_screen.dart';
 import '../features/reports/presentation/reports_screen.dart';
 import '../features/safety_alerts/presentation/safety_alerts_screen.dart';
-import '../features/safety_learning_compliance/presentation/safety_learning_compliance_screen.dart';
-import '../features/safety_requirements/presentation/safety_requirements_screen.dart';
 import '../features/settings/presentation/settings_screen.dart';
 import 'app_routes.dart';
 import '../core/navigation/overlay_history.dart';
@@ -72,10 +67,9 @@ const Set<String> safetyOfficerRoutes = {
   AppRoutes.dashboard,
   AppRoutes.notifications,
   AppRoutes.settings,
-  // Projects -> Sites -> Activities (read-only drill-down).
+  // Projects -> Sites (read-only drill-down).
   AppRoutes.projects,
   AppRoutes.manageSites,
-  AppRoutes.manageActivities,
   // BRIEF / WORK / REPORT / CORRECT.
   AppRoutes.dailySafetyMeetings,
   AppRoutes.safetyMeetings,
@@ -86,15 +80,52 @@ const Set<String> safetyOfficerRoutes = {
   AppRoutes.correctiveActions,
   AppRoutes.safetyAlerts,
   // LEARN / PROVE.
-  AppRoutes.safetyVideos,
-  AppRoutes.safetyLearningCompliance,
-  AppRoutes.manageSafetyRequirements,
   AppRoutes.analytics,
   AppRoutes.reports,
+  // R2: the Safety Plan review queue and workspace.
+  AppRoutes.safetyPlans,
+  AppRoutes.safetyPlan,
+  AppRoutes.safetyPlanVersion,
+  // R3: every site's schedule, read-only, and make-safe reviews.
+  AppRoutes.workSchedule,
+  // R4: crew briefings, the video library (read-only) and concerns.
+  AppRoutes.briefings,
+  AppRoutes.learningVideos,
+  AppRoutes.learningConcerns,
 };
 
 /// A SUSPENDED Safety Officer membership reaches only its dashboard (which
 /// shows the suspension notice), notifications and Settings.
+/// R1: every route the restricted, SYSTEM-ONLY Admin may reach — system
+/// administration only: accounts and approvals, people and site
+/// assignment, organization/project/site structure, notifications and
+/// Settings. No operational safety screen (meetings, hazards, incidents,
+/// inspections, corrective actions, alerts, Stop Work, risk assessments,
+/// learning, man-hours, activities, analytics, reports) is in this list,
+/// so a typed URL or stale link sends the Admin to the dashboard. UX only:
+/// the callables and rules refuse the same actions and reads.
+const Set<String> systemAdministratorRoutes = {
+  AppRoutes.dashboard,
+  AppRoutes.notifications,
+  AppRoutes.settings,
+  AppRoutes.administration,
+  AppRoutes.pendingApprovals,
+  AppRoutes.activeUsers,
+  AppRoutes.suspendedUsers,
+  AppRoutes.projects,
+  AppRoutes.sites,
+  AppRoutes.manageSites,
+  AppRoutes.manageSiteWorkers,
+  AppRoutes.workers,
+  // R2: uploading and publishing Safety Plans (content governance).
+  AppRoutes.safetyPlans,
+  AppRoutes.safetyPlan,
+  AppRoutes.safetyPlanVersion,
+  // R4: video content governance only — never worker briefings,
+  // acknowledgements or learning concerns (operational records).
+  AppRoutes.learningVideos,
+};
+
 const Set<String> _suspendedSafetyOfficerRoutes = {
   AppRoutes.dashboard,
   AppRoutes.notifications,
@@ -177,15 +208,12 @@ String? authRedirect(
       matchedLocation == AppRoutes.administration ||
       matchedLocation == AppRoutes.manageSites ||
       matchedLocation == AppRoutes.manageSiteWorkers ||
-      matchedLocation == AppRoutes.manageActivities ||
-      matchedLocation == AppRoutes.manageActivityWorkers ||
-      matchedLocation == AppRoutes.manageSafetyRequirements ||
       matchedLocation == AppRoutes.manageDailySafetyMeetings ||
-      matchedLocation == AppRoutes.manageSafetyMeetingPoints;
-  // The company-wide Safety Learning library is a platform-level,
-  // `admin`-only responsibility, deliberately NOT delegated to `siteManager`
-  // (PROJECT_CONTEXT.md §4, §12).
-  final orgContentRoute = matchedLocation == AppRoutes.manageSafetyLearning;
+      matchedLocation == AppRoutes.manageSafetyMeetingPoints ||
+      // R2: published Safety Plan baselines (Site Managers).
+      matchedLocation == AppRoutes.safetyPlans ||
+      matchedLocation == AppRoutes.safetyPlan ||
+      matchedLocation == AppRoutes.safetyPlanVersion;
 
   switch (status) {
     case AuthStatus.loading:
@@ -207,6 +235,13 @@ String? authRedirect(
       if (publicRoute || pendingRoute || deniedRoute || loadingRoute) {
         return AppRoutes.dashboard;
       }
+      // Decisive for the system-only Admin (R1): its allowlist is the
+      // whole answer — no operational safety route is reachable.
+      if (isPlatformAdministrator) {
+        return systemAdministratorRoutes.contains(matchedLocation)
+            ? null
+            : AppRoutes.dashboard;
+      }
       // Decisive for a Safety Officer: her allowlist is the whole answer
       // (it includes a few read-only drill-downs that the manager-only
       // administration check below would otherwise refuse). A SUSPENDED
@@ -227,9 +262,6 @@ String? authRedirect(
       if (administrationRoute &&
           !isPlatformAdministrator &&
           !canManageOrgContent) {
-        return AppRoutes.dashboard;
-      }
-      if (orgContentRoute && !isPlatformAdministrator) {
         return AppRoutes.dashboard;
       }
       return null;
@@ -261,8 +293,7 @@ GoRouter buildAppRouter(SessionController session) {
       canManageOrgContent:
           (session.profile?.canManageOrgContent ?? false) ||
           (session.activeMembership?.role.canManageOrgContent ?? false),
-      isSafetyOfficer:
-          session.activeMembership?.role == AppRole.safetyOfficer,
+      isSafetyOfficer: session.activeMembership?.role == AppRole.safetyOfficer,
       safetyOfficerActive: session.isSafetyOversightReadOnly,
     ),
     routes: [
@@ -328,25 +359,6 @@ GoRouter buildAppRouter(SessionController session) {
             ),
           ),
           GoRoute(
-            path: AppRoutes.activities,
-            builder: (context, state) => const PlaceholderScreen(
-              featureName: 'Activities',
-              icon: Icons.engineering_outlined,
-            ),
-          ),
-          GoRoute(
-            path: AppRoutes.safetyLearning,
-            // Worker/Foreman only (see AppShell): today's priorities first,
-            // the full inventory one tap away via "All my learning".
-            builder: (context, state) => const SafetyLearningTab(),
-          ),
-          GoRoute(
-            path: AppRoutes.safetyVideos,
-            // Every role: the video items of the Safety Learning library,
-            // opened in the same lesson screen — see SafetyVideosScreen.
-            builder: (context, state) => const SafetyVideosScreen(),
-          ),
-          GoRoute(
             path: AppRoutes.safetyMeetingPoints,
             builder: (context, state) => const MySafetyMeetingPointsScreen(),
           ),
@@ -405,16 +417,61 @@ GoRouter buildAppRouter(SessionController session) {
             builder: (context, state) => const AnalyticsScreen(),
           ),
           GoRoute(
-            path: AppRoutes.safetyLearningCompliance,
-            builder: (context, state) => const SafetyLearningComplianceScreen(),
-          ),
-          GoRoute(
             path: AppRoutes.administration,
             builder: (context, state) => const AdministrationScreen(),
           ),
           GoRoute(
             path: AppRoutes.settings,
             builder: (context, state) => const SettingsScreen(),
+          ),
+          GoRoute(
+            path: AppRoutes.safetyPlans,
+            builder: (context, state) => const SafetyPlansScreen(),
+          ),
+          GoRoute(
+            path: AppRoutes.workSchedule,
+            builder: (context, state) => const WorkScheduleScreen(),
+          ),
+          GoRoute(
+            path: AppRoutes.briefings,
+            builder: (context, state) => const BriefingsScreen(),
+          ),
+          GoRoute(
+            path: AppRoutes.learningVideos,
+            builder: (context, state) => const VideoLibraryScreen(),
+          ),
+          GoRoute(
+            path: AppRoutes.learningConcerns,
+            builder: (context, state) => const LearningConcernsScreen(),
+          ),
+          GoRoute(
+            path: AppRoutes.safetyPlan,
+            builder: (context, state) {
+              final q = state.uri.queryParameters;
+              final org = q['org'];
+              final plan = q['plan'];
+              if (org == null || plan == null) {
+                return const SafetyPlansScreen();
+              }
+              return SafetyPlanScreen(organizationId: org, planId: plan);
+            },
+          ),
+          GoRoute(
+            path: AppRoutes.safetyPlanVersion,
+            builder: (context, state) {
+              final q = state.uri.queryParameters;
+              final org = q['org'];
+              final plan = q['plan'];
+              final version = q['version'];
+              if (org == null || plan == null || version == null) {
+                return const SafetyPlansScreen();
+              }
+              return SafetyPlanVersionScreen(
+                organizationId: org,
+                planId: plan,
+                versionId: version,
+              );
+            },
           ),
           GoRoute(
             path: AppRoutes.manageSites,
@@ -434,52 +491,6 @@ GoRouter buildAppRouter(SessionController session) {
               return SitesScreen(
                 organization: extra.organization,
                 project: extra.project,
-              );
-            },
-          ),
-          GoRoute(
-            path: AppRoutes.manageActivities,
-            // Reached only via a Card tap on SitesScreen, which supplies
-            // the (organization, project, site) triple as `extra`. Same
-            // fallback reasoning as manageSites above.
-            builder: (context, state) {
-              final extra = state.extra;
-              if (extra
-                  is! ({
-                    Organization organization,
-                    Project project,
-                    Site site,
-                  })) {
-                return const ProjectsRouterScreen();
-              }
-              return ActivitiesScreen(
-                organization: extra.organization,
-                project: extra.project,
-                site: extra.site,
-              );
-            },
-          ),
-          GoRoute(
-            path: AppRoutes.manageActivityWorkers,
-            // Reached only via a Card tap on ActivitiesScreen, which
-            // supplies the (organization, project, site, activity) 4-tuple
-            // as `extra`. Same fallback reasoning as manageSites above.
-            builder: (context, state) {
-              final extra = state.extra;
-              if (extra
-                  is! ({
-                    Organization organization,
-                    Project project,
-                    Site site,
-                    Activity activity,
-                  })) {
-                return const ProjectsRouterScreen();
-              }
-              return ActivityWorkersScreen(
-                organization: extra.organization,
-                project: extra.project,
-                site: extra.site,
-                activity: extra.activity,
               );
             },
           ),
@@ -504,47 +515,6 @@ GoRouter buildAppRouter(SessionController session) {
                 project: extra.project,
                 site: extra.site,
               );
-            },
-          ),
-          GoRoute(
-            path: AppRoutes.manageSafetyLearning,
-            // Reachable directly from the sidebar's "Safety Learning
-            // Library" entry (no `extra` at all) — SafetyLearningLibraryScreen
-            // already falls back to the signed-in user's own
-            // activeOrganizationId when `organizationId` is omitted (see its
-            // class doc comment), matching manageSafetyMeetingPoints below.
-            // PHASE 1 (single-company model) removed AdministrationScreen's
-            // former Organizations drill-down, which used to be the only
-            // thing that ever supplied `extra` here — bailing out to
-            // ProjectsRouterScreen whenever `extra` was absent left this
-            // route permanently unreachable from the sidebar (a silent
-            // redirect masquerading as a working nav entry) until this fix.
-            builder: (context, state) {
-              final organization = state.extra;
-              return SafetyLearningLibraryScreen(
-                organizationId: organization is Organization
-                    ? organization.id
-                    : null,
-              );
-            },
-          ),
-          GoRoute(
-            path: AppRoutes.manageSafetyRequirements,
-            // Reachable directly from the sidebar's "Safety Requirements"
-            // entry (no `extra` at all), matching manageSafetyLearning
-            // above. Unlike that screen, SafetyRequirementsScreen needs a
-            // full Organization object (it displays the name, and every
-            // repository it builds is scoped to `.id`), not just an id — so
-            // this resolves one from the signed-in user's own
-            // activeOrganizationId when `extra` is absent, the same
-            // resolve-by-id pattern DailySafetyMeetingsRouterScreen already
-            // uses for AdminDailySafetyMeetingsScreen.
-            builder: (context, state) {
-              final organization = state.extra;
-              if (organization is Organization) {
-                return SafetyRequirementsScreen(organization: organization);
-              }
-              return const _OwnOrganizationSafetyRequirementsScreen();
             },
           ),
           GoRoute(
@@ -584,64 +554,4 @@ GoRouter buildAppRouter(SessionController session) {
 /// session controller from Provider context.
 GoRouter appRouterFrom(BuildContext context) {
   return buildAppRouter(context.read<SessionController>());
-}
-
-/// Resolves the signed-in user's own [Organization] (via
-/// [SessionController.activeOrganizationId]) and renders
-/// [SafetyRequirementsScreen] for it — the fallback for
-/// [AppRoutes.manageSafetyRequirements] when reached without an `extra`
-/// [Organization] (e.g. a direct sidebar tap), matching
-/// [SafetyLearningLibraryScreen]'s own null-organizationId fallback.
-/// [SafetyRequirementsScreen] needs the full document (it displays the
-/// name), not just an id, so this fetches it rather than passing an id
-/// through.
-class _OwnOrganizationSafetyRequirementsScreen extends StatefulWidget {
-  const _OwnOrganizationSafetyRequirementsScreen();
-
-  @override
-  State<_OwnOrganizationSafetyRequirementsScreen> createState() =>
-      _OwnOrganizationSafetyRequirementsScreenState();
-}
-
-class _OwnOrganizationSafetyRequirementsScreenState
-    extends State<_OwnOrganizationSafetyRequirementsScreen> {
-  String? _selectedOrganizationId;
-
-  @override
-  Widget build(BuildContext context) {
-    final sessionController = context.watch<SessionController>();
-    final isPlatformAdministrator =
-        sessionController.profile?.isPlatformAdministrator ?? false;
-    final organizationId =
-        sessionController.activeOrganizationId ??
-        (isPlatformAdministrator ? _selectedOrganizationId : null);
-
-    if (organizationId == null) {
-      if (!isPlatformAdministrator) {
-        return const ProjectsRouterScreen();
-      }
-      return Padding(
-        padding: const EdgeInsets.all(16),
-        child: OrganizationScopeSelector(
-          selectedOrganizationId: _selectedOrganizationId,
-          onChanged: (value) => setState(() => _selectedOrganizationId = value),
-        ),
-      );
-    }
-    return LiveStreamBuilder<Organization?>(
-      streamKey: organizationId,
-      stream: () => OrganizationRepository(
-        firestoreService: FirestoreService(),
-      ).watchById(organizationId),
-      builder: (context, snapshot) {
-        final organization = snapshot.data;
-        if (organization == null) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
-          );
-        }
-        return SafetyRequirementsScreen(organization: organization);
-      },
-    );
-  }
 }

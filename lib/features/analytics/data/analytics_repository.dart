@@ -8,7 +8,6 @@ import '../../daily_safety_meetings/domain/meeting_attendance_status.dart';
 import '../../daily_safety_meetings/domain/meeting_concern_category.dart';
 import '../../daily_safety_meetings/domain/meeting_concern_status.dart';
 import '../../reports/data/reports_repository.dart';
-import '../../reports/domain/safety_learning_report_row.dart';
 import '../../safety_alerts/domain/safety_alert_category.dart';
 import '../../safety_alerts/domain/safety_alert_severity.dart';
 import '../../safety_alerts/domain/safety_alert_status.dart';
@@ -17,7 +16,6 @@ import '../domain/attendance_metrics.dart';
 import '../domain/concern_metrics.dart';
 import '../domain/corrective_action_metrics.dart';
 import '../domain/safety_alert_metrics.dart';
-import '../domain/safety_learning_metrics.dart';
 import '../domain/safety_meeting_metrics.dart';
 
 /// Computes the Analytics dashboard: six metric groups, all derived by
@@ -90,7 +88,6 @@ class AnalyticsRepository {
     String? siteId,
     DateTime? from,
     DateTime? to,
-    bool includeSafetyLearning = true,
   }) async {
     final meetingRows = await _reportsRepository.buildDailySafetyMeetingReport(
       projectId: projectId,
@@ -108,9 +105,6 @@ class AnalyticsRepository {
       from: from,
       to: to,
     );
-    final learningRows = includeSafetyLearning
-        ? await _reportsRepository.buildSafetyLearningReport()
-        : const <SafetyLearningReportRow>[];
 
     final attendanceByMeeting = await Future.wait(
       meetingRows.map((row) async {
@@ -207,32 +201,12 @@ class AnalyticsRepository {
       },
     );
 
-    final safetyLearning = SafetyLearningMetrics(
-      assignedCount: learningRows.fold<int>(
-        0,
-        (sum, r) => sum + r.requiredCount,
-      ),
-      completedCount: learningRows.fold<int>(
-        0,
-        (sum, r) => sum + r.completedCount,
-      ),
-      inProgressCount: learningRows.fold<int>(
-        0,
-        (sum, r) => sum + r.inProgressCount,
-      ),
-      outstandingCount: learningRows.fold<int>(
-        0,
-        (sum, r) => sum + r.outstandingCount,
-      ),
-    );
-
     return AnalyticsDashboard(
       meetings: meetings,
       attendance: attendance,
       concerns: concerns,
       correctiveActions: correctiveActions,
       safetyAlerts: safetyAlerts,
-      safetyLearning: safetyLearning,
     );
   }
 }

@@ -523,3 +523,61 @@ describe("D2 M1a: explicit legacy evidence folders", () => {
       await assertFails(list(ref(storage, base), {maxResults: 10}));
     });
 });
+
+describe("R1 Stop Work: no Storage path exists yet (default deny)", () => {
+  // R1 adds no Storage path. Stop Work evidence files belong to a later,
+  // separately approved D2 milestone; until then every Stop Work path —
+  // and the planned `evidence/` path — must fall through to the catch-all
+  // deny rather than inherit the M1a legacy-folder allowances.
+  const paths = [
+    `organizations/${ORG_A}/stop_work_events/stop-1/photo.jpg`,
+    `organizations/${ORG_A}/stop_work/stop-1/photo.jpg`,
+    `organizations/${ORG_A}/evidence/stop-1/photo.jpg`,
+  ];
+
+  test.each(paths)("a signed-in user can neither write nor read %s",
+    async (filePath) => {
+      const storage = storageFor("safety-officer-a");
+      await assertFails(uploadBytes(ref(storage, filePath), SOME_BYTES));
+      await assertFails(getBytes(ref(storage, filePath)));
+    });
+});
+
+describe("R2 Safety Plan files: no client access at all (D2)", () => {
+  // Source documents and upload staging are server-only: clients upload
+  // and read through callables, never through Storage.
+  const paths = [
+    `organizations/${ORG_A}/safety_plans/plan-1/documents/d-1/r-1/x.pdf`,
+    `organizations/${ORG_A}/safety_plan_upload_staging/s-1/00000`,
+  ];
+
+  test.each(paths)("no signed-in user can write or read %s",
+    async (filePath) => {
+      for (const uid of ["admin-a", "safety-officer-a", "worker-a"]) {
+        const storage = storageFor(uid);
+        await assertFails(uploadBytes(ref(storage, filePath), SOME_BYTES));
+        await assertFails(getBytes(ref(storage, filePath)));
+      }
+    });
+});
+
+describe("R4 learning videos: no client access at all (D2)", () => {
+  // Video files and their upload staging are server-only: the Admin
+  // uploads, and everyone plays, through callables — no Storage access,
+  // no download URL or token. storage.rules is unchanged: these paths fall
+  // through to the default deny.
+  const paths = [
+    `organizations/${ORG_A}/learning_videos/vid-1/ver-1/en/abc.mp4`,
+    `organizations/${ORG_A}/learning_videos/vid-1/ver-1/sw/abc.mp4`,
+    `organizations/${ORG_A}/learning_video_upload_staging/s-1/00000`,
+  ];
+
+  test.each(paths)("no signed-in user can write or read %s",
+    async (filePath) => {
+      for (const uid of ["admin-a", "safety-officer-a", "worker-a"]) {
+        const storage = storageFor(uid);
+        await assertFails(uploadBytes(ref(storage, filePath), SOME_BYTES));
+        await assertFails(getBytes(ref(storage, filePath)));
+      }
+    });
+});

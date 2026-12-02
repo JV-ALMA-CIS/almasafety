@@ -1,0 +1,363 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+/// R2 Safety Plan read models. Every rule lives on the server
+/// (`functions/src/safety_plan_callable.ts`); these only parse what the
+/// server stored or returned, for display.
+
+String? _string(Object? value) => value is String ? value : null;
+List<String> _strings(Object? value) =>
+    (value as List?)?.whereType<String>().toList() ?? const [];
+DateTime? _date(Object? value) => value is Timestamp ? value.toDate() : null;
+
+/// The status of one plan version.
+enum PlanVersionStatus {
+  draft('Draft'),
+  inReview('With the Safety Officer'),
+  reviewed('Reviewed — ready to publish'),
+  published('Published baseline'),
+  superseded('Superseded'),
+  withdrawn('Withdrawn');
+
+  const PlanVersionStatus(this.label);
+  final String label;
+
+  static PlanVersionStatus fromId(Object? id) => PlanVersionStatus.values
+      .firstWhere((s) => s.name == id, orElse: () => PlanVersionStatus.draft);
+}
+
+/// `organizations/{org}/safety_plans/{planId}`.
+class SafetyPlan {
+  const SafetyPlan({
+    required this.id,
+    required this.title,
+    required this.projectId,
+    this.siteId,
+    this.currentVersionId,
+    this.currentVersionNumber,
+    this.openVersionId,
+  });
+
+  final String id;
+  final String title;
+  final String projectId;
+  final String? siteId;
+  final String? currentVersionId;
+  final int? currentVersionNumber;
+  final String? openVersionId;
+
+  bool get hasPublishedBaseline => currentVersionId != null;
+
+  static SafetyPlan fromSnapshot(DocumentSnapshot<Map<String, dynamic>> doc) {
+    final data = doc.data() ?? const {};
+    return SafetyPlan(
+      id: doc.id,
+      title: _string(data['title']) ?? 'Safety Plan',
+      projectId: _string(data['projectId']) ?? '',
+      siteId: _string(data['siteId']),
+      currentVersionId: _string(data['currentVersionId']),
+      currentVersionNumber: (data['currentVersionNumber'] as num?)?.toInt(),
+      openVersionId: _string(data['openVersionId']),
+    );
+  }
+}
+
+/// `safety_plans/{planId}/versions/{versionId}`.
+class PlanVersion {
+  const PlanVersion({
+    required this.id,
+    required this.versionNumber,
+    required this.isAmendment,
+    required this.status,
+    required this.documentRevisionIds,
+    this.returnedReason,
+    this.outstandingGapCount = 0,
+    this.createdAt,
+  });
+
+  final String id;
+  final int versionNumber;
+  final bool isAmendment;
+  final PlanVersionStatus status;
+  final List<String> documentRevisionIds;
+  final String? returnedReason;
+  final int outstandingGapCount;
+  final DateTime? createdAt;
+
+  String get label =>
+      'Version $versionNumber · ${isAmendment ? 'Amendment' : 'Original'}';
+
+  static PlanVersion fromSnapshot(DocumentSnapshot<Map<String, dynamic>> doc) {
+    final data = doc.data() ?? const {};
+    return PlanVersion(
+      id: doc.id,
+      versionNumber: (data['versionNumber'] as num?)?.toInt() ?? 0,
+      isAmendment: data['kind'] == 'amendment',
+      status: PlanVersionStatus.fromId(data['status']),
+      documentRevisionIds: _strings(data['documentRevisionIds']),
+      returnedReason: _string(data['returnedReason']),
+      outstandingGapCount: (data['outstandingGaps'] as List?)?.length ?? 0,
+      createdAt: _date(data['createdAt']),
+    );
+  }
+}
+
+/// The transcribed item types, in hierarchy order, with the fields the
+/// server accepts for each (for laying out the form only — the server
+/// validates).
+enum PlanItemType {
+  site('Site', null, ['name', 'code', 'location', 'description']),
+  emergencyInfo('Emergency information', 'site', [
+    'clinicName',
+    'clinicAddress',
+    'clinicPhones',
+    'ambulancePhone',
+    'otherNumbers',
+    'assemblyPoint',
+    'firstAidKitLocation',
+    'firstAiders',
+    'notes',
+  ]),
+  workPackage('Work package', 'site', ['name', 'trade', 'description']),
+  activity('Activity', 'workPackage', ['name', 'description']),
+  aha('AHA', 'activity', ['title', 'description']),
+  hazard('Hazard', 'aha', ['description', 'riskRating']),
+  control('Control', 'hazard', ['description', 'controlType']);
+
+  const PlanItemType(this.label, this.parentTypeId, this.fieldNames);
+  final String label;
+  final String? parentTypeId;
+  final List<String> fieldNames;
+
+  PlanItemType? get parentType => parentTypeId == null
+      ? null
+      : PlanItemType.values.firstWhere((t) => t.name == parentTypeId);
+
+  static PlanItemType fromId(Object? id) => PlanItemType.values.firstWhere(
+    (t) => t.name == id,
+    orElse: () => PlanItemType.site,
+  );
+}
+
+/// One page citation into a document revision.
+class PlanCitation {
+  const PlanCitation({
+    required this.documentRevisionId,
+    required this.page,
+    this.section,
+  });
+
+  final String documentRevisionId;
+  final int page;
+  final String? section;
+
+  Map<String, Object?> toJson() => {
+    'documentRevisionId': documentRevisionId,
+    'page': page,
+    if (section != null && section!.trim().isNotEmpty) 'section': section,
+  };
+
+  static List<PlanCitation> listFrom(Object? raw) => [
+    for (final c in (raw as List?) ?? const [])
+      if (c is Map && c['documentRevisionId'] is String)
+        PlanCitation(
+          documentRevisionId: c['documentRevisionId'] as String,
+          page: (c['page'] as num?)?.toInt() ?? 1,
+          section: c['section'] as String?,
+        ),
+  ];
+}
+
+/// `versions/{versionId}/items/{itemId}` — a transcription of the source.
+class PlanItem {
+  const PlanItem({
+    required this.id,
+    required this.type,
+    required this.fields,
+    required this.sourceText,
+    required this.citations,
+    required this.isActive,
+    required this.verificationStatus,
+    this.parentItemId,
+    this.disputeNote,
+    this.citationOutdated = false,
+    this.reverificationReason,
+    this.correctionCount = 0,
+    this.fromAiProposal = false,
+  });
+
+  final String id;
+  final PlanItemType type;
+  final String? parentItemId;
+  final Map<String, String> fields;
+  final String sourceText;
+  final List<PlanCitation> citations;
+  final bool isActive;
+  final String verificationStatus;
+  final String? disputeNote;
+  final bool citationOutdated;
+  final String? reverificationReason;
+  final int correctionCount;
+
+  /// Adopted by the Admin from a Gemini proposal (provenance only — it is
+  /// verified like any other item).
+  final bool fromAiProposal;
+
+  String get title =>
+      fields['name'] ??
+      fields['title'] ??
+      fields['description'] ??
+      fields['clinicName'] ??
+      type.label;
+
+  static PlanItem fromSnapshot(DocumentSnapshot<Map<String, dynamic>> doc) {
+    final data = doc.data() ?? const {};
+    final rawFields = (data['fields'] as Map?) ?? const {};
+    return PlanItem(
+      id: doc.id,
+      type: PlanItemType.fromId(data['type']),
+      parentItemId: _string(data['parentItemId']),
+      fields: {
+        for (final e in rawFields.entries)
+          if (e.key is String && e.value is String)
+            e.key as String: e.value as String,
+      },
+      sourceText: _string(data['sourceText']) ?? '',
+      citations: PlanCitation.listFrom(data['citations']),
+      isActive: data['status'] != 'withdrawn',
+      verificationStatus: _string(data['verificationStatus']) ?? 'unverified',
+      disputeNote: _string(data['disputeNote']),
+      citationOutdated: data['citationOutdated'] == true,
+      reverificationReason: _string(data['reverificationReason']),
+      correctionCount: (data['correctionCount'] as num?)?.toInt() ?? 0,
+      fromAiProposal:
+          data['origin'] is Map &&
+          (data['origin'] as Map)['kind'] == 'aiProposal',
+    );
+  }
+}
+
+/// `versions/{versionId}/issues/{issueId}`.
+class PlanIssue {
+  const PlanIssue({
+    required this.id,
+    required this.type,
+    required this.description,
+    required this.isOpen,
+    required this.fromAi,
+    required this.itemIds,
+    this.resolution,
+    this.resolutionNote,
+  });
+
+  final String id;
+  final String type;
+  final String description;
+  final bool isOpen;
+  final bool fromAi;
+  final List<String> itemIds;
+  final String? resolution;
+  final String? resolutionNote;
+
+  static PlanIssue fromSnapshot(DocumentSnapshot<Map<String, dynamic>> doc) {
+    final data = doc.data() ?? const {};
+    return PlanIssue(
+      id: doc.id,
+      type: _string(data['type']) ?? 'gap',
+      description: _string(data['description']) ?? '',
+      isOpen: data['status'] != 'resolved',
+      fromAi: data['origin'] == 'ai',
+      itemIds: _strings(data['itemIds']),
+      resolution: _string(data['resolution']),
+      resolutionNote: _string(data['resolutionNote']),
+    );
+  }
+}
+
+/// One stored source-document revision.
+class PlanDocumentRevision {
+  const PlanDocumentRevision({
+    required this.documentId,
+    required this.revisionId,
+    required this.title,
+    required this.fileName,
+    required this.revisionNumber,
+    required this.sizeBytes,
+    required this.contentType,
+  });
+
+  final String documentId;
+  final String revisionId;
+  final String title;
+  final String fileName;
+  final int revisionNumber;
+  final int sizeBytes;
+  final String contentType;
+
+  String get label => '$title · rev $revisionNumber · $fileName';
+}
+
+/// The server-computed summary of one version
+/// (`getSafetyPlanVersionSummary`).
+class PlanVersionSummary {
+  const PlanVersionSummary({
+    required this.planId,
+    required this.versionId,
+    required this.versionNumber,
+    required this.status,
+    required this.isAmendment,
+    required this.activeItems,
+    required this.unverifiedItems,
+    required this.disputedItems,
+    required this.outdatedItems,
+    required this.openIssues,
+    required this.documents,
+    required this.awaitingImpactDetermination,
+    required this.approvalEvidenceRecorded,
+    required this.reviewBlockers,
+    required this.publishBlockers,
+    this.planTitle,
+    this.returnedReason,
+  });
+
+  final String planId;
+  final String versionId;
+  final String? planTitle;
+  final int versionNumber;
+  final PlanVersionStatus status;
+  final bool isAmendment;
+  final int activeItems;
+  final int unverifiedItems;
+  final int disputedItems;
+  final int outdatedItems;
+  final int openIssues;
+  final int documents;
+  final bool awaitingImpactDetermination;
+  final bool approvalEvidenceRecorded;
+  final List<String> reviewBlockers;
+  final List<String> publishBlockers;
+  final String? returnedReason;
+
+  static PlanVersionSummary fromMap(Map<Object?, Object?> map) {
+    final items = (map['items'] as Map?) ?? const {};
+    int count(Object? value) => (value as num?)?.toInt() ?? 0;
+    return PlanVersionSummary(
+      planId: map['planId'] as String? ?? '',
+      versionId: map['versionId'] as String? ?? '',
+      planTitle: map['planTitle'] as String?,
+      versionNumber: count(map['versionNumber']),
+      status: PlanVersionStatus.fromId(map['status']),
+      isAmendment: map['kind'] == 'amendment',
+      activeItems: count(items['active']),
+      unverifiedItems: count(items['unverified']),
+      disputedItems: count(items['disputed']),
+      outdatedItems: count(items['citationOutdated']),
+      openIssues: count(map['openIssues']),
+      documents: count(map['documents']),
+      awaitingImpactDetermination: map['awaitingImpactDetermination'] == true,
+      approvalEvidenceRecorded: map['approvalEvidenceRecorded'] == true,
+      reviewBlockers: _strings(map['reviewBlockers']),
+      publishBlockers: _strings(map['publishBlockers']),
+      returnedReason: map['returnedReason'] as String?,
+    );
+  }
+}

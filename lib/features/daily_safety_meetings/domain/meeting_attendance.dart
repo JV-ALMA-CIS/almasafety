@@ -28,6 +28,8 @@ class MeetingAttendance {
     this.briefedLearningTitles = const [],
     this.recordedAt,
     this.recordedBy,
+    this.note,
+    this.entryIds = const [],
   });
 
   final String meetingId;
@@ -43,6 +45,18 @@ class MeetingAttendance {
   final List<String> briefedLearningTitles;
   final DateTime? recordedAt;
   final String? recordedBy;
+
+  /// P5: why absent, or how late — as the Foreman wrote it.
+  final String? note;
+
+  /// P5: the scheduled activities this worker is crew on (schedule-linked
+  /// meetings only).
+  final List<String> entryIds;
+
+  /// Present or late: they attended.
+  bool get attended =>
+      status == MeetingAttendanceStatus.present ||
+      status == MeetingAttendanceStatus.late;
 
   /// Parses an attendance document. Throws [DataException] on a missing or
   /// malformed document — see [DailySafetyMeeting.fromFirestore] for why.
@@ -93,6 +107,11 @@ class MeetingAttendance {
       ],
       recordedAt: (data['recordedAt'] as Timestamp?)?.toDate(),
       recordedBy: data['recordedBy'] as String?,
+      note: data['note'] as String?,
+      entryIds: [
+        for (final e in (data['entryIds'] as List? ?? const []))
+          if (e is String) e,
+      ],
     );
   }
 }

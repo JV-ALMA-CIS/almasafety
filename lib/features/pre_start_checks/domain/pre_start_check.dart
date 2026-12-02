@@ -1,5 +1,6 @@
 import 'pre_start_answer.dart';
 import 'pre_start_outcome.dart';
+import '../../daily_safety_meetings/domain/field_day.dart';
 
 /// One question on today's Pre-Start Check, as `getMyPreStartCheck` returns
 /// it. [kind] is `standard` (the five every worker answers) or
@@ -98,12 +99,17 @@ class MyPreStartCheck {
     required this.siteName,
     required this.questions,
     this.submission,
+    this.schedule,
   });
 
   final String date;
   final String siteName;
   final List<PreStartQuestion> questions;
   final PreStartSubmission? submission;
+
+  /// P5: today's scheduled activities and their record-only statuses;
+  /// null when the worker has nothing scheduled (the legacy check).
+  final PreStartSchedule? schedule;
 
   bool get isDone => submission != null;
 
@@ -124,6 +130,7 @@ class MyPreStartCheck {
       submission: submission is Map<Object?, Object?>
           ? PreStartSubmission.fromMap(submission)
           : null,
+      schedule: PreStartSchedule.fromMap(map['schedule']),
     );
   }
 }

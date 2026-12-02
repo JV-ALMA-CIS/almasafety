@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../routing/app_routes.dart';
@@ -74,9 +76,18 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   /// about, when there is one.
   /// Opens the page [notification] is about at once, and marks it read in
   /// the background — the server call never holds up the tap.
+  /// Also records the open (and the click, when it leads to a page) —
+  /// telemetry kept apart from read state (P2a).
   void _open(String organizationId, AppNotification notification) {
     _markRead(organizationId, notification);
     final route = routeForNotification(notification);
+    unawaited(
+      _service.recordInteraction(
+        organizationId: organizationId,
+        notificationId: notification.id,
+        clicked: route != null,
+      ),
+    );
     if (route != null) context.go(route);
   }
 
@@ -303,6 +314,7 @@ class _NotificationCard extends StatelessWidget {
     AppNotificationType.inspection => Icons.fact_check,
     AppNotificationType.riskAssessment => Icons.assignment_late,
     AppNotificationType.system => Icons.info,
+    AppNotificationType.stopWork => Icons.front_hand,
   };
 
   /// Each notification type in its feature's own color.
@@ -316,6 +328,7 @@ class _NotificationCard extends StatelessWidget {
     AppNotificationType.inspection => AppColors.inspections,
     AppNotificationType.riskAssessment => AppColors.riskAssessments,
     AppNotificationType.system => AppColors.primaryBright,
+    AppNotificationType.stopWork => AppColors.stop,
   };
 
   @override

@@ -340,44 +340,22 @@ describe("updateSiteEmergencyInfo", () => {
     }));
   }
 
-  test("a Site Manager saves the site's emergency contacts", async () => {
-    await save("sm-1", {
-      clinicName: " Nairobi Hospital ",
-      clinicPhones: ["+254 700 000000", " "],
-      ambulancePhone: "999",
-      otherNumbers: [
-        {label: "Fire", number: "999"},
-        {label: "", number: "+254 711 111111"},
-        {label: "Empty", number: ""},
-      ],
-      assemblyPoint: "Main gate",
-      firstAiders: ["Eston K Gikonyo"],
-    });
+  test("R2: nobody edits emergency contacts by hand — they are derived " +
+    "from the approved Safety Plan", async () => {
+    await expect(save("sm-1", {clinicName: "Nairobi Hospital"}))
+      .rejects.toThrow(/approved Safety Plan/);
     const site = (await db.doc(`organizations/${ORG}/sites/site-1`).get())
       .data();
-    expect(site.emergency).toMatchObject({
-      clinicName: "Nairobi Hospital",
-      clinicPhones: ["+254 700 000000"],
-      ambulancePhone: "999",
-      otherNumbers: [
-        {label: "Fire", number: "999"},
-        {label: "Emergency", number: "+254 711 111111"},
-      ],
-      assemblyPoint: "Main gate",
-      firstAiders: ["Eston K Gikonyo"],
-      clinicAddress: null,
-      updatedBy: "sm-1",
-      updatedByName: "Eston",
-    });
+    expect(site.emergency).toBeUndefined();
   });
 
   test("a Foreman cannot change them", async () => {
     await expect(save("fm-1", {ambulancePhone: "999"})).rejects.toThrow();
   });
 
-  test("an unknown site is refused", async () => {
+  test("refused before any lookup, even for an unknown site", async () => {
     await expect(updateSiteEmergencyInfo.run(callRequest("sm-1", {
       organizationId: ORG, siteId: "nope", emergency: {},
-    }))).rejects.toThrow(/no longer exists/);
+    }))).rejects.toThrow(/approved Safety Plan/);
   });
 });

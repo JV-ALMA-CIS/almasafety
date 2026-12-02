@@ -64,7 +64,10 @@ beforeEach(async () => {
     organizationId: ORG, name: "Italian Embassy",
   });
   await seedMember("eston", "siteManager");
+  // R1: a legacy "admin"-role membership receives no operational safety
+  // notification — every expectation below leaves "admin-1" out.
   await seedMember("admin-1", "admin");
+  await seedMember("mary", "siteManager");
   await seedMember("old-manager", "siteManager", [], "suspended");
   await seedMember("fred", "foreman", ["site-1"]);
   await seedMember("other-foreman", "foreman", ["site-2"]);
@@ -135,7 +138,7 @@ describe("reports", () => {
         siteId: "site-1", reportedByUid: "wanjiru", kind: "hazard",
         description: "Loose scaffold board",
       });
-      expect(await allRecipients()).toEqual(["admin-1", "eston", "fred"]);
+      expect(await allRecipients()).toEqual(["eston", "fred", "mary"]);
       const [n] = await inbox("fred");
       expect(n.title).toBe("Hazard reported at Italian Embassy");
       // Who it is from, then what they wrote — like a chat message.
@@ -148,7 +151,7 @@ describe("reports", () => {
         siteId: "site-1", reportedByUid: "fred", kind: "nearMiss",
         description: "Hammer fell",
       });
-      expect(await allRecipients()).toEqual(["admin-1", "eston"]);
+      expect(await allRecipients()).toEqual(["eston", "mary"]);
       expect((await inbox("eston"))[0].title).toMatch(/Near-miss/);
     });
 
@@ -171,15 +174,15 @@ describe("inspections and AHAs", () => {
       {status: "submitted", inspectorUid: "eston", inspectorName: "Eston",
         templateName: "Daily site inspection", siteName: "Embassy",
         notOkCount: 2});
-    expect(await allRecipients()).toEqual(["admin-1"]);
-    expect((await inbox("admin-1"))[0].message).toMatch(/2 deficiencies/);
+    expect(await allRecipients()).toEqual(["mary"]);
+    expect((await inbox("mary"))[0].message).toMatch(/2 deficiencies/);
   });
 
   test("a new AHA draft → the other managers", async () => {
     await fns.riskAssessmentCreated(ORG, "a-1", {
       status: "draft", preparedByUid: "eston", featureOfWork: "Painting",
     });
-    expect(await allRecipients()).toEqual(["admin-1"]);
+    expect(await allRecipients()).toEqual(["mary"]);
   });
 });
 
@@ -192,7 +195,7 @@ describe("safety alerts", () => {
         siteId: "site-1", createdBy: "fred", severity: "critical",
         title: "Crane lift over walkway", description: "Keep clear 10-12.",
       });
-      expect(await allRecipients()).toEqual(["admin-1", "eston", "wanjiru"]);
+      expect(await allRecipients()).toEqual(["eston", "mary", "wanjiru"]);
       const [n] = await inbox("wanjiru");
       expect(n.title).toBe(
         "CRITICAL SAFETY ALERT at Italian Embassy: Crane lift over walkway");
@@ -208,7 +211,7 @@ describe("safety alerts", () => {
         siteId: "site-1", createdBy: "eston", severity: "low",
         title: "Wet floor", description: "Ground floor lobby.",
       });
-      expect(await allRecipients()).toEqual(["admin-1", "fred", "wanjiru"]);
+      expect(await allRecipients()).toEqual(["fred", "mary", "wanjiru"]);
       expect((await inbox("fred"))[0].title).toMatch(/^Safety notice/);
     });
 });

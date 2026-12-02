@@ -8,6 +8,13 @@ the time of that audit. Canonical document remains
 `JVA_SAFETY_PLATFORM_RESTRUCTURING_PROPOSAL.md` (v1) until this v2 is
 reviewed and promoted.
 
+> **2026-12 update.** R1–R4 have since been implemented (see
+> `FIRESTORE_DATA_MODEL.md` §1A–§1D). **Section S** records the
+> operational methodology, roadmap, release gates and decision register
+> for R5 onward, revised against the R1–R4 evidence audit. Where this v2
+> text conflicts with the implemented platform or §S, §S and the data
+> model take precedence. §S approves no open decision.
+
 > Reading guide. Sections A–C describe what exists today, with file
 > references. Sections D–L are the proposed design. M–N cover migration and
 > roadmap. Section O is the single consolidated decision register; Section
@@ -1062,6 +1069,9 @@ record is rewritten in place.
 
 ## N. Phased implementation roadmap
 
+> **2026-12:** for sequencing, superseded by §S.5 (R-phases, feature
+> phases P1–P11 and release gates G1–G8). Kept for history.
+
 Each milestone ships independently, behind flags, with tests.
 
 | # | Milestone | Scope | Depends on | Key risks | Tests | Acceptance |
@@ -1088,6 +1098,10 @@ dependency.
 
 ## O. Consolidated decision register
 
+> **2026-12:** see §S.6 — §S.2 lists decisions since established, §S.6.2
+> the open methodology decisions (D1–D18, M1, C1 — no hyphen), and §S.6.3
+> maps each D-n below to its current status.
+
 This is the single register of management decisions and detailed-design
 questions. **D-1 is confirmed.** Stop Work resumption authority (Safety
 Officer alone, every severity) is a confirmed product rule, not a
@@ -1112,7 +1126,7 @@ Recommendations are not approval.
 | D-14 | Email provider | OPEN | Provider, sender identity/domain, delivery-event support, operational ownership. |
 | D-15 | Evidence formats and access | OPEN | Accepted plan/evidence formats (PDF/DOC/DOCX/scanned), file limits, secure access approach (signed URL lifetime or authenticated retrieval), export permissions. |
 | D-16 | Schedule changes and absence | OPEN | Foreman proposal rights, Site Manager approval, change history and absence recording. |
-| D-17 | Crew and plan structure | OPEN | Mandatory or optional crews; multiple Foremen/trades per site; multiple worker activities; whether a site may have multiple active Safety Plans. |
+| D-17 | Crew and plan structure | **CLOSED for the current meeting-identity scope (2026-12-02)** | Approved: one routine Daily Safety Meeting per site, Foreman and scheduled day; no shift or crew entities in the current scope; reopen only through formal change control on new operational evidence. Emergency-response meetings are distinct and will be incident-linked — implementation DEFERRED, dependent on D-21 and D-13 (§O.3). Not decided by this closure: whether a site may have several active Safety Plans. |
 | D-18 | Reporting definitions | OPEN | Denominator units, business-hours basis, incident-rate exposure basis, exclusions, late-entry correction and privacy thresholds. Not scheduled and N/A remain outside failure counts. |
 | D-19 | AI quality and acceptance | OPEN | Golden-document set, citation-verification precision/recall targets, human review sampling and release thresholds. |
 | D-20 | Evidence retention | OPEN | Retention periods and archival/deletion policy consistent with legal and operational requirements. |
@@ -1125,6 +1139,55 @@ Recommendations are not approval.
 D-2, D-3, D-4, D-6, D-7, D-9, D-11, D-16, D-17 and D-21 should be resolved
 before the signed role/permission matrix, state-transition matrix and
 readiness definition are approved. D-1 is already confirmed.
+
+### O.3 D-17 — meeting identity: decision (closed 2026-12-02)
+
+**Status: CLOSED for the current meeting-identity scope**, by the owner's
+decision of 2026-12-02 (after the operational clarification recorded on
+2026-12-02: *"When an incident occurs, a Foreman may conduct a safety
+meeting for headcount and emergency response, including evacuation,
+hospital transfer or other emergency arrangements."*).
+
+**1. Routine Daily Safety Meetings — approved model.** One routine meeting
+per **site, Foreman and scheduled day** (`sched-{siteId}-{date}-{foremanUid}`)
+is the approved model for the current implementation scope. No shift or
+crew entity and no other meeting identity is introduced. The emergency
+clarification is not evidence of separate routine crews or shifts. If
+future operational evidence shows a need for separate routine meetings,
+D-17 is reopened through formal change control.
+
+**2. Emergency-response meetings — distinct.** A meeting held because of
+an incident (headcount, evacuation, hospital transfer or other emergency
+arrangements) is NOT a routine Daily Safety Meeting and must not be
+recorded as one merely because the same Foreman holds it on the same day
+(it would collide with, or be merged into, that day's routine record, and
+its attendance would read as routine attendance). Emergency headcount is to
+be **linked to the incident**. Proposed headcount categories: **accounted
+for, missing, injured, transported to hospital or another location**.
+
+**3. Deferred implementation dependency (not implemented).** No emergency
+headcount module exists or is implemented by this decision. Prerequisites
+before identifiable injury/headcount records are built:
+- **D-21** (hazard and incident visibility) and **D-13** (data protection)
+  must be decided;
+- collect **no unnecessary medical detail** (a category and a destination,
+  not diagnoses);
+- injured people's identities must **not** appear on general operational
+  dashboards.
+
+Existing functionality checked when this was assessed: incidents
+(`incidents/{id}`; the immediate response is one free-text
+`immediateAction`), site emergency information (reference data), Stop
+Work, Daily Safety Meeting attendance and weekly/monthly meetings — none
+records an emergency headcount. Recommended direction when unblocked: an
+incident-linked record (e.g. `incidents/{id}/response_meetings/{clientId}`)
+reusing the existing offline-safe, audited attendance conventions.
+
+**Not decided by this closure:** whether a site may have several active
+Safety Plans (the plan-structure part of the original D-17 wording).
+
+The completed R4/P5 implementation is unchanged; existing meetings,
+attendance and evidence are preserved.
 
 ### O.2 Detailed-design and safely deferrable items
 
@@ -1444,6 +1507,736 @@ file)**
   and the D-6 register entry.
 - **F7 and §J fallback:** "delivered" wording replaced with "sent", so the
   prose matches the provider-accurate email states in §J.
+
+**P15 staging IAM package — proposed (2026-12-01)**
+
+- Added `JVA_SAFETY_P15_GEMINI_IAM_STAGING_PACKAGE_PROPOSED.md`: proposed,
+  not approved, not executed. Staging-only service account, custom roles,
+  conditional bindings, deny-policy proposal, procedure, rollback,
+  negative tests and approval points A1–A8. Unverified permissions are
+  marked and excluded. No decision changed status; P15, G1, G2, G6, G7
+  open.
+
+**P15 extraction runtime configuration (2026-12-01)**
+
+- Code only: `AI_EXTRACTION_SERVICE_ACCOUNT` and
+  `AI_EXTRACTION_FUNCTION_REGION` deploy parameters on
+  `runSafetyPlanAiExtraction`; prerequisites in `FIRESTORE_DATA_MODEL.md`
+  §1B-AI. No account, IAM, API or deployment change; P15, G1, G6, G7 open.
+
+**P6 document scope and region validation (2026-12-01)**
+
+- §S.5.4 and `FIRESTORE_DATA_MODEL.md` §1B-AI: permitted document roles
+  and the eligible-region allowlist with a formal approval reference. No
+  decision changed status; G6, G7, P15 and the region choice remain open.
+
+**Legacy learning and manual-activity retirement (2026-12-02)**
+
+- Owner's product direction: Admin uploads the approved Safety Plan and
+  AHA → Gemini proposes work packages, activities, hazards and controls →
+  humans review and adopt → adopted activities drive site operations,
+  briefings, meetings, PPE checks, inspections, hazards, corrective
+  actions and Stop Work. Accordingly the standalone Safety Learning module
+  and the manual-activity meeting / pre-start paths were retired from the
+  code (server, app, routes, dashboards, reports, analytics, tests). The
+  uploaded-video workflow and its approval process are retained; old risk
+  assessments stay under the G5 archive process; the meeting-point library
+  is preserved pending review. Production data is untouched; the cleanup
+  is proposed in `JVA_SAFETY_LEGACY_CLEANUP_MANIFEST.md` and needs separate
+  approval. No decision-register entry changed status.
+
+**R4/P5 Safety Learning and Daily Briefings completion (2026-12-02)**
+
+- Implemented locally (emulator-tested, not deployed); see
+  `FIRESTORE_DATA_MODEL.md` §6C. Governance applied as instructed by the
+  owner in the 2026-12-01 implementation brief: video separation of
+  duties (another Admin records the decision), alternative briefing
+  permitted even when a video exists, attendance independent of learning
+  with the legacy learning gates removed "as part of the approved D7
+  transition", and Site Manager return-for-correction with immutable
+  submissions. No decision-register entry changed status here.
+- Meeting identity per SHIFT or per CREW under one Foreman: not
+  implemented — D-17 was later CLOSED (2026-12-02, §O.3) keeping one routine
+  meeting per site, Foreman and day (the platform has no shift or crew
+  entity). Meetings remain one per site, Foreman and day.
+
+**P5 schedule-to-field link (2026-12-01)**
+
+- Added §S.5.5 and the P5 status in §S.5.1: field operations now read the
+  issued schedule, record-only. No decision changed status (D-6, D-11, D7
+  open); enforcement remains outstanding.
+
+**P6 Gemini extraction (2026-12-01)**
+
+- Owner chose Google Gemini as the D15 provider; recorded in §S.6.2 with
+  the data-protection part still open. Added §S.5.4 and the P6 status in
+  §S.5.1. G6 and G7 remain unmet; nothing is transmitted.
+
+**P2a acceptance corrections (2026-12-01)**
+
+- §S.5.3 updated after the P2a acceptance audit: Q9 completed for
+  directly named recipients (Admin excluded), fair bounded retry sweep,
+  aggregate `deviceCount`/`failedCount`, and the confirmed limits
+  (aggregate status, at-least-once retry, unvalidated identifier
+  compatibility, device time). No §S.6 decision changed status.
+
+**P2a notification pipeline infrastructure (2026-12-01)**
+
+- Added §S.5.3 and the P2a status in §S.5.1 (implemented locally,
+  emulator-tested, not deployed). Q8, Q9 and Q10 applied as approved; no
+  §S.6 decision changed status — D8–D12, D17 and M1 remain unresolved.
+
+**P1 audit corrections (2026-12-01)**
+
+- Added §S.2 #16 (approved clarification: historical entries) and the
+  plan-version safety-net rule in §S.3.3. No other decision changed.
+
+**P1 decisions (2026-12-01)**
+
+- The owner approved D1, D2 and D5 for P1 (§S.2 #13–#15); §S.3.2, §S.3.3,
+  §S.5.1, §S.6 and §S.9 updated. D3, D4 and C1 remain unresolved.
+
+**Methodology update (2026-12, documentation only)**
+
+- Added Section S: operational methodology for weekly Safety Officer
+  coordination, Risk Assessments inside the Safety Plan package,
+  notifications and conditional YouTube Shorts; revised roadmap with
+  mandatory release gates; decision register; audit-based change summary
+  and information still needed — all revised against the R1–R4 evidence
+  audit (§S.1). Added precedence notes at the top and in §N and §O.
+  No decision approved; no code, tests, configuration or Firebase
+  resources changed.
+
+---
+
+## S. Operational methodology update after R1–R4 (2026-12), revised against the R1–R4 evidence audit
+
+**Status: METHODOLOGY PROPOSAL — documentation only.** Nothing in this
+section approves an open decision, implements a feature, or authorises
+staging, production, deployment, archival or any change to `managedBy`.
+Approved (established) decisions are listed in §S.2 and are not reopened;
+everything in §S.6.2 is **unresolved** until JV management decides it.
+
+**Precedence.** The R1–R4 platform as implemented and documented in
+`FIRESTORE_DATA_MODEL.md` §1A–§1D, and the owner decisions recorded there,
+supersede any conflicting text in Sections D–O of this v2 draft. For
+sequencing, §S.5 supersedes the M0–M12 milestones of §N. §O's D-n register
+remains the reference for the items it still governs; §S.6.3 maps it to the
+methodology register below. The D2 Storage decision record (Revision 5
+accepted baseline; later revisions) is referenced, never changed, here.
+
+**Audit basis.** "AUD-xn" refers to the read-only *R1–R4 evidence audit*
+(2026-12-01). Its findings are reproduced in §S.1 so every citation here
+resolves inside the repository.
+
+### S.1 Audit findings used as the baseline
+
+Status key: **IT** implemented and tested (local emulators) · **I**
+implemented, not adequately tested · **D** documented, not implemented ·
+**P** proposed · **U** unknown/unverified. Emulator tests prove local
+behaviour only — never production security or external-provider behaviour.
+
+| ID | Finding | Evidence | Status |
+|---|---|---|---|
+| AUD-A1 | `verification.siteSafety` exists and is held by the Safety Officer only; `admin` holds no capability | `functions/src/permissions.ts` `ROLE_CAPABILITY_IDS`, `ROLE_CAPABILITIES` | IT |
+| AUD-A2 | It currently gates: Safety Plan item verification/review (`requirePlanSafetyOfficer`, `requireAdminOrSafetyOfficer` in `safety_plan_callable.ts`), plan file reads (`readSafetyPlanDocumentChunk`), make-safe review (`requireOverseer` in `schedule_callable.ts`), R4 oversight (`isOfficer` in `video_callable.ts`) | same files | IT |
+| AUD-A3 | An independent review can be recorded on a schedule entry without scheduling/issuing authority — precedent `reviewMakeSafeEntry` (entry field + `history` + `audit_logs`, authorises nothing); scheduling/issuing require `requireScheduler` (organisation operational scope), which a Safety Officer never has | `schedule_callable.ts`; `functions/test/schedule_callable.test.js` | IT |
+| AUD-A4 | **Clearance is computed and displayed only.** `entryStatus` is the single calculation, returned by `getScheduledActivityStatus` and `getScheduleWeekView`; no other server path or field workflow consumes it; legacy meetings and pre-start checks never consult R3 clearance or briefing requirements | search of `functions/src`, `lib` for `entryStatus`/`executable` | IT (display), no enforcement |
+| AUD-A5 | A new entry-level block can be added inside `entryStatus` without weakening existing blocks (`BLOCK_MESSAGES`, `schedule_model.ts`) | code | P |
+| AUD-A6 | **Two "changed" definitions:** R3 `changedActivities` (new / `correctionCount > 0` / withdrawn; `correctionCount` reset to 0 and ids kept when an amendment copies items) vs R4 `activityContentHash` (text content) | `schedule_model.ts`; `safety_plan_callable.ts` (amendment copy); `video_model.ts` | IT (each), inconsistent |
+| AUD-A7 | Schedule children other than `entries`/`history` are client-denied by default; crews can read entry fields (`isScheduleReader`) | `firestore.rules` `match /work_schedules/{scheduleId}` | IT |
+| AUD-B1 | Legacy `risk_assessments`: `risk_assessment_callable.ts` (`save`/`accept`/`revise`/`discardRiskAssessmentDraft`, Site Manager only via `requireManager`); no specific rule (organisation catch-all read; writes denied); app `lib/features/risk_assessments/**` incl. `standard_ahas.dart`, `general_ahas.dart`, `aha_pdf.dart` | code; `functions/test/risk_assessment_callable.test.js` | IT |
+| AUD-B2 | R3/R4 never read legacy records | `schedule_*.ts`, `video_*.ts`, `briefing_satisfaction.ts` | I (no regression test) |
+| AUD-B3 | **Full legacy consumer list:** meeting completion gate `activitiesNeedingAha` and `requireAcceptedAhasAtSite` (`daily_safety_meeting_callable.ts`); `meeting_point_suggestions.ts`; `onRiskAssessmentCreated` trigger, `riskAssessment` notification type and push route; dashboard `whats_due.dart`, `whats_due_card.dart`; RA screens and `aha_pdf.dart`; `firestore_paths.dart`. Legacy meetings use the legacy `activities` collection, which nobody can add to since R2 | code | IT/I |
+| AUD-B4 | A full write freeze would remove the only way to revise a wrong accepted legacy AHA (no withdraw path exists); an activity with no applicable accepted AHA "needs nothing", so a CREATION freeze cannot block meeting completion | `activitiesNeedingAha`; `reviseRiskAssessment` | analysis |
+| AUD-B5 | R2 `DOCUMENT_ROLES` = `safetyPlan, appendix, aha, drawing, approvalEvidence, other` — **no `riskAssessment` role; `aha` exists** | `safety_plan_model.ts` | IT |
+| AUD-B6 | R2 provides immutable revisions, citations, `corrections`, independent verification (`assertIndependentVerifier(officer.uid, [item.createdBy, item.lastCorrectedBy])`), issues (incl. AI-origin via `recordAiSafetyPlanFindings`, issues only), materiality (`determineSafetyPlanAmendmentImpact`), evidence (`recordSafetyPlanApprovalEvidence`), publication | `safety_plan_callable.ts`, `safety_plan_document_callable.ts`, tests | IT |
+| AUD-B7 | No PDF/OCR/AI/email/SMS dependency exists | `functions/package.json` | — |
+| AUD-C1 | Notifications: `notifications` collection (server-created via `createNotification`; read own only); triggers serve legacy/pre-restructure modules; direct callers are meetings, pre-start and R1 Stop Work; **R2–R4 send none** | `notification_callable.ts`, `notification_triggers.ts` | IT |
+| AUD-C2 | `sendPush` (`sendEachForMulticast`) returns `successCount`, prunes dead tokens, **stores no per-message record** | `push_callable.ts` | IT |
+| AUD-C3 | **No notification preferences; no server-side retry**; `sendDailyReminders` is organisation-wide 06:00 Africa/Nairobi | code | IT |
+| AUD-C4 | Admin excluded from operational recipients (`managersOf`); **Stop Work recipients are Safety Officers, Site Managers and the site's Foremen — not Workers** (`stopWorkRecipients`) | `notification_triggers.ts`, `stop_work_callable.ts` | I |
+| AUD-C5 | Registration captures name, email, phone; **phone is client-written and self-editable** (profile rules), trimmed only; **no email or phone verification** | `register_screen.dart`; `firestore.rules` profile rules | IT |
+| AUD-C6 | Offline: `Outbox` (callables incl. R4 playback/acknowledgements), Firestore persistence, fixed-id dedupe, Android `safety_alerts` default-sound channel, web `requireInteraction` for urgent; `markNotificationRead` not via outbox | `outbox.dart`, `main.dart`, `push_callable.ts` | IT |
+| AUD-C7 | `briefing_satisfaction.ts` reads no notification data | code | I (no explicit test) |
+| AUD-D1 | **Legacy YouTube:** opened externally, worker then self-taps "I've Watched" (`learning_detail_screen.dart`, `video_source.dart`) — link-open plus self-tap | code | IT |
+| AUD-D2 | R4 playback record `${versionId}_${language}_${uid}`, `methods self/assisted`; versions carry hosted `languages{…}` only | `video_callable.ts` | IT |
+| AUD-D3 | Platforms present: android, web, ios, windows, macos, linux; supported: Android APK + web (iPhone deferred); `video_player` only, no WebView/YouTube package | repo, `pubspec.yaml` | — |
+| AUD-D4 | YouTube embedding/IFrame API/WebView feasibility | none | U |
+| AUD-G1 | Admin denied operational and worker-evidence callables (81 cases incl. R3/R4 and concerns); R3/R4 rules tests | `admin_operational_denial_callable.test.js`, `firestore.rules.test.js` | IT (emulator) |
+| AUD-G2 | Acknowledgements are personal (caller uid; assisted requires `verifyIdToken`, uid match, sign-in under 10 minutes) | `video_callable.ts` `requireWorkerConfirmation`; tests | IT (emulator) |
+| AUD-G3 | Several people holding the Safety Officer role: no uniqueness constraint found, **no test** | code | U |
+| AUD-G4 | P15 (IAM) open, high priority; R3's four indexes undeployed; R4 create-only Storage not enforced by the emulator | D2 record Rev 6; `FIRESTORE_DATA_MODEL.md` §1C, §1D | D |
+
+### S.2 Established decisions (approved; not reopened)
+
+Recorded from the owner's instructions during R0–R4 and implemented in
+`FIRESTORE_DATA_MODEL.md` §1A–§1D:
+
+1. Exactly five roles — Admin, Site Manager, Safety Officer, Foreman,
+   Worker; no other role, membership type or organisation-only category.
+2. Admin: system administration plus content governance only; no
+   operational safety access and no access to worker learning evidence or
+   learning concerns (§1A, §1D).
+3. Site Manager: cross-project operational scope (D-1); sole scheduler and
+   issuer of the weekly schedule (§1C).
+4. Safety Officer: independent cross-project safety oversight; **sole
+   authority to authorise Stop Work resumption, at every severity**;
+   Foreman and/or Safety Officer record stops (§1A).
+5. Safety Plans: Admin uploads after external joint CEO/Project Manager +
+   Quality Analyst approval and records the evidence; amendments — the
+   Safety Officer alone determines materiality (AI advisory only); material
+   amendments need external joint approval evidence before activation;
+   non-material need none (§1B).
+6. Sites and activities derive only from published plans; no manual
+   activity creation (§1B).
+7. Video content: in-person review by EITHER the CEO/Project Manager OR the
+   Quality Analyst; an active Admin records the formal decision (reviewer,
+   capacity, date/time for both outcomes; rejection reason); no reviewer
+   role or capability (§1D).
+8. Learning is video-only; an in-person activity-specific briefing for
+   anyone who has not watched the required video, with the person's own
+   separate acknowledgement — no video marked watched; the video stays due
+   (§1D).
+9. Assisted recording uses the worker's own fresh sign-in; nobody
+   acknowledges for another (§1D).
+10. D2 Storage Revision 5 is the accepted baseline; M1a local only;
+    staging, archive and production access unauthorised; `managedBy` is
+    removed only after membership-based access is proven.
+11. Four-pillar reporting is deferred pending the Quality Analyst's
+    definitions.
+12. AI never invents safety content, approves, verifies or decides whether
+    work is safe.
+
+**Approved by the owner on 2026-12-01 for P1** (see §S.6.1):
+
+13. **D1 — Clearance.** Each NORMAL schedule entry displays as not cleared
+    until its Safety Officer review is complete and it has no open blocking
+    finding. Issuing the weekly schedule is unaffected. In P1 this is a
+    DISPLAYED status only; field enforcement remains for Readiness / Field
+    Operations (P4–P5).
+14. **D2 — Re-review.** The review re-opens when EITHER R3 `changedActivity`
+    OR the R4 content fingerprint indicates a relevant change. Crew, day and
+    sequence changes alone do not re-open it. If a confirmed video is
+    withdrawn or superseded, its confirmation is marked stale and the entry
+    returns to the Safety Officer's review queue; this does not by itself
+    block clearance.
+15. **D5 — Finding ownership and closure.** The Site Manager responds to
+    operational findings; the Admin responds to learning-content findings;
+    only a Safety Officer may close a finding.
+16. **P1 clarification — historical entries (approved 2026-12-01, P1 audit
+    corrections).** The review clearance reasons apply only to NORMAL
+    entries with `status === "scheduled"` in the current or a future
+    site-local week (the site's time zone and the existing R3 week
+    boundary). Completed, cancelled, needs-replanning and other
+    non-scheduled entries, and entries of past weeks, carry no review
+    requirement; new reviews and new findings are refused for past weeks.
+    Existing review and finding records are preserved and stay readable
+    under existing permissions.
+
+### S.3 Methodology and architecture
+
+#### S.3.1 Role boundaries for the changes below
+
+| Role | In these workflows | Never |
+|---|---|---|
+| Admin | Uploads plan and Risk Assessment documents; adopts/edits/rejects AI proposals; manages video content and publication through §S.2 #7; reads Safety-Officer-authored *content issues* (no worker identity) | Operational records, worker evidence, learning concerns, operational notifications, scheduling |
+| Site Manager | Prepares, changes and issues the week; acts on findings that concern the schedule | Records safety reviews or confirmations; authors Risk Assessment requirements; resumes Stop Work |
+| Safety Officer | Reviews scheduled entries' safety coverage, confirms applicable approved content, raises and closes findings, verifies items, decides materiality, resumes Stop Work (existing) | Schedules, reorders, cancels or issues work; approves video content; publishes |
+| Foreman / Worker | Unchanged (briefings, acknowledgements, Stop Work recording by Foreman) | — |
+
+The weekly review grants **no** Stop Work power and does not affect the
+Safety-Officer-only resumption rule; Stop Work checks remain the separate
+`stopWork.*` capabilities (AUD-A1).
+
+#### S.3.2 Weekly Safety Officer coordination
+
+- **Separation (AUD-A3).** Scheduling and issuing stay behind
+  `requireScheduler`. The Safety Officer's review, confirmations and
+  findings are separate records written by Safety-Officer-only callables
+  gated on the existing `verification.siteSafety` (AUD-A1/A2) — following
+  the make-safe review precedent: entry field + `history` + `audit_logs`
+  in one transaction, authorising nothing.
+- **Unit of review: the individual normal entry**, never the whole week or
+  site. Urgent make-safe entries keep their existing after-the-fact review.
+- **Interim status — stated honestly (AUD-A4).** A missing review or an
+  open blocking finding would add a reason inside the existing `entryStatus`
+  calculation (AUD-A5), so the entry is *displayed* as not cleared. Until
+  Readiness / Field Operations consumes `entryStatus`, **nothing prevents
+  work in the field** — exactly as for today's R3 blocks and outstanding
+  briefings. No second or competing clearance calculation is to be built.
+- **Issuing is unaffected (D1, approved 2026-12-01, §S.2 #13).** Review
+  applies per normal entry; the Site Manager keeps issuing.
+- **Records protected from clients (AUD-A7).** Findings text lives in a
+  separate subcollection served by callables (entry fields are visible to
+  crews); every write audited; all client writes denied.
+- **Content problems reach the Admin** as Safety-Officer-authored content
+  issues (content only, no worker identity), consistent with §S.2 #2.
+
+#### S.3.3 Change classification and video confirmation
+
+| Kind of change | Signals available today | Effect on Safety Officer review (D2, approved 2026-12-01, §S.2 #14) |
+|---|---|---|
+| Changed activity or safety requirement (new activity entry; or a new baseline changes the activity, its AHAs, hazards or controls) | R3 `changedActivity` (metadata) and/or R4 `activityContentHash` differs (AUD-A6) | Re-open review for that entry when **either** signal indicates change (conservative union); neither definition itself is changed |
+| Unchanged activity carried forward to a new plan version | R3 `carriedForward` **and** fingerprint unchanged | No re-review; prior review stands |
+| Crew, day or sequence change | R3 entry history (reasons required once issued) | No re-review; R3 already creates a briefing requirement for each added person |
+| Changed or withdrawn learning video (new version published, withdrawn, review-required flag) | R4 video status, `reviewRequired` | A withdrawn or superseded confirmed video makes the confirmation *stale* and returns the entry to the Safety Officer's queue; stale does not by itself block clearance |
+
+**Plan-version safety net.** A review only counts for the plan baseline
+version against which it was completed or explicitly carried forward. A
+mismatch is treated as awaiting Safety Officer review. (Neither R3
+`changedActivity` nor the R4 fingerprint is changed by this.)
+
+**Operational confirmation ≠ content approval.** The Safety Officer's
+confirmation records which already-approved version and languages apply to
+an entry (or that the in-person briefing route applies); it never changes a
+video's status. Content approval remains §S.2 #7.
+
+#### S.3.4 Risk Assessments inside the Safety Plan package
+
+**Architecture (unchanged in substance).** Risk Assessment documents are
+part of the Safety Plan source package; their content becomes ordinary plan
+items (activity → AHA → hazard → control, PPE = `ppe` controls) with
+verbatim source text and page citations; nothing becomes operational except
+through publication. No separate safety-requirements system and no second
+approval regime.
+
+**Document role (AUD-B5).** R2 has an `aha` role and no `riskAssessment`
+role. Whether a distinct role is needed is **not assumed**: it depends on
+whether JV's Risk Assessments are the same documents as the Safety Plan's
+AHAs (§S.8 #1–#3). If needed, it is a validation-list and picker change.
+
+**The six flows, on existing R2 machinery (AUD-B6):**
+1. *Initial RA in a plan package.* Admin uploads to the plan version's
+   draft (chunked, SHA-256, create-only); items are transcribed or adopted
+   from AI proposals; missing/ambiguous source → `gap`/`ambiguity` issue.
+2. *Operational availability.* Only via publication: Safety Officer
+   verifies every item (never one they created or corrected —
+   `assertIndependentVerifier`), completes the review; original-plan
+   external evidence recorded; Admin publishes; R3/R4 consume the baseline.
+3. *New RA after publication.* An amendment version (unchanged items keep
+   verification); same steps; Safety Officer determines materiality.
+4. *Revised/replaced RA.* New document revision in an amendment draft →
+   citing items `citationOutdated` and unverified (with dependents);
+   corrected, withdrawn or added; re-verified.
+5. *Materiality.* `determineSafetyPlanAmendmentImpact`, Safety Officer only.
+6. *Material change.* `substantiveAmendment` evidence before publication.
+
+**AI extraction (P — AUD-B6/B7).** AI output is a *proposal* in a separate
+record (page, excerpt, model, prompt version, confidence); the Admin adopts
+(as an ordinary unverified item with the Admin as `createdBy`), edits or
+rejects it; the Safety Officer verifies items. AI never creates verified or
+approved items, fills gaps or decides materiality. Extracted page text is
+kept server-side. **Local development uses a fake provider and synthetic
+documents only; no real Safety Plan or Risk Assessment is sent to any
+external provider until provider, privacy and security approval (D15, G6,
+G7).**
+
+**Legacy `risk_assessments` (AUD-B1–B4) — proposed controlled
+transition; nothing is active or changed today.**
+- *Consumers to protect:* meeting completion and accepted-AHA checks,
+  meeting-point suggestions, notification trigger/type/route, dashboard
+  "what's due", RA screens and PDF output (AUD-B3).
+- *Proposed step 1 (with the Risk Assessment phase):* a **creation freeze**
+  (no new legacy drafts) plus a **controlled correction/withdrawal path**
+  for a wrong accepted legacy AHA, so meetings never show uncorrectable
+  content. Not a full write freeze (AUD-B4). Decision D7.
+- *Proposed step 2 (Field Operations):* redesigned meetings use baseline
+  items; legacy consumers retired.
+- *Proposed step 3 (Cutover):* archive under the approved archive process,
+  after gate G5.
+- Required before step 1: a regression test that R3/R4 read no legacy
+  records (AUD-B2) and tests that meeting completion is unaffected.
+
+#### S.3.5 Notifications
+
+**Current state (AUD-C1–C6).** R2–R4 send no notifications; FCM sends
+create no per-message record; no preferences; no server retry; phone
+client-editable and unverified; no email verification; Workers are not
+Stop Work recipients; reminders are organisation-wide 06:00 Nairobi.
+
+**Seven separate facts — never merged, never inferred from each other:**
+1. notification created in-app (a record exists);
+2. push submitted to FCM (message id; FCM gives no per-message delivery
+   receipt);
+3. provider delivery evidence, where available (email: accepted /
+   delivered to the receiving mail server / bounced / complained, via
+   signed webhooks; SMS: carrier delivery report, coverage varies);
+4. notification opened (recorded by the app);
+5. link/action clicked (recorded by the app);
+6. video playback (R4 `video_playback`);
+7. personal acknowledgement (R4 video or briefing acknowledgement).
+
+Only 6 + 7 can contribute to a briefing requirement, through the existing
+R4 rules (AUD-C7). **An open or click never satisfies a learning
+requirement**; an explicit regression test is required.
+
+**Proposed pipeline (P).** Domain event (dedupe key) → recipients resolved
+from the existing visibility rules (Admin: system notifications only) →
+per recipient × channel delivery record (attempts, back-off, dead-letter,
+provider status) → audit. Channel adapters with **local stubs**; per-site
+time-zone reminders; preferences.
+
+**Recommended channel use** — subject to D9 (unresolved):
+
+| Event | In-app | Push | Email | SMS |
+|---|---|---|---|---|
+| Stop Work at your site — current recipients (Safety Officers, Site Managers, site Foremen) | ✓ | ✓ urgent | — | ✓ |
+| Stop Work to Workers at the site | **only if M1 approves** | | | |
+| Your outstanding briefing for upcoming work | ✓ | ✓ | — | optional |
+| Week issued / material change affecting you | ✓ | ✓ | — | — |
+| Safety review requested / completed / findings | ✓ | ✓ | ✓ | — |
+| Content issue (Admin) | ✓ | — | ✓ | — |
+| Concern answered; corrective actions | ✓ | ✓ | managers' digest | — |
+| Daily meeting / pre-start | after Field Operations | | | |
+
+**Registration (changes only).** Normalise phone to E.164 (`+254…`);
+server-set `phoneVerified`, **reset server-side whenever the
+client-editable phone changes** (AUD-C5); SMS only to verified numbers;
+email verification before email notifications; recorded consent and
+notice; SMS opt-out. Wording and retention: D17.
+
+**Offline (AUD-C6).** Preserve the outbox, persistence, fixed-id dedupe,
+the gentle Android channel and web urgent behaviour. New client actions
+that must be idempotent and outbox-capable: open/click records, preference
+changes, and (as in R4) playback and acknowledgements. Server sends are
+idempotent by event dedupe key.
+
+**Local vs external.** Locally buildable now: pipeline, records,
+preferences, open/click, stubs, normalisation, consent fields, webhook
+handlers tested with signed fixtures. External (blocked): live email/SMS
+(D11, D12), OTP sending (D12), privacy approval (D17, G7), and
+**real-device push, which needs staging (G1)**.
+
+#### S.3.6 External YouTube Shorts — conditional
+
+- **Current state (AUD-D1).** Legacy YouTube support opens external links
+  and accepts a self-tap; those records are **never** R4 evidence.
+- **Evidence integrity (AUD-D2).** R4 evidence belongs to an exact approved
+  version and its playback/acknowledgement workflow. A YouTube source would
+  be a **distinct version** (`source: youtube`, absent = hosted) and never
+  reuse hosted-video evidence.
+- **Unverified (AUD-D4):** consistent Shorts embedding on web and Android
+  WebView, IFrame Player API event adequacy, WebView maintenance,
+  embedding-disabled/unavailable handling, detection of material edits
+  under the same id, and tracking accuracy. Playback tracking would be
+  client-reported and never proof of understanding.
+- **Four separate facts:** link opened (never counts) · embedded video
+  played · playback events recorded · personal acknowledgement.
+- **Conditional on a separately approved, time-boxed feasibility spike
+  (D13)**; governance details D14; privacy and data cost D16; Data API key
+  D18. The in-person briefing route remains.
+
+#### S.3.7 Data-model impact (all proposed; server-only writes)
+
+| Item | Existing equivalent | New or extension | Validation | Rules | Indexes | Audit / offline / history |
+|---|---|---|---|---|---|---|
+| Entry `safetyReview`, `videoConfirmation` | `makeSafeReview` on entries | Extension of `entries` | Safety Officer only; entry `scheduled`, normal; version must be published and cover the activity | Writes already denied; fields visible to crews (acceptable: status only) | Collection-group `entries` (`organizationId`, `safetyReview.status`) for the review queue | History + audit per write; server-only; older entries without the field read as "not reviewed" — must not be shown as failed |
+| `work_schedules/{id}/safety_findings/{id}` | none | New | kind, severity, entry/activity exist; Safety Officer closes | Default-denied child (AUD-A7) — keep; rules test | Per-schedule queries single-field | Audit; never deleted |
+| New `entryStatus` reasons | `BLOCK_MESSAGES` | Extension | — | — | — | Displayed only until P4–P5 |
+| Learning content issues | none | New collection | Safety Officer author; no worker data | Server-only; Admin/Safety Officer via callables | small | Audit |
+| Document role (if needed) | `aha` role | Extension of `DOCUMENT_ROLES` | template-dependent | none | none | Existing revisions unaffected |
+| Page text, proposals, extraction runs | `recordAiSafetyPlanFindings` (issues only) | New | proposals never verified/approved | Server-only (under `safety_plans/**` rules) | per-version queries | Proposals kept with outcome; adoption audited |
+| Rating fields | free-text `riskRating` | Extension, **after JV's template** | template-dependent | — | — | Old items keep text only |
+| Legacy RA correction/withdrawal path | `reviseRiskAssessment` | Extension (D7) | Site Manager, as today | none | none | Audited; historical meetings keep `ahaIds` |
+| Notification events / deliveries / preferences / open-click | `notifications`, `push_tokens` | New (+ fields on `notifications`) | recipient visibility; provider signatures | Server-only; own-read as today | Sweep (`status`, `nextAttemptAt`) | Audited; dedupe keys; outbox for client actions |
+| Phone/email verification and consent | profile `phone` | Extension | E.164; server-set flags | Profile rules: flags not client-writable | none | Flag reset on phone change |
+| Video version `source`/`external` (conditional) | hosted `languages` | Extension | spike-dependent | Server-only (existing) | none | Absent `source` = hosted; legacy YouTube records excluded |
+
+### S.4 Dependency map
+
+```
+Safety Plan package (S.2 #5 governance)
+  └─ Risk Assessment documents (inside the package; D6/D7)
+       AI proposals (local/synthetic until D15+G6+G7) ─► Admin adopts ─► unverified items
+       ─► Safety Officer verifies; gaps flagged; materiality; external evidence if material
+  ▼
+Published baseline (activity → AHA → hazard → control/PPE)
+  ├─► R3 schedule (Site Manager prepares/issues)
+  │     └─ Safety Officer entry review + video confirmation + findings (P1)
+  │          └─ content issues ─► Admin ─► new video version (S.2 #7)
+  ├─► R4 content: hosted | YouTube (only after D13 spike + approvals)
+  ▼
+entryStatus — single clearance calculation (displayed today, AUD-A4)
+  ▼
+Briefing requirements ◄── own video acknowledgement (after playback)
+                     ◄── own in-person briefing acknowledgement
+  ▼
+Readiness / Field Operations (P4–P5, MANDATORY) ── the first point where
+  clearance is ENFORCED in the field (meetings, pre-start, Foreman confirmation)
+  ▼
+Notifications (P2): created ≠ submitted ≠ delivered ≠ opened ≠ clicked ≠ played ≠ acknowledged
+  ▼
+Assurance · Reporting (four pillars deferred) · Cutover
+Release gates G1–G8 apply to every release, independent of feature order.
+```
+
+### S.5 Roadmap
+
+#### S.5.1 Feature phases
+
+| Phase | Scope | Proceeds locally (emulators, stubs, synthetic data) | Blocked by management decisions | Blocked by provider / privacy / staging |
+|---|---|---|---|---|
+| **P1** Weekly safety coordination (new) — *implemented locally 2026-12-01, emulator-tested, not deployed (`FIRESTORE_DATA_MODEL.md` §1E)* | Entry review, video confirmation, findings, content issues, new `entryStatus` reasons — **displayed status only until P4–P5** | Yes | D1, D2, D5 approved 2026-12-01. D3, D4 and C1 remain open and do not block P1: no absence cover, deadlines or roster assumptions are implemented | — |
+| **P2** Notification core (brought forward from R7) — *P2a (infrastructure) implemented locally 2026-12-01, emulator-tested, not deployed (§S.5.3); P2b not started* | Pipeline, records, preferences, open/click, stubs, registration changes, per-site reminders, existing triggers migrated | Yes | D8, D9, D10, D17, M1 | Live email D11; live SMS/OTP D12; privacy D17 + G7; **real-device push G1** |
+| **P3** Risk Assessments in the plan package (manual path) + legacy step 1 | Flows 1–6; role decision; rating fields after template; creation freeze **plus** correction/withdrawal path; regression tests (AUD-B2) | Yes (after template) | D6, D7 | — |
+| **P4** Readiness (old R5) — **mandatory, not postponed** | Readiness consuming `entryStatus`; legacy learning stack retirement plan | Yes | Existing open readiness decisions | — |
+| **P5** Field Operations (old R6) — **mandatory, not postponed**; legacy step 2 — *schedule-to-field link implemented locally 2026-12-01, RECORD-ONLY (§S.5.5); enforcement not started* | Meetings, pre-start, Foreman confirmation ENFORCING clearance; meeting/pre-start notifications on P2 | Yes | Existing open decisions (meeting gating D-11, PPE effect D-6) — still open; nothing is enforced | — |
+| **P6** AI extraction (split from R10) — *implemented locally 2026-12-01 with Gemini on Vertex AI behind a closed transmission gate; mocked-provider tested; nothing sent (§S.5.4)* | Proposals framework | Yes — mocked provider, synthetic documents only | D15 provider = Gemini (owner, 2026-12-01); data-protection arrangement still open | **G6 + G7 before any document is sent**; Vertex AI IAM grant (G6/P15) |
+| **P7** YouTube Shorts (conditional) | Spike first; build only if approved | No (spike contacts YouTube) | D13, D14, D16, D18 | D13 approval to run the spike |
+| **P8** Assurance (old R8) | Safety Officer verification/findings, hazard and corrective-action redesign | Yes | Existing open decision (ordinary corrective-action verifier) | — |
+| **P9** Reporting (old R9) | Non-pillar reporting; **four pillars deferred pending the Quality Analyst's definitions** | Non-pillar parts | Reporting definitions | — |
+| **P10** AI video generation (rest of R10) | Same governance pipeline | Framework only | Existing open decisions | Provider approval |
+| **P11** Cutover (old R11); legacy step 3 | Archive verification, approved cutover, reconciliation, controlled retirement | Rehearsal on emulators only | Existing archive decisions | G1, G5, production approval |
+
+P4 and P5 may start in parallel with P2/P3. P1's review must not be
+described as field enforcement before P4–P5 ship.
+
+#### S.5.2 Mandatory release gates (track independent of feature order)
+
+None is satisfied; none may be marked complete on emulator tests or
+documentation alone; none is authorised by this document.
+
+| Gate | Content | Before |
+|---|---|---|
+| **G1** | Staging authorised and created (existing M0 prerequisites) | Any staging activity, real-device push |
+| **G2** | D2 Storage: M1a deployment prerequisites (U8, live-rules check, released-build compatibility, separate approval) and **P15 IAM** (open, high priority) | Staging/production rules |
+| **G3** | Staging access-control validation (Firestore + Storage rules, Admin denials, role boundaries) **including R4 create-only Storage behaviour** (not enforced by the emulator, AUD-G4) | Production |
+| **G4** | Firestore indexes deployed and built: **R3's four** plus new ones | Releasing R3 and later features |
+| **G5** | Backup, restore and archive verification | Cutover or any retirement/archival |
+| **G6** | Provider configuration, secrets and webhook security review | Live notifications, AI |
+| **G7** | Data-protection approval (contact data, AI document processing, YouTube) | Corresponding live features |
+| **G8** | Production readiness: monitoring, rollback, released-build compatibility, `managedBy` safeguards (membership proof before removal) | Production |
+
+#### S.5.3 P2a — notification pipeline infrastructure (implemented locally)
+
+Implemented 2026-12-01 on emulators only; not deployed, not
+production-ready. Detail: `FIRESTORE_DATA_MODEL.md` §7A "P2a notification
+pipeline". Approved inputs: Q8 (rebuild existing paths underneath their
+callers, behaviour preserved), Q9 (active membership AND active account
+for every membership-based recipient helper), Q10 (phone normalisation
+deferred — nothing about phones changed).
+
+- **Records.** One server-only event per notification
+  (`notification_events`, deterministic id from the dedupe key) and one
+  server-only delivery per recipient per channel
+  (`notification_deliveries/{eventId}_{channel}`), without contact
+  details. Inbox document, fixed ids and once-only semantics unchanged
+  (now enforced transactionally).
+- **Adapters.** In-app and FCM push active; email and SMS inactive stubs
+  with no provider or credentials (D11, D12, G6, G7 open).
+- **Push and retry.** `providerAccepted` means FCM accepted the message
+  for at least one device — not every device, and never receipt, display
+  or viewing (G1). Status is aggregate per recipient: failed devices in a
+  partially successful attempt are not retried individually;
+  `deviceCount`/`failedCount` describe the latest attempt. Attempts with
+  no accepted device and a transient error retry at 1 min, 5 min, 30 min,
+  2 h (max 5 attempts), then `deadLettered`; permanent failures are
+  `failed`. Lease-based claims stop concurrent or stale workers from
+  making or overwriting the same attempt, but delivery is
+  **at-least-once, not exactly-once**: a crash after FCM acceptance and
+  before the outcome is recorded resends after the lease expires, and a
+  final such attempt may show `deadLettered`.
+- **Retry sweep.** Single-field queries only (no composite index; G4 not
+  affected or satisfied); due deliveries oldest first per organisation
+  (ties by id, ≤ 100), organisations interleaved round-robin, ≤ 500
+  attempts and 75 s per run. Each run still reads every due-status
+  delivery; a large backlog is worked through over several runs.
+- **Open/click.** Created ≠ provider-accepted ≠ opened ≠ clicked ≠ read ≠
+  played ≠ acknowledged. Opens/clicks are server-recorded,
+  first-write-wins, Outbox-replayable telemetry; they never change read
+  state and never satisfy any learning or briefing requirement
+  (regression-tested, §S.3.5).
+- **Recipients (Q9, completed by the acceptance corrections).** Every
+  recipient — helper-selected or named directly by a record (corrective
+  action assignee/assigner and reminders, Stop Work recorder on
+  resumption) — needs an active membership in the organisation, a
+  non-Admin role and profile, and an active account. Nobody is added.
+- **Identifiers.** Organisation, recipient and fixed notification ids must
+  match `[A-Za-z0-9_-]{1,128}`; compatibility with production identifiers
+  is **not validated** (G1 unmet).
+- **Interaction times.** Server time is authoritative; the device's
+  `capturedAt` may be wrong or precede the notification (only > 24 h in
+  the future is refused).
+- **Not done (excluded):** preferences, muting and quiet hours (D8),
+  new events (D9), Workers as Stop Work recipients (M1), reminder times
+  or per-site schedules (D10 — still 06:00 Nairobi), email (D11), SMS and
+  OTP (D12), email/phone verification, provider webhooks, consent and
+  notice wording and retention (D17 — **unresolved**: no retention
+  period, expiry or deletion), meeting/pre-start redesign, real-device
+  push (G1). Gates G1, G4, G6 and G7 remain unmet.
+- **Known limits.** Web push clicks (service worker) and foreground
+  pop-up taps are not recorded; notifications created before P2a have no
+  event and cannot record interactions; an offline interaction the server
+  refuses stays failed in the Outbox until the person removes it; the
+  pre-P2a notification history is untouched; D17 retention unresolved —
+  no expiry or deletion.
+
+#### S.5.5 P5 (bounded) — schedule-linked field operations (implemented locally)
+
+Implemented 2026-12-01 on emulators; not deployed. Detail:
+`FIRESTORE_DATA_MODEL.md` §6B.
+
+- **Source of truth.** The issued R3 week: a Foreman's scheduled entries
+  today, their crews and plan snapshots drive the daily meeting; a
+  worker's crew entries drive their Pre-Start Check (PPE and control
+  questions, briefing/Stop Work/hazard/corrective-action status).
+- **Meeting.** One schedule-linked meeting per Foreman, site and day
+  (deterministic id; idempotent), in the existing meeting collection and
+  rules: attendance of the scheduled crew only (present / late / absent
+  with notes), topics and concerns linked to an entry, plan AHAs covered
+  (completion needs one per entry — the existing AHA rule on the
+  baseline), supplementary briefings (a meeting record, never R4
+  evidence), crew outcome.
+- **Record-only.** Statuses are shown and snapshotted; nothing blocks or
+  clears work. D-6 (PPE effect) and D-11 (attendance gate) remain open;
+  Foreman confirmation and clearance ENFORCEMENT (the rest of P5) are not
+  implemented and nothing here may be described as field enforcement.
+- **Unchanged.** Legacy meetings and checks (D7 transition still open),
+  Stop Work and its Safety-Officer-only resumption, independent
+  verification, R4 evidence, P1 review, roles and rules.
+
+#### S.5.4 P6 — Gemini extraction into proposals (implemented locally)
+
+Implemented 2026-12-01 on emulators with a MOCKED provider and synthetic
+documents only. Detail: `FIRESTORE_DATA_MODEL.md` §1B-AI.
+
+- **Provider (D15, provider part).** Google Gemini, chosen by the owner,
+  called through Vertex AI with the Functions service identity (no API
+  key). The data-protection arrangement, region and model remain open.
+- **Transmission gate.** Off unless deliberately enabled and configured,
+  and never on emulators or `demo-` projects. **No document has been sent
+  and none may be until G6 and G7 are cleared.**
+- **Proposals, not content.** Each run writes server-only proposals with
+  page citations and quoted source text; invalid output is dropped and
+  reported; non-verbatim values, AI classifications and unresolved
+  parents are flagged; the model's ambiguity/missing/conflict flags are
+  kept. Findings become proposals for issues.
+- **Human decision.** The Admin adopts (optionally correcting) or rejects
+  every proposal; an adopted proposal is an ordinary UNVERIFIED item
+  through the single item-creation path, with provenance. Submission for
+  review is refused while any proposal is undecided. The Safety Officer
+  verifies as before. AI never verifies, approves, publishes, resolves,
+  fills gaps or decides materiality (§S.3.4 unchanged).
+- **Scope and region (2026-12-01).** Only `safetyPlan`, `aha` and
+  `appendix` documents may be sent (approval evidence and every other or
+  unknown role are excluded before Storage is read and again before
+  transmission). The region must be an eligible regional Vertex AI
+  location (never `global`) AND carry a formal approval reference; none
+  is approved yet.
+- **Runtime identity (P15 code, 2026-12-01).** Only the extraction
+  callable runs as a dedicated service account in a pinned region, set by
+  deploy parameters with no defaults and re-validated at runtime; every
+  other function is unchanged. The account, its IAM bindings and P15
+  itself (Editor on the default account) remain open.
+- **Not done / open.** Real Gemini calls (G6, G7, IAM); accuracy on real
+  documents; DOCX; documents over 15 MB per run; amendment impact flags
+  from AI (`recordAiSafetyPlanFindings` unchanged and unused); D6/D7 and
+  the AHA template/risk matrix (§S.8 #1–3).
+
+### S.6 Decision register
+
+#### S.6.1 Approved — see §S.2 (not reopened). D1, D2 and D5 were approved by the owner on 2026-12-01 (§S.2 #13–#15); their rows below are kept for the record.
+
+#### S.6.2 Unresolved — recommendations only, not approved (except where marked APPROVED)
+
+| ID | Question | Recommendation | Rationale | Risks; consequences of alternatives | Phase |
+|---|---|---|---|---|---|
+| **D1** — **APPROVED 2026-12-01** (§S.2 #13) | Must Safety Officer review precede work, and at what level? | Per normal entry: not cleared until reviewed with no open blocking finding; issuing unaffected | Keeps issuing with the Site Manager; contains delays | Week-level gate: one late review blocks a site's week. Advisory only: unsuitable content unflagged. Either way, field effect only after P4–P5 | P1 |
+| **D2** — **APPROVED 2026-12-01** (§S.2 #14) | Re-review triggers | Conservative union: re-open when R3 `changedActivity` **or** the R4 fingerprint indicates change; crew/day/sequence do not; stale video confirmation returns to the queue without blocking | Two definitions exist (AUD-A6); union never misses a real change | Union may cause some unnecessary re-reviews (identical-text corrections). Single-signal rules risk missing changes or over-triggering | P1 |
+| **D3** | Safety Officer unavailable for review | Cover by another active Safety Officer (subject to C1), lead time and reminders; otherwise entries stay not cleared | No override given to the scheduler | Site Manager "proceed pending review" override: faster but moves a safety judgement to the scheduler. No cover: single point of failure | P1 |
+| **D4** | Weekly cadence/lead time | Request by a fixed day/time before the week; review by a fixed time (site time zone) | Predictable workload | JV operational choice | P1 |
+| **D5** — **APPROVED 2026-12-01** (§S.2 #15): Site Manager responds to operational findings, Admin to learning-content findings, only a Safety Officer closes | Who closes findings | Owner acts; only the Safety Officer closes | Independence | Owner closes: weakens the check | P1 |
+| **D6** | Adopt "Risk Assessments inside the Safety Plan package" (§S.3.4) | Adopt | Single source; reuses R2 governance | Separate system: conflicting sources and a second regime. Adopting means RA changes reach the field only by amendment (Stop Work and make-safe cover urgency) | P3 |
+| **D7** | Legacy transition | Creation freeze **plus** controlled correction/withdrawal path until P5; no full write freeze | Meetings keep working; wrong AHAs stay correctable (AUD-B4) | Full freeze: uncorrectable content in meetings. No freeze: new conflicting requirements authored by Site Managers | P3, P5 |
+| **D8** | Non-mutable categories; quiet hours | Stop Work at your site, your outstanding briefing, material change to your schedule; quiet hours 20:00–06:00 site time except Stop Work | Reachability with gentle defaults | Fewer: missed safety information; more: fatigue | P2 |
+| **D9** | Channel policy | §S.3.5 table | SMS reserved for safety-critical events | Wider SMS: cost, fatigue | P2 |
+| **D10** | Reminder times | 07:00 and evening, site time zone | Original operating model | JV choice | P2 |
+| **D11** | Email provider, sender domain, email verification | Choose provider; authenticated domain (SPF/DKIM/DMARC); verify emails first | Deliverability; evidence quality | Unauthenticated domain: spam; unverified addresses | P2 |
+| **D12** | SMS provider, sender ID, budget, OTP method | Choose a provider with Kenyan coverage; register sender ID; budget cap; OTP via the same provider | Delivery reports; coverage | Firebase phone-auth changes sign-in; sender-ID lead time; cost scales | P2 |
+| **D13** | Approve a YouTube feasibility spike | Approve a time-boxed spike (web + representative Android WebView, public test Shorts) | Feasibility is unverified (AUD-D4) | No spike: unknown risk; decline: hosted only | P7 |
+| **D14** | YouTube governance details (if feasible) | §S.2 #7 unchanged plus suitability checklist, JV-approved channels, duration-mismatch block, periodic re-review | Edits under the same id are possible | Open channels / no re-review: drift | P7 |
+| **D15** | AI extraction provider and data-protection arrangement | **Provider: Google Gemini — chosen by the owner 2026-12-01.** Still open: the data-protection arrangement/contract, region and model; nothing is sent until then | G6, G7 | Delay keeps AI local; manual path works | P6 |
+| **D16** | YouTube privacy and mobile-data cost | Notice + acceptance, or decline (hosted only); who bears data cost | Worker data and cost | Declining removes YouTube | P7 |
+| **D17** | Notification log retention; consent and notice wording | Defined retention; legally reviewed wording | Kenya Data Protection Act | Unbounded retention: exposure | P2 |
+| **D18** | YouTube Data API key (only if D13 succeeds) | Not initially; oEmbed + player checks | Avoids key, quota, extra terms | Weaker server-side duration/status checks | P7 |
+| **M1** | Should Workers at the site receive Stop Work notifications? (not today, AUD-C4; their visibility already allows it) | Management choice — no recommendation imposed; if yes, in-app + push, SMS per D9 | Workers are the people who must stop | Yes: wider reach, SMS cost; no: Workers rely on in-person instruction | P2 |
+| **C1** | Multi-Safety-Officer coverage | **Unverified** (AUD-G3): confirm the actual roster and add a test before D3 relies on it | — | Relying on untested cover | P1 |
+
+#### S.6.3 Mapping to §O (D-n)
+
+| §O | Status relative to §S |
+|---|---|
+| D-1 | Confirmed (unchanged) |
+| D-2, D-3, D-4 | Superseded by established decisions §S.2 #5, #7 (no content-approver capability; Admin records decisions after in-person review; amendment governance) |
+| D-9 | Assisted capture settled (§S.2 #9); shared devices supported |
+| D-10 | Deferred (§S.2 #11) |
+| D-12 | English/Kiswahili per version; language gaps handled by concerns + in-person briefing (§1D) |
+| D-13 | Split into D15, D16, D17 (and gate G7) |
+| D-14 | Now D11 |
+| D-19 | Part of D15 (AI quality on reference documents) |
+| D-5, D-6, D-7, D-8, D-11, D-15–D-18, D-20–D-23 | Unchanged, still open in §O |
+
+### S.7 Change summary — what changed because of the R1–R4 audit
+
+| Change | Audit finding | Document section |
+|---|---|---|
+| Clearance described as displayed status; enforcement assigned to mandatory P4–P5; no second calculation | AUD-A4, A5 | §S.3.2, §S.5; `FIRESTORE_DATA_MODEL.md` §1C "Execution" note |
+| Review recorded via Safety-Officer-only callables on the make-safe pattern; no scheduling/issuing power | AUD-A1–A3 | §S.3.1, §S.3.2 |
+| Findings text kept off entry documents | AUD-A7 | §S.3.2, §S.3.7 |
+| Two "changed" definitions identified; conservative union recommended (D2, unresolved) | AUD-A6 | §S.3.3; `FIRESTORE_DATA_MODEL.md` §1D note |
+| Complete legacy consumer map; creation freeze plus correction/withdrawal path, not a full freeze | AUD-B1–B4 | §S.3.4; `FIRESTORE_DATA_MODEL.md` §7D note |
+| "`riskAssessment` role" corrected: only `aha` exists; need depends on the template | AUD-B5 | §S.3.4 |
+| AI proposals as separate records; verifier separation confirmed | AUD-B6, B7 | §S.3.4 |
+| Notification current state corrected (R2–R4 none, no FCM records, no preferences/retry, Workers not Stop Work recipients, phone client-editable/unverified, no email verification) | AUD-C1–C5 | §S.3.5; `FIRESTORE_DATA_MODEL.md` "In-app notifications" note |
+| Seven separate notification/learning facts; click never counts; regression test required | AUD-C7 | §S.3.5 |
+| Offline behaviour preserved; idempotent client actions listed | AUD-C6 | §S.3.5 |
+| M1 added; D17 placed in P2; real-device push tied to G1 | AUD-C4; report consistency | §S.5, §S.6.2 |
+| Legacy YouTube completions excluded from R4 evidence; distinct YouTube versions; feasibility unverified; D18 placed in P7 | AUD-D1–D4 | §S.3.6; `FIRESTORE_DATA_MODEL.md` §1D note |
+| Multi-Safety-Officer coverage marked unverified (C1) | AUD-G3 | §S.6.2 |
+| Gates G1–G8 kept mandatory and unsatisfied | AUD-G4 | §S.5.2 |
+
+### S.8 Information still needed from JV ALMA
+
+1. Risk Assessment template(s) and representative examples (redacted
+   acceptable for design; real documents only after D15/G7 for AI).
+2. The risk-rating matrix: scales, combination rule, initial/residual
+   ratings, acceptance thresholds.
+3. How Risk Assessments relate to the Safety Plan's AHAs (same documents,
+   task-level RAs, or site-condition RAs; per activity or per task).
+4. Current RA practice: who prepares, signs and revises them; review
+   frequency; whether they fall under the CEO/PM + QA joint approval.
+5. Document formats (digital PDF, Word, scanned) and languages.
+6. The Rosslyn Safety Plan or a redacted reference set (none is in the
+   repository).
+7. Safety Officer roster, site coverage and absence cover (D3, C1).
+8. Weekly planning cadence today (D4).
+9. Device and connectivity facts: share of workers with their own phones,
+   shared devices, Android and WebView versions, data plans (P2, P7).
+10. Communications identity: sender domain, display names, SMS sender
+    name, budget owner (D11, D12).
+11. Privacy inputs: data protection contact, approved notice and consent
+    wording, retention policy (D16, D17).
+12. YouTube: candidate Shorts/channels and intended use (D13, D14).
+13. AI: preferred or prohibited providers; data-residency requirements
+    (D15).
+14. The Quality Analyst's four-pillar definitions (reporting stays
+    deferred until then).
+
+### S.9 Validation of this section
+
+| Check | Result |
+|---|---|
+| Displayed clearance described as existing field enforcement? | No — §S.3.2, §S.4, §S.5 state it is displayed only until P4–P5 |
+| Safety Officer given scheduling or issuing authority? | No — §S.3.1, §S.3.2 |
+| Safety-Officer-only Stop Work resumption weakened? | No — §S.2 #4, §S.3.1 |
+| Legacy Risk Assessments frozen without a safe transition? | No — proposed creation freeze plus correction/withdrawal path; nothing active (§S.3.4, D7) |
+| Notification clicks treated as learning evidence? | No — §S.3.5 |
+| Legacy YouTube completions treated as R4 evidence? | No — §S.3.6; `FIRESTORE_DATA_MODEL.md` §1D |
+| Staging or production approval implied? | No — §S.5.2, status line |
+| Four-pillar reporting finalised? | No — deferred (§S.2 #11, P9) |
+| Any open decision converted to approved? | Only by the owner: D1, D2 and D5 approved 2026-12-01 (§S.2 #13–#15); all other §S.6.2 items remain unresolved |
+
 
 ---
 

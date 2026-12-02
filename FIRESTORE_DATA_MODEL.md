@@ -37,6 +37,1066 @@ discipline, worker-only), both also per-membership. None of these fields may
 be written by the client at registration or assignment time — only through
 the authorized approval/assignment Cloud Functions.
 
+### 1A. R1 role model, system-only Admin and Stop Work
+
+The restructure's R1 foundation (`functions/src/permissions.ts`) fixes the
+roles as **Worker, Foreman, Site Manager, Safety Officer** plus a
+**restricted, system-only Admin**:
+
+- **Site Manager** — cross-project OPERATIONAL scope (every project and
+  site) through an active `siteManager` membership (decision D-1). The
+  legacy `organizations/{orgId}.managedBy` fallback still works, but every
+  grant through it is logged (`LEGACY_MANAGED_BY_FALLBACK`); it is removed
+  only after `scripts/check_managed_by_readiness.ts` proves every Site
+  Manager holds a membership.
+- **Safety Officer** — cross-project INDEPENDENT OVERSIGHT (empty
+  `siteIds`): site-safety verification and sole Stop Work resumption
+  authority. No operational scope.
+- **Admin** — SYSTEM ADMINISTRATION plus CONTENT GOVERNANCE. System
+  administration: accounts, approvals and roles, memberships,
+  organization/project/site structure, and assigning people to sites.
+  Admin performs **no operational safety action** and reads **no
+  operational safety record**: no activity, activity assignment, meeting,
+  hazard, incident, inspection, corrective action, alert, Stop Work,
+  pre-start, man-hours, emergency information, learning record, learning
+  item, requirement, meeting point or risk assessment. Every operational
+  callable refuses it (`permission-denied`, proven for each one by
+  `functions/test/admin_operational_denial_callable.test.js`);
+  `firestore.rules` grants it reads only on users, memberships,
+  organizations, projects, sites and its own notifications; it receives no
+  operational notification; and the app gives it a system-administration
+  menu, route allowlist (`systemAdministratorRoutes`) and dashboard only.
+  Shared helpers (`requireOrganizationScopedManager`,
+  `requireOrganizationScopedManagerOrForeman`) refuse Admin unless the
+  caller opts in with `{allowSystemAdmin: true}` — only the
+  organization/project/site and site-assignment callables do. Historical
+  records are untouched.
+- **Exactly five roles** — Admin, Site Manager, Safety Officer, Foreman,
+  Worker. There is no other role, membership type, organization-only
+  category, approval role or approval-permission system. (The earlier
+  `contentPermissions`, per-capacity video approvals and two-Admin backup
+  route were withdrawn; any such stored field is ignored.)
+- **Content governance is the Admin role's own duty** — held by EVERY
+  active Admin through the role, with no extra grant and no narrower
+  video-only variant (`isContentGovernanceAdmin`). Anyone else who must
+  approve videos is given the existing Admin role.
+- **Safety Plan upload (Admin).** The CEO/Project Manager and the Quality
+  Analyst jointly approve each site's Safety Plan OUTSIDE the platform; an
+  Admin then uploads it and RECORDS that external joint approval
+  (`validateExternalApprovalEvidence`): `kind` (`original` |
+  `substantiveAmendment` — identical rules), exactly two approvers, one
+  `ceoOrProjectManager` and one `qualityAnalyst`, different people, each
+  with a name and a `yyyy-MM-dd` approval date not in the future; a
+  `reference` to the signed approval; optional `note`. No platform user
+  approves a plan. (Stored on the plan version — see §1B.)
+- **Amendment governance.**
+  - *Materiality — Safety Officer.* A Safety Officer independently
+    determines whether an amendment MATERIALLY affects safety requirements,
+    activities, hazards, controls or required learning
+    (`safetyPlan.determineAmendmentImpact`,
+    `requireAmendmentImpactDeterminer`, `amendmentImpactStatus`). AI may
+    only provide ADVISORY flags (`aiFlaggedAreas`); the amendment stays
+    undetermined until the Safety Officer records a determination, and that
+    determination alone is the result — it may differ from the AI flags.
+  - *Activation* (`amendmentActivation`). An undetermined amendment cannot
+    be activated. One the Safety Officer finds material is SUBSTANTIVE and
+    needs recorded external joint CEO/Project Manager AND Quality Analyst
+    approval evidence of kind `substantiveAmendment` BEFORE activation
+    (evidence for the original plan does not count). One found not material
+    needs no external approval evidence.
+- **Video approval and publication (Admin only).** Each AI-generated video
+  version is reviewed IN PERSON by EITHER the CEO/Project Manager OR the
+  Quality Analyst — mandatory for every decision. An active Admin then
+  records the formal decision (`validateVideoApprovalDecision`) — including
+  an Admin who initiated the video's generation or uploaded the underlying
+  Safety Plan, since the independent check is the in-person review. For
+  BOTH `approved` and `rejected` the record holds the EXACT version
+  (`videoId`, `versionId`, `versionNumber`) and the `inPersonReview`
+  (reviewer name, capacity, `reviewedAt` — an ISO-8601 date-time with
+  timezone, not in the future); a rejection also requires its
+  `rejectionReason` (an approval takes none). The ACTUAL Admin
+  (`decidedBy`, `decidedByName`) and the decision time (`decidedAt`) are
+  added by the server only — any such request field is ignored. Approval
+  publishes that version. Only an Admin can approve or publish. (The video
+  record storing this is built in R4.)
+- **Conflict of interest**: nobody verifies their own corrective work.
+
+#### `organizations/{orgId}/stop_work_events/{eventId}` *(R1, callable-only)*
+
+```
+organizationId, projectId, siteId, siteName
+activityId: string?, location: string?
+description: string
+severity: "low" | "medium" | "high" | "critical"   // reporting only
+status: "stopped" | "resumed"                       // resumed is terminal
+recordedBy, recordedByName, recordedByRole, recordedAt   // who RECORDED it
+reportedBy: {                      // optional: who ORIGINALLY called it
+  name: string,
+  relationship: "worker" | "foreman" | "siteManager" | "safetyOfficer"
+              | "subcontractor" | "visitor" | "client" | "other",
+  uid: string?,                    // only for an active member; never
+                                   // for a visitor or client
+  organizationName: string?        // e.g. the client's company
+}?
+clientSubmissionId: string?        // offline idempotency; id = {uid}_{it}
+blockingCorrectiveActionIds: string[]
+resumedBy, resumedByName, resumedAt, resumptionNote
+createdAt, updatedAt
+```
+
+On site anyone may call a stop; on the platform it is RECORDED
+(`recordStopWork`) by a Foreman at their own assigned sites and/or a Safety
+Officer at any site. Workers, Site Managers and the Admin do not record
+stops; visitors and clients have no platform reporting workflow and no
+account. The optional `reportedBy` names whoever originally called the
+stop — e.g. a worker, a visitor or the client — separately from
+`recordedBy`. No contact details are stored, and the audit entry records
+only the reporter's relationship, not their name.
+
+Only a Safety Officer may authorise resumption
+(`authorizeStopWorkResumption`), at every severity, once every blocking
+corrective action is `completed` by someone other than whoever did the
+work. If no Safety Officer is available, work REMAINS STOPPED — there is no
+timeout, fallback or automatic resumption. A Site Manager may coordinate
+the corrective work and its independent verification but cannot authorise
+resumption.
+
+Blocking corrective actions are linked by a Foreman (assigned sites), a
+Site Manager (operational scope) or a Safety Officer (all sites), and
+unlinked ONLY by a Safety Officer, with a mandatory reason recorded in the
+audit entry. Every transition writes an `audit_logs` entry in the same
+transaction; urgent notifications go to the active Safety Officers, Site
+Managers and the site's Foremen (active accounts only).
+Reads: Safety Officers and Site Managers (all sites), Foremen and Workers
+(their own sites). No client writes, no delete.
+
+
+### 1B. R2 Safety Plan lifecycle *(callable-only)*
+
+`safety_plan_callable.ts`, `safety_plan_document_callable.ts`,
+`safety_plan_model.ts`. Fixtures in the tests are synthetic: no Rosslyn
+source document exists in the repository, and none is invented.
+
+```
+organizations/{orgId}/safety_plans/{planId}
+  organizationId, projectId, siteId?      // set at first publication
+  title, currentVersionId?, currentVersionNumber?, openVersionId?
+  versionCount, createdBy, createdAt, updatedAt
+
+  versions/{versionId}
+    versionNumber, kind: "original" | "amendment", previousVersionId?
+    status: "draft" | "inReview" | "reviewed" | "published" | "superseded"
+          | "withdrawn"
+    submittedForReviewBy?, submittedForReviewAt?
+    returnedReason?, returnedBy?, returnedAt?   // Safety Officer → Admin
+    documentRevisionIds: string[]          // the source files of THIS version
+    review?: {by, byName, at, note}        // Safety Officer sign-off
+    impact?: {aiFlaggedAreas[], determination?: {materiallyAffectsSafety,
+              affectedAreas[], note, by, at}}           // amendments only
+    approvalEvidence?: {kind, approvers[2], reference, note,
+              evidenceDocumentRevisionId?, recordedBy, recordedAt}
+    outstandingGaps: [{issueId, description, itemIds}]  // at publication
+    blockedActivityItemIds: string[]       // activities those gaps block
+    previousSiteEmergency?                 // the site's details before the
+                                           //   derived ones replaced them
+    siteId?, publishedBy?, publishedAt?, supersededAt?,
+    supersededByVersionId?, withdrawnBy?, withdrawnAt?, withdrawalReason?
+
+    items/{itemId}                         // a TRANSCRIPTION of the source
+      type: site | emergencyInfo | workPackage | activity | aha | hazard
+            | control
+      parentItemId?                        // site → workPackage → activity
+                                           //   → aha → hazard → control;
+                                           //   emergencyInfo → site (≤ 1)
+      fields: {...}                        // per-type allow-list
+      sourceText                           // VERBATIM; never changes
+      citations: [{documentRevisionId, page, section?}]   // 1–10
+      citedRevisionIds[], citationOutdated
+      status: active | withdrawn, withdrawalReason?
+      verificationStatus: unverified | verified | disputed
+      verifiedBy?, verifiedAt?, disputeNote?
+      reverificationReason?: corrected | sourceReplaced |
+        dependsOnChangedItem
+      correctionCount, lastCorrectedBy?, carriedFromVersionId?
+      corrections/{id}: {before, after, reason, by, at}
+
+    issues/{issueId}
+      type: gap | ambiguity | conflict, description, itemIds[], citations[]
+      origin: manual | ai, raisedBy? (null for AI)
+      status: open | resolved, resolution?: correctedFromSource |
+        clarifiedFromSource | deferredToAmendment | notApplicable,
+      resolutionNote?, resolutionCitations[], resolvedBy?, resolvedAt?
+
+  documents/{documentId}: {title, role, latestRevisionId, revisionCount}
+    revisions/{revisionId}: {revisionNumber, storagePath, sha256, sizeBytes,
+      contentType, fileName, planVersionId, replacesRevisionId?,
+      uploadedBy, uploadedAt}
+
+organizations/{orgId}/safety_plan_upload_sessions/{sessionId}  // server-only
+organizations/{orgId}/sites/{siteId}.activeBaseline
+  {planId, versionId, versionNumber, outstandingGapCount,
+   blockedActivityItemIds[], publishedAt}
+organizations/{orgId}/sites/{siteId}.emergency   // DERIVED at publication
+  {clinicName, clinicAddress, clinicPhones[], ambulancePhone,
+   otherNumbers[{label, number}], assemblyPoint, firstAidKitLocation,
+   firstAiders[], notes, derivedFrom: {planId, versionId, itemId}}
+```
+
+**Who does what.** Admin: creates the plan record (one per site; may link
+an existing site), starts versions, uploads documents, transcribes and
+corrects items, withdraws items or versions (with reasons), records the
+external approval evidence, publishes, reopens a reviewed version. Safety
+Officer: verifies or disputes each item (never one they transcribed or
+corrected), raises and resolves issues, completes the independent review,
+and alone determines amendment materiality. AI: only raises CITED issues
+and flags potential amendment impacts, through a server-internal function
+(`recordAiSafetyPlanFindings`, not a callable); it never creates items,
+resolves issues or decides anything. No AI provider is connected yet.
+Site Managers read published/superseded baselines only; Foremen and
+Workers have no access.
+
+**Review workflow.** The Admin changes content only in `draft`, then
+SUBMITS the version (`submitSafetyPlanForReview`; needs documents and
+items) — it becomes `inReview`, appears in the Safety Officer's REVIEW
+QUEUE (`getSafetyPlanReviewQueue`) and is locked for the Admin. The Safety
+Officer verifies or disputes items, raises and resolves issues, determines
+an amendment's impact, then COMPLETES the review (`reviewed`) or RETURNS it
+to the Admin with a reason (`returnSafetyPlanToAdmin`, back to `draft`).
+`getSafetyPlanVersionSummary` gives the app the server-computed counts and
+blockers. No notification is sent yet (R7).
+
+**Re-verification.** Correcting an item, or replacing the document it
+cites, sends it AND every item beneath it back to `unverified`
+(`reverificationReason`). An amendment carries forward the verification of
+every item nothing changed.
+
+**Outstanding gaps.** A gap may stay open into a baseline only when the
+Safety Officer resolves it `deferredToAmendment` AND it names the items it
+affects. At publication the activities in that scope (a site or work
+package: every activity beneath; an AHA, hazard or control: its activity;
+the emergency information: the whole site) are recorded as
+`blockedActivityItemIds` on the version and the site's `activeBaseline`.
+`isBaselineActivitySchedulable` (`safety_plan_model.ts`) is the check R3
+scheduling and execution use; the gap re-opens in the next amendment.
+
+**Emergency contacts.** Transcribed from the plan as one `emergencyInfo`
+item under the site (multi-value fields one per line; other numbers as
+"Label: number") and DERIVED into `sites/{siteId}.emergency` at
+publication. `updateSiteEmergencyInfo` refuses everyone; the previous
+details are kept on the version as `previousSiteEmergency`.
+
+**Rules.** Content changes only in `draft`. Every item cites its source and
+keeps its verbatim text; a correction records before/after and a reason
+and sends the item back to `unverified`. A new revision of a document
+replaces the old one in the version and marks citing items
+`citationOutdated` until corrected. Issue resolutions never add content:
+source-based resolutions need citations; only a gap may be
+`deferredToAmendment`, and it then stays OUTSTANDING in the baseline and
+re-opens in the next amendment. The review completes only with every
+active item verified, exactly one site, an intact hierarchy and no open
+issue. Publication: an original needs `original` external joint
+CEO/Project Manager + Quality Analyst evidence; an amendment needs a Safety
+Officer determination and, if material, `substantiveAmendment` evidence; a
+non-material amendment needs none. Publishing supersedes the previous
+baseline and derives the site in one transaction (creating it on the first
+baseline; otherwise updating its name/code/location/description from the
+transcribed site and setting `activeBaseline`). Nothing is deleted. Every
+write has an `audit_logs` entry in the same transaction.
+
+**Sites and activities.** A NEW site originates only from publishing an
+approved Safety Plan: `createSite` refuses everyone, Admin included. An
+Admin may LINK an existing site (`createSafetyPlan` with `siteId`), but a
+site's IDENTITY — name, code, location, description — is derived only from
+its published plan: `updateSite` refuses those fields for everyone and lets
+the Admin change only the active/inactive `status` (structure). A Site
+Manager does neither.
+NOBODY creates or edits activities by hand (`createActivity`/
+`updateActivity` refuse everyone); existing activities remain as
+historical records.
+
+**App workflow** (`lib/features/safety_plans/`, routes `/safety-plans`,
+`/safety-plans/plan`, `/safety-plans/version`). Admin: create plan records
+(linking an existing site optionally), start versions, upload documents
+(chunked, SHA-256 declared), transcribe/correct/withdraw items (each with
+one to ten source citations — document revision, page, optional section —
+the server's limit), raise
+issues, submit for review, record external approval evidence, publish,
+reopen, withdraw. Safety Officer: the review queue, then verify/dispute,
+raise/resolve issues, determine impact, complete or return. Site Manager:
+published and superseded baselines only (the version query is filtered to
+those statuses, as the rules require), read-only, with outstanding gaps
+shown. Foremen and Workers are routed away. The app holds no rule of its
+own: it calls the callables and shows their refusals and the server
+summary. Activities, AHAs,
+hazards and controls are the published baseline's verified items.
+
+**Security review of the new surface (D2 Revision 5 baseline).**
+
+| Surface | Decision |
+|---|---|
+| `safety_plans/**` (Firestore) | Callable-only writes. Reads: Admin and Safety Officers everything; Site Managers the plan, published/superseded versions and their items, and document metadata — never drafts, corrections or issues; Foremen, Workers and other organizations nothing. Excluded from the operational catch-all, which would otherwise expose it to every member. |
+| `safety_plan_upload_sessions` | No client read or write. |
+| Storage `organizations/{org}/safety_plans/**` and `safety_plan_upload_staging/**` | No client permission of any kind (catch-all deny). Every byte moves through callables, so P14 (E1 vs E2) and the P1 signing identities are not needed and stay open. Objects are create-only (`ifGenerationMatch: 0`), server-pathed, `Cache-Control: private, no-store, max-age=0`, SHA-256 verified server-side against the declared hash, size- and content-type-checked; Firestore is authoritative; no download URL or token is ever issued. |
+| Upload callables | Admin only; to a draft only; chunks ≤ 2 MB, files ≤ 50 MB, in order, uploader-bound sessions expiring after 2 hours; temporary chunks removed after completion or rejection. |
+| `readSafetyPlanDocumentChunk` | Re-checks account, role and version status on every call; returns bytes, never a URL. |
+| Other callables | Role checked per call from stored profile/membership; Admin gains no operational access; Safety Officer powers via `verification.siteSafety` / `safetyPlan.determineAmendmentImpact`. |
+
+
+### 1B-AI. P6 Gemini extraction into proposals *(server-only; implemented locally 2026-12-01, mocked-provider tested, NOT connected to Gemini — G6/G7 not cleared)*
+
+`ai_extraction_callable.ts`, `ai_extraction_model.ts`,
+`ai_extraction_provider.ts`. Admin only, on a DRAFT plan version — the same
+authority that transcribes items by hand. Proposals never reach the Safety
+Officer; only adopted ITEMS do, unverified.
+
+**Provider.** Google Gemini through **Vertex AI** (`generateContent`), called
+with the Cloud Functions service identity (Application Default
+Credentials — no API key). Model and region are configuration
+(`GEMINI_MODEL`, `GEMINI_LOCATION`). Granting the service identity the
+Vertex AI role is an IAM change (G6/P15) and has not been made.
+
+**Transmission gate.** Nothing is sent unless `AI_EXTRACTION_ENABLED` is
+exactly `"true"`, `GEMINI_MODEL` is set, `GEMINI_LOCATION` is an ELIGIBLE
+regional Vertex AI location (exact match against
+`ELIGIBLE_VERTEX_REGIONS`: us-central1, europe-west1, europe-west4 —
+`global`, empty, mis-cased, padded and unlisted values fail closed),
+`GEMINI_REGION_APPROVAL_REF` names the formal approval of that region
+(eligible is not approved), and the code is not in the Functions emulator
+or a `demo-` project. The adapter re-checks the region before any token
+or network use and builds regional endpoints only. Adding an eligible
+region is a reviewed code change after confirming model availability
+there (africa-south1 is not listed). No region is approved yet. Until G6 (security) and G7
+(data protection) are cleared it stays off; the run callable refuses before
+reading any document, and the Admin sees why. Tests inject a local mock.
+
+**Runtime identity and region (P15).** Only `runSafetyPlanAiExtraction`
+runs as a DEDICATED service account in a PINNED Cloud Functions region, both
+set through Firebase deploy parameters (`ai_runtime_config.ts`;
+firebase-functions 7.3.2 supports parameter expressions for a callable's
+`serviceAccount` and `region`):
+
+| Parameter | Value | Validation |
+|---|---|---|
+| `AI_EXTRACTION_SERVICE_ACCOUNT` | the dedicated account, e.g. `ai-extraction-runtime@<project>.iam.gserviceaccount.com` | user-managed `…@<project>.iam.gserviceaccount.com` only; refuses `default` (the SDK maps it to the default account), the default Compute / App Engine accounts, `firebase-adminsdk-*`, placeholders |
+| `AI_EXTRACTION_FUNCTION_REGION` | `us-central1`, `europe-west1` or `europe-west4` — the approved Gemini region | exact match; `global` and anything else refused |
+
+- **No defaults.** A deploy without values prompts (interactive; the
+  prompt validates) or stops (non-interactive) — it never falls back to
+  the default account or `us-central1`. Values in `.env.<project>` bypass
+  the prompt, so the callable re-validates both at runtime and refuses
+  before reading anything; the gate reports `runtimeNotConfigured`.
+- **Scope.** `getSafetyPlanAiExtraction`, `adoptSafetyPlanAiProposal`,
+  `rejectSafetyPlanAiProposal` and every other function keep their
+  existing identity (the SDK's reset-to-default marker) and region
+  (manifest-tested). These are the codebase's only parameters, so EVERY
+  deploy of the codebase needs them set.
+- **App.** The app calls `runSafetyPlanAiExtraction` in the region the
+  server reports (`getSafetyPlanAiExtraction.runRegion`, null unless
+  valid) and calls nothing without it; all other callables are unchanged.
+
+*Deployment prerequisites (none done; each needs approval):*
+1. Staging (G1) authorised; the dedicated account created with no keys.
+2. Its least-privilege bindings (P15 design): Vertex predict only; Storage
+   read limited to the plan-document prefix (needs uniform bucket-level
+   access); Firestore get/list/create/update (no delete); log writer.
+3. `roles/iam.serviceAccountUser` on THAT account for the deploy identity
+   only; no Token Creator for anyone.
+4. Vertex AI API enabled (staging first); audit logs and an alert on other
+   callers.
+5. `functions/.env.<project>` (staging, production) with both parameters,
+   plus `GEMINI_MODEL`, `GEMINI_LOCATION` (same region),
+   `GEMINI_REGION_APPROVAL_REF`; `AI_EXTRACTION_ENABLED` left unset until
+   G6/G7.
+6. Deploy to staging, confirm with `gcloud run services describe` that only
+   this service runs as the dedicated account, then the P15 negative tests.
+
+*Local emulators.* The Functions emulator also needs values for the two
+parameters (e.g. in an uncommitted `functions/.env.local`:
+`AI_EXTRACTION_SERVICE_ACCOUNT=ai-extraction-runtime@demo-jva-safety.iam.gserviceaccount.com`,
+`AI_EXTRACTION_FUNCTION_REGION=us-central1`). Extraction still never runs
+there (the gate refuses local environments).
+
+**Document scope.** Only documents whose role is `safetyPlan`, `aha` or
+`appendix` (`AI_PERMITTED_DOCUMENT_ROLES`) may be sent. `approvalEvidence`,
+`drawing`, `other`, a missing role and any unrecognised role are excluded
+by the run BEFORE the file is read from Storage (recorded as
+`roleNotPermitted`), and `assertTransmittable` refuses them again
+immediately before transmission — in the run and inside the adapter,
+before any credential or network use. Excluded documents never reach the
+prompt, so a proposal can never cite one (citations resolve only to sent
+documents).
+
+**`…/versions/{versionId}/ai_extraction_runs/{runId}`** — one per request;
+`runId = sha256(org|plan|version|requestId)[0..40]` (a repeated request
+returns the same run). `status: running | completed | failed`, `requestedBy`,
+`provider: "gemini"`, `model` (as answered), `promptVersion`,
+`region` and `regionApprovalRef` (as configured; null with the local test
+provider),
+`documents[]` (index, documentId, documentRevisionId, title, role,
+contentType, sha256 — what was sent), `skippedDocuments[]` (reason
+`roleNotPermitted` for excluded roles, `unsupportedType` for DOCX, `tooLarge` beyond the 15 MB inline budget,
+`integrityCheckFailed` when the stored bytes do not match their SHA-256),
+`counts {items, findings, dropped, flagged}`, `dropped[]` (index, kind,
+reason — at most 50 kept), `truncated`, `errorCode`, `errorMessage`,
+`responseSha256`, `usage`, timestamps. The raw response and the document
+bytes are NOT stored. One run at a time per version (a run still `running`
+after 15 minutes is marked `failed/abandoned`).
+
+**`…/versions/{versionId}/ai_proposals/{proposalId}`** — `kind: item |
+finding`, `runId`, `order`, `status: proposed | adopted | rejected`,
+`model`, `promptVersion`, `citation {documentRevisionId, documentId,
+documentTitle, page, section}`, `flags[] {type, note, origin: model |
+validator}`, `decidedBy`, `decidedAt`. Item: `type` (workPackage, activity,
+aha, hazard, control), `fields` (validated exactly like a transcribed item;
+`riskRating` only when quoted; PPE = `controlType: ppe`), `sourceText` (the
+model's quote), `ref`, `parentProposalId`, `adoptedItemId`,
+`editedBeforeAdoption`. Finding: `issueType` (gap, ambiguity, conflict),
+`description`, `relatedProposalIds`, `adoptedIssueId`. `rejectReason`.
+Only proposals of COMPLETED runs are shown or adoptable.
+
+**Validation (nothing invented, nothing silently fixed).** Invalid entries
+(unknown type, missing required field, no source text, a document that was
+not sent, no page) are DROPPED and reported on the run. Kept but FLAGGED:
+`notVerbatim` (a value is not word-for-word in the quoted source — compared
+ignoring case, spacing and typographic quotes), `aiClassification` (a
+control type is the model's classification), `parentUnresolved` (no valid
+parent proposal), plus the model's own `ambiguity` / `missing` / `conflict`
+flags. At most 400 item and 100 finding proposals per run (`truncated`).
+Text inside the documents is treated as content, never instructions.
+
+**Adoption** (`adoptSafetyPlanAiProposal`, Admin, draft): an item proposal
+is created through the SINGLE item-creation path (`addPlanItemInTx`, shared
+with `addSafetyPlanItem`): same field, citation and parent rules,
+`verificationStatus: "unverified"`, `createdBy` = the Admin, and provenance
+`origin {kind: "aiProposal", provider, runId, proposalId, model,
+promptVersion, editedBeforeAdoption}`. The Admin may correct fields,
+citations and source text first, and must choose a parent when the parent
+proposal is not adopted (a work package goes under the version's one active
+site item). A finding proposal raises an ordinary open issue (`origin:
+"ai"`, `raisedBy` = the Admin, linked to adopted related items).
+**Rejection** (`rejectSafetyPlanAiProposal`) keeps an optional reason. Each
+proposal is decided once; decisions are draft-only and audited
+(`safetyPlan.aiExtractionStarted/Completed`, `aiProposalAdopted/Rejected`).
+**`submitSafetyPlanForReview` refuses while any proposal is undecided.**
+
+**AI never** verifies, approves, publishes, resolves an issue, fills a gap
+or decides materiality: the Safety Officer verifies adopted items exactly
+as hand-transcribed ones (`assertIndependentVerifier` unchanged).
+
+**Rules.** No client rule exists for either collection; the plan subtree
+admits only its listed children, so both are denied to every client
+(rules-tested; `firestore.rules` unchanged).
+
+**Limits.** Gemini reads the PDFs itself; this server has no PDF text
+layer, so a quote cannot be machine-checked against the page — the Admin
+checks each proposal against the cited page. DOCX is not read. Real-model
+accuracy is untested (no transmission yet).
+
+### 1C. R3 weekly scheduling *(callable-only)*
+
+`schedule_callable.ts`, `schedule_model.ts`. Fixtures in the tests are
+synthetic.
+
+```
+organizations/{orgId}/work_schedules/{siteId}_{weekStart}   // weekStart: Monday
+  organizationId, siteId, weekStart
+  status: "draft" | "issued"
+  baselinePlanId, baselineVersionId, baselineVersionNumber   // pinned
+  entryCount, createdBy, createdAt, issuedBy?, issuedAt?, rebasedAt?
+
+  entries/{entryId}                      // one scheduled baseline activity
+    activityItemId, activityName         // a published-baseline item only
+    kind: "normal" | "urgentMakeSafe", authorizesNormalWork, makeSafeReason?
+    days: ["yyyy-MM-dd"], sequence
+    foremanUid, crewUids[], trade         // trade = the work package's
+    requirements: {workPackageItemId, workPackageName, trade,
+      ahas[{id, title}], hazards[{id, ahaId, description, riskRating}],
+      controls[{id, hazardId, description, controlType}], ppe[]}
+    baselineVersionId, originalBaselineVersionId, rebasedFromVersionIds[]
+    status: "scheduled" | "cancelled" | "needsReplanning"
+    cancellationReason?, createdBy, createdAt, updatedAt
+
+  history/{id}: {kind, entryId?, actorUid? (null: system), reason?,
+                 before, after, at}
+    kind: weekCreated | weekIssued | entryScheduled | makeSafeRecorded |
+          entryChanged | entryCancelled | resequenced | baselineRebased |
+          needsReplanning
+
+organizations/{orgId}/briefing_requirements/{versionId}_{activityId}_{uid}
+  siteId, planId, baselineVersionId, activityItemId, workerUid
+  reason: "initial" | "changedActivity" | "carriedForward"
+  status: "required"                     // R4/R5 will satisfy these
+  entryIds[], createdAt, updatedAt
+```
+
+**Who.** Only an active Site Manager schedules (cross-project operational
+scope, D-1): opens a week, schedules, changes, cancels, resequences,
+issues. Safety Officers and the site's Foremen and Workers read; the
+system-only Admin neither schedules nor reads.
+
+**Baseline only.** An entry names an active, VERIFIED `activity` item of
+the site's active published baseline — never a manual or legacy activity
+(manual activity creation stays retired). The Foreman must be a Foreman
+assigned to the site; the crew Workers assigned to the site; the trade is
+the work package's. The entry snapshots the AHAs, hazards, controls and
+PPE (`ppe`-type controls) that apply.
+
+**Blocks** (`scheduleBlocks`). An activity cannot be NORMALLY scheduled,
+issued or executed while: the site has no baseline; it is not in the
+baseline or not verified; an outstanding gap blocks it (R2
+`blockedActivityItemIds`); or a Stop Work is active for it. A Stop Work
+naming a baseline activity (`stop_work_events.baselineActivityItemId`)
+blocks that activity; one naming none — or only a legacy activity that
+cannot be mapped — blocks the WHOLE site. Only a Safety Officer resumes
+stopped work (unchanged).
+
+> **Known limitation — Stop Work activity linking (app).** The server
+> supports activity-specific Stop Work: `recordStopWork` accepts an
+> optional `baselineActivityItemId`, validates it against the site's
+> active baseline (an active `activity` item) and stores it on the event,
+> and `scheduleBlocks` then blocks only that activity. The CURRENT APP
+> cannot set it — the Stop Work form sends no `baselineActivityItemId` —
+> so every Stop Work recorded from the app names no baseline activity and
+> blocks normal work across the WHOLE site until a Safety Officer resumes
+> it. This errs on the safe side; it is not a bypass. Adding an activity
+> picker to the app's Stop Work form is outstanding.
+
+**Urgent make-safe.** The only exception: `kind: "urgentMakeSafe"`, one
+day, mandatory reason, allowed despite a gap or a Stop Work but never
+outside the baseline; flagged `authorizesNormalWork: false`, never
+executable as normal work, never changes a Stop Work, and can only be
+cancelled.
+
+**Material changes.** A week is `draft` until issued. Every change to an
+ISSUED week (adding, changing, cancelling, resequencing) needs a reason;
+cancelling always does. Every change is in `history` with before/after,
+and audited. Entries are never deleted.
+
+**Execution** (`getScheduledActivityStatus`). Normal work is executable
+only when its entry is `scheduled`, pinned to the CURRENT baseline and not
+blocked right now.
+
+> **Current limitation (R1–R4 evidence audit, finding AUD-A4, 2026-12).**
+> "Executable", every block reason and every outstanding briefing is a
+> server-COMPUTED, DISPLAYED status: `entryStatus` in
+> `schedule_callable.ts` is the single calculation, returned only by
+> `getScheduledActivityStatus` and `getScheduleWeekView`. No field
+> workflow ENFORCES it. Since P5 (bounded, §6B) the daily meeting and the
+> Pre-Start Check READ the issued schedule (which activities, which crew)
+> and show briefing and Stop Work status — record-only; legacy meetings
+> and checks (§6, §6A) still consult none of it. Nothing here currently
+> PREVENTS work in the field.
+> Enforcement depends on the Readiness / Field Operations phase, which
+> must consume this same calculation (never a second one). See the
+> methodology in `JVA_SAFETY_PLATFORM_RESTRUCTURING_PROPOSAL_v2.md` §S.
+
+**Briefings.** Scheduling someone on an activity creates an `initial`
+briefing requirement for that baseline version. When a new baseline is
+published, `rebaseSchedulesForBaseline` (run after
+`publishSafetyPlanVersion`) moves CURRENT and FUTURE weeks to it: entries
+whose activity is new or materially changed (it or anything beneath it
+newly transcribed, corrected or withdrawn — `changedActivities`) give their
+people `changedActivity` (supplementary) requirements; unchanged ones are
+`carriedForward`; entries whose activity left the baseline become
+`needsReplanning`. PAST weeks are never touched — they remain evidence of
+what was planned against which baseline. A person newly added to an
+entry (e.g. a returning worker) gets a requirement for the current
+version.
+
+**R3 completion.**
+
+- *Site time zone.* `site.timeZone` (IANA; default `Africa/Nairobi`,
+  `siteTimeZone`) decides each site's "today", Monday and past/future
+  checks for scheduling, issuing and re-basing. Only the Admin sets it
+  (`updateSite {timeZone}`); it is a system setting, not operational
+  access. The server refuses every other role (Site Manager, Safety
+  Officer, Foreman, Worker), rejects anything that is not a valid IANA
+  name (including empty or null — choose `Africa/Nairobi` to return to
+  the default), still refuses identity fields alongside it, leaves the
+  site's status unchanged, and audits each actual change as
+  `site.timeZoneChanged` with `metadata {before, after}` (`before: null`
+  = the default was in effect). Sites are server-written only, so no
+  client can write the field directly. In the app the Admin changes it
+  from Projects → Sites → *Time zone* (common zones as coloured choice
+  rows, or any other IANA name typed); Site Managers and Safety
+  Officers see the zone in effect, marked "(default)" when unset, but
+  get no control.
+- *Switch-over tracking and retry.* Publishing a version sets
+  `site.scheduleRebase = {status: "pending", targetVersionId,
+  requestedAt, attempts: 0}` in the publication transaction; the re-base
+  then runs (`runTrackedScheduleRebase`) and records `status: "completed"
+  | "failed"`, `attempts`, `lastAttemptAt`, `lastAttemptBy` (null =
+  system) and `error`, audited as `schedule.rebaseCompleted` /
+  `schedule.rebaseFailed`. A failed or pending switch-over is retried by
+  a Site Manager with `retryScheduleRebase`; the re-base is idempotent
+  (entries already on the new version are skipped).
+- *Stale-week lock.* While a week's `baselineVersionId` is not the site's
+  current active baseline, NOTHING may change it — no scheduling,
+  changing, cancelling, resequencing or issuing — and its normal work is
+  blocked (`supersededBaseline`) until the switch-over completes. Past
+  weeks stay untouched and remain evidence.
+- *Make-safe review.* Make-safe entries also carry `organizationId,
+  siteId, scheduleId, weekStart` and `makeSafeReview {status:
+  "pendingReview" | "reviewed", outcome?: "acknowledged" |
+  "concernRaised", note?, reviewedBy?, reviewedAt?}`. The Safety Officer
+  lists them organisation-wide (`listMakeSafeRecords`) and records an
+  independent review (`reviewMakeSafeEntry`; history `makeSafeReviewed`,
+  audit `schedule.makeSafeReviewed`). The review authorises nothing: the
+  entry never becomes normal work and no Stop Work is resumed by it —
+  resumption stays the Safety Officer's separate Stop Work action.
+- *Briefing-based clearance.* `getScheduledActivityStatus` and
+  `getScheduleWeekView` report `outstandingBriefings` (the entry's
+  Foreman and crew with a `required` briefing for the entry's baseline
+  version and activity). An entry is NOT executable — and the app never
+  shows it as cleared — while any assigned person has one outstanding.
+  R4/R5 will provide the workflows that satisfy them.
+- *Week view.* `getScheduleWeekView {organizationId, siteId, weekStart}`
+  returns the site's time zone and today, the week (with
+  `onCurrentBaseline`), the current baseline, the switch-over state,
+  `canSchedule`, entries with their clearance, and display names. Site
+  Managers and Safety Officers see every entry; Foremen and Workers only
+  entries they are assigned to. The Admin is refused.
+- *Indexes — deployment prerequisite.* R3 adds four composite indexes
+  to `firestore.indexes.json`:
+  1. `entries` collection group: `organizationId` ↑, `kind` ↑ —
+     `listMakeSafeRecords`;
+  2. `memberships` collection group: `organizationId` ↑, `siteIds`
+     array-contains — the planner's people list
+     (`getSiteScheduleCatalogue`);
+  3. `briefing_requirements`: `baselineVersionId` ↑, `activityItemId` ↑,
+     `status` ↑ — outstanding briefings (`getScheduledActivityStatus`,
+     `getScheduleWeekView`);
+  4. `work_schedules`: `siteId` ↑, `weekStart` ↑ — the switch-over
+     re-base across current and future weeks.
+
+  The local emulators do not need them, so every test passes without
+  them. A real Firebase project DOES: until they are deployed and have
+  finished building, those queries fail with `FAILED_PRECONDITION`
+  (the make-safe list, the planner's people, briefing-based clearance
+  and the schedule switch-over would all fail). They must therefore be
+  deployed (`firebase deploy --only firestore:indexes`), and reported as
+  built in the console, BEFORE the R3 functions and app are released to
+  any environment. They have NOT been deployed — deployment is outside
+  this work and needs separate approval.
+- *App.* `/work-schedule` (`WorkScheduleScreen`): the Site Manager's
+  weekly planner (site and week pickers, open/issue week, schedule
+  normal or make-safe work, change, cancel, reorder, retry a failed
+  switch-over); Foremen and Workers see their assigned work read-only;
+  the Safety Officer sees every site read-only plus the make-safe review
+  queue. Not in the Admin's route allowlist or menu. All decisions come
+  from the callables; the app holds no scheduling rules.
+- *Deferred.* Four-pillar reporting, R4 video briefings and R7
+  notifications are not part of R3.
+
+### 1D. R4 safety learning videos and briefings *(callable-only)*
+
+`video_callable.ts`, `video_model.ts`, `briefing_satisfaction.ts`.
+Fixtures in the tests are synthetic.
+
+```
+organizations/{orgId}/learning_videos/{videoId}
+  organizationId, siteId, planId, title
+  activityItemIds[], activityNames[]          // baseline activities; one video per activity
+  latestVersionId, latestVersionNumber, latestStatus
+  published: {versionId, versionNumber, activityItemIds,
+              coveredBaselineVersionIds[], languages{en|sw: {durationSeconds, sizeBytes}}} | null
+  reviewRequired: {baselineVersionId, baselineVersionNumber, versionId,
+                   changedActivityItemIds[], at} | null
+  createdBy, createdAt, updatedAt
+
+  video_versions/{versionId}
+    versionNumber, status   // draft → inReview → approved → published → superseded
+                            // inReview → rejected; published|superseded → withdrawn
+    planId, briefBaselineVersionId, briefBaselineVersionNumber
+    activityItemIds[]
+    brief: {activities: [{activityItemId, name, description, workPackageName, trade,
+              ahas[{id, title, description, hazards[{id, description, riskRating,
+                controls[{id, description, controlType}]}]}], ppe[],
+              citations[{itemId, documentRevisionId, page, section}]}],
+            preparedFrom: "approvedSafetyPlan", generator: "sourceBrief", aiGenerated: false}
+    activityHashes: {activityItemId: sha256}    // safety-content fingerprint
+    languages: {en|sw: {storagePath, sha256, sizeBytes, contentType, fileName,
+                        durationSeconds, uploadedBy, uploadedAt}}
+    coveredBaselineVersionIds[]                 // baselines it is accurate for
+    submittedBy?, submittedAt?
+    decision?: {decision: "approved" | "rejected",
+                inPersonReview: {reviewerName, capacity: "ceoOrProjectManager" |
+                                 "qualityAnalyst", reviewedAt},
+                rejectionReason, note, reviewedFiles{lang: {sha256, sizeBytes}},
+                decidedBy, decidedByName, decidedAt}      // Admin + time: server-derived
+    publishedBy?, publishedAt?, supersededBy?, supersededAt?
+    withdrawal?: {reason, withdrawnBy, withdrawnAt, previousStatus}
+  video_history/{id}: {kind, versionId, actorUid, details, at}
+
+organizations/{orgId}/video_upload_sessions/{id}      // chunked-upload bookkeeping
+organizations/{orgId}/video_playback/{versionId}_{lang}_{uid}
+  workerUid, videoId, versionId, language, durationSeconds
+  segments[{start, end}]   // played parts, merged; seeks never count
+  coverage, watched (coverage ≥ 0.9), methods[], enteredBy[], updates, firstAt, updatedAt
+organizations/{orgId}/learning_acknowledgements/{video_{versionId}_{uid} | briefing_{briefingId}_{uid}}
+  workerUid, declaredBy (= workerUid), enteredBy, method: ownDevice | sharedDevice | assisted
+  credentialConfirmedAt?    // assisted: the worker's own fresh sign-in, server-verified
+  subject: {kind: "video", videoId, versionId, versionNumber, language,
+            activityItemIds, fileSha256}
+         | {kind: "alternativeBriefing", briefingId, baselineVersionId, activityItemId}
+  coverage?, statementVersion, statements, answers (all four true), question?
+  capturedAt (device), clientRequestId?, receivedAt (server)     // immutable
+organizations/{orgId}/alternative_briefings/{id}     // in-person; NOT video learning
+  siteId, planId, baselineVersionId, activityItemId, activityName
+  content (the activity's approved brief), contentHash
+  reason: "noApprovedVideo" | "videoNotWatched", videoAtTheTime?: {videoId, versionId}
+  method: "inPerson", workerUids[], acknowledgedBy[]
+  deliveredBy, deliveredByRole: foreman | safetyOfficer, deliveredAt, note?, recordedAt
+  acknowledgements/{workerUid}     // the person's OWN acknowledgement - separate
+    briefingId, baselineVersionId, activityItemId, deliveredBy, workerUid,
+    declaredBy (= workerUid), enteredBy, method: ownDevice | sharedDevice | assisted,
+    credentialConfirmedAt?, statementVersion "R4-briefing-2026-11", statements,
+    answers (all four true), question?, capturedAt, clientRequestId?, receivedAt
+organizations/{orgId}/learning_concerns/{id}         // operational: never the Admin
+  siteId, raisedBy, enteredBy, kind: concern | question | languageUnavailable
+  requestedLanguage?: en | sw, subject, text
+  status: open | answered, response?, respondedBy?, respondedAt?
+briefing_requirements/{id}   // R3, now settled by R4:
+  status: "required" | "satisfied"
+  satisfiedBy: {kind: "video", acknowledgementId, videoId, versionId}
+             | {kind: "alternativeBriefing", acknowledgementId, briefingId} | null
+  videoWatched, videoFollowUp: null | "awaitingVideo" | "videoAvailable", settledAt
+  history/{id}: {from, to, cause, actorUid, at}
+```
+
+Storage (server-only — no client access, no download URL or token;
+create-only, `Cache-Control: private, no-store`):
+`organizations/{org}/learning_videos/{videoId}/{versionId}/{en|sw}/{sha256}.{mp4|webm}`
+and staging `organizations/{org}/learning_video_upload_staging/{session}/{n}`.
+`storage.rules` is unchanged: these paths fall through to the default deny
+(D2 Revision 5 unchanged; emulator tests prove it). Create-only writes go
+through `storage_write.ts` `saveCreateOnly` (also used by R2 documents): a
+write whose reply was lost (e.g. a connection reset) and whose retry is
+refused with HTTP 412 counts as written ONLY when the existing object holds
+exactly the same bytes; anything else stays a conflict, and nothing is ever
+overwritten.
+
+> **Verification limit - Storage emulator.** The Storage emulator does NOT
+> enforce `ifGenerationMatch: 0`: a second create-only write silently
+> overwrites (reproduced in isolation). Real Cloud Storage enforces it.
+> So the D2 "never overwritten" guarantee and the 412 handling above
+> cannot be proven against the emulator; the 412 path is unit-tested with
+> a simulated Storage file, and must be confirmed in staging once staging
+> is authorised.
+
+**Content (Admin only — content governance, no operational access).**
+`createVideo` prepares version 1 for one or more activities of the site's
+ACTIVE published baseline and builds its source-grounded brief (activity,
+work package, AHAs, hazards, controls, PPE and every citation). Nothing
+is invented: an activity that is unverified, blocked by an outstanding
+plan gap, or has no AHA hazard is refused. Video files are
+HUMAN-PRODUCED and uploaded in R4 (`aiGenerated: false`); AI generation
+(R10) will feed this same pipeline. Each version carries an English
+and/or Kiswahili MP4/WebM (≤ 100 MB, 10 s – 30 min), uploaded in 2 MB
+chunks and checked (size, SHA-256, container signature). A replaced draft
+file is kept in Storage and in the history.
+
+**Review, decision, publication.** `submitVideoForReview` freezes the
+files. After the MANDATORY in-person review by EITHER the CEO/Project
+Manager OR the Quality Analyst, an active Admin records the formal
+decision (`recordVideoDecision`, using R1's
+`validateVideoApprovalDecision`): reviewer name, capacity and date/time
+for BOTH outcomes, the exact version (id and number), and a reason for a
+rejection. The review must postdate the files' upload. The Admin's
+identity and the decision time are server-derived; the files reviewed are
+recorded by hash. Any active Admin may decide, including one who prepared
+the video. `publishVideoVersion` makes an approved version current (the
+previous one is superseded) — refused if a newer baseline has changed
+its content. `withdrawVideoVersion` (with a reason) stops a published or
+superseded version counting. No CEO/PM or QA role, reviewer permission or
+membership type exists.
+
+**Accuracy across baselines.** `activityHashes` fingerprint the safety
+content per activity — independent of item ids and order. On every
+baseline publication (`runTrackedScheduleRebase`, before the schedule
+switch-over), a version whose fingerprint still matches covers the new
+baseline too (`coverageCarried`), so carried-forward requirements are met
+by the existing acknowledgement (the returning worker does not re-watch
+unchanged content). A published version whose content changed is flagged
+`reviewRequired` (audited `video.reviewRequired`); people on the changed
+activity need a new briefing. Note: an R3 `changedActivity` requirement
+whose activity's TEXT is unchanged (e.g. a correction that left the
+wording identical) is met by the existing video, because it teaches the
+same content.
+
+**Learning (Foremen and Workers, each for themselves).**
+`getMyBriefings` lists their requirements with the covering video (and
+their playback), alternative briefings awaiting their acknowledgement and
+their concerns. `recordVideoPlayback` stores only parts actually played
+(a seek never counts). `acknowledgeLearning` (VIDEO only) records their
+OWN acknowledgement — all four video statements confirmed, optional
+question —
+once ≥ 90 % has been played; on their own phone (`ownDevice`) or a shared
+site device they signed in to (`sharedDevice`). Re-sending returns the
+existing record, so the offline outbox is safe; `capturedAt` (device) and
+`receivedAt` (server) are both kept. A person who cannot confirm the
+statements raises a concern instead; the briefing stays outstanding.
+
+**Foreman-assisted (no smartphone).** `recordAssistedLearning` (video) and
+`recordAssistedBriefingAcknowledgement` (in-person briefing): a Foreman
+of a site the worker is on plays the video (or delivered the briefing) on
+the Foreman's device; the WORKER confirms by signing in with their OWN
+email and password in a temporary, separate Firebase instance on that
+device. The server verifies that ID token (`verifyIdToken`, revocation
+checked), that it is the worker's, and that the sign-in is under 10
+minutes old. The record is `declaredBy` the worker and `enteredBy` the
+Foreman. A Foreman never acknowledges for anyone, nor uses this for
+themself. Online only (the confirmation expires).
+
+**Alternative activity-specific briefings.** The existing decision: a
+Foreman may brief in person a worker who has not completed the required
+lesson, and the lesson stays due (§4A "Briefed in person"; proposal H.5
+"briefed in meeting" fallback). `recordAlternativeBriefing` therefore
+applies to anyone whose briefing on the activity is still outstanding —
+whether no approved video exists yet (`reason: noApprovedVideo`) or they
+have not watched the one that does (`videoNotWatched`).
+
+- *Content.* Only the APPROVED baseline's hazards and controls for that
+  activity, snapshotted with their citations — the same completeness
+  checks as a video brief: refused for an unverified activity, one blocked
+  by an outstanding plan gap, or one with no AHA hazards.
+- *Who.* Delivered by a Foreman of the site or a Safety Officer, to people
+  with that requirement outstanding under the current baseline; never the
+  deliverer (a Foreman's own briefing is delivered by a Safety Officer or
+  another Foreman).
+- *Record.* The briefing (deliverer, role, time, activity, baseline,
+  content, the people), then each person's OWN acknowledgement in
+  `alternative_briefings/{id}/acknowledgements/{uid}` — its own statements
+  ("I was briefed in person..."), its own callables
+  (`acknowledgeAlternativeBriefing`; `recordAssistedBriefingAcknowledgement`
+  with the worker's own sign-in). `acknowledgeLearning` refuses a briefing.
+  Recording the briefing satisfies nobody by itself.
+- *Separate from video.* Nothing is played; no playback or video
+  acknowledgement is written; `videoWatched` stays false. The video stays
+  due as a NON-blocking follow-up (`videoFollowUp`: `awaitingVideo` /
+  `videoAvailable`). Watching it later upgrades the evidence to `video`.
+- *No bypass.* It meets ONLY that person's requirement for that activity
+  under that baseline. Stop Work, outstanding plan gaps, scheduling and
+  assignment checks, and every other activity's briefing still apply
+  (tested). The platform holds no qualification records today; none are
+  implied.
+
+**Requirements and the R3 block.** `briefing_satisfaction.ts` settles each
+requirement from evidence, after the writes that change it (scheduling,
+re-basing, publication, withdrawal, acknowledgement, and each time
+`getMyBriefings` is loaded). A failure leaves it `required`, so the entry
+is reported as not cleared (`getScheduledActivityStatus`) — a displayed
+status, not yet field enforcement (see the limitation under R3
+**Execution**, AUD-A4). Withdrawing a video re-opens the requirements it
+satisfied (audited `briefing.requirementReopened`).
+
+**Two definitions of "changed" (AUD-A6).** R3 decides an activity is
+`changedActivity` from item metadata (`changedActivities` in
+`schedule_model.ts`: new, corrected — `correctionCount > 0`, reset to 0
+when an amendment copies items — or withdrawn). R4 decides whether a
+video is still accurate from `activityContentHash` (text content,
+independent of ids). They can disagree (a correction leaving the wording
+identical is "changed" for R3, "unchanged" for R4). Both behaviours are
+as implemented and tested; which rule governs future Safety Officer
+re-review is an open decision (methodology §S, D2).
+
+**Legacy YouTube completions are not R4 evidence (AUD-D1).** The legacy
+learning module (§4, `video_source.dart`, `learning_detail_screen.dart`)
+opens YouTube/Vimeo links outside the app and lets the worker tap "I've
+Watched the Video"; those `worker_learning_records` reflect a link-open
+plus a self-tap. `briefing_satisfaction.ts` never reads them, and they
+must never be imported or interpreted as R4 playback or acknowledgement
+evidence.
+
+**Separate from Daily Safety Meetings.** Acknowledgements and attendance
+are different records: neither creates, implies nor changes the other.
+`daily_safety_meeting_callable.ts` is unchanged (tested); the meeting
+redesign is R5.
+
+**Concerns.** Operational records about workers. `raiseLearningConcern`
+(workers/Foremen; also any question asked while acknowledging).
+`listLearningConcerns`: Safety Officers and Site Managers see all;
+Foremen their sites'. `respondToLearningConcern`: the Safety Officer
+only. The system-only Admin has NO access — it reads no worker learning
+evidence or operational concern (its route and menu entry are removed,
+and both callables refuse it). A content problem the Safety Officer finds
+is taken to the Admin outside the platform; the Admin's fix is a new
+video version.
+
+**Language.** Each version carries English and/or Kiswahili. Where the
+approved video lacks the language a worker understands, the smallest
+answer within the existing model is used — no language profile and no
+new workflow: (1) the worker taps "I need it in <language>"
+(`raiseLearningConcern` with `kind: languageUnavailable` and a
+`requestedLanguage` the version lacks), which the Safety Officer sees;
+(2) their Foreman briefs them in person meanwhile (above), so work is not
+held up and no video is marked watched; (3) the Admin adds the language
+as a new version, which goes through the same in-person review.
+
+**Who reads what.** Admin: videos, versions, briefs, decisions and files
+— never requirements, playback, acknowledgements, briefings or concerns.
+Safety Officer: video detail read-only, every site's crew briefings,
+concerns; may record an alternative briefing. Site Manager: crew
+briefings and concerns (read-only); published/superseded files. Foreman:
+own briefings; their sites' crew briefings, assisted recording,
+alternative briefing. Worker: own briefings only. Every R4 collection is
+`allow read, write: if false` in `firestore.rules` and excluded from the
+organization catch-all; the callables check role and site on every call.
+
+**App.** `/learning-videos` (`VideoLibraryScreen`, `VideoDetailScreen`):
+Admin prepares, uploads, sends for review, records the decision,
+publishes, withdraws; Safety Officer read-only. `/briefings`
+(`BriefingsScreen`, `LearningPlayerScreen`): My briefings (watch in
+English or Kiswahili, acknowledge, raise a concern) and the crew view
+(assisted viewing, in-person briefing). `/learning-concerns`
+(`LearningConcernsScreen`; the Safety Officer answers). The Admin's
+allowlist has the video library only — never briefings or concerns. Video bytes are downloaded through
+`readVideoChunk` into memory (a temporary file on phones, deleted after;
+a revoked blob URL on the web). Offline video download stays deferred;
+playback evidence and self-acknowledgements queue in the offline outbox.
+
+**Indexes.** None new: every R4 query is a single-field equality or
+array-contains (or the existing R3 composite).
+
+**Not in R4.** AI video generation (R10), R7 notifications, the R5
+meeting redesign and four-pillar reporting. The legacy `safety_learning`
+library, quizzes and `worker_learning_records` are untouched (retirement
+is a later phase).
+
+---
+
+### 1E. P1 weekly safety coordination *(callable-only)*
+
+`safety_review_callable.ts`, `safety_review_model.ts`; hooks in
+`schedule_callable.ts` (`entryStatus`, re-base) and `video_callable.ts`
+(publish, withdraw). Implements proposal v2 §S.3.2–§S.3.3 with the owner's
+decisions D1, D2 and D5 (§S.2 #13–#15, approved 2026-12-01). Fixtures in the
+tests are synthetic.
+
+```
+organizations/{orgId}/work_schedules/{scheduleId}/
+  safety_reviews/{entryId}          // one per reviewed NORMAL entry
+    organizationId, siteId, scheduleId, entryId, activityItemId
+    status: "reviewed" | "reopened"  // no record = "pending"
+    round, reviewedBy, reviewedAt, note?          // note: Safety Officer only
+    reviewedBaselineVersionId, reviewedActivityHash   // R4 fingerprint
+    carriedFromBaselineVersionIds[]
+    reopened?: {signals: ["changedActivity" | "contentFingerprint"],
+                baselineVersionId, at}
+    confirmation: {route: "video", videoId, versionId, versionNumber,
+                   languages[], stale, staleReason?, staleAt?}
+                | {route: "inPersonBriefing", reason}
+  safety_findings/{findingId}
+    entryId, activityItemId, activityName, siteId, scheduleId, weekStart
+    kind: "operational" | "learningContent"
+    category  // operational: planCoverage | schedule | other;
+              // learningContent: videoMissing | videoOutdated |
+              //   videoUnsuitable | languageMissing | other
+    severity: "blocking" | "advisory", text, videoId?
+    status: "open" | "closed", responses[{by, role, text, at}]
+    raisedBy, raisedAt, closedBy?, closedAt?, closeNote?
+  safety_review_history/{id}: {kind, entryId, findingId?, actorUid
+    (null: system), details, at}
+    kind: reviewRecorded | reviewReopened | reviewCarriedForward |
+          confirmationStale | findingRaised | findingResponded | findingClosed
+organizations/{orgId}/learning_content_issues/{findingId}   // Admin's view
+  siteId, activityItemId, activityName, category, severity, text,
+  videoId?, videoTitle?, status, responses[], raisedAt, closedAt?,
+  scheduleId   // server-side locator only — never returned to the Admin
+```
+
+**Who.** Safety Officer (existing `verification.siteSafety`, any site of
+the organisation): `getSafetyReviewQueue`, `getEntrySafetyReview`,
+`recordEntrySafetyReview`, `raiseSafetyFinding`, `closeSafetyFinding`. Site
+Manager: `getEntrySafetyReview` (without the Safety Officer's note or
+history) and `respondToSafetyFinding` for OPERATIONAL findings. Admin:
+`listLearningContentIssues` and `respondToLearningContentIssue` (content
+only). Foremen and Workers: none. Only a Safety Officer closes a finding
+(D5); responses never close it. No new role, capability or membership type;
+the Safety Officer still cannot schedule, change, cancel, reorder or issue
+(`requireScheduler`), and gains no Stop Work power.
+
+**Review.** Only scheduled NORMAL entries on the site's CURRENT baseline
+(urgent make-safe keeps its own review). The confirmation is either the
+activity's CURRENT published video version that covers it under this
+baseline (`versionCovers`), in languages that version has, or the in-person
+briefing route with a reason. Confirming never changes a video. Each review
+records the baseline and R4 fingerprint reviewed.
+
+**Clearance (D1).** `entryStatus` — still the SINGLE calculation — adds,
+ONLY for normal entries with `status === "scheduled"` in the current or a
+future site-local week (approved clarification, proposal v2 §S.2 #16;
+`reviewApplies`, with `currentSiteMonday` = the R3 week boundary in the
+site's time zone): `awaitingSafetyReview` (no review, or a review made
+under another baseline — the plan-version safety net, §S.3.3),
+`safetyReviewReopened`, and `safetyFinding` (an open BLOCKING finding).
+Past-week, completed, cancelled and needs-replanning entries carry none;
+`recordEntrySafetyReview` and `raiseSafetyFinding` refuse past weeks; their
+existing records stay readable (`getEntrySafetyReview` returns
+`applies: false`, `canReview: false`). Advisory findings never affect clearance. Issuing
+(`issueScheduleWeek`, which uses `scheduleBlocks`) and planning eligibility
+are unchanged. **Displayed status only** — see the limitation under §1C
+Execution; nothing here stops work in the field.
+
+**Re-review (D2).** In the re-base transaction (`prepareSafetyReviewRebase`),
+a reviewed entry RE-OPENS when R3 classed its activity `changedActivity`
+OR its R4 fingerprint differs from the one reviewed (both signals
+recorded); otherwise the review is CARRIED FORWARD to the new baseline.
+Neither R3's nor R4's definition is changed. Crew, day and sequence changes
+never touch the review. When a confirmed video version is superseded
+(publication of a newer one) or withdrawn,
+`markVideoConfirmationsStale` marks current and future confirmations of it
+stale and returns those entries to the queue; the queue and detail also
+detect staleness on read. Stale never blocks clearance.
+
+**Queue.** An entry appears when its review is pending or re-opened, its
+confirmation is (effectively) stale, it has ANY open BLOCKING finding —
+before and after a Site Manager response, until a Safety Officer closes
+it — or an open advisory finding has a response. Current and future
+weeks only.
+
+**Idempotent findings.** `raiseSafetyFinding` requires a client
+`requestId` (8–64 of `[A-Za-z0-9_-]`, generated once per finding and reused
+on retry; the app retries transient failures with the same id). The
+finding id (shared by the content-only issue) is derived from the
+organisation, Safety Officer, week, entry and request id: a retry returns
+the original (`alreadyRecorded: true`) and writes nothing — no duplicate
+finding, issue, history or audit entry. Reusing an id with different
+content is refused (`already-exists`); different ids create distinct
+findings.
+
+**Stale marking.** `markConfirmationStaleIfCurrent` re-reads the review
+inside its transaction and marks it stale only if it STILL confirms the
+superseded or withdrawn version (a renewed confirmation is never touched);
+retries are safe. The queue, entry detail and week-view summary
+(`entryReviewSummary`) all use the same EFFECTIVE staleness (stored flag,
+or detected on read), so a failed best-effort write is still shown stale.
+
+**Closure.** Closing a learning-content finding copies the Safety
+Officer's `closeNote` to the content-only issue with its status and
+closing time (still no schedule, crew or reviewer identity).
+
+**Isolation and audit.** All four collections are server-only:
+`work_schedules` children other than `entries` and `history` are already
+client-denied; `learning_content_issues` has its own deny block and is
+excluded from the organisation catch-all. Review events go to
+`safety_review_history` (server-only), never to the crew-readable R3
+`history`; every write also adds an `audit_logs` entry in the same
+transaction. Crews' week view carries only the clearance reason strings;
+Site Managers and Safety Officers also get a `safetyReview` summary.
+
+**Indexes.** None new and none changed: the queue reads weeks by
+`weekStart` (single field) or the existing (`siteId`, `weekStart`)
+composite; per-week reads are single-field.
+
+**Offline.** P1 actions are online callables (no outbox), like other
+review and governance actions.
+
+**Not in P1.** D3 (absence cover), D4 (review deadlines/cadence) and C1
+(roster) remain open: any active Safety Officer may act, and nothing
+enforces timing. No notifications, field enforcement (Readiness / Field
+Operations), Risk Assessment, AI or YouTube work.
+
 ---
 
 ## 2. Top-level collections
@@ -248,7 +1308,22 @@ collection that has a linked `uid` is `worker`, stored on the corresponding
 
 ---
 
-## 4. Safety Learning
+## 4. Safety Learning *(retired 2026-12-02)*
+
+> **RETIRED 2026-12-02 (owner's product direction).** The standalone
+> Safety Learning module described in this section, the "Needed today"
+> plan (§4A) and the manual-activity model (manually created `activities`
+> and their `assignments`) are retired from the code: their callables,
+> screens, routes and dashboard cards were removed, and nothing reads or
+> writes these collections any more. Safety briefings now come from the
+> Safety Plan/AHA-driven workflow: approved uploaded videos (R4,
+> `learning_videos`) or an in-person briefing, per scheduled activity
+> (R3 `briefing_requirements`), each acknowledged by the worker. Existing
+> documents stay in Firestore, read-only, until the separately approved
+> production cleanup (`JVA_SAFETY_LEGACY_CLEANUP_MANIFEST.md`). Old risk
+> assessments are NOT retired here — they remain under the G5 archive
+> process.
+
 
 **Worker → Site → Activity → Required Safety Learning → Completion Status.**
 This is the Phase 1 foundation for the LEARN → BRIEF → WORK workflow: before
@@ -259,8 +1334,10 @@ participation — see `daily_safety_meeting_callable.ts` (unmodified).
 
 ### `organizations/{orgId}/safety_learning/{itemId}`
 The learning library (videos, courses, visual guides, documents, knowledge
-checks) — admin-authored; a `siteManager` of the organization may also
-author `video` items (and their knowledge checks) — see
+checks). R1: a `siteManager` of the organization authors `video` items
+(the system-only Admin authors nothing; non-video items are no longer
+edited and stay as historical records), including their knowledge checks
+— see
 `requireLibraryAuthor` in `safety_learning_callable.ts`.
 
 ```
@@ -370,7 +1447,7 @@ learner screens open the same item id in the same lesson screen.
 
 ### `organizations/{orgId}/safety_learning/{itemId}/knowledge_check_questions/{questionId}`
 Multiple-choice knowledge-check questions for one learning item —
-`admin`-authored (or `siteManager` for `video` items), via `addKnowledgeCheckQuestion`/
+`siteManager`-authored for `video` items (never the system-only Admin, R1), via `addKnowledgeCheckQuestion`/
 `updateKnowledgeCheckQuestion`/`removeKnowledgeCheckQuestion`
 (`safety_learning_callable.ts`).
 
@@ -413,7 +1490,8 @@ narrow, audited callables:
   no field for it in that response type at all, not merely an omitted
   one).
 - `listKnowledgeCheckQuestions` (`safety_learning_callable.ts`) —
-  `admin`-only, returns the full question including `correctOptionId`, for
+  `siteManager` of the organization for a `video` item (never the system-only
+  Admin, R1), returns the full question including `correctOptionId`, for
   the authoring UI. This is the one path in this codebase that ever
   returns a correct answer.
 
@@ -524,7 +1602,7 @@ knowledgeCheckResult: { passed: boolean, score: number?, totalQuestions: number?
 
 Materialized lazily: `getMyRequiredLearning` creates an `assigned` record
 for each of the caller's currently-required items that has no record yet,
-so both the worker's own view and an admin's compliance view are plain
+so both the worker's own view and a manager's compliance view are plain
 queries over real documents, not runtime resolution re-run per viewer.
 `startLearning`/`completeLearning` accept no `workerUid` argument at all —
 the acting worker is always the caller's own auth uid, so a worker cannot
@@ -565,7 +1643,7 @@ completed record is never broken by this change.
 
 ---
 
-## 4A. Daily learning plan — "Needed today"
+## 4A. Daily learning plan — "Needed today" *(retired 2026-12-02 — see §4)*
 
 ### `organizations/{orgId}/daily_learning_plans/{uid}_{date}`  *(implemented, callable-only)*
 Each Worker's / Foreman's small plan of the learning they must finish
@@ -604,7 +1682,8 @@ planned lesson, or deactivates it, the slot is planned again.
 ## 5. Safety Meeting Points
 
 ### `organizations/{orgId}/safety_meeting_points/{pointId}`
-The admin-managed Safety Point Library (PROJECT_CONTEXT.md §4).
+The Safety Point Library (PROJECT_CONTEXT.md §4), managed by Site Managers
+(never the system-only Admin, R1).
 
 ```
 title: string                 // e.g. "Working at Height"
@@ -794,6 +1873,199 @@ refused.
 
 ---
 
+## 6B. Schedule-linked field operations *(P5, bounded; implemented locally 2026-12-01, emulator-tested, not deployed)*
+
+`field_operations.ts`, `field_operations_callable.ts`, and the extended
+`daily_safety_meeting_callable.ts` / `pre_start_check_callable.ts`. The R3
+weekly schedule is the SOURCE OF TRUTH for the field day: an entry is field
+work today when its week is ISSUED, it is `scheduled`, and `days` contains
+today (`todaysMeetingDate`, Africa/Nairobi — the existing field-day date
+shared by meetings, Pre-Start Checks and STOP linking).
+
+**RECORD-ONLY.** Nothing blocks or clears work. Briefing status, Stop Work,
+open hazards and corrective actions are SHOWN and SNAPSHOTTED; the effect
+of missing PPE (D-6) and attendance as a pre-work gate (D-11) are
+undecided; field clearance enforcement (consuming `entryStatus`) is NOT
+implemented. Stop Work and independent verification are unchanged.
+
+**Field day** (`getMyFieldDay`, Foreman or Worker; other roles refused):
+the Foreman's own entries (or the Worker's crew entries) at their sites
+today, with the plan snapshot (AHAs, hazards, controls, PPE), whether a
+Stop Work covers the entry (activity-specific or site-wide, as in R3), and
+— for a Foreman — each crew member's R4 briefing status
+(`briefing_requirements/{version}_{activity}_{uid}`: satisfied / required
+/ none) and today's Pre-Start outcome; open hazards at the site and the
+caller's open corrective actions.
+
+**Schedule-linked meeting** — an ordinary `daily_safety_meetings/{id}`
+(same read rules: Site Managers, org-wide Safety Officers, the conducting
+Foreman, Workers at the site for the meeting itself; Admin none) with:
+
+```
+id: "sched-{siteId}-{date}-{foremanUid}"   // deterministic: no duplicates
+source: "schedule"
+scheduleLinks[]: {scheduleId, entryId, activityItemId, activityName, kind,
+                  baselineVersionId, crewUids, ahas[{id,title}], ppe[]}
+scheduleEntryIds[]
+baselineAhaIds[]              // plan AHAs covered with the crew
+supplementaryBriefings[]: {id (client), entryId, activityName, topic, note,
+                  workerUids[], recordedBy, recordedAt, capturedAt,
+                  afterCompletion}
+activityIds: []               // never legacy activities
+```
+
+- `startScheduledMeeting` — only the entries' own Foreman (an active
+  Foreman assigned to the site); every entry at that site, issued, scheduled
+  today. One meeting per Foreman per site per day; a repeat returns it
+  (concurrent starts create one); entries are added while in progress. The
+  Foreman's existing "Needed today" learning rule still applies. Earlier
+  Pre-Start STOPs of THAT CREW become concerns.
+- Attendance (`recordMeetingAttendance`, extended): `present | late |
+  absent`, optional `note` (≤ 300); on a schedule-linked meeting only the
+  crew of a linked entry (as linked, or as the entry stands now); records
+  `entryIds`. Legacy meetings keep their rules (any site worker); `late` is
+  also accepted there.
+- Topics: the existing Foreman points (`activityId` may name a linked
+  entry). Concerns: the existing callable with an optional `entryId` (a
+  linked entry only).
+- `setScheduledMeetingAhaCoverage` (in progress) — the covered plan AHAs.
+  Completion (`completeDailySafetyMeeting`, extended): ≥ 1 linked entry,
+  ≥ 1 topic, and at least one covered plan AHA per linked entry that has
+  AHAs — the existing "cover the AHA" rule applied to the baseline instead
+  of legacy risk assessments. Legacy meetings complete as before.
+  `updateDailySafetyMeeting` refuses legacy activities/AHAs on a
+  schedule-linked meeting.
+- `recordSupplementaryBriefing` — what was briefed, for which linked entry,
+  to which of its crew; idempotent by client `briefingId` (a different
+  payload under the same id is refused); also after completion (offline
+  replay); at most 50. **A meeting record only: it never satisfies an R4
+  briefing requirement, creates an acknowledgement or an alternative
+  briefing.**
+- Audit: `meeting.created` (source schedule), `meeting.scheduleLinksAdded`,
+  `meeting.baselineAhasCovered`, `meeting.supplementaryBriefingRecorded`,
+  plus the existing attendance/concern/point/completion entries.
+
+**Pre-Start Check** (extended): when the worker is crew on entries today,
+those entries are the context (legacy assignments otherwise). Questions =
+the standard five + site-wide legacy high-risk requirements + per entry
+`ppe-{entryId}` ("I have and am wearing the PPE it needs — …") and
+`ctl-{entryId}` (the AHA's non-PPE controls). A "cannot fix" answer is the
+worker's own STOP, as before. The check records `source: "schedule"`,
+`scheduleEntries[]` (entryId, activity, foreman, briefing status, PPE,
+`stopWorkActive` — a snapshot at submission) and `fieldStatus
+{openHazardsAtSite, myOpenCorrectiveActions}`; `activityIds` stays `[]`.
+A STOP goes to the entry Foreman's schedule-linked meeting when it exists.
+Same id (`{uid}_{date}`), same `create` (a replay is refused).
+
+**Historical records.** Nothing is migrated, copied or rewritten: legacy
+meetings and checks keep their shape and rules; a schedule-linked meeting
+is created only from an issued schedule, today.
+
+**Limits.** The field day uses the Africa/Nairobi date (a site in another
+time zone may differ near midnight); reporting/analytics still count only
+`present` (late is shown in the meeting summary); the app's Stop Work form
+still names no baseline activity (R3 limitation), so a Stop Work there is
+site-wide; real-device and field use are untested (G1).
+
+## 6C. R4/P5 completion — learning, meetings, review and oversight *(implemented locally 2026-12-02, emulator-tested, not deployed)*
+
+**Video content governance (`video_governance_callable.ts`, `video_callable.ts`).**
+`video_versions/{versionId}` gain `description` (≤ 2000) and
+`learningObjectives` (1–10, each ≤ 300), set on a DRAFT by an Admin
+(`setVideoVersionDetails`) and REQUIRED to submit for review. The
+decision (`recordVideoDecision`) is refused to any Admin who uploaded a
+file of the version or submitted it (separation of duties); the
+decision stores `preparedBy`. `learning_videos/{videoId}.archived
+{by, reason, at} | null` — `archiveVideo`/`restoreVideo` (reason
+required; refused while a version is in progress or published; nothing
+is deleted). `getVideoPreparationQueue` (Admin): scheduled activities in
+the current and next site-local week with no suitable published video
+or a missing language, with people COUNTS only (no names). History
+events: `detailsUpdated`, `archived`, `restored`.
+
+**Learning states (`learning_assignments.ts`).** `getMyBriefings` /
+`getCrewBriefings` add `learningState` per requirement: `outstanding`
+(required, current baseline, still assigned on the R3 schedule this or
+next week), `completed`, `superseded` (required under an earlier
+baseline), `reassigned` (no longer on that work). Derived only — the
+requirement's own `status` is unchanged, so schedule clearance is
+unaffected.
+
+**Daily Safety Meetings.** New meeting fields: `summary` (≤ 2000,
+`setMeetingSummary`), `startedLocalTime` (`HH:mm`, site zone),
+`submissionCount`, `review {state: submitted | returned | accepted,
+submissionNumber, by, at}`, `correction {reason, returnedBy, returnedAt,
+submissionNumber} | null`, `returns[]` (append-only). Attendance
+documents are written with MERGE (pre-D7 `briefedInPerson`/
+`briefedLearningTitles` survive a re-mark) and may hold
+`supplementaryBriefingIds` (late-arrival briefings, linked both ways:
+`supplementaryBriefings[].lateArrival`). New subcollection
+`daily_safety_meetings/{id}/submissions/{n}` — an immutable snapshot of
+the meeting and its attendance, concerns, topics, point notes and
+evidence metadata at each completion (`answersCorrection` names the
+return it answers). Rules: read as the meeting's other records; no
+client write.
+
+**Offline-safe sync.** `startScheduledMeeting` accepts `forDate`: a
+start replayed on a later day is REFUSED (never recorded on the wrong
+day). `addMeetingConcern` accepts an app-chosen `concernId` (replay →
+`alreadyRecorded`; same id, other content → `already-exists`).
+`recordMeetingAttendance` accepts `basisStatus` (the status the phone
+showed; `none` for no record): a mark changed meanwhile is refused
+(`aborted`), never overwritten; an identical replay is a no-op. Refused
+replays stay visible as failed outbox entries.
+
+**D7 transition (attendance independence).** The legacy "Needed today"
+learning gates were removed from `createDailySafetyMeeting`,
+`startScheduledMeeting`, `completeDailySafetyMeeting` and the attendance
+present/late check. Learning is shown, never enforced, at the meeting;
+attendance never satisfies learning. Historical records are unchanged.
+
+**Review and oversight (`meeting_review_callable.ts`).**
+`returnMeetingForCorrection` / `acceptMeetingReview` — Site Manager
+only (never the meeting's own Foreman; not the Safety Officer or
+Admin). A return puts the meeting back `inProgress`; the Foreman
+corrects it with the ordinary audited callables and completes it again
+(next submission). `getMeetingOversight` (Site Manager, Safety Officer):
+expected meetings = one per site, Foreman and scheduled day of an
+ISSUED week (the schedule is the working calendar — the platform has
+none other); states `missing`, `overdue`, `notStarted`, `inProgress`,
+`returned`, `submitted`, `accepted`. Shifts and several crews under one
+Foreman are NOT modelled. **D-17 CLOSED (2026-12-02, current scope):**
+one routine meeting per site, Foreman and scheduled day is the approved
+model (proposal v2 §O.3); reopened only through change control.
+Emergency-response meetings (headcount, evacuation, hospital transfer)
+are NOT routine daily meetings and are not recorded here; an
+incident-linked headcount record (accounted for / missing / injured /
+transported) is a DEFERRED dependency on D-21 and D-13 — not
+implemented.
+
+**Compliance (`learning_compliance_callable.ts`).**
+`getLearningCompliance` (Safety Officer, Site Manager; read-only; Admin
+denied): per site, activity/baseline and person — completed by video vs
+in person (and in-person with the video still due), outstanding,
+reassigned, superseded; language gaps; open learning concerns; open P1
+learning-content issues and the next scheduled entry so the Safety
+Officer raises a finding through the existing `raiseSafetyFinding`.
+
+**Legacy retirement (2026-12-02).** The manual-activity meeting path
+(`createDailySafetyMeeting`, activity-based point suggestions, the
+learning previews/readiness callables) is removed; legacy meetings are
+read-only records (they cannot be completed or have their activities /
+legacy risk-assessment coverage edited). The Pre-Start Check needs
+scheduled work today: its questions are the five standard ones plus each
+scheduled activity's PPE and AHA controls; the old learning
+`safety_requirements` no longer add questions, and the crew list comes
+from today's schedule. Shared helpers (`todaysMeetingDate`,
+`readMembership`) moved to `field_day_context.ts`.
+
+**Audit actions added:** `meeting.summarySet`,
+`meeting.returnedForCorrection`, `meeting.resubmitted`,
+`meeting.reviewAccepted`.
+
+**Notifications.** None added: no new event is authorised for P2a
+delivery (D9 open).
+
 ## 7. Hazards & Corrective Actions
 
 ### `organizations/{orgId}/hazards/{hazardId}`
@@ -921,7 +2193,8 @@ a dangerous event. Distinct from a hazard (could happen) and a near-miss
 (`hazards.kind == "nearMiss"`, nearly happened). Created by
 `createIncident` (any active member with the site in their `siteIds`), then
 `startIncidentInvestigation` → `linkIncidentCorrectiveAction` (any number) →
-`closeIncident`, all reviewer-only (`admin`/`siteManager`/`foreman`) — see
+`closeIncident`, all reviewer-only (`siteManager`/`foreman`; never the
+system-only Admin, R1) — see
 `functions/src/incident_callable.ts`.
 
 ```
@@ -945,7 +2218,7 @@ createdAt, createdBy, updatedAt, updatedBy
 ```
 
 **Reads are restricted** (unlike hazards): only the reporter, a reviewer
-role in the same organization, or the System Administrator — an incident can
+role in the same organization (never the system-only Admin) — an incident can
 name an injured person. `incidents` is also excluded from the operational
 catch-all read rule for that reason. A corrective action raised from an
 incident carries `incidentId` (exactly one of `meetingId`/`hazardId`/
@@ -955,19 +2228,42 @@ a root cause. Never deletable.
 
 ### In-app notifications (what is sent, and when)
 
+> **Current state (R1–R4 evidence audit, AUD-C1–C6, 2026-12).** Every
+> trigger below serves a legacy or pre-restructure module; besides these,
+> only `daily_safety_meeting_callable.ts`, `pre_start_check_callable.ts`
+> and R1 `stop_work_callable.ts` call `createNotification`. R2, R3 and R4
+> send NO notifications. `sendPush` returns FCM's `successCount` and
+> prunes dead tokens but stores NO per-message record, so there is no push
+> delivery evidence. There are no user notification preferences and no
+> server-side retry. Stop Work recipients (`stopWorkRecipients`) are
+> active Safety Officers, Site Managers and the site's Foremen — NOT
+> Workers. `sendDailyReminders` runs organisation-wide at 06:00
+> Africa/Nairobi, not per site time zone. Registration stores the phone
+> as typed (trimmed; client-written and self-editable under the profile
+> rules) with no normalisation or verification; no email verification
+> exists. The proposed pipeline is in the methodology (proposal v2 §S).
+>
+> **P2a update (2026-12-01, local only).** `createNotification` and
+> `sendPush` now run on the pipeline below, which records per-message
+> events and per-channel delivery records (push: provider acceptance, not
+> device receipt) with bounded server-side push retries, and the
+> membership-based recipient helpers also require an active user account.
+> Everything else in this note still holds: no preferences, workers are not
+> Stop Work recipients, 06:00 Nairobi, phone unverified.
+
 `notification_triggers.ts` writes `notifications` (via `createNotification`)
 by watching the records, so no callable changed and a notification failure
 never blocks an action. Nobody is notified about their own action.
 
 - `corrective_actions` created → assignee; → `submittedForReview` → assigner;
   → `completed` or sent back → assignee.
-- `hazards` created → active Site Managers/Admins + the site's Foremen.
-- `incidents` created → active Site Managers/Admins + the site's Foremen.
-- `inspections` → `submitted` → Site Managers/Admins except the inspector.
-- `risk_assessments` created as a draft → other Site Managers/Admins.
+- `hazards` created → active Site Managers + the site's Foremen.
+- `incidents` created → active Site Managers + the site's Foremen.
+- `inspections` → `submitted` → Site Managers except the inspector.
+- `risk_assessments` created as a draft → other Site Managers.
 - `sendDailyReminders` (06:00 Africa/Nairobi): corrective actions due within
   ~2 days or overdue → assignee; incidents with no reporting level or an
-  overdue reporting step → Site Managers/Admins. Fixed notification ids
+  overdue reporting step → Site Managers. Fixed notification ids
   (`due-…-{date}-{uid}`, `report-…-{date}-{uid}`) send each at most once a day.
 
 Types now also include `hazard`, `incident`, `inspection`, `riskAssessment`;
@@ -982,10 +2278,176 @@ reported as no longer valid. Web uses `web/firebase-messaging-sw.js` and the
 project's public Web Push (VAPID) key; iPhones need the app added to the Home
 Screen.
 
+### P2a notification pipeline *(server-only; implemented locally 2026-12-01, emulator-tested, not deployed)*
+
+`notification_pipeline.ts` sits UNDER the existing notification system.
+Every existing caller still calls `createNotification` with the same
+arguments; triggers, conditions, recipients (except the active-account
+rule below), types, titles, messages, fixed ids, routing, the 06:00
+schedule, the push payload and the Android `safety_alerts` channel are
+unchanged. No new event, channel, preference or reminder time exists.
+
+**Event** — `organizations/{orgId}/notification_events/{eventId}`. One per
+`createNotification` call (each existing caller notifies one recipient per
+call). `dedupeKey = "notification:{notificationId}"`; `eventId =
+sha256(orgId|dedupeKey)[0..40]` (deterministic, so a logical notification
+has at most one event).
+
+```
+organizationId, type, recipientUid, notificationId, dedupeKey
+source: {entityType, entityId}          // relatedEntityType/Id, or null
+channels: ["inApp", "push"]
+urgent: bool
+createdAt: server timestamp
+interactions?: {opened?: {at, capturedAt, source}, clicked?: {...}}
+```
+
+**Delivery** — `organizations/{orgId}/notification_deliveries/{eventId}_{channel}`.
+One per recipient per channel (deterministic id). NO email, phone, push
+token or other contact detail.
+
+```
+organizationId, eventId, notificationId, recipientUid, channel
+status, attempts, nextAttemptAt, leaseUntil, leaseId
+providerMessageIds: string[], acceptedCount, lastErrorCode, lastOutcome
+deviceCount, failedCount     // push: aggregate counts of the LATEST attempt
+createdAt, updatedAt, lastAttemptAt: server timestamps
+```
+
+`deviceCount` (registered devices the attempt went to) and `failedCount`
+(those not accepted) are `null` until the first attempt and are
+overwritten by every attempt — never carried over. `noDevices` records
+0 / 0; a whole-send failure counts every device as failed; if the token
+read itself fails the device count is unknown and recorded as 0.
+
+`inApp` status is `stored`: the inbox document, the event and both
+deliveries are written in ONE transaction, which also enforces the fixed-id
+once-only rule (an existing notification OR event with that id writes and
+sends nothing — also under concurrent calls). The inbox document has exactly
+its pre-P2a fields; nothing was added to it.
+
+**Push statuses.** `pending` → `attempted` (claimed under a lease) →
+`providerAccepted` (FCM accepted it for ≥ 1 device — **not** that every
+device accepted it, and **not** that any device received, displayed or
+showed it to anyone; real-device validation needs G1) | `retrying`
+(no device accepted, a transient error) | `failed` (only permanent errors;
+terminal) | `deadLettered` (transient errors until the attempt limit;
+terminal) | `noDevices` (no registered device; terminal — as before,
+nothing is sent). Dead tokens are still deleted on the provider's
+"not registered / invalid" answers.
+
+**Delivery status is AGGREGATE, not per device.** If at least one device
+accepts, the delivery is `providerAccepted`; devices that failed in that
+same (partially successful) attempt are **not** retried individually —
+`deviceCount`/`failedCount` show it. Only an attempt in which NO device
+accepted and a transient error occurred is retried, and that retry goes to
+all of the recipient's current devices. Per-device delivery records are
+not implemented.
+
+**Retry.** At most 5 attempts; after failed attempt n the next is due
+1 min, 5 min, 30 min, 2 h later. Transient = explicit FCM codes
+(internal error, server unavailable, rate/quota exceeded, network) or a
+whole-send exception; any other code is permanent. Each attempt is
+claimed in a transaction (attempts + 1, a fresh `leaseId`, `leaseUntil` =
+now + 2 min) and only that lease holder may write the outcome, so
+concurrent sweeps make one attempt, a stale worker whose lease was taken
+over cannot overwrite the newer attempt, and a crashed attempt is retried
+after its lease expires.
+
+**At-least-once, not exactly-once.** If a function stops after FCM
+accepted a push but before the outcome is written, the lease expires and
+the push is sent AGAIN (FCM has no idempotency key) — a duplicate push is
+possible in that failure. If that was the final attempt, the delivery may
+later show `deadLettered` (`retriesExhausted`) although FCM accepted it.
+Before P2a a push was at most once (no retry at all).
+
+**Retry sweep.** `retryNotificationPushes` (every 5 minutes, timeout
+120 s) uses single-field equality queries only (`status == "pending" |
+"retrying" | "attempted"`) — **no composite index;
+`firestore.indexes.json` unchanged** — and orders in memory:
+- per organisation, due deliveries OLDEST FIRST by the time they became
+  due (`nextAttemptAt`, or `leaseUntil` for an expired attempt), ties by
+  delivery id; at most 100 per organisation per run;
+- organisations INTERLEAVED round-robin (the one with the oldest due
+  delivery first, ties by organisation id), so a backlog in one
+  organisation takes one turn per round and cannot hold others back;
+- at most 500 attempts and 75 s of attempts per run; what is left is not
+  touched and is due again next run, oldest first.
+Remaining limits: each run READS every pending/retrying/attempted
+delivery of every organisation (cost grows with the backlog); attempts
+are sequential, so a backlog larger than one run's budget is worked
+through over several runs and actual retry times can lag the backoff
+schedule; the sweep has only been exercised on emulators.
+
+**Adapters.** In-app (Firestore inbox) and push (`PushAdapter`; production
+= FCM, `fcmPushAdapter`) are active. Email and SMS are inactive stubs
+(`CHANNEL_ADAPTERS`, `sendViaInactiveChannel`): no provider, credential,
+secret or dependency, and no delivery is ever created for them. The push
+data payload gains `notificationId` and `organizationId` (for open
+recording); title, body, route, urgency, icon, link and channel are
+unchanged. `sendPush` keeps its signature and return value.
+
+**Open / click** — `recordNotificationInteraction` (recipient only;
+`kinds: ["opened"] | ["opened","clicked"]`, `source: inbox | push`,
+optional device `capturedAt`). Written server-side onto the event,
+first-write-wins per kind (offline replays and retries are idempotent; the
+server time and the device time are both kept). The server time `at` is
+authoritative; `capturedAt` is the device's clock — it may be wrong and
+may even precede the notification's creation. It is rejected only if
+more than 24 hours in the future (no lower bound). The app records an inbox
+tap as opened (+ clicked when it navigates to a page) and an Android push
+tap as opened + clicked, through the Outbox. It never changes `isRead` /
+`readAt`, and marking read never records an open. **An open or click never
+satisfies a briefing requirement, creates playback evidence, counts as
+video completion, creates an acknowledgement or changes R4 learning
+satisfaction** (regression-tested). Not recorded: web push clicks handled
+by the service worker, foreground pop-up taps, and notifications created
+before P2a (no event; the call returns `recorded: false`). An offline
+open the server later REFUSES (e.g. a device clock more than 24 h ahead)
+stays in the person's Outbox as a failed "Notification opened" entry
+until they remove it.
+
+**Recipients (Q9).** `managersOf`, `siteMembersAt`/`foremenAt`
+(`notification_triggers.ts`), `foremenAtSite` and `siteManagersOf`
+(`pre_start_check_callable.ts`, also used for the crew STOP) now require
+an active membership AND `users/{uid}.accountStatus == "active"`
+(`withActiveAccounts`); `stopWorkRecipients` already did. A pending,
+suspended, rejected or disabled account (the account-denial path disables
+the Auth user and sets the status together) is never notified, even with a
+stale active membership. Recipients named DIRECTLY by a record — a
+corrective action's assignee (created, approved, sent back, daily due /
+overdue reminder) and assigner (evidence submitted), and the Stop Work
+recorder told that work may resume — pass through `eligibleRecipients`
+in `notify()` (`notification_triggers.ts`) and Stop Work `notifyAll()`:
+active membership in the organisation, membership role not `admin`,
+profile not `platformRole: "admin"`, active account. The helpers above
+also leave out an Admin profile. So the Admin receives no operational
+notification, including from legacy records naming an Admin as assigner.
+Nobody is added; eligible recipients get the same notifications.
+
+**Rules.** Both collections deny every client read and write and are
+excluded from the organisation catch-all; `notifications` access is
+unchanged.
+
+**Identifier validation.** `publishNotification` accepts organisation
+ids, recipient uids and fixed notification ids only of the form
+`[A-Za-z0-9_-]{1,128}` (auto-generated Firestore ids, Firebase Auth uids
+and the reminders' `due-…`/`report-…` ids all match). It does not require
+the organisation document to exist (existing callers and tests never
+needed one), nor check that the source entity belongs to it — callers are
+trusted server code. **Compatibility with production identifiers has not
+been validated** (no staging, G1 unmet); a non-matching id would make that
+notification fail (logged; in the daily-meeting and pre-start STOP paths
+the error reaches the caller after the record is saved).
+
+**Retention (D17 — unresolved).** No retention period, expiry or deletion
+is implemented; events and deliveries accumulate. Phone handling is
+unchanged (Q10 deferred).
+
 ### Site emergency contacts (Safety Plan Section 9)
 
 `sites/{siteId}.emergency`, written only by `updateSiteEmergencyInfo`
-(`site_emergency_callable.ts`, Site Manager/Admin):
+(`site_emergency_callable.ts`, Site Manager):
 
 ```
 emergency: {
@@ -1002,7 +2464,7 @@ safety meeting and on the incident report form; edited from Projects → Sites.
 ### Incident reporting deadlines (Safety Plan Section 8)
 
 On `incidents/{id}`, set by `setIncidentReportingLevel` /
-`recordIncidentReportingStep` (`incident_reporting.ts`, Site Manager/Admin):
+`recordIncidentReportingStep` (`incident_reporting.ts`, Site Manager):
 
 ```
 reportingLevel: string?        // immediate | lostTime | medical | minorDamage | firstAid
@@ -1048,14 +2510,14 @@ startedAt, submittedAt
 signedOffBy, signedOffByName, signedOffAt, signOffNote
 ```
 
-Start: a Foreman at their own site, or a Site Manager/Admin. Only the
+Start: a Foreman at their own site, or a Site Manager. Only the
 inspector answers and submits; submit needs every item answered and a note on
 each "Not OK". **Each "Not OK" becomes a deficiency** — a `hazards` document
 with `inspectionId`, `inspectionItemId`, `inspectionName` — tracked through
 hazard → corrective action → evidence → approval (the plan's deficiency log:
 date identified, description, person responsible, target date, date
-resolved). Sign-off: a Site Manager/Admin other than the inspector. Reads:
-Admin/Site Manager/Foreman of the organization only (excluded from the
+resolved). Sign-off: a Site Manager other than the inspector. Reads:
+Site Manager/Foreman of the organization only (excluded from the
 operational catch-all read rule).
 
 ## 7C. Weekly employee and monthly supervisory safety meetings
@@ -1087,13 +2549,29 @@ createdAt: Timestamp
 ```
 
 Who records: weekly — a Foreman at one of their own sites, or a Site
-Manager/Admin at any site; monthly — Site Manager/Admin only. Reads:
-Admin/Site Manager/Foreman of the organization only (excluded from the
+Manager/Admin at any site; monthly — Site Manager only. Reads:
+Site Manager/Foreman of the organization only (excluded from the
 operational catch-all read rule).
 
 ## 7D. Risk assessments (Activity Hazard Analyses)
 
 ### `organizations/{orgId}/risk_assessments/{id}`  *(callable-only)*
+
+> **Restructure status (R1–R4 evidence audit, AUD-B1–B3, 2026-12).** This
+> LEGACY module is not part of the R2–R4 model: R3 scheduling and R4
+> learning never read it. Writes are Site-Manager-only (`requireManager`
+> refuses the Admin); there is no specific `firestore.rules` match (read
+> via the organisation catch-all; client writes denied). Its remaining
+> consumers are: Daily Safety Meeting completion (`requireAcceptedAhasAtSite`,
+> `activitiesNeedingAha` in `daily_safety_meeting_callable.ts` — an activity
+> with no applicable accepted AHA "needs nothing"), `meeting_point_suggestions.ts`,
+> the `onRiskAssessmentCreated` trigger and `riskAssessment` notification
+> type/push route, the dashboard "what's due" (`whats_due.dart`,
+> `whats_due_card.dart`), the Risk Assessment screens and `aha_pdf.dart`.
+> Legacy meetings use the legacy `activities` collection, which nobody can
+> add to since R2. A creation freeze with a controlled correction /
+> withdrawal path is PROPOSED (methodology §S, D7) — nothing is frozen,
+> archived or changed today.
 The Safety Plan's AHA (Section 10, Appendix X; EM 385-1-1 Figure 1-2): one per
 phase / feature of work (the plan lists "Removals" and "Roof construction").
 Written by `risk_assessment_callable.ts`.
@@ -1120,8 +2598,8 @@ createdAt, updatedAt
 ```
 
 `saveRiskAssessment` (create/edit a draft) and `reviseRiskAssessment`/
-`discardRiskAssessmentDraft`: Site Manager/Admin. `acceptRiskAssessment`: a
-Site Manager/Admin other than the preparer, once every step has a hazard and a
+`discardRiskAssessmentDraft`: Site Manager. `acceptRiskAssessment`: a
+Site Manager other than the preparer, once every step has a hazard and a
 control and the three lists are filled in; accepting a revision supersedes
 the previous one. An accepted AHA is never edited. Reads: every member of the
 organization (operational catch-all); the app shows Workers and Foremen only
@@ -1185,16 +2663,22 @@ createdAt, createdBy, updatedAt, updatedBy
 ```
 
 ### `organizations/{orgId}/notifications/{notificationId}`
-Per-user delivered notification records (FCM payload mirror for in-app history), fanned out by a Cloud Function when an alert is issued — not directly client-written.
+Per-user inbox notifications written only by `createNotification` (server);
+read by the recipient only. Fields as implemented (unchanged by P2a; the
+pipeline's events and deliveries are separate collections — §7A "P2a
+notification pipeline"):
 
 ```
 organizationId: string
 recipientUid: string
+type: string                 // NotificationType
 title: string
-body: string
-relatedAlertId: string?
-read: boolean
+message: string
+relatedEntityType: string?   // decides the page a tap opens
+relatedEntityId: string?
+isRead: boolean              // only via markNotificationRead/-AllRead
 createdAt: Timestamp
+readAt: Timestamp?
 ```
 
 ---
@@ -1228,21 +2712,23 @@ callable enforces server-side — the actual security boundary — using the
 | `users` | self; `admin` for anyone | self: `name`/`phone` only, via direct Firestore write. `accountStatus`/`platformRole`/`createdAt`: **no client writes at all** — only via `account_approval.ts`/`approval_callable.ts` callables. No client create beyond self-registration, no delete. |
 | `users/{uid}/memberships` | self; `admin` for anyone | **no client writes at all** — only via the approval/membership callables (`approvePendingAccount`, `addOrganizationMembership`, `createOrganization`, `suspendMembership`/`reinstateMembership`), gated by the approval hierarchy (Admin approves Site Managers; Site Manager approves Foremen in an org they belong to; Foreman approves Workers on their site). |
 | `organizations` | members; `admin` for any | create: `siteManager` (creating their own organization) or `admin`. update: `siteManager` for the organization(s) they manage; `admin` for any — Admin retains platform-level intervention rights (reassign, suspend, manage) over every organization |
-| `projects`, `sites`, `activities` | org members | `siteManager` for the organization(s) they manage; `admin` for any |
+| `projects`, `sites` | org members; `admin` for any | `siteManager` for the organization(s) they manage; `admin` for any (system administration) |
+| `activities` | org members (never `admin`) | `siteManager` for the organization(s) they manage — never `admin` (R1) |
 | `workers` *(not yet implemented)* | org members | create/approve: `foreman` for their own assigned site(s); `siteManager`/`admin` for any worker in an organization they manage/any organization respectively |
-| `safety_learning` (library) | org members | `admin` for every type; `siteManager` of the organization for `video` items only (create/edit/activate/deactivate), checked against the stored type — via callables |
-| `safety_requirements` | org members | `siteManager` for the organization(s) they manage; `admin` for any — via callables |
-| `safety_learning/*/knowledge_check_questions` | **no client, admin included** (`allow read, write: if false`) | `admin`, or a `siteManager` of the organization for a `video` item's questions — and ONLY via callables — `addKnowledgeCheckQuestion`/`updateKnowledgeCheckQuestion`/`removeKnowledgeCheckQuestion` to write, `listKnowledgeCheckQuestions` (full, including `correctOptionId`) or `getKnowledgeCheckQuestions` (worker-safe, `correctOptionId` stripped) to read, `getVideoQuizSummary` (question counts only: every video for an author; ACTIVE videos only for any other active member, for the learner library's quiz badge) and `practiceKnowledgeCheck` (grades a non-required quiz; returns score only, writes nothing) — never a direct Firestore read/write by any client, ever |
-| `worker_learning_records` | the owning worker (`workerUid == uid`), `siteManager`, `admin` — deliberately NOT `foreman` (compliance-viewing across the whole organization is a `siteManager`/`admin` responsibility) | the worker themself, and only their own record, via `startLearning`/`completeLearning`/`getMyRequiredLearning` (no `workerUid` argument exists on any of them) |
-| `safety_meeting_points` (library) | org members | `admin` only — platform-level, company-wide library |
-| `pre_start_checks` | the owning worker, a `foreman` whose `siteIds` include the check's site, `siteManager`, `admin` | the worker themself, and only their own check for today, via `submitPreStartCheck` (no `workerUid` argument); **no client writes, no updates, no delete** |
+| `safety_learning` (library) | org members (never `admin`) | `siteManager` of the organization for `video` items only (create/edit/activate/deactivate), checked against the stored type — via callables. R1: no role edits non-video items; never `admin` |
+| `safety_requirements` | org members (never `admin`) | `siteManager` for the organization(s) they manage — via callables; never `admin` (R1) |
+| `safety_learning/*/knowledge_check_questions` | **no client, admin included** (`allow read, write: if false`) | a `siteManager` of the organization for a `video` item's questions (never `admin`, R1) — and ONLY via callables — `addKnowledgeCheckQuestion`/`updateKnowledgeCheckQuestion`/`removeKnowledgeCheckQuestion` to write, `listKnowledgeCheckQuestions` (full, including `correctOptionId`) or `getKnowledgeCheckQuestions` (worker-safe, `correctOptionId` stripped) to read, `getVideoQuizSummary` (question counts only: every video for an author; ACTIVE videos only for any other active member, for the learner library's quiz badge) and `practiceKnowledgeCheck` (grades a non-required quiz; returns score only, writes nothing) — never a direct Firestore read/write by any client, ever |
+| `worker_learning_records` | the owning worker (`workerUid == uid`), `siteManager`, Safety Officer — deliberately NOT `foreman` (compliance-viewing across the whole organization is a `siteManager` responsibility); never `admin` (R1) | the worker themself, and only their own record, via `startLearning`/`completeLearning`/`getMyRequiredLearning` (no `workerUid` argument exists on any of them) |
+| `safety_meeting_points` (library) | org members (never `admin`) | `siteManager` of the organization — never `admin` (R1) |
+| `pre_start_checks` | the owning worker, a `foreman` whose `siteIds` include the check's site, `siteManager`, Safety Officer — never `admin` (R1) | the worker themself, and only their own check for today, via `submitPreStartCheck` (no `workerUid` argument); **no client writes, no updates, no delete** |
 | `daily_safety_meetings` | org members | `foreman` create/update while `draft`, for their own assigned site(s) only; **no client writes once `completed`** |
 | `daily_safety_meetings/*/attendance/*` | org members | `foreman`, only while parent meeting is `draft`, only for workers on their own site |
-| `hazards` | org members | any active org member with the hazard's own `siteId` in their `siteIds` can **create**; acknowledge/link a corrective action/close: `foreman` for their own site, or `siteManager`/`admin` for the organization(s) they manage/any organization; **no client writes once `closed`**; original report content (`category`/`description`/`location`/`photoUrl`) is never client-editable after creation, even before closure |
-| `corrective_actions` | org members | create: the originating meeting's own `foreman` only, while that meeting is `inProgress` (hazard-originated actions: reuse the same reviewer set that can act on the hazard); status update: `foreman` (their own site), `siteManager` (their organization(s)), or `admin` (any); **no client writes once `completed`**; no delete |
-| `safety_alerts` | org members | create / acknowledge / resolve: `foreman` for their own assigned site(s) only (they are on the ground with the crew); `siteManager` for any site in the organization(s) they manage; `admin` for any |
-| `notifications` | recipient only | Cloud Functions only (no client writes) |
+| `hazards` | org members | any active org member with the hazard's own `siteId` in their `siteIds` can **create**; acknowledge/link a corrective action/close: `foreman` for their own site, or `siteManager` for the organization(s) they manage (never `admin`, R1); **no client writes once `closed`**; original report content (`category`/`description`/`location`/`photoUrl`) is never client-editable after creation, even before closure |
+| `corrective_actions` | org members | create: the originating meeting's own `foreman` only, while that meeting is `inProgress` (hazard-originated actions: reuse the same reviewer set that can act on the hazard); status update: `foreman` (their own site) or `siteManager` (their organization(s)) — never `admin` (R1), and never anyone who did or submitted the work; **no client writes once `completed`**; no delete |
+| `safety_alerts` | org members | create / acknowledge / resolve: `foreman` for their own assigned site(s) only (they are on the ground with the crew); `siteManager` for any site in the organization(s) they manage; never `admin` (R1) |
+| `notifications` | recipient only (an `admin` recipient included) | Cloud Functions only (no client writes) |
+| `stop_work_events` | Safety Officer, `siteManager` (all sites); `foreman`/`worker` (own sites); never `admin` | record: `foreman` (own sites) or Safety Officer; resume: Safety Officer only; link blocking action: `foreman` (own sites), `siteManager`, Safety Officer; unlink: Safety Officer with reason — via `stop_work_callable.ts` only, see §1A |
 
-"`foreman`+" means `foreman`, `siteManager`, `admin`. "`siteManager`+" means `siteManager`, `admin`.
+"`foreman`+" means `foreman`, `siteManager`. "`siteManager`+" means `siteManager`. R1: the system-only `admin` holds neither — it acts only on `users`, memberships, `organizations`, `projects`, `sites` and site assignment.
 
 This table is the basis for the enforced authorization in `functions/src/*_callable.ts` and `firestore.rules` — see those files for the implementation.

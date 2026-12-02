@@ -38,7 +38,16 @@ export type MeetingAuditAction =
   | "meeting.foremanPointAdded"
   | "meeting.foremanPointUpdated"
   | "meeting.foremanPointRemoved"
-  | "meeting.correctiveActionRaised";
+  | "meeting.correctiveActionRaised"
+  // P5 schedule-linked meetings.
+  | "meeting.scheduleLinksAdded"
+  | "meeting.baselineAhasCovered"
+  | "meeting.supplementaryBriefingRecorded"
+  // R4/P5 completion.
+  | "meeting.summarySet"
+  | "meeting.returnedForCorrection"
+  | "meeting.resubmitted"
+  | "meeting.reviewAccepted";
 
 /** What one audit entry says. */
 export interface MeetingAuditEvent {

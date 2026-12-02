@@ -8,9 +8,7 @@ import '../core/services/session_controller.dart';
 import '../core/theme/app_colors.dart';
 import '../core/widgets/dashboard_header.dart';
 import '../core/widgets/responsive_scaffold.dart';
-import '../features/activities/domain/activity.dart';
 import '../features/authentication/domain/app_role.dart';
-import '../features/daily_safety_meetings/presentation/daily_safety_meeting_history_screen.dart';
 import '../features/notifications/data/notification_repository.dart';
 import '../features/notifications/domain/app_notification.dart';
 import '../features/organizations/domain/organization.dart';
@@ -94,7 +92,10 @@ class AppShell extends StatelessWidget {
     final isSafetyOfficer =
         !isPlatformAdministrator && membershipRole == AppRole.safetyOfficer;
     final safetyOfficerActive = sessionController.isSafetyOversightReadOnly;
-    final sections = isSafetyOfficer
+    // R1: the system-only Admin gets system administration only.
+    final sections = isPlatformAdministrator
+        ? systemAdministratorSections
+        : isSafetyOfficer
         ? safetyOfficerSections(active: safetyOfficerActive)
         : _sectionsFor(
             isPlatformAdministrator: isPlatformAdministrator,
@@ -108,27 +109,14 @@ class AppShell extends StatelessWidget {
     final parent = parentOf(matchedLocation, routerState.extra);
     // A bottom bar needs at least two destinations; a suspended Safety
     // Officer has only Dashboard, so gets the menu alone.
-    final tabs = isSafetyOfficer
+    final tabs = isPlatformAdministrator
+        ? systemAdministratorTabs
+        : isSafetyOfficer
         ? (safetyOfficerActive ? safetyOfficerTabs : null)
         : tabsFor(
             canManageOrgContent: canManageOrgContent,
             isForeman: membershipRole == AppRole.foreman,
           );
-    final showMeetingHistory =
-        location == AppRoutes.dailySafetyMeetings &&
-        membershipRole == AppRole.foreman &&
-        sessionController.activeOrganizationId != null;
-    final meetingHistory = IconButton(
-      tooltip: 'Meeting History',
-      icon: const Icon(Icons.history_outlined),
-      onPressed: () => Navigator.of(context, rootNavigator: true).push(
-        MaterialPageRoute<void>(
-          builder: (_) => DailySafetyMeetingHistoryScreen(
-            organizationId: sessionController.activeOrganizationId!,
-          ),
-        ),
-      ),
-    );
     final notificationBell =
         sessionController.activeOrganizationId != null && profile?.uid != null
         ? _NotificationBellAction(
@@ -168,7 +156,6 @@ class AppShell extends StatelessWidget {
         // role a Foreman actually sees — [AppRoutes.dailySafetyMeetings]
         // also serves [AdminDailySafetyMeetingsScreen] to a Site Manager,
         // which has no foreman-workspace history concept to jump to.
-        if (showMeetingHistory) meetingHistory,
         ?notificationBell,
       ],
       // Shows "no signal" / "saved on this phone" only when it applies.
@@ -182,11 +169,10 @@ class AppShell extends StatelessWidget {
     AppRoutes.dashboard => 'Dashboard',
     AppRoutes.projects => 'Projects',
     AppRoutes.manageSites => 'Sites',
-    AppRoutes.manageActivities => 'Activities',
-    AppRoutes.manageActivityWorkers => 'Activity Workers',
     AppRoutes.manageSiteWorkers => 'Site Workers',
+    AppRoutes.learningVideos => 'Safety Videos',
+    AppRoutes.briefings => 'Briefings',
     AppRoutes.sites => 'Sites',
-    AppRoutes.activities => 'Activities',
     AppRoutes.reportSafetyIssue => 'Report a Safety Issue',
     AppRoutes.hazards => 'Hazards',
     AppRoutes.incidents => 'Incidents',
@@ -199,11 +185,8 @@ class AppShell extends StatelessWidget {
     AppRoutes.dailySafetyMeetings => 'Daily Safety Meetings',
     AppRoutes.manageDailySafetyMeetings => 'Daily Safety Meetings',
     AppRoutes.safetyMeetings => 'Weekly & Monthly Meetings',
-    AppRoutes.safetyLearning => 'Safety Learning',
-    AppRoutes.safetyVideos => 'Safety Videos',
     AppRoutes.safetyMeetingPoints => 'Safety Meeting Points',
     AppRoutes.manageSafetyMeetingPoints => 'Safety Meeting Points',
-    AppRoutes.safetyLearningCompliance => 'Learning Compliance',
     AppRoutes.analytics => 'Analytics',
     AppRoutes.reports => 'Reports',
     AppRoutes.administration => 'Administration',
@@ -211,8 +194,6 @@ class AppShell extends StatelessWidget {
     AppRoutes.activeUsers => 'Active Users',
     AppRoutes.suspendedUsers => 'Suspended Users',
     AppRoutes.workers => 'My Workers',
-    AppRoutes.manageSafetyLearning => 'Safety Learning Library',
-    AppRoutes.manageSafetyRequirements => 'Safety Requirements',
     AppRoutes.settings => 'Settings',
     _ => AppConstants.appName,
   };
@@ -228,7 +209,7 @@ class AppShell extends StatelessWidget {
     switch (matchedLocation) {
       case AppRoutes.manageSites:
         return (route: AppRoutes.projects, extra: null);
-      case AppRoutes.manageActivities || AppRoutes.manageSiteWorkers:
+      case AppRoutes.manageSiteWorkers:
         if (extra case (
           organization: final Organization organization,
           project: final Project project,
@@ -237,19 +218,6 @@ class AppShell extends StatelessWidget {
           return (
             route: AppRoutes.manageSites,
             extra: (organization: organization, project: project),
-          );
-        }
-        return (route: AppRoutes.projects, extra: null);
-      case AppRoutes.manageActivityWorkers:
-        if (extra case (
-          organization: final Organization organization,
-          project: final Project project,
-          site: final Site site,
-          activity: Activity _,
-        )) {
-          return (
-            route: AppRoutes.manageActivities,
-            extra: (organization: organization, project: project, site: site),
           );
         }
         return (route: AppRoutes.projects, extra: null);
@@ -313,11 +281,11 @@ class AppShell extends StatelessWidget {
         meetings,
         reportIssue,
         NavSectionEntry(
-          icon: Icons.verified_user_outlined,
-          selectedIcon: Icons.verified_user,
-          label: 'Crew',
-          route: AppRoutes.safetyLearningCompliance,
-          color: AppColors.compliance,
+          icon: Icons.play_lesson_outlined,
+          selectedIcon: Icons.play_lesson,
+          label: 'Briefings',
+          route: AppRoutes.briefings,
+          color: AppColors.videos,
         ),
       ];
     }
@@ -325,11 +293,11 @@ class AppShell extends StatelessWidget {
       home,
       reportIssue,
       NavSectionEntry(
-        icon: Icons.school_outlined,
-        selectedIcon: Icons.school,
-        label: 'Learning',
-        route: AppRoutes.safetyLearning,
-        color: AppColors.learning,
+        icon: Icons.play_lesson_outlined,
+        selectedIcon: Icons.play_lesson,
+        label: 'Briefings',
+        route: AppRoutes.briefings,
+        color: AppColors.videos,
       ),
       meetings,
     ];
@@ -341,8 +309,6 @@ class AppShell extends StatelessWidget {
   static String tabRouteFor(String matchedLocation) =>
       switch (matchedLocation) {
         AppRoutes.manageSites ||
-        AppRoutes.manageActivities ||
-        AppRoutes.manageActivityWorkers ||
         AppRoutes.manageSiteWorkers => AppRoutes.projects,
         AppRoutes.reports => AppRoutes.analytics,
         _ => matchedLocation,
@@ -380,6 +346,45 @@ class AppShell extends StatelessWidget {
             label: 'Projects',
             route: AppRoutes.projects,
             color: AppColors.projects,
+          ),
+          // R3: every site's schedule, read-only, and make-safe reviews.
+          NavSectionEntry(
+            icon: Icons.calendar_month_outlined,
+            selectedIcon: Icons.calendar_month,
+            label: 'Schedules & Make-safe',
+            route: AppRoutes.workSchedule,
+            color: AppColors.projects,
+          ),
+          // R4: who still needs which briefing; video versions and
+          // decisions (read-only); questions and concerns.
+          NavSectionEntry(
+            icon: Icons.play_lesson_outlined,
+            selectedIcon: Icons.play_lesson,
+            label: 'Crew Briefings',
+            route: AppRoutes.briefings,
+            color: AppColors.videos,
+          ),
+          NavSectionEntry(
+            icon: Icons.video_library_outlined,
+            selectedIcon: Icons.video_library,
+            label: 'Safety Video Library',
+            route: AppRoutes.learningVideos,
+            color: AppColors.videos,
+          ),
+          NavSectionEntry(
+            icon: Icons.forum_outlined,
+            selectedIcon: Icons.forum,
+            label: 'Learning Concerns',
+            route: AppRoutes.learningConcerns,
+            color: AppColors.videos,
+          ),
+          // R2: versions awaiting the independent review.
+          NavSectionEntry(
+            icon: Icons.menu_book_outlined,
+            selectedIcon: Icons.menu_book,
+            label: 'Safety Plan Reviews',
+            route: AppRoutes.safetyPlans,
+            color: AppColors.riskAssessments,
           ),
         ],
       ),
@@ -447,20 +452,6 @@ class AppShell extends StatelessWidget {
             route: AppRoutes.safetyMeetings,
             color: AppColors.teamMeetings,
           ),
-          NavSectionEntry(
-            icon: Icons.play_circle_outline,
-            selectedIcon: Icons.play_circle,
-            label: 'Safety Videos',
-            route: AppRoutes.safetyVideos,
-            color: AppColors.videos,
-          ),
-          NavSectionEntry(
-            icon: Icons.checklist_outlined,
-            selectedIcon: Icons.checklist,
-            label: 'Safety Requirements',
-            route: AppRoutes.manageSafetyRequirements,
-            color: AppColors.requirements,
-          ),
         ],
       ),
       NavSection(
@@ -480,13 +471,6 @@ class AppShell extends StatelessWidget {
             route: AppRoutes.reports,
             color: AppColors.reports,
           ),
-          NavSectionEntry(
-            icon: Icons.verified_user_outlined,
-            selectedIcon: Icons.verified_user,
-            label: 'Learning Compliance',
-            route: AppRoutes.safetyLearningCompliance,
-            color: AppColors.compliance,
-          ),
         ],
       ),
     ],
@@ -500,6 +484,103 @@ class AppShell extends StatelessWidget {
           color: AppColors.primaryBright,
         ),
       ],
+    ),
+  ];
+
+  /// R1: the restricted, system-only Admin's menu — system administration
+  /// only. It mirrors `systemAdministratorRoutes` in app_router.dart: no
+  /// Safety, Meetings & Learning or Insights section, and no Report a
+  /// Safety Issue entry.
+  static const List<NavSection> systemAdministratorSections = [
+    NavSection(
+      entries: [
+        NavSectionEntry(
+          icon: Icons.dashboard_outlined,
+          selectedIcon: Icons.dashboard,
+          label: 'Dashboard',
+          route: AppRoutes.dashboard,
+          color: AppColors.dashboard,
+        ),
+      ],
+    ),
+    NavSection(
+      title: 'Administration',
+      entries: [
+        NavSectionEntry(
+          icon: Icons.admin_panel_settings_outlined,
+          selectedIcon: Icons.admin_panel_settings,
+          label: 'Administration',
+          route: AppRoutes.administration,
+          color: AppColors.administration,
+        ),
+        NavSectionEntry(
+          icon: Icons.how_to_reg_outlined,
+          selectedIcon: Icons.how_to_reg,
+          label: 'Pending Approvals',
+          route: AppRoutes.pendingApprovals,
+          color: AppColors.people,
+        ),
+        NavSectionEntry(
+          icon: Icons.apartment_outlined,
+          selectedIcon: Icons.apartment,
+          label: 'Projects & Sites',
+          route: AppRoutes.projects,
+          color: AppColors.projects,
+        ),
+        // R2: upload, transcription and publication of Safety Plans.
+        NavSectionEntry(
+          icon: Icons.menu_book_outlined,
+          selectedIcon: Icons.menu_book,
+          label: 'Safety Plans',
+          route: AppRoutes.safetyPlans,
+          color: AppColors.riskAssessments,
+        ),
+        // R4: video content — prepare, review decision, publish. No
+        // learning concerns: they are operational records about workers.
+        NavSectionEntry(
+          icon: Icons.video_library_outlined,
+          selectedIcon: Icons.video_library,
+          label: 'Safety Video Library',
+          route: AppRoutes.learningVideos,
+          color: AppColors.videos,
+        ),
+      ],
+    ),
+    NavSection(
+      entries: [
+        NavSectionEntry(
+          icon: Icons.settings_outlined,
+          selectedIcon: Icons.settings,
+          label: 'Settings',
+          route: AppRoutes.settings,
+          color: AppColors.primaryBright,
+        ),
+      ],
+    ),
+  ];
+
+  /// R1: the system-only Admin's phone tabs, all also in its menu.
+  static const List<NavSectionEntry> systemAdministratorTabs = [
+    NavSectionEntry(
+      icon: Icons.home_outlined,
+      selectedIcon: Icons.home,
+      label: 'Home',
+      route: AppRoutes.dashboard,
+      color: AppColors.dashboard,
+    ),
+    NavSectionEntry(
+      icon: Icons.how_to_reg_outlined,
+      selectedIcon: Icons.how_to_reg,
+      label: 'Approvals',
+      route: AppRoutes.pendingApprovals,
+      color: AppColors.people,
+    ),
+    NavSectionEntry(
+      icon: Icons.admin_panel_settings_outlined,
+      selectedIcon: Icons.admin_panel_settings,
+      label: 'Admin',
+      route: AppRoutes.administration,
+      color: AppColors.administration,
     ),
   ];
 
@@ -590,18 +671,58 @@ class AppShell extends StatelessWidget {
         ],
       ),
       if (showOperations)
-        const NavSection(
+        NavSection(
           title: 'Operations',
           entries: [
-            NavSectionEntry(
+            const NavSectionEntry(
               icon: Icons.apartment_outlined,
               selectedIcon: Icons.apartment,
               label: 'Projects',
               route: AppRoutes.projects,
               color: AppColors.projects,
             ),
+            // R2: published Safety Plan baselines, read-only.
+            if (canManageOrgContent)
+              const NavSectionEntry(
+                icon: Icons.menu_book_outlined,
+                selectedIcon: Icons.menu_book,
+                label: 'Safety Plans',
+                route: AppRoutes.safetyPlans,
+                color: AppColors.riskAssessments,
+              ),
           ],
         ),
+      // R3: the Site Manager plans the week; Foremen and Workers see the
+      // work they are assigned to (read-only).
+      NavSection(
+        title: 'Work',
+        entries: [
+          const NavSectionEntry(
+            icon: Icons.calendar_month_outlined,
+            selectedIcon: Icons.calendar_month,
+            label: 'Work Schedule',
+            route: AppRoutes.workSchedule,
+            color: AppColors.projects,
+          ),
+          // R4: watch and acknowledge before work; Foremen and Site
+          // Managers also see their crews.
+          const NavSectionEntry(
+            icon: Icons.play_lesson_outlined,
+            selectedIcon: Icons.play_lesson,
+            label: 'Briefings',
+            route: AppRoutes.briefings,
+            color: AppColors.videos,
+          ),
+          if (canManageOrgContent || isForeman)
+            const NavSectionEntry(
+              icon: Icons.forum_outlined,
+              selectedIcon: Icons.forum,
+              label: 'Learning Concerns',
+              route: AppRoutes.learningConcerns,
+              color: AppColors.videos,
+            ),
+        ],
+      ),
       NavSection(
         title: 'Safety',
         entries: [
@@ -691,46 +812,6 @@ class AppShell extends StatelessWidget {
               route: AppRoutes.safetyMeetings,
               color: AppColors.teamMeetings,
             ),
-          // "Safety Learning" here is the signed-in user's OWN required
-          // learning (MySafetyLearningScreen) — meaningful for a Foreman or
-          // Worker, who each have personal WorkerLearningRecord documents.
-          // A Site Manager/Admin has none: they review learning org-wide
-          // through "Learning Compliance" under Insights instead, so
-          // showing them this entry only led to the confusing "No safety
-          // learning is currently required of you" message for a role that
-          // was never meant to have any. Gated on the same
-          // canReviewDailySafetyMeetings flag Daily Safety Meetings itself
-          // uses to tell a reviewer role apart from a Foreman.
-          if (!canReviewDailySafetyMeetings)
-            const NavSectionEntry(
-              icon: Icons.school_outlined,
-              selectedIcon: Icons.school,
-              label: 'Safety Learning',
-              route: AppRoutes.safetyLearning,
-              color: AppColors.learning,
-            ),
-          const NavSectionEntry(
-            icon: Icons.play_circle_outline,
-            selectedIcon: Icons.play_circle,
-            label: 'Safety Videos',
-            route: AppRoutes.safetyVideos,
-            color: AppColors.videos,
-          ),
-          // A Foreman's own crew readiness check — same screen Admin/Site
-          // Manager use under Insights ("Learning Compliance"), scoped down
-          // to the Foreman's own site(s) — see
-          // SafetyLearningComplianceScreen's own doc comment for why. Lives
-          // here rather than under Insights (which stays hidden for a
-          // Foreman — see that section's own doc note) since this is a
-          // meeting-readiness check, not organization-wide oversight.
-          if (isForeman)
-            const NavSectionEntry(
-              icon: Icons.verified_user_outlined,
-              selectedIcon: Icons.verified_user,
-              label: 'Crew Compliance',
-              route: AppRoutes.safetyLearningCompliance,
-              color: AppColors.compliance,
-            ),
         ],
       ),
       if (showInsights)
@@ -750,13 +831,6 @@ class AppShell extends StatelessWidget {
               label: 'Reports',
               route: AppRoutes.reports,
               color: AppColors.reports,
-            ),
-            NavSectionEntry(
-              icon: Icons.verified_user_outlined,
-              selectedIcon: Icons.verified_user,
-              label: 'Learning Compliance',
-              route: AppRoutes.safetyLearningCompliance,
-              color: AppColors.compliance,
             ),
           ],
         ),
@@ -802,33 +876,6 @@ class AppShell extends StatelessWidget {
                 label: 'My Workers',
                 route: AppRoutes.workers,
                 color: AppColors.people,
-              ),
-            // The company-wide Safety Learning library is admin-only,
-            // deliberately not delegated to Site Manager (PROJECT_CONTEXT.md
-            // §4, §12) — see AppRole.canManageSafetyLearningLibrary.
-            if (canManageSafetyLearningLibrary)
-              const NavSectionEntry(
-                icon: Icons.library_books_outlined,
-                selectedIcon: Icons.library_books,
-                label: 'Safety Learning Library',
-                route: AppRoutes.manageSafetyLearning,
-                color: AppColors.learning,
-              ),
-            // Safety Requirements decides WHICH of the library's learning
-            // items are actually required (for which site/activity, or
-            // organization-wide) — org-content authoring, same
-            // canManageOrgContent boundary as Safety Meeting Points below,
-            // not the admin-only library gate: a Site Manager sets
-            // requirements for their own organization even though only an
-            // Admin curates the shared learning library those requirements
-            // draw from.
-            if (canManageOrgContent)
-              const NavSectionEntry(
-                icon: Icons.checklist_outlined,
-                selectedIcon: Icons.checklist,
-                label: 'Safety Requirements',
-                route: AppRoutes.manageSafetyRequirements,
-                color: AppColors.requirements,
               ),
             // Safety Meeting Points, unlike the library above, is
             // field-level content a Site Manager prepares for their own

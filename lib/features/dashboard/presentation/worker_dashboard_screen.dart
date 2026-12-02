@@ -27,12 +27,6 @@ import '../../daily_safety_meetings/data/meeting_attendance_repository.dart';
 import '../../daily_safety_meetings/presentation/worker_todays_meeting_card.dart';
 import '../../hazards/data/hazard_repository.dart';
 import '../../hazards/domain/hazard.dart';
-import '../../safety_learning/data/worker_learning_repository.dart';
-import '../../safety_learning/data/worker_learning_service.dart';
-import '../../safety_learning/domain/safety_learning.dart';
-import '../../safety_learning/presentation/ready_for_today_card.dart';
-import '../../safety_learning/presentation/todays_safety_readiness_screen.dart';
-import '../../safety_requirements/data/safety_requirement_repository.dart';
 
 /// A Worker's dashboard — the landing view after signing in. It leads with
 /// "Ready for Today" ([ReadyForTodayCard]): only the learning that matters
@@ -45,22 +39,17 @@ import '../../safety_requirements/data/safety_requirement_repository.dart';
 class WorkerDashboardScreen extends StatelessWidget {
   const WorkerDashboardScreen({
     super.key,
-    this.safetyRequirementRepository,
     this.dailySafetyMeetingRepository,
     this.incidentRepository,
     this.hazardRepository,
     this.correctiveActionRepository,
     this.meetingAttendanceRepositoryFor,
-    this.workerLearningService,
-    this.workerLearningRepository,
-    this.onOpenAllLearning,
     this.preStartCheckService,
   });
 
   /// Injected in tests. Production builds pass nothing and the state
   /// constructs the real dependencies scoped to the signed-in user's
   /// organization.
-  final SafetyRequirementRepository? safetyRequirementRepository;
   final DailySafetyMeetingRepository? dailySafetyMeetingRepository;
   final IncidentRepository? incidentRepository;
   final HazardRepository? hazardRepository;
@@ -70,14 +59,6 @@ class WorkerDashboardScreen extends StatelessWidget {
   /// constructs a real, meeting-scoped repository per meeting encountered.
   final MeetingAttendanceRepository Function(String meetingId)?
   meetingAttendanceRepositoryFor;
-
-  /// Injected in tests. Back the "Ready for Today" card.
-  final WorkerLearningService? workerLearningService;
-  final WorkerLearningRepository? workerLearningRepository;
-
-  /// Injected in tests. Opens the full learning list; defaults to
-  /// [openAllMyLearning].
-  final Future<void> Function(BuildContext context)? onOpenAllLearning;
 
   /// Injected in tests. Backs the "Pre-Start Check" card.
   final PreStartCheckService? preStartCheckService;
@@ -104,12 +85,6 @@ class WorkerDashboardScreen extends StatelessWidget {
     }
 
     final firestoreService = FirestoreService();
-    final requirementRepository =
-        safetyRequirementRepository ??
-        SafetyRequirementRepository(
-          firestoreService: firestoreService,
-          organizationId: organizationId,
-        );
     final meetingRepository =
         dailySafetyMeetingRepository ??
         DailySafetyMeetingRepository(
@@ -176,22 +151,19 @@ class WorkerDashboardScreen extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.lg),
         DashboardSection(
-          title: 'Ready for Today',
-          color: AppColors.learning,
-          icon: Icons.wb_sunny_outlined,
-          child: ReadyForTodayCard(
-            // Keyed by organization so switching organizations re-fetches.
-            key: ValueKey('ready-for-today-$organizationId'),
-            organizationId: organizationId,
-            workerUid: workerUid,
-            workerLearningService:
-                workerLearningService ?? WorkerLearningService(),
-            workerLearningRepository:
-                workerLearningRepository ??
-                WorkerLearningRepository(
-                  firestoreService: firestoreService,
-                  organizationId: organizationId,
-                ),
+          title: 'My Briefings',
+          color: AppColors.videos,
+          icon: Icons.play_lesson,
+          // Safety briefings for the worker's scheduled activities: approved
+          // videos (or an in-person briefing), each acknowledged by the
+          // worker. Never a gate on attendance.
+          child: KpiCard(
+            key: const ValueKey('my-briefings'),
+            color: AppColors.videos,
+            value: '▶',
+            label: 'Watch and acknowledge your safety briefings',
+            icon: Icons.play_lesson,
+            onTap: () => context.go(AppRoutes.briefings),
           ),
         ),
         const SizedBox(height: AppSpacing.lg),
@@ -204,41 +176,6 @@ class WorkerDashboardScreen extends StatelessWidget {
             attendanceRepositoryFor: attendanceRepositoryFor,
             siteIds: siteIds,
             workerUid: workerUid,
-          ),
-        ),
-        const SizedBox(height: AppSpacing.lg),
-        DashboardSection(
-          title: 'All My Learning',
-          color: AppColors.learning,
-          icon: Icons.school_outlined,
-          trailing: TextButton(
-            onPressed: () => (onOpenAllLearning ?? openAllMyLearning)(context),
-            child: const Text('See all'),
-          ),
-          child: LiveStreamBuilder<List<SafetyLearning>>(
-            streamKey: (organizationId, workerUid),
-            stream: () =>
-                requirementRepository.watchResolvedRequiredLearning(workerUid),
-            builder: (context, snapshot) {
-              final items = snapshot.data;
-              if (snapshot.connectionState == ConnectionState.waiting &&
-                  items == null) {
-                return const _LoadingCard();
-              }
-              final count = items?.length ?? 0;
-              // The learning accent, not a warning/success status colour:
-              // this is the broader inventory, not today's task list —
-              // "Ready for Today" above carries the urgency.
-              return KpiCard(
-                color: AppColors.learning,
-                value: '$count',
-                label: count == 1
-                    ? 'learning item in total'
-                    : 'learning items in total',
-                icon: Icons.school_outlined,
-                onTap: () => (onOpenAllLearning ?? openAllMyLearning)(context),
-              );
-            },
           ),
         ),
         const SizedBox(height: AppSpacing.lg),

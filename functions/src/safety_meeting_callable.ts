@@ -179,9 +179,8 @@ async function requireCaller(
     typeof profile.name === "string" && profile.name.trim() ?
       profile.name.trim() :
       null;
-  if (profile.platformRole === "admin") {
-    return {uid, role: "admin", siteIds: [], name};
-  }
+  // The system-only Admin performs no operational safety action.
+  if (profile.platformRole === "admin") throw denied();
   const membership = (
     await getFirestore().doc(`users/${uid}/memberships/${organizationId}`).get()
   ).data();
@@ -262,7 +261,7 @@ export const recordSafetyMeeting = onCall(async (request) => {
       null;
 
   const caller = await requireCaller(request, organizationId);
-  const isManager = caller.role === "admin" || caller.role === "siteManager";
+  const isManager = caller.role === "siteManager";
   if (kind === "monthlySupervisory") {
     if (!isManager) throw denied();
   } else {

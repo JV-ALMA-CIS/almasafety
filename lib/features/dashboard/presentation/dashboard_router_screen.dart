@@ -15,10 +15,8 @@ import '../../hazards/data/hazard_repository.dart';
 import '../../organizations/data/organization_repository.dart';
 import '../../organizations/data/project_repository.dart';
 import '../../organizations/data/site_repository.dart';
-import '../../safety_learning_compliance/data/safety_compliance_repository.dart';
 import '../../safety_alerts/data/safety_alert_repository.dart';
-import '../../safety_requirements/data/safety_requirement_repository.dart';
-import 'admin_dashboard_screen.dart';
+import 'system_administration_dashboard_screen.dart';
 import 'foreman_dashboard_screen.dart';
 import 'safety_officer_dashboard_screen.dart';
 import 'site_manager_dashboard_screen.dart';
@@ -43,14 +41,12 @@ import 'worker_dashboard_screen.dart';
 class DashboardRouterScreen extends StatelessWidget {
   const DashboardRouterScreen({
     super.key,
-    this.safetyRequirementRepository,
     this.dailySafetyMeetingRepository,
     this.hazardRepository,
     this.incidentRepository,
     this.correctiveActionRepository,
     this.meetingAttendanceRepositoryFor,
     this.siteRepository,
-    this.safetyComplianceRepository,
     this.approvalService,
     this.analyticsRepository,
     this.projectRepository,
@@ -59,10 +55,8 @@ class DashboardRouterScreen extends StatelessWidget {
   });
 
   /// Injected in tests, threaded through to [WorkerDashboardScreen],
-  /// [ForemanDashboardScreen], [SiteManagerDashboardScreen] and
-  /// [AdminDashboardScreen]. Production builds pass nothing and every body
+  /// [ForemanDashboardScreen] and [SiteManagerDashboardScreen]. Production builds pass nothing and every body
   /// constructs its own real dependencies.
-  final SafetyRequirementRepository? safetyRequirementRepository;
   final DailySafetyMeetingRepository? dailySafetyMeetingRepository;
   final HazardRepository? hazardRepository;
   final IncidentRepository? incidentRepository;
@@ -70,7 +64,6 @@ class DashboardRouterScreen extends StatelessWidget {
   final MeetingAttendanceRepository Function(String meetingId)?
   meetingAttendanceRepositoryFor;
   final SiteRepository? siteRepository;
-  final SafetyComplianceRepository? safetyComplianceRepository;
   final AccountApprovalService? approvalService;
   final AnalyticsRepository? analyticsRepository;
   final ProjectRepository? projectRepository;
@@ -91,19 +84,10 @@ class DashboardRouterScreen extends StatelessWidget {
     return NotificationPrompt(child: _forRole(sessionController));
   }
 
+  /// R1: the system-only Admin sees system administration only — no
+  /// safety data. See [SystemAdministrationDashboardScreen].
   Widget _admin(String? userName, String? userUid) {
-    return AdminDashboardScreen(
-      userName: userName,
-      userUid: userUid,
-      analyticsRepository: analyticsRepository,
-      hazardRepository: hazardRepository,
-      incidentRepository: incidentRepository,
-      correctiveActionRepository: correctiveActionRepository,
-      siteRepository: siteRepository,
-      projectRepository: projectRepository,
-      organizationRepository: organizationRepository,
-      safetyComplianceRepository: safetyComplianceRepository,
-    );
+    return SystemAdministrationDashboardScreen(userName: userName);
   }
 
   Widget _forRole(SessionController sessionController) {
@@ -136,7 +120,6 @@ class DashboardRouterScreen extends StatelessWidget {
         hazardRepository: hazardRepository,
         incidentRepository: incidentRepository,
         siteRepository: siteRepository,
-        safetyComplianceRepository: safetyComplianceRepository,
       ),
       AppRole.foreman => ForemanDashboardScreen(
         siteRepository: siteRepository,
@@ -144,11 +127,9 @@ class DashboardRouterScreen extends StatelessWidget {
         hazardRepository: hazardRepository,
         incidentRepository: incidentRepository,
         correctiveActionRepository: correctiveActionRepository,
-        safetyComplianceRepository: safetyComplianceRepository,
         approvalService: approvalService,
       ),
       AppRole.worker => WorkerDashboardScreen(
-        safetyRequirementRepository: safetyRequirementRepository,
         dailySafetyMeetingRepository: dailySafetyMeetingRepository,
         hazardRepository: hazardRepository,
         incidentRepository: incidentRepository,

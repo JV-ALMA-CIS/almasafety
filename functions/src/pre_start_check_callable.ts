@@ -11,16 +11,17 @@
  *                    raises a concern on today's Daily Safety Meeting at the
  *                    worker's site and notifies that site's Foremen.
  *
- * WHERE THE QUESTIONS COME FROM
+ * WHERE THE QUESTIONS COME FROM (schedule-based since 2026-12-02)
  *
  * No admin-authored question list exists. The questions are re-derived on
  * the server on every call from two sources:
  *  1. [STANDARD_QUESTIONS] — the same five every worker answers every day.
- *  2. One question per ACTIVE `SafetyRequirement` that applies to the
- *     worker's own work today (organization-wide, or matching their site,
- *     its project, or one of their activities there) — the exact
- *     applicability rule `requirementApplies` in
- *     `worker_learning_callable.ts` already uses for required learning.
+ *  2. [scheduleQuestions] — the PPE and AHA controls of each activity the
+ *     worker is SCHEDULED on today (R3 schedule, from the adopted Safety
+ *     Plan baseline).
+ * The retired legacy model (manual activities, activity assignments and
+ * the old learning `safety_requirements`) no longer adds questions or
+ * decides the worker's site: a check needs scheduled work today.
  *
  * WHAT THIS DOES NOT DO (deliberately, for the first field release)
  *
@@ -43,15 +44,18 @@
 import {FieldValue, getFirestore} from "firebase-admin/firestore";
 import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
 import {createNotification} from "./notification_callable";
+import {
+  EntryFieldStatus,
+  TodaysEntry,
+  scheduledEntriesOn,
+  scheduledMeetingId,
+  workerScheduleContext,
+} from "./field_operations";
+import {withActiveAccounts} from "./notification_pipeline";
 import {isSafetyOversightMembership} from "./safety_oversight";
-import {resolveTodaysContext} from "./daily_learning_plan";
 import {meetingAuditEntry} from "./meeting_audit";
 import {changeConcerns} from "./meeting_concern_count";
-import {
-  readMembership,
-  requirementApplies,
-  todaysMeetingDate,
-} from "./worker_learning_callable";
+import {readMembership, todaysMeetingDate} from "./field_day_context";
 
 /** The three possible results of a check — and of a crew's meeting. */
 export const PRE_START_OUTCOMES = ["go", "goCorrected", "stop"] as const;
@@ -208,116 +212,111 @@ async function workerContext(
   projectId: string | null;
   activityIds: string[];
   meetingId: string | null;
+  schedule: ScheduleContext | null;
 }> {
-  const context = await resolveTodaysContext(organizationId, workerUid, date);
-  if (siteIds.length === 0 || !context.siteId) {
-    throw new HttpsError(
-      "failed-precondition",
-      "You have not been assigned to a site yet."
-    );
+  // P5: the worker's scheduled activities today are the only source.
+  const schedule = await workerScheduleContext(organizationId, workerUid,
+    siteIds, date);
+  if (schedule) {
+    const db = getFirestore();
+    const site = (await db.doc(`organizations/${organizationId}/sites/` +
+      schedule.siteId).get()).data();
+    let meetingId: string | null = null;
+    for (const foreman of new Set(schedule.entries.map((e) => e.foremanUid))) {
+      const id = scheduledMeetingId(schedule.siteId, date, foreman);
+      const meeting = (await db.doc(`organizations/${organizationId}/` +
+        `daily_safety_meetings/${id}`).get()).data();
+      if (meeting) {
+        meetingId = id;
+        if (meeting.status === "inProgress") break;
+      }
+    }
+    return {
+      siteId: schedule.siteId,
+      projectId: typeof site?.projectId === "string" ? site.projectId : null,
+      activityIds: [],
+      meetingId,
+      schedule,
+    };
   }
-  return {
-    siteId: context.siteId,
-    projectId: context.projectId,
-    activityIds: context.activityIds,
-    meetingId: context.meetingId,
-  };
+  // The retired manual-activity model is not used as a fallback: the
+  // check is for scheduled work (the adopted Safety Plan's activities).
+  void siteIds;
+  throw new HttpsError(
+    "failed-precondition",
+    "You have no scheduled work today, so there is no Pre-Start Check to " +
+      "do. Your Site Manager's weekly schedule sets your work."
+  );
 }
 
-/**
- * The names of every requirement in [names], as "A", "A and B" or
- * "A, B and C".
- *
- * @param {string[]} names requirement names.
- * @return {string} the joined names.
- */
-function joinNames(names: string[]): string {
-  const quoted = names.map((name) => `"${name}"`);
-  if (quoted.length <= 1) return quoted.join("");
-  return `${quoted.slice(0, -1).join(", ")} and ${quoted[quoted.length - 1]}`;
-}
+/** The worker's scheduled field day (see `field_operations.ts`). */
+type ScheduleContext = {
+  siteId: string;
+  entries: TodaysEntry[];
+  statuses: EntryFieldStatus[];
+  openHazards: number;
+  myOpenCorrectiveActions: number;
+};
 
 /**
- * Today's questions for one worker — only what today's work needs:
+ * P5: the questions a SCHEDULED activity adds — its PPE and its AHA
+ * controls, from the published plan snapshot on the entry. Answered like
+ * every other question (a worker's "cannot fix" is their own STOP, as
+ * before); the effect of missing PPE on readiness (D-6) is not decided and
+ * nothing is blocked here.
  *
- *  1. the five standard questions;
- *  2. ONE question per activity the worker is doing today that has at
- *     least one HIGH-risk requirement, naming all of them in one line
- *     ("Roofing: the controls for "Working at Height" and "Fall
- *     Protection" are in place.");
- *  3. ONE question for HIGH-risk requirements that are not tied to an
- *     activity (site-, project- or organization-wide), if there are any.
- *
- * Medium- and low-risk requirements are left to learning and the meeting.
- * Most workers do one activity, so the check is six or seven questions.
- *
- * @param {string} organizationId the organization.
- * @param {object} context see `workerContext`.
- * @return {Promise<PreStartQuestion[]>} the questions, in display order.
+ * @param {TodaysEntry[]} entries the worker's entries today.
+ * @return {PreStartQuestion[]} the extra questions.
  */
-async function resolveQuestions(
-  organizationId: string,
-  context: {siteId: string; projectId: string | null; activityIds: string[]}
-): Promise<PreStartQuestion[]> {
-  const db = getFirestore();
-  const requirements = await db
-    .collection(`organizations/${organizationId}/safety_requirements`)
-    .where("status", "==", "active")
-    .get();
-  const scope = {
-    siteIds: new Set([context.siteId]),
-    activityIds: new Set(context.activityIds),
-    projectIds: new Set(context.projectId ? [context.projectId] : []),
-  };
-
-  const byActivity = new Map<string, string[]>();
-  const general: string[] = [];
-  for (const doc of requirements.docs) {
-    const data = doc.data();
-    if (data.risk !== "high" || !requirementApplies(data, scope)) continue;
-    const name = typeof data.name === "string" && data.name.trim() ?
-      data.name.trim() :
-      "Unnamed requirement";
-    const activityId =
-      typeof data.activityId === "string" && data.activityId ?
-        data.activityId :
-        null;
-    if (activityId === null) {
-      general.push(name);
-    } else {
-      byActivity.set(activityId, [...(byActivity.get(activityId) ?? []), name]);
+export function scheduleQuestions(entries: TodaysEntry[]): PreStartQuestion[] {
+  const out: PreStartQuestion[] = [];
+  for (const e of entries) {
+    if (e.ppe.length > 0) {
+      out.push({id: `ppe-${e.entryId}`, kind: "requirement", risk: null,
+        prompt: `${e.activityName}: I have and am wearing the PPE it needs ` +
+          `— ${e.ppe.join(", ")}.`});
+    }
+    const controls = e.controls.filter((c) => c.controlType !== "ppe");
+    if (controls.length > 0) {
+      out.push({id: `ctl-${e.entryId}`, kind: "requirement", risk: null,
+        prompt: `${e.activityName}: I know the ${controls.length} ` +
+          `control${controls.length === 1 ? "" : "s"} in its risk ` +
+          "assessment (AHA) and will follow them today."});
     }
   }
+  return out;
+}
 
-  const questions: PreStartQuestion[] = [...STANDARD_QUESTIONS];
-  const activityIds = context.activityIds.filter((id) => byActivity.has(id));
-  const activityDocs = await Promise.all(activityIds.map((id) =>
-    db.doc(`organizations/${organizationId}/activities/${id}`).get()
-  ));
-  activityIds.forEach((activityId, index) => {
-    const activityName = activityDocs[index].data()?.name;
-    const label = typeof activityName === "string" && activityName ?
-      activityName :
-      "Your work";
-    const names = [...(byActivity.get(activityId) ?? [])].sort();
-    questions.push({
-      id: `act-${activityId}`,
-      prompt: `${label}: the controls for ${joinNames(names)} are in ` +
-        "place and I will follow them today.",
-      kind: "requirement",
-      risk: "high",
-    });
-  });
-  if (general.length > 0) {
-    questions.push({
-      id: "site-high-risk",
-      prompt: `Site: the controls for ${joinNames(general.sort())} are in ` +
-        "place and I will follow them today.",
-      kind: "requirement",
-      risk: "high",
-    });
-  }
-  return questions;
+/**
+ * The record-only status block for the worker's scheduled day.
+ *
+ * @param {ScheduleContext} s the schedule context.
+ * @return {object} what the app shows and the check snapshots.
+ */
+function scheduleView(s: ScheduleContext) {
+  return {
+    entries: s.statuses,
+    openHazardsAtSite: s.openHazards,
+    myOpenCorrectiveActions: s.myOpenCorrectiveActions,
+  };
+}
+
+/**
+ * Today's questions: the standard five plus each scheduled activity's PPE
+ * and AHA-control questions.
+ *
+ * @param {string} organizationId the organization (unused; kept for the
+ * call shape).
+ * @param {object} context the worker's context.
+ * @return {Promise<PreStartQuestion[]>} the questions, in display order.
+ */
+async function questionsFor(
+  organizationId: string,
+  context: {schedule: ScheduleContext | null}
+): Promise<PreStartQuestion[]> {
+  void organizationId;
+  return [...STANDARD_QUESTIONS,
+    ...(context.schedule ? scheduleQuestions(context.schedule.entries) : [])];
 }
 
 /**
@@ -335,6 +334,8 @@ function submissionView(id: string, data: FirebaseFirestore.DocumentData) {
     siteId: data.siteId,
     date: data.date,
     answers: Array.isArray(data.answers) ? data.answers : [],
+    scheduleEntries: Array.isArray(data.scheduleEntries) ?
+      data.scheduleEntries : [],
     submittedAt: submittedAt && typeof submittedAt.toDate === "function" ?
       submittedAt.toDate().toISOString() :
       null,
@@ -348,7 +349,7 @@ function submissionView(id: string, data: FirebaseFirestore.DocumentData) {
  * @param {string} siteId the site.
  * @return {Promise<string[]>} the Foremen's uids.
  */
-async function foremenAtSite(
+export async function foremenAtSite(
   organizationId: string,
   siteId: string
 ): Promise<string[]> {
@@ -367,7 +368,8 @@ async function foremenAtSite(
     }
     uids.push(uid);
   }
-  return uids;
+  // P2a (Q9): only active user accounts.
+  return withActiveAccounts(uids);
 }
 
 /**
@@ -383,13 +385,14 @@ export async function siteManagersOf(
     .collectionGroup("memberships")
     .where("organizationId", "==", organizationId)
     .get();
-  return memberships.docs
+  // P2a (Q9): only active user accounts.
+  return withActiveAccounts(memberships.docs
     .filter((doc) => {
       const data = doc.data();
       return data.role === "siteManager" && data.status === "active";
     })
     .map((doc) => doc.ref.parent.parent?.id)
-    .filter((uid): uid is string => typeof uid === "string");
+    .filter((uid): uid is string => typeof uid === "string"));
 }
 
 /**
@@ -484,13 +487,16 @@ async function createStopConcern(
  * @param {string} siteId the meeting's site.
  * @param {string} date the meeting's date.
  * @param {string} meetingId the new meeting.
+ * @param {Set<string>} [onlyWorkers] attach only these workers' STOPs
+ * (a schedule-linked meeting's crew).
  * @return {Promise<number>} how many concerns were created.
  */
 export async function attachPendingPreStartStops(
   organizationId: string,
   siteId: string,
   date: string,
-  meetingId: string
+  meetingId: string,
+  onlyWorkers?: Set<string>
 ): Promise<number> {
   const checks = await getFirestore()
     .collection(`organizations/${organizationId}/pre_start_checks`)
@@ -501,6 +507,8 @@ export async function attachPendingPreStartStops(
   for (const doc of checks.docs) {
     const data = doc.data();
     if (data.outcome !== "stop" || data.concernId) continue;
+    // P5: a schedule-linked meeting takes only its own crew's STOPs.
+    if (onlyWorkers && !onlyWorkers.has(String(data.workerUid))) continue;
     await createStopConcern(organizationId, meetingId, doc.ref, data);
     created++;
   }
@@ -545,10 +553,12 @@ export const getMyPreStartCheck = onCall(async (request) => {
     },
     questions: existing.exists ?
       [] :
-      await resolveQuestions(organizationId, context),
+      await questionsFor(organizationId, context),
     submission: existing.exists ?
       submissionView(existing.id, existing.data() ?? {}) :
       null,
+    // P5: the scheduled activities and their record-only statuses.
+    schedule: context.schedule ? scheduleView(context.schedule) : null,
   };
 });
 
@@ -593,7 +603,7 @@ export const submitPreStartCheck = onCall(async (request) => {
     worker.siteIds,
     date
   );
-  const questions = await resolveQuestions(organizationId, context);
+  const questions = await questionsFor(organizationId, context);
 
   const rawAnswers = (request.data ?? {}).answers;
   if (!Array.isArray(rawAnswers)) {
@@ -683,6 +693,16 @@ export const submitPreStartCheck = onCall(async (request) => {
     concernId: null as string | null,
     submittedAt: FieldValue.serverTimestamp(),
     createdAt: FieldValue.serverTimestamp(),
+    // P5: which scheduled activities this check was for, and what their
+    // statuses were when it was submitted (a snapshot; record-only).
+    ...(context.schedule ? {
+      source: "schedule",
+      scheduleEntries: context.schedule.statuses,
+      fieldStatus: {
+        openHazardsAtSite: context.schedule.openHazards,
+        myOpenCorrectiveActions: context.schedule.myOpenCorrectiveActions,
+      },
+    } : {}),
   };
   // `create` (not `set`) so two simultaneous submissions cannot both land.
   await checkRef.create(check);
@@ -732,7 +752,9 @@ export const getSiteCrewPreStartChecks = onCall(async (request) => {
   const db = getFirestore();
   const profile = (await db.doc(`users/${uid}`).get()).data();
   if (!profile || profile.accountStatus !== "active") throw denied();
-  if (profile.platformRole !== "admin") {
+  // The system-only Admin reads no crew safety records.
+  if (profile.platformRole === "admin") throw denied();
+  {
     const membership = (
       await db.doc(`users/${uid}/memberships/${organizationId}`).get()
     ).data();
@@ -754,27 +776,16 @@ export const getSiteCrewPreStartChecks = onCall(async (request) => {
     throw new HttpsError("failed-precondition", "That site does not exist.");
   }
 
-  const activities = await db
-    .collection(`organizations/${organizationId}/activities`)
-    .where("siteId", "==", siteId)
-    .where("status", "==", "active")
-    .get();
-  const assignmentSnapshots = await Promise.all(
-    activities.docs.map((activity) =>
-      activity.ref.collection("assignments").get()
-    )
-  );
+  // The crew is everyone SCHEDULED at the site today (R3 schedule from the
+  // adopted Safety Plan) — not the retired manual activity assignments.
+  const date = todaysMeetingDate();
   const workerIds = new Set<string>();
-  for (const snapshot of assignmentSnapshots) {
-    for (const doc of snapshot.docs) {
-      const workerUid = doc.data().uid;
-      if (typeof workerUid === "string" && workerUid && workerUid !== uid) {
-        workerIds.add(workerUid);
-      }
+  for (const entry of await scheduledEntriesOn(organizationId, siteId, date)) {
+    for (const workerUid of entry.crewUids) {
+      if (workerUid && workerUid !== uid) workerIds.add(workerUid);
     }
   }
 
-  const date = todaysMeetingDate();
   const workers = await Promise.all([...workerIds].sort().map(async (id) => {
     const [user, checkSnapshot] = await Promise.all([
       db.doc(`users/${id}`).get(),

@@ -56,7 +56,7 @@
 
 import {FieldValue, getFirestore} from "firebase-admin/firestore";
 import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
-import {sendPush} from "./push_callable";
+import {publishNotification} from "./notification_pipeline";
 
 const NOTIFICATION_TYPES = [
   "safetyAlert",
@@ -68,6 +68,7 @@ const NOTIFICATION_TYPES = [
   "inspection",
   "riskAssessment",
   "system",
+  "stopWork",
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -120,7 +121,8 @@ function requireString(request: CallableRequest, field: string): string {
  * @param {string} [params.relatedEntityId] the id of that entity.
  * @param {string} [params.id] a fixed id: a notification with this id that
  * already exists is NOT sent again (the daily reminders use this so a
- * reminder is sent at most once per day).
+ * reminder is sent at most once per day) — enforced in a transaction, so
+ * concurrent calls cannot send it twice.
  * @param {boolean} [params.urgent] the push stays on a computer's screen
  * until clicked.
  * @return {Promise<string>} the notification's id.
@@ -136,31 +138,9 @@ export async function createNotification(params: {
   id?: string;
   urgent?: boolean;
 }): Promise<string> {
-  const collection = getFirestore()
-    .collection(`organizations/${params.organizationId}/notifications`);
-  const ref = params.id ? collection.doc(params.id) : collection.doc();
-  if (params.id && (await ref.get()).exists) return ref.id;
-  await ref.set({
-    organizationId: params.organizationId,
-    recipientUid: params.recipientUid,
-    type: params.type,
-    title: params.title,
-    message: params.message,
-    relatedEntityType: params.relatedEntityType ?? null,
-    relatedEntityId: params.relatedEntityId ?? null,
-    isRead: false,
-    createdAt: FieldValue.serverTimestamp(),
-    readAt: null,
-  });
-  // Also to the recipient's phones/browsers — best effort, never throws.
-  await sendPush({
-    recipientUid: params.recipientUid,
-    title: params.title,
-    message: params.message,
-    relatedEntityType: params.relatedEntityType,
-    urgent: params.urgent,
-  });
-  return ref.id;
+  // P2a: the same inbox document as before, now written together with its
+  // central event and per-channel delivery records (notification_pipeline.ts).
+  return publishNotification(params);
 }
 
 /**

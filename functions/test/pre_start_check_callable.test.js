@@ -17,14 +17,17 @@ const PROJECT_ID = "jva-safety-rules-test";
 const ORG_A = "org-alpha";
 const ORG_B = "org-beta";
 // Today in the meeting time zone (Africa/Nairobi), as the callables store it.
-const TODAY = require("../lib/worker_learning_callable").todaysMeetingDate();
+const TODAY = require("../lib/field_day_context").todaysMeetingDate();
+const MONDAY = require("../lib/schedule_model").mondayOf(TODAY);
+/** The deterministic id of foreman-a's schedule-linked meeting today. */
+const MEETING_ID = `sched-site-1-${TODAY}-foreman-a`;
 
 let app;
 let db;
 let getMyPreStartCheck;
 let submitPreStartCheck;
 let getSiteCrewPreStartChecks;
-let createDailySafetyMeeting;
+let startScheduledMeeting;
 let completeDailySafetyMeeting;
 let STANDARD_QUESTIONS;
 
@@ -42,10 +45,9 @@ beforeAll(() => {
     getSiteCrewPreStartChecks,
     STANDARD_QUESTIONS,
   } = require("../lib/pre_start_check_callable"));
-  ({
-    createDailySafetyMeeting,
-    completeDailySafetyMeeting,
-  } = require("../lib/daily_safety_meeting_callable"));
+  ({completeDailySafetyMeeting} =
+    require("../lib/daily_safety_meeting_callable"));
+  ({startScheduledMeeting} = require("../lib/field_operations_callable"));
 });
 
 afterAll(async () => {
@@ -88,30 +90,46 @@ async function seedSite(orgId, id = "site-1") {
   });
 }
 
-async function seedActivity(orgId, id, siteId = "site-1") {
-  await db.doc(`organizations/${orgId}/activities/${id}`).set({
-    organizationId: orgId,
-    projectId: "project-1",
-    siteId,
-    name: "Roofing",
-    code: `CODE-${id}`,
-    status: "active",
+/**
+ * Today's ISSUED schedule at site-1: one roofing entry run by foreman-a
+ * with [crew], carrying the adopted plan's PPE and AHA controls. Since the
+ * 2026-12-02 retirement of the manual-activity model, scheduled work is the
+ * only source of a worker's Pre-Start context.
+ *
+ * @param {string[]} crew the crew members.
+ */
+async function seedSchedule(crew) {
+  const week = db.doc(`organizations/${ORG_A}/work_schedules/` +
+    `site-1_${MONDAY}`);
+  await week.set({organizationId: ORG_A, siteId: "site-1",
+    status: "issued", weekStart: MONDAY});
+  await week.collection("entries").doc("e-roof").set({
+    activityItemId: "act-roof", activityName: "SYNTHETIC Roof sheets",
+    kind: "normal", days: [TODAY], sequence: 1, foremanUid: "foreman-a",
+    crewUids: crew, baselineVersionId: "v-1", status: "scheduled",
+    requirements: {
+      ahas: [{id: "aha-roof", title: "SYNTHETIC AHA roof"}],
+      hazards: [{id: "hz-1", ahaId: "aha-roof", description: "Falls",
+        riskRating: "High"}],
+      controls: [
+        {id: "c-1", hazardId: "hz-1", description: "Harness",
+          controlType: "ppe"},
+        {id: "c-2", hazardId: "hz-1", description: "Edge protection",
+          controlType: "engineering"},
+      ],
+      ppe: ["Harness"],
+    },
   });
 }
 
-async function seedAssignment(orgId, activityId, uid, siteId = "site-1") {
-  await db
-    .doc(`organizations/${orgId}/activities/${activityId}/assignments/${uid}`)
-    .set({
-      uid,
-      organizationId: orgId,
-      siteId,
-      activityId,
-      assignedAt: new Date(),
-      assignedBy: "assigner-1",
-    });
-}
-
+/**
+ * A RETIRED-model learning requirement (kept only to prove it no longer
+ * adds questions).
+ *
+ * @param {string} orgId the organization.
+ * @param {string} id the requirement id.
+ * @param {object} overrides fields.
+ */
 async function seedRequirement(orgId, id, overrides = {}) {
   await db.doc(`organizations/${orgId}/safety_requirements/${id}`).set({
     organizationId: orgId,
@@ -155,30 +173,19 @@ async function notificationsFor(uid) {
 beforeEach(async () => {
   await clearFirestore();
   await seedSite(ORG_A);
-  await seedActivity(ORG_A, "act-roof");
   await seedUser("worker-1", "worker", ["site-1"]);
-  await seedAssignment(ORG_A, "act-roof", "worker-1");
   await seedUser("foreman-a", "foreman", ["site-1"]);
+  await seedSchedule(["worker-1"]);
 });
 
 describe("getMyPreStartCheck", () => {
-  test("asks only what today's work needs: the five standard questions, " +
-    "one line per activity with high-risk requirements, and one for " +
-    "site-wide high-risk requirements", async () => {
-    await seedRequirement(ORG_A, "req-org", {name: "Site Induction",
-      risk: "low"});
+  test("asks only what today's scheduled work needs: the five standard " +
+    "questions, then the activity's PPE and AHA controls; the retired " +
+    "learning requirements add nothing", async () => {
     await seedRequirement(ORG_A, "req-roof", {name: "Working at Height",
       risk: "high", activityId: "act-roof"});
-    await seedRequirement(ORG_A, "req-fall", {name: "Fall Protection",
-      risk: "high", activityId: "act-roof"});
-    await seedRequirement(ORG_A, "req-ladder", {name: "Ladder Use",
-      risk: "medium", activityId: "act-roof"});
     await seedRequirement(ORG_A, "req-fire", {name: "Fire Safety",
       risk: "high", siteId: "site-1"});
-    await seedRequirement(ORG_A, "req-other", {name: "Confined Space",
-      risk: "high", activityId: "act-elsewhere"});
-    await seedRequirement(ORG_A, "req-inactive", {risk: "high",
-      status: "inactive"});
 
     const result = await getMyPreStartCheck.run(
       callRequest("worker-1", {organizationId: ORG_A})
@@ -188,25 +195,19 @@ describe("getMyPreStartCheck", () => {
     expect(result.site).toEqual({id: "site-1", name: "Test Site"});
     const ids = result.questions.map((q) => q.id);
     expect(ids.slice(0, 5)).toEqual(STANDARD_QUESTIONS.map((q) => q.id));
-    expect(ids.slice(5)).toEqual(["act-act-roof", "site-high-risk"]);
-    expect(result.questions[5].prompt).toBe(
-      "Roofing: the controls for \"Fall Protection\" and \"Working at " +
-        "Height\" are in place and I will follow them today."
-    );
-    expect(result.questions[6].prompt).toContain("\"Fire Safety\"");
+    expect(ids.slice(5)).toEqual(["ppe-e-roof", "ctl-e-roof"]);
+    expect(result.questions[5].prompt).toContain("Harness");
+    expect(JSON.stringify(result.questions)).not.toMatch(
+      /Working at Height|Fire Safety/);
+    expect(result.schedule.entries).toHaveLength(1);
   });
 
-  test("a worker with no high-risk work today answers just the five " +
-    "standard questions", async () => {
-    await seedRequirement(ORG_A, "req-ladder", {name: "Ladder Use",
-      risk: "medium", activityId: "act-roof"});
-
-    const result = await getMyPreStartCheck.run(
-      callRequest("worker-1", {organizationId: ORG_A})
-    );
-
-    expect(result.questions.map((q) => q.id))
-      .toEqual(STANDARD_QUESTIONS.map((q) => q.id));
+  test("with no scheduled work today there is no check (the retired " +
+    "manual-activity fallback is gone)", async () => {
+    await seedUser("worker-2", "worker", ["site-1"]);
+    await expect(getMyPreStartCheck.run(
+      callRequest("worker-2", {organizationId: ORG_A})
+    )).rejects.toThrow(/no scheduled work today/);
   });
 
   test("a Foreman is told the check is for workers", async () => {
@@ -238,7 +239,8 @@ describe("submitPreStartCheck", () => {
     const stored = await check("worker-1");
     expect(stored.outcome).toBe("go");
     expect(stored.siteId).toBe("site-1");
-    expect(stored.activityIds).toEqual(["act-roof"]);
+    // Scheduled work carries its activities on the entry, not here.
+    expect(stored.activityIds).toEqual([]);
     expect(await notificationsFor("foreman-a")).toEqual([]);
   });
 
@@ -258,15 +260,17 @@ describe("submitPreStartCheck", () => {
 
   test("a cannot-fix answer is STOP: it notifies the site's Foreman and " +
     "raises a concern on today's meeting", async () => {
-    await db.doc(`organizations/${ORG_A}/daily_safety_meetings/m-1`).set({
+    await db.doc(`organizations/${ORG_A}/daily_safety_meetings/` +
+      MEETING_ID).set({
       organizationId: ORG_A,
       projectId: "project-1",
       siteId: "site-1",
       date: TODAY,
       startTime: new Date(),
       foremanId: "foreman-a",
-      activityIds: ["act-roof"],
+      activityIds: [],
       meetingPointIds: [],
+      source: "schedule",
       status: "inProgress",
     });
     const {questions} = await getMyPreStartCheck.run(
@@ -281,10 +285,10 @@ describe("submitPreStartCheck", () => {
 
     expect(result.outcome).toBe("stop");
     const stored = await check("worker-1");
-    expect(stored.meetingId).toBe("m-1");
+    expect(stored.meetingId).toBe(MEETING_ID);
     const concern = (await db.doc(
-      `organizations/${ORG_A}/daily_safety_meetings/m-1/concerns/` +
-        stored.concernId
+      `organizations/${ORG_A}/daily_safety_meetings/${MEETING_ID}/` +
+        `concerns/${stored.concernId}`
     ).get()).data();
     expect(concern.source).toBe("preStartCheck");
     expect(concern.status).toBe("open");
@@ -307,11 +311,11 @@ describe("submitPreStartCheck", () => {
     }));
     expect((await check("worker-1")).concernId).toBeNull();
 
-    const meeting = await createDailySafetyMeeting.run(
+    const meeting = await startScheduledMeeting.run(
       callRequest("foreman-a", {
         organizationId: ORG_A,
-        projectId: "project-1",
         siteId: "site-1",
+        entries: [{scheduleId: `site-1_${MONDAY}`, entryId: "e-roof"}],
       })
     );
 
@@ -389,7 +393,7 @@ describe("getSiteCrewPreStartChecks", () => {
   test("lists every crew member, with null for one not done yet",
     async () => {
       await seedUser("worker-2", "worker", ["site-1"]);
-      await seedAssignment(ORG_A, "act-roof", "worker-2");
+      await seedSchedule(["worker-1", "worker-2"]);
       const {questions} = await getMyPreStartCheck.run(
         callRequest("worker-1", {organizationId: ORG_A})
       );
@@ -452,8 +456,14 @@ describe("completeDailySafetyMeeting (crew result)", () => {
       date: TODAY,
       startTime: new Date(),
       foremanId: "foreman-a",
-      activityIds: ["act-roof"],
+      activityIds: [],
       meetingPointIds: ["point-1"],
+      source: "schedule",
+      scheduleLinks: [{scheduleId: `site-1_${MONDAY}`, entryId: "e-roof",
+        activityName: "SYNTHETIC Roof sheets", crewUids: ["worker-1"],
+        ahas: []}],
+      scheduleEntryIds: ["e-roof"],
+      baselineAhaIds: [],
       status: "inProgress",
     });
   }

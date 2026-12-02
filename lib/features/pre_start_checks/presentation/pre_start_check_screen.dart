@@ -4,6 +4,8 @@ import '../../../core/offline/saved_on_phone_note.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/widgets/accent_card.dart';
+import '../../daily_safety_meetings/domain/field_day.dart';
 import '../data/pre_start_check_service.dart';
 import '../domain/pre_start_answer.dart';
 import '../domain/pre_start_check.dart';
@@ -199,6 +201,10 @@ class _PreStartCheckScreenState extends State<PreStartCheckScreen> {
                 'right, say whether you fixed it.',
                 style: AppTextStyles.bodyMedium,
               ),
+              if (widget.check.schedule != null) ...[
+                const SizedBox(height: AppSpacing.md),
+                ScheduledWorkStatusCard(schedule: widget.check.schedule!),
+              ],
               const SizedBox(height: AppSpacing.md),
               for (final (index, question) in _questions.indexed) ...[
                 _QuestionCard(
@@ -526,6 +532,51 @@ class _SubmitBar extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// P5 — the worker's scheduled activities today and their statuses, from
+/// the weekly schedule. Shown to inform, never to block: answering the
+/// questions below is what records the worker's own GO or STOP.
+class ScheduledWorkStatusCard extends StatelessWidget {
+  const ScheduledWorkStatusCard({super.key, required this.schedule});
+
+  final PreStartSchedule schedule;
+
+  @override
+  Widget build(BuildContext context) {
+    final stopped = schedule.entries.any((e) => e.stopWorkActive);
+    return AccentCard(
+      color: stopped ? AppColors.stop : AppColors.meetings,
+      icon: Icons.event_available,
+      title: 'Your scheduled work today',
+      badges: [
+        if (stopped)
+          const AccentBadge(label: 'Stop Work active', color: AppColors.stop),
+      ],
+      details: [
+        for (final e in schedule.entries) ...[
+          AccentDetail(
+            icon: Icons.construction,
+            text:
+                '${e.activityName} · ${briefingLabel(e.briefing)}'
+                '${e.stopWorkActive ? ' · STOP WORK — do not start' : ''}',
+          ),
+          if (e.ppe.isNotEmpty)
+            AccentDetail(icon: Icons.masks, text: 'PPE: ${e.ppe.join(', ')}'),
+        ],
+        AccentDetail(
+          icon: Icons.report_problem_outlined,
+          text: '${schedule.openHazardsAtSite} open hazard(s) at your site',
+        ),
+        AccentDetail(
+          icon: Icons.task_alt,
+          text:
+              '${schedule.myOpenCorrectiveActions} corrective action(s) '
+              'assigned to you are open',
+        ),
+      ],
     );
   }
 }

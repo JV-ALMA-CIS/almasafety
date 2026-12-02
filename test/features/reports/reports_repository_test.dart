@@ -25,13 +25,6 @@ class _FakeApprovalService extends AccountApprovalService {
   }) async => users;
 }
 
-OrganizationUser _worker(String uid) => OrganizationUser(
-  uid: uid,
-  name: uid,
-  email: '$uid@example.com',
-  accountStatus: AccountStatus.active,
-);
-
 void main() {
   late FakeFirebaseFirestore firestore;
 
@@ -164,45 +157,6 @@ void main() {
     'createdAt': Timestamp.now(),
     'updatedAt': Timestamp.now(),
   });
-
-  Future<void> seedRequirement(
-    String orgId,
-    String id,
-    List<String> learningIds,
-  ) => firestore.doc('organizations/$orgId/safety_requirements/$id').set({
-    'organizationId': orgId,
-    'name': 'Requirement $id',
-    'category': 'General',
-    'risk': 'medium',
-    'requiredLearningIds': learningIds,
-    'status': 'active',
-  });
-
-  Future<void> seedLearning(String orgId, String id) =>
-      firestore.doc('organizations/$orgId/safety_learning/$id').set({
-        'organizationId': orgId,
-        'title': 'Learning $id',
-        'type': 'document',
-        'contentReference': 'ref',
-        'status': 'active',
-      });
-
-  Future<void> seedLearningRecord(
-    String orgId,
-    String workerUid,
-    String learningId,
-    String status,
-  ) => firestore
-      .doc(
-        'organizations/$orgId/worker_learning_records/'
-        '${workerUid}_$learningId',
-      )
-      .set({
-        'workerUid': workerUid,
-        'organizationId': orgId,
-        'learningId': learningId,
-        'status': status,
-      });
 
   ReportsRepository repositoryFor(
     String orgId, {
@@ -739,62 +693,6 @@ void main() {
           expect(ids.toSet(), {'morning', 'evening'});
         },
       );
-    });
-  });
-
-  group('Safety Learning report', () {
-    test('summarizes completed/in-progress/outstanding per worker', () async {
-      await seedLearning('org-alpha', 'l1');
-      await seedLearning('org-alpha', 'l2');
-      await seedRequirement('org-alpha', 'req-1', ['l1', 'l2']);
-      await seedLearningRecord('org-alpha', 'worker-1', 'l1', 'completed');
-      await seedLearningRecord('org-alpha', 'worker-1', 'l2', 'inProgress');
-
-      final rows = await repositoryFor(
-        'org-alpha',
-        workers: [_worker('worker-1')],
-      ).buildSafetyLearningReport();
-
-      expect(rows, hasLength(1));
-      final row = rows.single;
-      expect(row.workerUid, 'worker-1');
-      expect(row.requiredCount, 2);
-      expect(row.completedCount, 1);
-      expect(row.inProgressCount, 1);
-      expect(row.outstandingCount, 0);
-    });
-
-    test('counts required items with no record as outstanding', () async {
-      await seedLearning('org-alpha', 'l1');
-      await seedRequirement('org-alpha', 'req-1', ['l1']);
-
-      final rows = await repositoryFor(
-        'org-alpha',
-        workers: [_worker('worker-1')],
-      ).buildSafetyLearningReport();
-
-      expect(rows.single.requiredCount, 1);
-      expect(rows.single.completedCount, 0);
-      expect(rows.single.outstandingCount, 1);
-    });
-
-    test(
-      'one row per active worker, even with zero required learning',
-      () async {
-        final rows = await repositoryFor(
-          'org-alpha',
-          workers: [_worker('worker-1'), _worker('worker-2')],
-        ).buildSafetyLearningReport();
-
-        expect(rows.map((r) => r.workerUid).toSet(), {'worker-1', 'worker-2'});
-        expect(rows.every((r) => r.requiredCount == 0), isTrue);
-      },
-    );
-
-    test('returns an empty list when there are no active workers', () async {
-      final rows = await repositoryFor('org-alpha').buildSafetyLearningReport();
-
-      expect(rows, isEmpty);
     });
   });
 

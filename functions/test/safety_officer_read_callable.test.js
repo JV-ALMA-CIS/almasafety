@@ -1,6 +1,7 @@
 /**
  * Phase 2 tests for the Safety Officer's READ-ONLY callable access:
- * `getSiteActivities`, `getSiteCrewPreStartChecks`, `getCrewLearningRecords`
+ * `getSiteCrewPreStartChecks` (the retired `getSiteActivities` and
+ * `getCrewLearningRecords` were removed on 2026-12-02)
  * and `listOrganizationUsers` now admit an ACTIVE `safetyOfficer` membership
  * (organization-wide, `siteIds: []`) — and nothing else changes: every
  * write / approval / assignment / closure callable still refuses her.
@@ -30,14 +31,10 @@ beforeAll(() => {
   app = getApps()[0] ?? initializeApp({projectId: PROJECT_ID});
   db = getFirestore(app);
 
-  const activity = require("../lib/activity_callable");
   const preStart = require("../lib/pre_start_check_callable");
-  const learning = require("../lib/worker_learning_callable");
   const approval = require("../lib/approval_callable");
   reads = {
-    getSiteActivities: activity.getSiteActivities,
     getSiteCrewPreStartChecks: preStart.getSiteCrewPreStartChecks,
-    getCrewLearningRecords: learning.getCrewLearningRecords,
     listOrganizationUsers: approval.listOrganizationUsers,
   };
 
@@ -47,7 +44,6 @@ beforeAll(() => {
   const alert = require("../lib/safety_alert_callable");
   const inspection = require("../lib/inspection_callable");
   const aha = require("../lib/risk_assessment_callable");
-  const safetyLearning = require("../lib/safety_learning_callable");
   const manHours = require("../lib/man_hours_callable");
   const safetyMeeting = require("../lib/safety_meeting_callable");
   const meeting = require("../lib/daily_safety_meeting_callable");
@@ -55,8 +51,8 @@ beforeAll(() => {
   const siteAssignment = require("../lib/site_assignment_callable");
   const emergency = require("../lib/site_emergency_callable");
   writes = {
-    hazard, action, incident, alert, inspection, aha, safetyLearning,
-    manHours, safetyMeeting, meeting, organization, approval, activity,
+    hazard, action, incident, alert, inspection, aha,
+    manHours, safetyMeeting, meeting, organization, approval,
     siteAssignment, emergency,
   };
 });
@@ -105,15 +101,18 @@ async function seedOrganization(organizationId) {
     await db.doc(`${root}/sites/${siteId}`).set({organizationId, projectId,
       name: siteId, status: "active"});
   }
-  await db.doc(`${root}/activities/activity-3`).set({organizationId,
-    projectId: "project-2", siteId: "site-3", name: "Electrical",
-    code: "EL", status: "active"});
-  await db.doc(`${root}/activities/activity-3/assignments/wk-${organizationId}`)
-    .set({uid: `wk-${organizationId}`, activityId: "activity-3"});
-  await db.doc(`${root}/worker_learning_records/` +
-    `wk-${organizationId}_learning-1`).set({organizationId,
-    workerUid: `wk-${organizationId}`, learningId: "learning-1",
-    status: "completed"});
+  // Today's crew at site-3 comes from the issued schedule (the
+  // manual-activity assignments were retired on 2026-12-02).
+  const today = require("../lib/field_day_context").todaysMeetingDate();
+  const monday = require("../lib/schedule_model").mondayOf(today);
+  await db.doc(`${root}/work_schedules/site-3_${monday}`).set({
+    organizationId, siteId: "site-3", status: "issued", weekStart: monday});
+  await db.doc(`${root}/work_schedules/site-3_${monday}/entries/e-3`).set({
+    activityItemId: "act-3", activityName: "SYNTHETIC Electrical",
+    kind: "normal", days: [today], sequence: 1, foremanUid: "fm-1",
+    crewUids: [`wk-${organizationId}`], baselineVersionId: "v-1",
+    status: "scheduled", requirements: {ahas: [], hazards: [],
+      controls: [], ppe: []}});
 }
 
 beforeEach(async () => {
@@ -131,27 +130,12 @@ beforeEach(async () => {
 
 // ---------------------------------------------------------------------------
 describe("Safety Officer read callables — allowed in her organization", () => {
-  test("getSiteActivities: any site, no site assignment needed", async () => {
-    const result = await reads.getSiteActivities.run(call(SO, {
-      organizationId: JV, siteId: "site-3",
-    }));
-    expect(result.activities.map((a) => a.id)).toEqual(["activity-3"]);
-  });
-
   test("getSiteCrewPreStartChecks: any site's crew", async () => {
     const result = await reads.getSiteCrewPreStartChecks.run(call(SO, {
       organizationId: JV, siteId: "site-3",
     }));
     expect(result.siteId).toBe("site-3");
     expect(result.workers.map((w) => w.workerId)).toContain(`wk-${JV}`);
-  });
-
-  test("getCrewLearningRecords: any worker of the organization", async () => {
-    const result = await reads.getCrewLearningRecords.run(call(SO, {
-      organizationId: JV, workerUids: [`wk-${JV}`],
-    }));
-    expect(result.records).toHaveLength(1);
-    expect(result.records[0].workerUid).toBe(`wk-${JV}`);
   });
 
   test("listOrganizationUsers: active users of HER organization only, " +
@@ -184,9 +168,6 @@ describe("Safety Officer read callables — allowed in her organization", () => 
       organizationId: JV,
     }));
     expect(managerList.users.some((u) => u.phone !== null)).toBe(true);
-    await expect(reads.getSiteActivities.run(call("fm-1", {
-      organizationId: JV, siteId: "site-3",
-    }))).rejects.toMatchObject({code: "permission-denied"});
     await expect(reads.getSiteCrewPreStartChecks.run(call("fm-1", {
       organizationId: JV, siteId: "site-3",
     }))).rejects.toMatchObject({code: "permission-denied"});
@@ -196,10 +177,7 @@ describe("Safety Officer read callables — allowed in her organization", () => 
 // ---------------------------------------------------------------------------
 describe("Safety Officer read callables — refused outside her scope", () => {
   const readCalls = (organizationId) => [
-    ["getSiteActivities", {organizationId, siteId: "site-3"}],
     ["getSiteCrewPreStartChecks", {organizationId, siteId: "site-3"}],
-    ["getCrewLearningRecords",
-      {organizationId, workerUids: [`wk-${organizationId}`]}],
     ["listOrganizationUsers", {organizationId}],
   ];
 
@@ -241,9 +219,6 @@ describe("Safety Officer read callables — refused outside her scope", () => {
   test("a Worker gains no organization-wide read", async () => {
     await expect(reads.getSiteCrewPreStartChecks.run(call(`wk-${JV}`, {
       organizationId: JV, siteId: "site-3",
-    }))).rejects.toMatchObject({code: "permission-denied"});
-    await expect(reads.getCrewLearningRecords.run(call(`wk-${JV}`, {
-      organizationId: JV, workerUids: [`wk-${JV}`],
     }))).rejects.toMatchObject({code: "permission-denied"});
     await expect(reads.listOrganizationUsers.run(call(`wk-${JV}`, {
       organizationId: JV,
@@ -315,8 +290,6 @@ describe("Safety Officer still cannot write, approve, assign or close", () => {
       {organizationId: JV, siteId: "site-3", templateId: "t-1"}],
     ["acceptRiskAssessment", writes.aha.acceptRiskAssessment,
       {organizationId: JV, id: "aha-1"}],
-    ["createSafetyRequirement", writes.safetyLearning.createSafetyRequirement,
-      {organizationId: JV, title: "x", requiredLearningIds: []}],
     ["saveManHours", writes.manHours.saveManHours,
       {organizationId: JV, siteId: "site-3", month: "2026-10", hours: 1,
         workers: 1}],
@@ -328,9 +301,6 @@ describe("Safety Officer still cannot write, approve, assign or close", () => {
       {organizationId: JV, name: "x", code: "x"}],
     ["createSite", writes.organization.createSite,
       {organizationId: JV, projectId: "project-2", name: "x", code: "x"}],
-    ["createActivity", writes.activity.createActivity,
-      {organizationId: JV, projectId: "project-2", siteId: "site-3",
-        name: "x", code: "x"}],
     ["updateSiteEmergencyInfo", writes.emergency.updateSiteEmergencyInfo,
       {organizationId: JV, siteId: "site-3", contacts: []}],
     ["assignWorkerToSite", writes.siteAssignment.assignWorkerToSite,

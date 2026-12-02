@@ -70,10 +70,22 @@ function list(
   return values;
 }
 
+/** R2: manual editing retired — see [updateSiteEmergencyInfo]. */
+const EMERGENCY_FROM_SAFETY_PLAN = true;
+
 /**
  * Saves a site's emergency contacts (replacing what was there).
  */
 export const updateSiteEmergencyInfo = onCall(async (request) => {
+  // R2: a site's emergency contacts are DERIVED from its approved Safety
+  // Plan at publication (`publishSafetyPlanVersion`); nobody edits them by
+  // hand. Kept so the legacy body stays readable until it is removed.
+  if (EMERGENCY_FROM_SAFETY_PLAN) {
+    throw new HttpsError(
+      "permission-denied",
+      "Emergency contacts come from the approved Safety Plan."
+    );
+  }
   const data = request.data ?? {};
   const organizationId = text(data.organizationId, "organizationId");
   const siteId = text(data.siteId, "siteId");

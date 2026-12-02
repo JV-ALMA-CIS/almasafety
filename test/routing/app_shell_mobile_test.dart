@@ -113,15 +113,13 @@ void main() {
               AppRoutes.administration,
               AppRoutes.activeUsers,
               AppRoutes.manageSites,
-              AppRoutes.manageActivities,
               AppRoutes.manageSiteWorkers,
-              AppRoutes.safetyVideos,
+              AppRoutes.learningVideos,
+              AppRoutes.briefings,
               AppRoutes.reportSafetyIssue,
-              AppRoutes.safetyLearning,
               AppRoutes.dailySafetyMeetings,
               AppRoutes.analytics,
               AppRoutes.reports,
-              AppRoutes.safetyLearningCompliance,
               AppRoutes.settings,
             ])
               GoRoute(path: path, builder: (context, state) => _page(state)),
@@ -169,7 +167,7 @@ void main() {
     testWidgets('the menu button, the page title and notifications — no '
         'Home shortcut, Appearance or Sign Out', (tester) async {
       setWidth(tester, 360);
-      await tester.pumpWidget(wrap(initial: AppRoutes.safetyVideos));
+      await tester.pumpWidget(wrap(initial: AppRoutes.learningVideos));
       await tester.pumpAndSettle();
       expect(barTitle('Safety Videos'), findsOneWidget);
       final bar = find.byType(AppBar);
@@ -207,7 +205,6 @@ void main() {
     });
 
     for (final (path, title) in [
-      (AppRoutes.manageActivities, 'Activities'),
       (AppRoutes.manageSiteWorkers, 'Site Workers'),
     ]) {
       testWidgets('$title → back returns to that project\'s Sites, context '
@@ -252,10 +249,10 @@ void main() {
 
   group('mobile bottom bar', () {
     for (final (role, labels) in [
-      (AppRole.admin, ['Home', 'Projects', 'Report Issue', 'Insights']),
+      (AppRole.admin, ['Home', 'Approvals', 'Admin']),
       (AppRole.siteManager, ['Home', 'Projects', 'Report Issue', 'Insights']),
-      (AppRole.foreman, ['Home', 'Meetings', 'Report Issue', 'Crew']),
-      (AppRole.worker, ['Home', 'Report Issue', 'Learning', 'Meetings']),
+      (AppRole.foreman, ['Home', 'Meetings', 'Report Issue', 'Briefings']),
+      (AppRole.worker, ['Home', 'Report Issue', 'Briefings', 'Meetings']),
     ]) {
       testWidgets('${role.name}: ${labels.join(', ')}', (tester) async {
         setWidth(tester, 360);
@@ -271,9 +268,9 @@ void main() {
       setWidth(tester, 360);
       await tester.pumpWidget(wrap(role: AppRole.worker));
       await tester.pumpAndSettle();
-      await tester.tap(tab('Learning'));
+      await tester.tap(tab('Briefings'));
       await tester.pumpAndSettle();
-      expect(find.text('/safety-learning body (-)'), findsOneWidget);
+      expect(find.text('/briefings body (-)'), findsOneWidget);
       expect(
         tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
         2,
@@ -306,6 +303,8 @@ void main() {
             )
             .first,
       );
+      await tester.ensureVisible(settings);
+      await tester.pumpAndSettle();
       await tester.tap(settings);
       await tester.pumpAndSettle();
       expect(find.text('/settings body (-)'), findsOneWidget);
@@ -321,6 +320,7 @@ void main() {
       setWidth(tester, 360);
       await tester.pumpWidget(
         wrap(
+          role: AppRole.siteManager,
           initial: AppRoutes.manageSites,
           extra: (organization: _org, project: _project),
         ),
@@ -404,14 +404,12 @@ void main() {
         AppRoutes.incidents,
         AppRoutes.correctiveActions,
         AppRoutes.dailySafetyMeetings,
-        AppRoutes.safetyLearning,
-        AppRoutes.safetyVideos,
+        AppRoutes.learningVideos,
         AppRoutes.reports,
         AppRoutes.analytics,
         AppRoutes.administration,
         AppRoutes.pendingApprovals,
         AppRoutes.notifications,
-        AppRoutes.manageSafetyRequirements,
       ]) {
         expect(AppShell.titleFor(route), isNot('ALMASAFETY'), reason: route);
       }
@@ -420,7 +418,7 @@ void main() {
     test('a drill-down page reached without its context goes back to '
         'Projects', () {
       expect(
-        AppShell.parentOf(AppRoutes.manageActivities, null)?.route,
+        AppShell.parentOf(AppRoutes.manageSiteWorkers, null)?.route,
         AppRoutes.projects,
       );
       expect(AppShell.parentOf(AppRoutes.dashboard, null), isNull);

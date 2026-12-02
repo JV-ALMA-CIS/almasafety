@@ -1,19 +1,13 @@
 import 'package:flutter/material.dart';
-import '../../../core/widgets/live_stream_builder.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../activities/data/activity_assignment_repository.dart';
-import '../../activities/data/activity_repository.dart';
-import '../../activities/domain/activity.dart';
-import '../../activities/domain/activity_assignment.dart';
 import '../../authentication/domain/organization_user.dart';
 import '../../organizations/data/site_repository.dart';
 import '../../organizations/domain/site.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/dashboard_header.dart';
 import '../../../core/widgets/feature_header.dart';
-import '../../pre_start_checks/presentation/pre_start_visuals.dart';
 import '../../../core/widgets/mobile_title.dart';
 
 /// Shows one worker's name, email, role, assigned sites and assigned
@@ -36,8 +30,6 @@ class WorkerDetailScreen extends StatelessWidget {
     required this.organizationId,
     super.key,
     this.siteRepository,
-    this.assignmentRepository,
-    this.activityRepository,
   });
 
   final OrganizationUser worker;
@@ -45,26 +37,12 @@ class WorkerDetailScreen extends StatelessWidget {
 
   /// Injected in tests.
   final SiteRepository? siteRepository;
-  final ActivityAssignmentRepository? assignmentRepository;
-  final ActivityRepository? activityRepository;
 
   @override
   Widget build(BuildContext context) {
     final sites =
         siteRepository ??
         SiteRepository(
-          firestoreService: FirestoreService(),
-          organizationId: organizationId,
-        );
-    final assignments =
-        assignmentRepository ??
-        ActivityAssignmentRepository(
-          firestoreService: FirestoreService(),
-          organizationId: organizationId,
-        );
-    final activities =
-        activityRepository ??
-        ActivityRepository(
           firestoreService: FirestoreService(),
           organizationId: organizationId,
         );
@@ -135,67 +113,6 @@ class WorkerDetailScreen extends StatelessWidget {
                 );
               },
             ),
-          const SizedBox(height: AppSpacing.lg),
-          const FeatureSectionTitle(
-            title: 'Assigned Activities',
-            icon: Icons.engineering,
-            color: AppColors.projects,
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          LiveStreamBuilder<List<ActivityAssignment>>(
-            streamKey: (organizationId, worker.uid),
-            stream: () => assignments.watchAssignmentsForWorker(
-              organizationId,
-              worker.uid,
-            ),
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return const Padding(
-                  padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
-                  child: Center(child: CircularProgressIndicator()),
-                );
-              }
-              final list = snapshot.data ?? const [];
-              if (list.isEmpty) {
-                return const Text(
-                  'No activities assigned.',
-                  style: AppTextStyles.bodyMedium,
-                );
-              }
-              return FutureBuilder<List<Activity?>>(
-                future: Future.wait(
-                  list.map(
-                    (assignment) => activities.getById(assignment.activityId),
-                  ),
-                ),
-                builder: (context, activitySnapshot) {
-                  if (!activitySnapshot.hasData) {
-                    return const Padding(
-                      padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
-                      child: Center(child: CircularProgressIndicator()),
-                    );
-                  }
-                  final resolvedActivities = activitySnapshot.data!;
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      for (var i = 0; i < list.length; i++)
-                        _ChipRow(
-                          color: AppColors.projects,
-                          leading: Text(
-                            hazardEmojiFor(resolvedActivities[i]?.name ?? ''),
-                            style: const TextStyle(fontSize: 20),
-                          ),
-                          text:
-                              resolvedActivities[i]?.name ??
-                              'Activity ${list[i].activityId}',
-                        ),
-                    ],
-                  );
-                },
-              );
-            },
-          ),
         ],
       ),
     );

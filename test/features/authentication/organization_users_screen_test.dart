@@ -87,8 +87,8 @@ class _FakeApprovalService extends AccountApprovalService {
     reinstatedMemberships.add((uid: uid, organizationId: organizationId));
   }
 
-  final List<({String uid, String organizationId, AppRole role})>
-  roleChanges = [];
+  final List<({String uid, String organizationId, AppRole role})> roleChanges =
+      [];
 
   @override
   Future<void> changeMembershipRole(
@@ -683,7 +683,7 @@ void main() {
 
       // The only allowed target, preselected.
       expect(find.text('Safety Officer'), findsOneWidget);
-      expect(find.text('Site Manager / Site Superintendent'), findsNothing);
+      expect(find.text('Site Manager'), findsNothing);
       expect(find.text('Foreman / Site Supervisor'), findsNothing);
 
       await tester.tap(find.widgetWithText(ElevatedButton, 'Change role'));
@@ -723,7 +723,7 @@ void main() {
       await tester.tap(find.widgetWithText(OutlinedButton, 'Change role'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Site Manager / Site Superintendent'), findsOneWidget);
+      expect(find.text('Site Manager'), findsOneWidget);
       expect(find.text('Foreman / Site Supervisor'), findsOneWidget);
       expect(find.text('Worker'), findsOneWidget);
       final confirm = tester.widget<ElevatedButton>(

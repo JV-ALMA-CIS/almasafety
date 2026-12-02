@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'site_emergency_contacts.dart';
 import '../../../core/widgets/live_stream_builder.dart';
 import '../../../core/widgets/choice_list.dart';
 import 'package:go_router/go_router.dart';
@@ -74,8 +73,12 @@ class _SitesScreenState extends State<SitesScreen> {
       widget.adminService ?? OrganizationAdminService();
 
   String? _errorMessage;
+  // ignore: unused_field
   bool _isSaving = false;
 
+  // R2: retired — sites come from published Safety Plans; kept until the
+  // legacy site form is removed.
+  // ignore: unused_element
   Future<void> _openCreateDialog() async {
     final result = await Navigator.of(context, rootNavigator: true)
         .push<_SiteFormResult>(
@@ -98,6 +101,8 @@ class _SitesScreenState extends State<SitesScreen> {
     );
   }
 
+  // R2: retired — site identity comes from the published Safety Plan.
+  // ignore: unused_element
   Future<void> _openEditDialog(Site site) async {
     final result = await Navigator.of(context, rootNavigator: true)
         .push<_SiteFormResult>(
@@ -116,6 +121,23 @@ class _SitesScreenState extends State<SitesScreen> {
         location: result.location,
         description: result.description,
         status: result.status,
+      ),
+    );
+  }
+
+  /// R3: the Admin sets the site's scheduling time zone. The server
+  /// (`updateSite`) refuses every other role and validates the name.
+  Future<void> _openTimeZoneDialog(Site site) async {
+    final zone = await showDialog<String>(
+      context: context,
+      builder: (_) => SiteTimeZoneDialog(current: site.effectiveTimeZone),
+    );
+    if (zone == null || zone == site.effectiveTimeZone || !mounted) return;
+    await _save(
+      () => _adminService.updateSiteTimeZone(
+        widget.organization.id,
+        site.id,
+        zone,
       ),
     );
   }
@@ -159,6 +181,10 @@ class _SitesScreenState extends State<SitesScreen> {
         !canManage &&
         oversightMembership?.role == AppRole.safetyOfficer &&
         oversightMembership?.status == MembershipStatus.active;
+    // R2: a NEW site comes only from publishing an approved Safety Plan,
+    // and a site's identity (name, code, location, description) is derived
+    // from that published plan — so nobody adds or edits a site here. An
+    // Admin links an existing site from the Safety Plans screen instead.
 
     if (!canManage && !readOnly) {
       return const Center(
@@ -200,18 +226,7 @@ class _SitesScreenState extends State<SitesScreen> {
                 ),
                 FeatureChip(icon: Icons.place, label: '${sites.length} total'),
               ],
-              footer: canManage
-                  ? ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        foregroundColor: AppColors.analytics,
-                        minimumSize: const Size(0, AppSpacing.minTouchTarget),
-                      ),
-                      onPressed: _isSaving ? null : _openCreateDialog,
-                      icon: const Icon(Icons.add),
-                      label: const Text('Add Site'),
-                    )
-                  : null,
+              // R2: no Add Site — sites come from published Safety Plans.
             ),
             if ((_errorMessage ?? streamError) != null) ...[
               const SizedBox(height: AppSpacing.md),
@@ -227,36 +242,21 @@ class _SitesScreenState extends State<SitesScreen> {
               EmptyState(
                 icon: Icons.location_city_outlined,
                 title: 'No sites yet',
-                message: canManage
-                    ? 'Create a site to start assigning workers.'
-                    : null,
-                action: canManage
-                    ? ElevatedButton.icon(
-                        onPressed: _isSaving ? null : _openCreateDialog,
-                        icon: const Icon(Icons.add),
-                        label: const Text('Add Site'),
-                      )
-                    : null,
+                message:
+                    'A site appears here when its approved Safety Plan '
+                    'baseline is published.',
               ),
             for (final site in sites) ...[
               _SiteCard(
                 site: site,
-                onEdit: canManage ? () => _openEditDialog(site) : null,
-                onEmergency: canManage
-                    ? () => openSiteEmergencyEditor(
-                        context,
-                        organizationId: widget.organization.id,
-                        site: site,
-                      )
+                onEdit: null,
+                // R3: a system setting — the Admin only.
+                onTimeZone: isPlatformAdministrator
+                    ? () => _openTimeZoneDialog(site)
                     : null,
-                onViewActivities: () => context.go(
-                  AppRoutes.manageActivities,
-                  extra: (
-                    organization: widget.organization,
-                    project: widget.project,
-                    site: site,
-                  ),
-                ),
+                // R2: emergency contacts are DERIVED from the approved
+                // Safety Plan at publication — nobody edits them here.
+                onEmergency: null,
                 // Site Workers is workforce management (assign/remove) —
                 // never offered read-only.
                 onViewWorkers: readOnly
@@ -282,13 +282,16 @@ class _SitesScreenState extends State<SitesScreen> {
 class _SiteCard extends StatelessWidget {
   const _SiteCard({
     required this.site,
+    this.onTimeZone,
     this.onEmergency,
     required this.onEdit,
-    required this.onViewActivities,
     this.onViewWorkers,
   });
 
   final Site site;
+
+  /// Opens the Admin's time-zone setting; null hides it.
+  final VoidCallback? onTimeZone;
 
   /// Opens the site's emergency contacts editor; null hides it.
   final VoidCallback? onEmergency;
@@ -296,7 +299,6 @@ class _SiteCard extends StatelessWidget {
   /// Null hides the Edit action — matches [OrganizationsScreen]'s own
   /// `_OrganizationCard.onEdit`.
   final VoidCallback? onEdit;
-  final VoidCallback onViewActivities;
 
   /// Opens [AppRoutes.manageSiteWorkers] for this site — the entry point for
   /// `assignWorkerToSite`/`removeWorkerFromSite`, authorized for both a
@@ -325,6 +327,12 @@ class _SiteCard extends StatelessWidget {
         if (site.description != null)
           AccentDetail(icon: Icons.description, text: site.description!),
         AccentDetail(
+          icon: Icons.schedule,
+          text:
+              'Time zone: ${site.effectiveTimeZone}'
+              '${site.timeZone == null ? ' (default)' : ''}',
+        ),
+        AccentDetail(
           icon: Icons.emergency,
           text: site.emergency == null
               ? 'No emergency contacts yet'
@@ -340,6 +348,14 @@ class _SiteCard extends StatelessWidget {
             outlined: true,
             onPressed: onEdit,
           ),
+        if (onTimeZone != null)
+          AccentButton(
+            label: 'Time zone',
+            icon: Icons.schedule,
+            color: AppColors.analytics,
+            outlined: true,
+            onPressed: onTimeZone,
+          ),
         if (onEmergency != null)
           AccentButton(
             label: site.emergency == null ? 'Add emergency' : 'Emergency',
@@ -348,13 +364,6 @@ class _SiteCard extends StatelessWidget {
             outlined: true,
             onPressed: onEmergency,
           ),
-        AccentButton(
-          label: 'Activities',
-          icon: Icons.engineering,
-          color: AppColors.projects,
-          outlined: true,
-          onPressed: onViewActivities,
-        ),
         if (onViewWorkers != null)
           AccentButton(
             label: 'Workers',
@@ -565,4 +574,112 @@ class _SiteFormDialogState extends State<_SiteFormDialog> {
       ),
     );
   }
+}
+
+/// R3: the Admin's site time-zone setting. Common zones are offered as
+/// coloured choice rows; any other IANA name can be typed. The server
+/// validates the name and refuses every role but the Admin.
+class SiteTimeZoneDialog extends StatefulWidget {
+  const SiteTimeZoneDialog({required this.current, super.key});
+
+  final String current;
+
+  static const commonZones = [
+    defaultSiteTimeZone,
+    'Africa/Kampala',
+    'Africa/Dar_es_Salaam',
+    'Africa/Kigali',
+    'Africa/Addis_Ababa',
+    'Africa/Johannesburg',
+    'Africa/Lagos',
+    'Europe/London',
+    'UTC',
+  ];
+
+  @override
+  State<SiteTimeZoneDialog> createState() => _SiteTimeZoneDialogState();
+}
+
+class _SiteTimeZoneDialogState extends State<SiteTimeZoneDialog> {
+  late String? _selected =
+      SiteTimeZoneDialog.commonZones.contains(widget.current)
+      ? widget.current
+      : null;
+  late final _other = TextEditingController(
+    text: SiteTimeZoneDialog.commonZones.contains(widget.current)
+        ? ''
+        : widget.current,
+  );
+
+  @override
+  void dispose() {
+    _other.dispose();
+    super.dispose();
+  }
+
+  String? get _value {
+    final typed = _other.text.trim();
+    return typed.isNotEmpty ? typed : _selected;
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Site time zone'),
+    content: SizedBox(
+      width: 480,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Scheduling uses this time zone for "today", the start of '
+              'the week and every date check at this site. The default is '
+              '$defaultSiteTimeZone.',
+              style: AppTextStyles.bodyMedium,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            ChoiceList<String>(
+              label: 'Time zone',
+              items: [
+                for (final z in SiteTimeZoneDialog.commonZones)
+                  ChoiceItem(
+                    value: z,
+                    title: z,
+                    subtitle: z == defaultSiteTimeZone ? 'Default' : null,
+                  ),
+              ],
+              selected: _selected,
+              onChanged: (v) => setState(() {
+                _selected = v;
+                if (v != null) _other.clear();
+              }),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            TextField(
+              controller: _other,
+              decoration: const InputDecoration(
+                labelText: 'Other (IANA name, e.g. Africa/Kinshasa)',
+              ),
+              onChanged: (_) => setState(() {
+                if (_other.text.trim().isNotEmpty) _selected = null;
+              }),
+            ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Cancel'),
+      ),
+      ElevatedButton(
+        onPressed: _value == null
+            ? null
+            : () => Navigator.of(context).pop(_value),
+        child: const Text('Save'),
+      ),
+    ],
+  );
 }

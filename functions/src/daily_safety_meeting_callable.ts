@@ -180,7 +180,17 @@
  * on a completed meeting may still be added to, but never removed, exactly
  * like `corrective_actions`' own "no delete" rule for a permanent record.
  *
- * SAFETY LEARNING GATE (LEARN -> BRIEF -> WORK, Phase 2/3)
+ * D7 TRANSITION (R4/P5 completion, 2026-12-01): ATTENDANCE IS INDEPENDENT
+ * OF LEARNING. The legacy "Needed today" learning gates described below
+ * were REMOVED from meeting start, completion and attendance: a missing
+ * acknowledgement never blocks attendance, a meeting start or its
+ * completion. R4 briefing requirements (video or in-person briefing, each
+ * acknowledged by the person) are the learning evidence; they are shown,
+ * never enforced here. Historical attendance records keep their stored
+ * `briefedInPerson`/`briefedLearningTitles` values unchanged. The text
+ * below is kept as the record of the previous behaviour.
+ *
+ * SAFETY LEARNING GATE (LEARN -> BRIEF -> WORK, Phase 2/3) — REMOVED (D7)
  *
  * `createDailySafetyMeeting` and `completeDailySafetyMeeting` both require
  * the FOREMAN THEMSELF to have COMPLETED every ATTENDANCE-GATING
@@ -250,20 +260,39 @@
  * what `recordMeetingAttendance` will actually enforce.
  */
 
-import {FieldValue, getFirestore} from "firebase-admin/firestore";
+import {FieldValue, Timestamp, getFirestore} from "firebase-admin/firestore";
 import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
 import {createNotification} from "./notification_callable";
 import {
-  attachPendingPreStartStops,
   PRE_START_OUTCOMES,
   PreStartOutcome,
   siteManagersOf,
 } from "./pre_start_check_callable";
-import {MeetingHint, outstandingNeededToday} from "./daily_learning_plan";
-import {todaysMeetingDate} from "./worker_learning_callable";
 import {changedFields, meetingAuditEntry} from "./meeting_audit";
 import {changeConcerns} from "./meeting_concern_count";
-import {suggestMeetingPoints} from "./meeting_point_suggestions";
+import {siteTimeZone} from "./schedule_model";
+import {
+  readSubmissionParts,
+  snapshotSubmission,
+} from "./meeting_review_callable";
+
+/**
+ * The site-local wall-clock time now (`HH:mm`, the site's time zone).
+ *
+ * @param {FirebaseFirestore.DocumentData | undefined} site the site.
+ * @param {Date} now the instant.
+ * @return {string} e.g. "07:05".
+ */
+export function siteLocalTime(
+  site: FirebaseFirestore.DocumentData | undefined,
+  now: Date = new Date()
+): string {
+  return new Intl.DateTimeFormat("en-GB", {timeZone: siteTimeZone(site),
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23"}).format(now);
+}
+
+/** A client-chosen idempotency id. */
+export const CLIENT_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
 /**
  * The single refusal returned for every authorization failure. Mirrors
@@ -345,7 +374,7 @@ function optionalStringArray(
  * @param {string} siteId the site the action targets.
  * @return {Promise<string>} the authorized caller's own uid.
  */
-async function requireActiveForeman(
+export async function requireActiveForeman(
   request: CallableRequest,
   organizationId: string,
   siteId: string
@@ -527,197 +556,6 @@ export async function requireOwnMeeting(
 }
 
 /**
- * Titles of [uid]'s "Needed today" lessons they have NOT completed yet —
- * the only learning that blocks a worker from being marked present, or a
- * Foreman from starting/completing their meeting. "Needed today" is the
- * person's small daily plan (one lesson per activity they do today plus
- * one general lesson — see `daily_learning_plan.ts`), resolved from their
- * own work today, not every "Before meeting" lesson that applies.
- *
- * @param {string} organizationId the organization the records belong to.
- * @param {string} uid the worker/foreman whose completion to check.
- * @param {MeetingHint} meeting the meeting they are being checked against.
- * @return {Promise<string[]>} the outstanding lessons' titles.
- */
-async function outstandingLearningTitles(
-  organizationId: string,
-  uid: string,
-  meeting: MeetingHint
-): Promise<string[]> {
-  const outstanding = await outstandingNeededToday(
-    organizationId,
-    uid,
-    todaysMeetingDate(),
-    meeting
-  );
-  return outstanding.map((lesson) => lesson.title);
-}
-
-/**
- * Refuses to start or complete the meeting unless [foremanId] has completed
- * their own "Needed today" lessons — see `outstandingLearningTitles`.
- *
- * @param {string} organizationId the organization the meeting belongs to.
- * @param {string} foremanId the foreman starting/completing the meeting.
- * @param {MeetingHint} meeting the meeting being started/completed.
- * @return {Promise<void>} resolves when nothing needed today is
- * outstanding.
- */
-async function requireForemanLearningComplete(
-  organizationId: string,
-  foremanId: string,
-  meeting: MeetingHint
-): Promise<void> {
-  const outstanding = await outstandingLearningTitles(
-    organizationId,
-    foremanId,
-    meeting
-  );
-
-  if (outstanding.length > 0) {
-    throw new HttpsError(
-      "failed-precondition",
-      "You must complete the following safety learning before completing " +
-        "this meeting: " + outstanding.join(", ")
-    );
-  }
-}
-
-/**
- * Creates a Daily Safety Meeting for today, within an existing organization,
- * project and site the caller has foreman access to.
- *
- * `activityIds` and `meetingPointIds` are optional at creation — the
- * foreman-facing flow creates the meeting first (from the site's today's
- * activities and the recommended meeting points), then the foreman
- * accepts/removes/adds points via `updateDailySafetyMeeting` before
- * completing it. Both, when given, are validated exactly as
- * `updateDailySafetyMeeting` validates them — see the two validation
- * helpers above.
- *
- * LEARN -> BRIEF -> WORK, at the START of the meeting too (Phase 3): a
- * foreman with outstanding required learning for this site/these
- * activities may not even START today's meeting — see this file's header
- * note ("SAFETY LEARNING GATE") and `requireForemanLearningComplete`,
- * previously checked only at `completeDailySafetyMeeting`. Checking again
- * here closes the gap where a foreman could open and run an entire meeting
- * before ever discovering, at the very end, that they are blocked — the
- * refusal now comes before the workspace even opens, naming exactly what
- * is outstanding.
- *
- * SUGGESTION SNAPSHOT: the meeting points suggested for these activities
- * (see `meeting_point_suggestions.ts`) are stored once, here, as
- * `suggestedPointIds` and `suggestionReasons` (point id -> reasons). No
- * other callable ever writes them, so accepting, removing or adding points
- * later changes only `meetingPointIds`. The start is also written to
- * `audit_logs` in the same batch.
- */
-export const createDailySafetyMeeting = onCall(async (request) => {
-  const organizationId = requireString(request, "organizationId");
-  const siteId = requireString(request, "siteId");
-  const foremanId = await requireActiveForeman(request, organizationId, siteId);
-  const projectId = requireString(request, "projectId");
-  const activityIds = stringArray(request, "activityIds");
-  const meetingPointIds = stringArray(request, "meetingPointIds");
-
-  await requireSiteMatches(organizationId, projectId, siteId);
-  await requireActivitiesAtSite(organizationId, siteId, activityIds);
-  await requireActiveMeetingPoints(organizationId, meetingPointIds);
-  await requireForemanLearningComplete(organizationId, foremanId, {
-    id: null,
-    siteId,
-    activityIds,
-  });
-
-  const date = todaysMeetingDate();
-
-  // The suggestions as they stood when the meeting started — never
-  // changed afterward, so the record always shows what was suggested next
-  // to what the Foreman actually kept (`meetingPointIds`).
-  const suggestions = await suggestMeetingPoints(
-    organizationId,
-    siteId,
-    activityIds
-  );
-  const suggestedPointIds = suggestions.map((s) => s.pointId);
-  const suggestionReasons = Object.fromEntries(
-    suggestions.map((s) => [s.pointId, s.reasons])
-  );
-
-  const db = getFirestore();
-  const ref = db
-    .collection(`organizations/${organizationId}/daily_safety_meetings`)
-    .doc();
-  const audit = meetingAuditEntry({
-    organizationId,
-    meetingId: ref.id,
-    actorUid: foremanId,
-    action: "meeting.created",
-    metadata: {
-      projectId,
-      siteId,
-      date,
-      activityIds,
-      meetingPointIds,
-      suggestedPointIds,
-    },
-  });
-  const batch = db.batch();
-  batch.set(ref, {
-    organizationId,
-    projectId,
-    siteId,
-    date,
-    startTime: FieldValue.serverTimestamp(),
-    endTime: null,
-    foremanId,
-    activityIds,
-    meetingPointIds,
-    suggestedPointIds,
-    suggestionReasons,
-    status: "inProgress",
-    concerns: [],
-    concernCount: 0,
-    correctiveActionIds: [],
-    createdAt: FieldValue.serverTimestamp(),
-    completedAt: null,
-  });
-  batch.set(audit.ref, audit.data);
-  await batch.commit();
-
-  // A worker who answered STOP on their Pre-Start Check before this
-  // meeting existed had nowhere to raise it; it becomes a concern now.
-  await attachPendingPreStartStops(organizationId, siteId, date, ref.id);
-
-  return {id: ref.id, organizationId, projectId, siteId};
-});
-
-/**
- * The meeting points to suggest before today's meeting at one of the
- * caller's own sites, best first, each with the reasons it is suggested —
- * the same rules `createDailySafetyMeeting` stores as its snapshot (see
- * `meeting_point_suggestions.ts`). Read-only.
- *
- * AUTHORIZATION: `requireActiveForeman` for the named site, like
- * `getSiteCrewReadiness`. Every `activityIds` entry must be an active
- * activity at that site.
- */
-export const getMeetingPointSuggestions = onCall(async (request) => {
-  const organizationId = requireString(request, "organizationId");
-  const siteId = requireString(request, "siteId");
-  await requireActiveForeman(request, organizationId, siteId);
-  const activityIds = stringArray(request, "activityIds");
-  await requireActivitiesAtSite(organizationId, siteId, activityIds);
-
-  const suggestions = await suggestMeetingPoints(
-    organizationId,
-    siteId,
-    activityIds
-  );
-  return {organizationId, siteId, suggestions};
-});
-
-/**
  * Validates the risk assessments (AHAs) a Foreman says were covered at this
  * meeting: each must be an ACCEPTED AHA for the meeting's own site. Returns
  * a snapshot of each (name and revision) to store on the meeting, so the
@@ -827,6 +665,26 @@ export const updateDailySafetyMeeting = onCall(async (request) => {
   const meetingPointIds = optionalStringArray(request, "meetingPointIds");
   const concerns = optionalStringArray(request, "concerns");
   const ahaIds = optionalStringArray(request, "ahaIds");
+  // Retired 2026-12-02: a legacy (manual-activity) meeting is a historical
+  // record — its activities and legacy risk-assessment coverage are no
+  // longer edited.
+  if (meeting.source !== "schedule") {
+    throw new HttpsError("failed-precondition",
+      "This meeting belongs to the retired manual-activity workflow and is " +
+        "kept read-only. Today's meetings start from the schedule.");
+  }
+  // P5: a schedule-linked meeting covers its SCHEDULED activities and the
+  // plan's AHAs (startScheduledMeeting / setScheduledMeetingAhaCoverage) —
+  // never legacy activities or legacy risk assessments.
+  if (meeting.source === "schedule" &&
+    ((activityIds !== null && activityIds.length > 0) ||
+      (ahaIds !== null && ahaIds.length > 0))) {
+    throw new HttpsError(
+      "failed-precondition",
+      "This meeting covers its scheduled activities; legacy activities " +
+        "and risk assessments cannot be added to it."
+    );
+  }
   const ahasCovered = ahaIds === null ?
     null :
     await requireAcceptedAhasAtSite(
@@ -911,9 +769,19 @@ export const completeDailySafetyMeeting = onCall(async (request) => {
     );
   }
 
+  // Retired 2026-12-02: legacy (manual-activity) meetings are historical
+  // records and cannot be completed now.
+  if (meeting.source !== "schedule") {
+    throw new HttpsError("failed-precondition",
+      "This meeting belongs to the retired manual-activity workflow and is " +
+        "kept read-only. Today's meetings start from the schedule.");
+  }
   const activityIds = (meeting.activityIds as string[] | undefined) ?? [];
   const meetingPointIds =
     (meeting.meetingPointIds as string[] | undefined) ?? [];
+  const fromSchedule = meeting.source === "schedule";
+  const links = (meeting.scheduleLinks ?? []) as FirebaseFirestore
+    .DocumentData[];
   // A point the Foreman typed counts the same as a library point.
   const foremanPointCount = (await getFirestore()
     .collection(
@@ -923,7 +791,7 @@ export const completeDailySafetyMeeting = onCall(async (request) => {
     .count()
     .get()).data().count;
   if (
-    activityIds.length === 0 ||
+    (fromSchedule ? links.length : activityIds.length) === 0 ||
     meetingPointIds.length + foremanPointCount === 0
   ) {
     throw new HttpsError(
@@ -934,13 +802,21 @@ export const completeDailySafetyMeeting = onCall(async (request) => {
   }
 
   // Safety Plan: Foremen cover the activity hazard analysis with the crew
-  // before work begins.
-  const needingAha = await activitiesNeedingAha(
-    organizationId,
-    meeting.siteId as string,
-    activityIds,
-    (meeting.ahaIds as string[] | undefined) ?? []
-  );
+  // before work begins — for a schedule-linked meeting, at least one of
+  // each scheduled activity's PLAN AHAs (the same rule, on the baseline).
+  const covered = new Set<string>(
+    (meeting.baselineAhaIds as string[] | undefined) ?? []);
+  const needingAha = fromSchedule ?
+    links
+      .filter((l) => Array.isArray(l.ahas) && l.ahas.length > 0 &&
+        !l.ahas.some((a: {id: string}) => covered.has(a.id)))
+      .map((l) => String(l.activityName)) :
+    await activitiesNeedingAha(
+      organizationId,
+      meeting.siteId as string,
+      activityIds,
+      (meeting.ahaIds as string[] | undefined) ?? []
+    );
   if (needingAha.length > 0) {
     throw new HttpsError(
       "failed-precondition",
@@ -949,30 +825,36 @@ export const completeDailySafetyMeeting = onCall(async (request) => {
     );
   }
 
-  await requireForemanLearningComplete(organizationId, foremanId, {
-    id,
-    siteId: meeting.siteId as string,
-    activityIds,
-  });
+  // D7: no learning gate on completing a meeting.
 
   const {crewOutcome, crewOutcomeNote} = optionalCrewOutcome(request);
 
   const now = FieldValue.serverTimestamp();
   const db = getFirestore();
+  // R4/P5 (Area D): every completion is a SUBMISSION — an immutable
+  // snapshot for the Site Manager's review (see meeting_review_callable).
+  const parts = await readSubmissionParts(organizationId, id);
   const audit = meetingAuditEntry({
     organizationId,
     meetingId: id,
     actorUid: foremanId,
-    action: "meeting.completed",
+    action: meeting.correction ? "meeting.resubmitted" : "meeting.completed",
     metadata: {
       crewOutcome,
       activityIds,
       meetingPointIds,
       foremanPointCount,
       ahaIds: (meeting.ahaIds as string[] | undefined) ?? [],
+      ...(fromSchedule ? {
+        scheduleEntryIds: links.map((l) => l.entryId),
+        baselineAhaIds: Array.from(covered),
+      } : {}),
     },
   });
   const batch = db.batch();
+  const submission = snapshotSubmission(batch, {organizationId,
+    meetingId: id, meeting, parts, submittedBy: foremanId,
+    completion: {status: "completed", crewOutcome, crewOutcomeNote}});
   batch.update(
     db.doc(`organizations/${organizationId}/daily_safety_meetings/${id}`),
     {
@@ -981,8 +863,11 @@ export const completeDailySafetyMeeting = onCall(async (request) => {
       completedAt: now,
       crewOutcome,
       crewOutcomeNote,
+      ...submission.update,
     }
   );
+  audit.data.metadata = {...audit.data.metadata,
+    submissionNumber: submission.submissionNumber};
   batch.set(audit.ref, audit.data);
   await batch.commit();
 
@@ -999,7 +884,8 @@ export const completeDailySafetyMeeting = onCall(async (request) => {
     })));
   }
 
-  return {id, organizationId, status: "completed", crewOutcome};
+  return {id, organizationId, status: "completed", crewOutcome,
+    submissionNumber: submission.submissionNumber};
 });
 
 /**
@@ -1141,12 +1027,22 @@ export const recordMeetingAttendance = onCall(async (request) => {
   const meetingId = requireString(request, "meetingId");
   const workerId = requireString(request, "workerId");
   const statusValue = requireString(request, "status");
-  if (statusValue !== "present" && statusValue !== "absent") {
+  if (statusValue !== "present" && statusValue !== "absent" &&
+    statusValue !== "late") {
     throw new HttpsError(
       "invalid-argument",
-      "status must be 'present' or 'absent'."
+      "status must be 'present', 'late' or 'absent'."
     );
   }
+  // P5: an optional note (why absent, how late). Plain text, kept verbatim.
+  const rawNote = (request.data ?? {}).note;
+  if (rawNote !== undefined && rawNote !== null &&
+    (typeof rawNote !== "string" || rawNote.trim().length > 300)) {
+    throw new HttpsError("invalid-argument",
+      "note must be at most 300 characters.");
+  }
+  const attendanceNote = typeof rawNote === "string" && rawNote.trim() ?
+    rawNote.trim() : null;
 
   const foremanId = request.auth?.uid;
   if (!foremanId) throw denied();
@@ -1169,31 +1065,42 @@ export const recordMeetingAttendance = onCall(async (request) => {
   const siteId = meeting.siteId as string;
   await requireWorkerAtSite(organizationId, siteId, workerId);
 
-  // "Briefed in person": the Foreman covered today's outstanding lesson(s)
-  // with the worker face to face, so they may attend. Recorded on the
-  // attendance document with the lesson titles; the lessons stay due.
-  const briefedInPerson = (request.data ?? {}).briefedInPerson === true;
-  let briefedLearningTitles: string[] = [];
-  if (statusValue === "present") {
-    const outstanding = await outstandingLearningTitles(
-      organizationId,
-      workerId,
-      {
-        id: meetingId,
-        siteId,
-        activityIds: (meeting.activityIds as string[] | undefined) ?? [],
-      }
-    );
-    if (outstanding.length > 0 && !briefedInPerson) {
+  // P5: on a schedule-linked meeting only the CREW of its scheduled
+  // activities attend — as linked, or as the entry stands now.
+  let crewEntryIds: string[] | null = null;
+  if (meeting.source === "schedule") {
+    const links = (meeting.scheduleLinks ?? []) as FirebaseFirestore
+      .DocumentData[];
+    const current = await Promise.all(links.map((l) => getFirestore()
+      .doc(`organizations/${organizationId}/work_schedules/` +
+        `${l.scheduleId}/entries/${l.entryId}`).get()));
+    crewEntryIds = links
+      .filter((l, i) => (l.crewUids ?? []).includes(workerId) ||
+        (current[i].data()?.crewUids ?? []).includes(workerId))
+      .map((l) => String(l.entryId));
+    if (crewEntryIds.length === 0) {
       throw new HttpsError(
         "failed-precondition",
-        "This worker must complete the following safety learning before " +
-          "being marked present: " + outstanding.join(", ") +
-          ". If you have briefed them on it in person, mark them " +
-          "\"Briefed in person\" instead."
+        "That worker is not on the crew of this meeting's scheduled " +
+          "activities."
       );
     }
-    briefedLearningTitles = outstanding;
+  }
+
+  // D7: attendance is independent of learning — no learning check here.
+  // A legacy client's `briefedInPerson` flag is ignored.
+
+  // Conflict protection: `basisStatus` is the status the Foreman saw when
+  // marking ("none" for no record). If someone else's mark landed in
+  // between (another device, or an older offline replay), the change is
+  // REFUSED — never silently overwritten — unless it already matches.
+  const rawBasis = (request.data ?? {}).basisStatus;
+  const basisStatus = rawBasis === undefined || rawBasis === null ?
+    null : rawBasis;
+  if (basisStatus !== null && !["none", "present", "late", "absent"]
+    .includes(basisStatus)) {
+    throw new HttpsError("invalid-argument",
+      "basisStatus must be none, present, late or absent.");
   }
 
   const db = getFirestore();
@@ -1201,253 +1108,92 @@ export const recordMeetingAttendance = onCall(async (request) => {
     `organizations/${organizationId}/daily_safety_meetings/${meetingId}` +
       `/attendance/${workerId}`
   );
-  const previous = (await attendanceRef.get()).data();
-  const audit = meetingAuditEntry({
-    organizationId,
-    meetingId,
-    actorUid: foremanId,
-    action: "meeting.attendanceRecorded",
-    metadata: {
-      workerId,
-      before: previous ?
-        {
-          status: previous.status ?? null,
-          briefedInPerson: previous.briefedInPerson === true,
-        } :
-        null,
-      after: {
-        status: statusValue,
-        briefedInPerson: briefedLearningTitles.length > 0,
+  const outcome = await db.runTransaction(async (tx) => {
+    const previous = (await tx.get(attendanceRef)).data();
+    const stored = String(previous?.status ?? "none");
+    if (previous && stored === statusValue &&
+      (previous.note ?? null) === attendanceNote) {
+      return {alreadyRecorded: true};
+    }
+    if (basisStatus !== null && stored !== basisStatus) {
+      throw new HttpsError("aborted",
+        `This worker's attendance was changed to "${stored}" since you ` +
+          "looked. Check it and record it again if it is still wrong.");
+    }
+    const audit = meetingAuditEntry({
+      organizationId,
+      meetingId,
+      actorUid: foremanId,
+      action: "meeting.attendanceRecorded",
+      metadata: {
+        workerId,
+        before: previous ? {status: previous.status ?? null} : null,
+        after: {status: statusValue},
+        ...(attendanceNote ? {hasNote: true} : {}),
       },
-    },
+    });
+    tx.set(attendanceRef, {
+      meetingId,
+      organizationId,
+      siteId,
+      workerId,
+      status: statusValue,
+      note: attendanceNote,
+      ...(crewEntryIds ? {entryIds: crewEntryIds} : {}),
+      recordedAt: FieldValue.serverTimestamp(),
+      recordedBy: foremanId,
+      // MERGE: fields of an earlier mark that this one does not set — a
+      // pre-D7 record's `briefedInPerson`/`briefedLearningTitles`, the
+      // late-arrival `supplementaryBriefingIds` — are kept, never dropped.
+    }, {merge: true});
+    tx.set(audit.ref, audit.data);
+    return {alreadyRecorded: false};
   });
-  const batch = db.batch();
-  batch.set(attendanceRef, {
-    meetingId,
-    organizationId,
-    siteId,
-    workerId,
-    status: statusValue,
-    briefedInPerson: briefedLearningTitles.length > 0,
-    briefedLearningTitles,
-    recordedAt: FieldValue.serverTimestamp(),
-    recordedBy: foremanId,
-  });
-  batch.set(audit.ref, audit.data);
-  await batch.commit();
 
   return {
     organizationId,
     meetingId,
     workerId,
     status: statusValue,
-    briefedInPerson: briefedLearningTitles.length > 0,
+    ...outcome,
   };
 });
 
 /**
- * Read-only preview of ATTENDEE safety-learning completion for one meeting
- * — the callable [SAFETY LEARNING GATE] (this file's header note) names as
- * the narrow, audited access path for attendee-level visibility, kept
- * deliberately separate from `firestore.rules`' `worker_learning_records`
- * boundary rather than loosening it.
- *
- * `worker_learning_records` denies read access to `foreman` outright
- * (`firestore.rules`'s own comment: "a Foreman's visibility into their own
- * crew's training is provided elsewhere via the callables, not this
- * rule") — this callable IS that "elsewhere," and it stays narrow on
- * purpose: a foreman calling this can only ever learn the outstanding
- * TITLES of learning required for a meeting THEY THEMSELVES own
- * (`requireOwnMeeting`), for workers who are actually assigned to one of
- * that meeting's own activities (never an arbitrary uid) — never full
- * record contents (no timestamps, no knowledge-check results), and never
- * anyone else's crew.
- *
- * Informational only: this callable and its result never block or gate
- * anything — see `requireForemanLearningComplete` for the actual
- * completion callable, `recordMeetingAttendance`, still enforces the real
- * hard rule (only on the FOREMAN themself). A worker with nothing required
- * of them for this meeting is simply omitted from `outstanding` — present
- * with an empty list, not absent from the result altogether, so the client
- * can distinguish "checked, nothing outstanding" from "not yet resolved."
+ * The Foreman's SUMMARY of their meeting (what was discussed and decided;
+ * plain text, at most 2000 characters, stored verbatim). Own meeting,
+ * in progress (including one returned for correction). Audited.
  */
-export const getMeetingAttendeeLearningStatus = onCall(async (request) => {
+export const setMeetingSummary = onCall(async (request) => {
   const organizationId = requireString(request, "organizationId");
   const meetingId = requireString(request, "meetingId");
+  const raw = (request.data ?? {}).summary;
+  if (typeof raw !== "string" || !raw.trim() || raw.trim().length > 2000) {
+    throw new HttpsError("invalid-argument",
+      "summary is required (at most 2000 characters).");
+  }
+  const summary = raw.trim();
   const foremanId = request.auth?.uid;
   if (!foremanId) throw denied();
-
-  const meeting = await requireOwnMeeting(organizationId, meetingId, foremanId);
-  const activityIds = (meeting.activityIds as string[] | undefined) ?? [];
-
-  // Only workers actually assigned to one of THIS meeting's own activities
-  // — mirrors `_AttendanceSection`'s own client-side roster derivation
-  // (`ActivityAssignmentRepository.watchAssignedWorkers` per activity), so
-  // this callable can never be used to probe an arbitrary worker's status.
+  const meeting = await requireOwnMeeting(organizationId, meetingId,
+    foremanId);
+  if (meeting.status !== "inProgress") {
+    throw new HttpsError("failed-precondition",
+      "That meeting has already been completed.");
+  }
+  if (meeting.summary === summary) return {meetingId, summary};
   const db = getFirestore();
-  const assignmentSnapshots = await Promise.all(
-    activityIds.map((activityId) =>
-      db
-        .collection(
-          `organizations/${organizationId}/activities/${activityId}` +
-            "/assignments"
-        )
-        .get()
-    )
-  );
-  const workerIds = new Set<string>();
-  for (const snapshot of assignmentSnapshots) {
-    for (const doc of snapshot.docs) {
-      const uid = doc.data().uid;
-      if (typeof uid === "string" && uid && uid !== foremanId) {
-        workerIds.add(uid);
-      }
-    }
-  }
-
-  const hint: MeetingHint = {
-    id: meetingId,
-    siteId: meeting.siteId as string,
-    activityIds,
-  };
-  const workers = await Promise.all(
-    [...workerIds].map(async (workerId) => ({
-      workerId,
-      outstanding: await outstandingLearningTitles(
-        organizationId,
-        workerId,
-        hint
-      ),
-    }))
-  );
-
-  return {organizationId, meetingId, workers};
-});
-
-/**
- * The calling Foreman's OWN outstanding "Needed today" lessons for a
- * meeting they are about to start (no `meetingId`) or are running — exactly
- * what `requireForemanLearningComplete` will check, so the meeting screen
- * can show it before the Foreman taps Start / Complete instead of only
- * after a refusal. Read-only; the start/complete callables remain the
- * authority.
- *
- * The caller must be an active Foreman of `siteId`; `activityIds` are the
- * meeting's (or the proposed meeting's) activities.
- */
-export const getMyMeetingLearningGate = onCall(async (request) => {
-  const organizationId = requireString(request, "organizationId");
-  const siteId = requireString(request, "siteId");
-  const foremanId = await requireActiveForeman(request, organizationId, siteId);
-  const activityIds = optionalStringArray(request, "activityIds") ?? [];
-  const rawMeetingId = (request.data ?? {}).meetingId;
-  const meetingId = typeof rawMeetingId === "string" && rawMeetingId ?
-    rawMeetingId :
-    null;
-
-  const outstanding = await outstandingNeededToday(
-    organizationId,
-    foremanId,
-    todaysMeetingDate(),
-    {id: meetingId, siteId, activityIds}
-  );
-  return {
-    organizationId,
-    outstanding: outstanding.map((lesson) => ({
-      learningId: lesson.learningId,
-      title: lesson.title,
-    })),
-  };
-});
-
-/**
- * Read-only PRE-MEETING crew readiness for one of the caller's own
- * authorized sites — the Foreman dashboard's view before today's meeting
- * has been started (a meeting document only exists once
- * `createDailySafetyMeeting` runs, so `getMeetingAttendeeLearningStatus`
- * has nothing to resolve from until then).
- *
- * AUTHORIZATION: `requireActiveForeman` — the caller must be an active
- * `foreman` of [organizationId] whose own membership `siteIds` includes the
- * named `siteId`. There is no way to name another foreman's site.
- *
- * SCOPE: the site's own `projectId`, the site itself, and every ACTIVE
- * activity at that site — the same activities the Foreman's meeting-start
- * flow proposes — resolved through `resolveAttendanceGatingLearningIds`,
- * the SAME gating resolver `recordMeetingAttendance` enforces with. The
- * roster is every worker holding an `ActivityAssignment` to one of those
- * activities (never an arbitrary uid), excluding the caller. Only
- * ATTENDANCE-GATING learning is ever reported: other required learning,
- * including `requiredBeforeWork` learning, is never shown as a meeting
- * blocker here.
- *
- * Informational only: it gates nothing, and it deliberately leaves
- * `getMeetingAttendeeLearningStatus` and `recordMeetingAttendance`
- * untouched. Once the meeting starts, the meeting's own (possibly edited)
- * `activityIds` are what count. Unlike `getMeetingAttendeeLearningStatus`,
- * every rostered worker is always returned (with an empty `outstanding`
- * list when ready), so the client can count "Ready" vs "Need attention".
- * All reads happen server-side in one call — no per-worker client reads.
- */
-export const getSiteCrewReadiness = onCall(async (request) => {
-  const organizationId = requireString(request, "organizationId");
-  const siteId = requireString(request, "siteId");
-  const foremanId = await requireActiveForeman(request, organizationId, siteId);
-
-  const db = getFirestore();
-  const siteSnapshot = await db
-    .doc(`organizations/${organizationId}/sites/${siteId}`)
-    .get();
-  const site = siteSnapshot.data();
-  if (!siteSnapshot.exists || !site || site.organizationId !== organizationId) {
-    throw new HttpsError("failed-precondition", "That site does not exist.");
-  }
-  const projectId = typeof site.projectId === "string" ? site.projectId : null;
-
-  const activitySnapshot = await db
-    .collection(`organizations/${organizationId}/activities`)
-    .where("siteId", "==", siteId)
-    .where("status", "==", "active")
-    .get();
-  const activities = activitySnapshot.docs.map((doc) => ({
-    id: doc.id,
-    name: typeof doc.data().name === "string" ? doc.data().name : "",
-  }));
-  const activityIds = activities.map((activity) => activity.id);
-
-  const assignmentSnapshots = await Promise.all(
-    activityIds.map((activityId) =>
-      db
-        .collection(
-          `organizations/${organizationId}/activities/${activityId}` +
-            "/assignments"
-        )
-        .get()
-    )
-  );
-  const workerIds = new Set<string>();
-  for (const snapshot of assignmentSnapshots) {
-    for (const doc of snapshot.docs) {
-      const uid = doc.data().uid;
-      if (typeof uid === "string" && uid && uid !== foremanId) {
-        workerIds.add(uid);
-      }
-    }
-  }
-
-  const workers = await Promise.all(
-    [...workerIds].sort().map(async (workerId) => ({
-      workerId,
-      // No meeting yet: the site and its active activities stand in for it.
-      outstanding: await outstandingLearningTitles(
-        organizationId,
-        workerId,
-        {id: null, siteId, activityIds}
-      ),
-    }))
-  );
-
-  return {organizationId, siteId, projectId, activities, workers};
+  const audit = meetingAuditEntry({organizationId, meetingId,
+    actorUid: foremanId, action: "meeting.summarySet",
+    metadata: {hadSummary: typeof meeting.summary === "string",
+      length: summary.length}});
+  const batch = db.batch();
+  batch.update(db.doc(`organizations/${organizationId}/` +
+    `daily_safety_meetings/${meetingId}`), {summary,
+    summaryUpdatedAt: Timestamp.now()});
+  batch.set(audit.ref, audit.data);
+  await batch.commit();
+  return {meetingId, summary};
 });
 
 const CONCERN_CATEGORIES = [
@@ -1572,13 +1318,42 @@ export const addMeetingConcern = onCall(async (request) => {
   if (!foremanId) throw denied();
 
   const meeting = await requireOwnMeeting(organizationId, meetingId, foremanId);
+  // P5: a concern may name one of the meeting's scheduled activities.
+  const rawEntryId = (request.data ?? {}).entryId;
+  const entryId = typeof rawEntryId === "string" && rawEntryId ?
+    rawEntryId : null;
+  if (entryId !== null &&
+    !((meeting.scheduleEntryIds as string[] | undefined) ?? [])
+      .includes(entryId)) {
+    throw new HttpsError("invalid-argument",
+      "That activity is not part of this meeting.");
+  }
 
-  const ref = getFirestore()
-    .collection(
-      `organizations/${organizationId}/daily_safety_meetings/${meetingId}` +
-        "/concerns"
-    )
-    .doc();
+  // Offline-safe: an app-chosen `concernId` makes a replay land once; the
+  // same id with different content is refused, never overwritten.
+  const rawConcernId = (request.data ?? {}).concernId;
+  if (rawConcernId !== undefined && rawConcernId !== null &&
+    (typeof rawConcernId !== "string" || !CLIENT_ID_RE.test(rawConcernId))) {
+    throw new HttpsError("invalid-argument",
+      "concernId must be 8-64 letters, digits, '-' or '_'.");
+  }
+  const concerns = getFirestore().collection(
+    `organizations/${organizationId}/daily_safety_meetings/${meetingId}` +
+      "/concerns");
+  const ref = typeof rawConcernId === "string" ?
+    concerns.doc(rawConcernId) : concerns.doc();
+  if (typeof rawConcernId === "string") {
+    const existing = (await ref.get()).data();
+    if (existing) {
+      if (existing.description === description &&
+        existing.category === category &&
+        (existing.entryId ?? null) === entryId) {
+        return {id: ref.id, organizationId, meetingId, alreadyRecorded: true};
+      }
+      throw new HttpsError("already-exists",
+        "That concern was already recorded with different details.");
+    }
+  }
   const audit = meetingAuditEntry({
     organizationId,
     meetingId,
@@ -1591,7 +1366,7 @@ export const addMeetingConcern = onCall(async (request) => {
     },
   });
   await changeConcerns(organizationId, meetingId, 1, (transaction) => {
-    transaction.set(ref, {
+    transaction.create(ref, {
       meetingId,
       organizationId,
       siteId: meeting.siteId,
@@ -1599,6 +1374,7 @@ export const addMeetingConcern = onCall(async (request) => {
       category,
       reportedBy: foremanId,
       status: "open",
+      ...(entryId ? {entryId} : {}),
       createdAt: FieldValue.serverTimestamp(),
     });
     transaction.set(audit.ref, audit.data);
@@ -1927,7 +1703,12 @@ export const saveMeetingForemanPoint = onCall(async (request) => {
       activityId !== null &&
       activityId !== (existing?.activityId ?? null)
     ) {
-      const activityIds: unknown = meeting.activityIds;
+      // P5: on a schedule-linked meeting the link is a scheduled entry.
+      const activityIds: unknown = [
+        ...(Array.isArray(meeting.activityIds) ? meeting.activityIds : []),
+        ...(Array.isArray(meeting.scheduleEntryIds) ?
+          meeting.scheduleEntryIds : []),
+      ];
       if (!Array.isArray(activityIds) || !activityIds.includes(activityId)) {
         throw new HttpsError(
           "failed-precondition",

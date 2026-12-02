@@ -204,13 +204,14 @@ async function requireManager(
     typeof profile.name === "string" && profile.name.trim() ?
       profile.name.trim() :
       null;
-  if (profile.platformRole === "admin") return {uid, name};
+  // The system-only Admin performs no operational safety action.
+  if (profile.platformRole === "admin") throw denied();
   const membership = (
     await db.doc(`users/${uid}/memberships/${organizationId}`).get()
   ).data();
   if (
     !membership || membership.status !== "active" ||
-    (membership.role !== "admin" && membership.role !== "siteManager")
+    membership.role !== "siteManager"
   ) {
     throw denied();
   }

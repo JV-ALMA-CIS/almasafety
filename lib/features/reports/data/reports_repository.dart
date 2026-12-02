@@ -1,6 +1,5 @@
 import '../../../core/services/firestore_service.dart';
 import '../../authentication/data/account_approval_service.dart';
-import '../../authentication/domain/account_status.dart';
 import '../../corrective_actions/data/corrective_action_repository.dart';
 import '../../daily_safety_meetings/data/daily_safety_meeting_repository.dart';
 import '../../daily_safety_meetings/data/meeting_attendance_repository.dart';
@@ -9,13 +8,9 @@ import '../../daily_safety_meetings/domain/meeting_attendance_status.dart';
 import '../../organizations/data/project_repository.dart';
 import '../../organizations/data/site_repository.dart';
 import '../../safety_alerts/data/safety_alert_repository.dart';
-import '../../safety_learning/data/worker_learning_repository.dart';
-import '../../safety_learning/domain/worker_learning_status.dart';
-import '../../safety_requirements/data/safety_requirement_repository.dart';
 import '../domain/corrective_action_report_row.dart';
 import '../domain/daily_safety_meeting_report_row.dart';
 import '../domain/safety_alert_report_row.dart';
-import '../domain/safety_learning_report_row.dart';
 
 /// Assembles the four report views this foundation provides, entirely from
 /// data already readable through existing, unmodified repositories and
@@ -254,64 +249,6 @@ class ReportsRepository {
         .toList();
 
     rows.sort((a, b) => a.dueDate.compareTo(b.dueDate));
-    return rows;
-  }
-
-  /// Builds the Safety Learning report: one row per active worker in this
-  /// organization, summarizing their progress against THEIR OWN
-  /// currently-required learning set. Reuses
-  /// [SafetyRequirementRepository.watchResolvedRequiredLearning] unmodified,
-  /// once per worker — the exact same required-set resolution
-  /// `getMyRequiredLearning` materializes records against server-side — so
-  /// this report can never claim a different "required" set than the one
-  /// that actually governs a worker's obligations. Now that a requirement
-  /// can be site/activity-scoped (not just organization-wide), two workers
-  /// can have different required counts, so this is resolved per worker
-  /// rather than once for the whole organization.
-  Future<List<SafetyLearningReportRow>> buildSafetyLearningReport() async {
-    final requirementRepository = SafetyRequirementRepository(
-      firestoreService: _firestoreService,
-      organizationId: _organizationId,
-    );
-    final workerLearningRepository = WorkerLearningRepository(
-      firestoreService: _firestoreService,
-      organizationId: _organizationId,
-    );
-
-    final workers = await _accountApprovalService.listUsers(
-      status: AccountStatus.active,
-      organizationId: _organizationId,
-    );
-    final records = await workerLearningRepository.watchForOrganization().first;
-
-    final rows = await Future.wait(
-      workers.map((worker) async {
-        final requiredLearning = await requirementRepository
-            .watchResolvedRequiredLearning(worker.uid)
-            .first;
-        final ownRecords = records.where((r) => r.workerUid == worker.uid);
-        final completedCount = ownRecords
-            .where((r) => r.status == WorkerLearningStatus.completed)
-            .length;
-        final inProgressCount = ownRecords
-            .where((r) => r.status == WorkerLearningStatus.inProgress)
-            .length;
-
-        return SafetyLearningReportRow(
-          workerUid: worker.uid,
-          workerName: worker.name.trim().isEmpty ? null : worker.name.trim(),
-          requiredCount: requiredLearning.length,
-          completedCount: completedCount,
-          inProgressCount: inProgressCount,
-        );
-      }),
-    );
-
-    rows.sort(
-      (a, b) => (a.workerName ?? '').toLowerCase().compareTo(
-        (b.workerName ?? '').toLowerCase(),
-      ),
-    );
     return rows;
   }
 }

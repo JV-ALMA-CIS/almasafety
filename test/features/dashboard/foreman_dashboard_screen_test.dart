@@ -15,16 +15,9 @@ import 'package:jva_safety/features/authentication/domain/organization_user.dart
 import 'package:jva_safety/features/authentication/domain/user_profile.dart';
 import 'package:jva_safety/features/corrective_actions/data/corrective_action_repository.dart';
 import 'package:jva_safety/features/daily_safety_meetings/data/daily_safety_meeting_repository.dart';
-import 'package:jva_safety/features/daily_safety_meetings/data/meeting_attendance_service.dart';
-import 'package:jva_safety/features/daily_safety_meetings/domain/crew_readiness.dart';
 import 'package:jva_safety/features/dashboard/presentation/foreman_dashboard_screen.dart';
 import 'package:jva_safety/features/hazards/data/hazard_repository.dart';
 import 'package:jva_safety/features/organizations/data/site_repository.dart';
-import 'package:jva_safety/features/safety_learning/data/worker_learning_repository.dart';
-import 'package:jva_safety/features/safety_learning/data/worker_learning_service.dart';
-import 'package:jva_safety/features/safety_learning/domain/todays_safety_readiness.dart';
-import 'package:jva_safety/features/safety_learning_compliance/data/safety_compliance_repository.dart';
-import 'package:jva_safety/features/safety_learning_compliance/domain/activity_compliance_summary.dart';
 import 'package:jva_safety/routing/app_routes.dart';
 
 class _FakeSession extends SessionController {
@@ -65,47 +58,6 @@ class _FakeApprovalService extends AccountApprovalService {
     AccountStatus status = AccountStatus.active,
     String? organizationId,
   }) async => users;
-}
-
-class _FakeComplianceRepository extends SafetyComplianceRepository {
-  _FakeComplianceRepository(
-    this.summariesBySite, {
-    required super.firestoreService,
-    required super.organizationId,
-  });
-
-  final Map<String, List<ActivityComplianceSummary>> summariesBySite;
-
-  @override
-  Future<List<ActivityComplianceSummary>> buildSiteCompliance(
-    String siteId,
-  ) async => summariesBySite[siteId] ?? const [];
-}
-
-class _FakeAttendanceService extends MeetingAttendanceService {
-  _FakeAttendanceService(this.readiness);
-
-  final CrewReadiness readiness;
-
-  @override
-  Future<CrewReadiness> getSiteCrewReadiness({
-    required String organizationId,
-    required String siteId,
-  }) async => readiness;
-}
-
-class _FakeWorkerLearningService extends WorkerLearningService {
-  _FakeWorkerLearningService(this.readiness);
-
-  final TodaysSafetyReadiness readiness;
-
-  @override
-  Future<void> getMyRequiredLearning({required String organizationId}) async {}
-
-  @override
-  Future<TodaysSafetyReadiness> getMyTodaysSafetyReadiness({
-    required String organizationId,
-  }) async => readiness;
 }
 
 void main() {
@@ -171,12 +123,6 @@ void main() {
   Widget wrap({
     List<String> siteIds = const ['site-1'],
     List<OrganizationUser> users = const [],
-    Map<String, List<ActivityComplianceSummary>> compliance = const {},
-    CrewReadiness crew = const CrewReadiness(outstandingByWorker: {}),
-    TodaysSafetyReadiness myReadiness = const TodaysSafetyReadiness(
-      gatingSource: ReadinessGatingSource.assignments,
-      isForeman: true,
-    ),
   }) {
     final firestoreService = FirestoreService(firestore: firestore);
     final router = GoRouter(
@@ -205,18 +151,7 @@ void main() {
               firestoreService: firestoreService,
               organizationId: 'org-alpha',
             ),
-            safetyComplianceRepository: _FakeComplianceRepository(
-              compliance,
-              firestoreService: firestoreService,
-              organizationId: 'org-alpha',
-            ),
             approvalService: _FakeApprovalService(users),
-            meetingAttendanceService: _FakeAttendanceService(crew),
-            workerLearningService: _FakeWorkerLearningService(myReadiness),
-            workerLearningRepository: WorkerLearningRepository(
-              firestoreService: firestoreService,
-              organizationId: 'org-alpha',
-            ),
           ),
         ),
         GoRoute(
@@ -239,11 +174,6 @@ void main() {
           builder: (context, state) =>
               const Scaffold(body: Text('Meeting workspace')),
         ),
-        GoRoute(
-          path: AppRoutes.safetyLearningCompliance,
-          builder: (context, state) =>
-              const Scaffold(body: Text('Learning Compliance screen')),
-        ),
       ],
     );
 
@@ -260,10 +190,9 @@ void main() {
 
     expect(find.text('Dashboard'), findsOneWidget);
     expect(find.text("Today's Meeting"), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('My Readiness'), 200);
-    expect(find.text('My Readiness'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Crew Readiness'), 200);
-    expect(find.text('Crew Readiness'), findsOneWidget);
+    // The retired learning readiness cards are gone (2026-12-02).
+    expect(find.text('My Readiness'), findsNothing);
+    expect(find.text('Crew Readiness'), findsNothing);
     await tester.scrollUntilVisible(find.text('Site Workers'), 200);
     expect(find.text('Site Workers'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Safety Reports'), 200);
@@ -326,82 +255,6 @@ void main() {
     await tester.scrollUntilVisible(find.text('worker'), 200);
     expect(find.text('1'), findsWidgets);
     expect(find.text('worker'), findsOneWidget);
-  });
-
-  testWidgets("Crew Readiness shows today's gating readiness by worker "
-      'name before the meeting starts', (tester) async {
-    await seedSite('site-1');
-    await tester.pumpWidget(
-      wrap(
-        users: [
-          const OrganizationUser(
-            uid: 'w1',
-            name: 'Worker One',
-            email: 'w1@example.com',
-            accountStatus: AccountStatus.active,
-            role: AppRole.worker,
-            siteIds: ['site-1'],
-          ),
-        ],
-        crew: const CrewReadiness(
-          activityNames: ['Roofing'],
-          outstandingByWorker: {
-            'w1': ['Site Induction'],
-            'w2': [],
-          },
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('1 Need attention'), 200);
-
-    expect(find.text("Before today's meeting"), findsOneWidget);
-    expect(find.text('2 workers'), findsOneWidget);
-    expect(find.text('1 Ready'), findsOneWidget);
-    expect(find.text('1 Need attention'), findsOneWidget);
-    expect(find.text('Worker One'), findsOneWidget);
-    expect(find.text('Must complete: Site Induction'), findsOneWidget);
-  });
-
-  testWidgets('My Readiness shows the Foreman the learning they must '
-      'complete before they can start the meeting', (tester) async {
-    await seedSite('site-1');
-    await tester.pumpWidget(
-      wrap(
-        myReadiness: const TodaysSafetyReadiness(
-          gatingSource: ReadinessGatingSource.assignments,
-          isForeman: true,
-          sites: [ReadinessScopeRef(id: 'site-1', name: 'Site A')],
-          beforeMeeting: [
-            ReadinessItem(
-              learningId: 'l1',
-              title: 'Site Induction',
-              status: ReadinessItemStatus.notStarted,
-              canStart: true,
-            ),
-          ],
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('My Readiness'), findsOneWidget);
-    expect(find.text('Needed today'), findsOneWidget);
-    expect(find.text('1 item remaining'), findsOneWidget);
-    expect(find.text('Continue Learning'), findsOneWidget);
-  });
-
-  testWidgets('tapping Full compliance navigates to the compliance '
-      'screen', (tester) async {
-    await seedSite('site-1');
-    await tester.pumpWidget(wrap());
-    await tester.pumpAndSettle();
-
-    await tester.scrollUntilVisible(find.text('Full compliance'), 200);
-    await tester.tap(find.text('Full compliance'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Learning Compliance screen'), findsOneWidget);
   });
 
   testWidgets('shows the open hazard count scoped to the assigned site', (

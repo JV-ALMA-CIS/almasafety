@@ -3,6 +3,7 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:jva_safety/features/daily_safety_meetings/presentation/scheduled_field_day.dart';
 import 'package:jva_safety/core/services/firestore_service.dart';
 import 'package:jva_safety/core/services/session_controller.dart';
 import 'package:jva_safety/features/authentication/domain/account_status.dart';
@@ -134,23 +135,16 @@ void main() {
     );
   }
 
-  testWidgets('a foreman sees their own operational meeting workspace, '
-      'not the review screen', (tester) async {
+  testWidgets('a foreman sees the scheduled field day for today (the only '
+      'meeting workflow since 2026-12-02), not the review screen', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       wrap(role: AppRole.foreman, organizationId: 'org-alpha'),
     );
     await tester.pumpAndSettle();
 
-    // No site is seeded on this profile, so DailySafetyMeetingScreen's own
-    // "no site assigned" message proves it (and not the admin review
-    // screen) was rendered for a foreman.
-    expect(
-      find.text(
-        'Daily Safety Meetings are available to a foreman assigned '
-        'to a site.',
-      ),
-      findsOneWidget,
-    );
+    expect(find.byType(ScheduledFieldDayScreen), findsOneWidget);
     expect(find.text('Daily Safety Meetings'), findsNothing);
   });
 
@@ -182,7 +176,12 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('You are not yet assigned to a site.'), findsOneWidget);
+    // Workers do not record meetings; the retired manual-activity
+    // workspace is gone (2026-12-02).
+    expect(
+      find.textContaining('Your Foreman records the Daily Safety Meeting'),
+      findsOneWidget,
+    );
   });
 
   testWidgets(
@@ -202,21 +201,20 @@ void main() {
   );
 
   testWidgets(
-    'an Admin (org-less by construction) still reaches the review screen — '
-    'the sole organization is resolved silently, not from '
-    'activeOrganizationId',
+    'R1: the system-only Admin neither reviews meetings nor reaches the '
+    "Foreman's workspace",
     (tester) async {
       await seedOrganization('org-alpha', name: 'JV Alma CIS');
 
       await tester.pumpWidget(wrap(role: AppRole.admin, organizationId: null));
       await tester.pumpAndSettle();
 
-      expect(find.text('Daily Safety Meetings'), findsOneWidget);
-      expect(find.text('JV Alma CIS'), findsOneWidget);
       expect(
-        find.textContaining('JV ALMA CIS has not been set up yet'),
-        findsNothing,
+        find.textContaining('not part of the system administration role'),
+        findsOneWidget,
       );
+      expect(find.text('JV Alma CIS'), findsNothing);
+      expect(find.textContaining('Your Foreman records'), findsNothing);
     },
   );
 }

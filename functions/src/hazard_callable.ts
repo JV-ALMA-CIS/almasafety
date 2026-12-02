@@ -260,7 +260,8 @@ export async function requireReporterAtSite(
   const profile = snapshot.data();
   if (!snapshot.exists || !profile) throw denied();
   if (profile.accountStatus !== "active") throw denied();
-  if (profile.platformRole === "admin") return uid;
+  // The system-only Admin performs no operational safety action.
+  if (profile.platformRole === "admin") throw denied();
 
   const membershipSnapshot = await getFirestore()
     .doc(`users/${uid}/memberships/${organizationId}`)
@@ -269,9 +270,7 @@ export async function requireReporterAtSite(
   if (!membershipSnapshot.exists || !membership) throw denied();
   if (membership.status !== "active") throw denied();
 
-  if (membership.role === "admin" || membership.role === "siteManager") {
-    return uid;
-  }
+  if (membership.role === "siteManager") return uid;
   const siteIds: unknown = membership.siteIds;
   if (!Array.isArray(siteIds) || !siteIds.includes(siteId)) throw denied();
   return uid;

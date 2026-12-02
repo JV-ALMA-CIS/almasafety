@@ -15,6 +15,9 @@ import 'site_emergency_info.dart';
 /// `site.organizationId == project.organizationId` server-side before
 /// writing, so every [Site] this class ever parses is guaranteed to belong
 /// to the project it names.
+/// R3: the scheduling time zone a site uses when none is configured.
+const String defaultSiteTimeZone = 'Africa/Nairobi';
+
 class Site {
   const Site({
     required this.id,
@@ -30,6 +33,7 @@ class Site {
     this.createdBy,
     this.updatedBy,
     this.emergency,
+    this.timeZone,
   });
 
   final String id;
@@ -47,6 +51,15 @@ class Site {
 
   /// The site's emergency contacts, or null when none are set.
   final SiteEmergencyInfo? emergency;
+
+  /// R3: the configured IANA scheduling time zone, or null for the
+  /// default. Set only by the Admin through `updateSite`; the server
+  /// decides every date check with it.
+  final String? timeZone;
+
+  /// The zone in effect: [timeZone], or [defaultSiteTimeZone].
+  String get effectiveTimeZone =>
+      (timeZone == null || timeZone!.isEmpty) ? defaultSiteTimeZone : timeZone!;
 
   /// Parses a site document. Throws [DataException] on a missing or
   /// malformed document — see [Organization.fromFirestore] for why.
@@ -87,6 +100,7 @@ class Site {
       createdBy: data['createdBy'] as String?,
       updatedBy: data['updatedBy'] as String?,
       emergency: SiteEmergencyInfo.fromMap(data['emergency']),
+      timeZone: data['timeZone'] as String?,
     );
   }
 }

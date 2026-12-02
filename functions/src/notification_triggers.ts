@@ -31,11 +31,15 @@ import {onDocumentCreated, onDocumentUpdated} from
 import {onSchedule} from "firebase-functions/v2/scheduler";
 import * as logger from "firebase-functions/logger";
 import {NotificationType, createNotification} from "./notification_callable";
+import {eligibleRecipients, withActiveAccounts} from
+  "./notification_pipeline";
 
 type Data = FirebaseFirestore.DocumentData;
 
 /**
- * Active Site Managers and Admins of [organizationId].
+ * Active Site Managers of [organizationId] whose user account is also
+ * active (P2a, Q9). The system-only Admin receives no operational safety
+ * notification.
  *
  * @param {string} organizationId the organization.
  * @return {Promise<string[]>} their uids.
@@ -45,19 +49,19 @@ export async function managersOf(organizationId: string): Promise<string[]> {
     .collectionGroup("memberships")
     .where("organizationId", "==", organizationId)
     .get();
-  return memberships.docs
+  return withActiveAccounts(memberships.docs
     .filter((doc) => {
       const data = doc.data();
       return data.status === "active" &&
-        (data.role === "siteManager" || data.role === "admin");
+        data.role === "siteManager";
     })
     .map((doc) => doc.ref.parent.parent?.id)
-    .filter((uid): uid is string => typeof uid === "string");
+    .filter((uid): uid is string => typeof uid === "string"));
 }
 
 /**
  * Active members of [organizationId] with one of [roles] who are assigned
- * to [siteId].
+ * to [siteId] and whose user account is active (P2a, Q9).
  *
  * @param {string} organizationId the organization.
  * @param {string} siteId the site.
@@ -73,14 +77,14 @@ async function siteMembersAt(
     .collectionGroup("memberships")
     .where("organizationId", "==", organizationId)
     .get();
-  return memberships.docs
+  return withActiveAccounts(memberships.docs
     .filter((doc) => {
       const data = doc.data();
       return data.status === "active" && roles.includes(data.role) &&
         Array.isArray(data.siteIds) && data.siteIds.includes(siteId);
     })
     .map((doc) => doc.ref.parent.parent?.id)
-    .filter((uid): uid is string => typeof uid === "string");
+    .filter((uid): uid is string => typeof uid === "string"));
 }
 
 /**
@@ -99,8 +103,11 @@ async function foremenAt(
 
 /**
  * Sends one notification to each of [recipients] (duplicates and
- * [exclude] — the person who caused it — left out). Never throws: a
- * notification problem is logged, not passed on.
+ * [exclude] — the person who caused it — left out). P2a (Q9): only
+ * recipients with an active, non-Admin membership in the organisation and
+ * an active account ([eligibleRecipients]) — this also covers recipients a
+ * record names directly (corrective-action assignee/assigner, reminders).
+ * Never throws: a notification problem is logged, not passed on.
  *
  * @param {string[]} recipients who to notify.
  * @param {string | null | undefined} exclude who not to notify.
@@ -121,7 +128,14 @@ async function notify(
     urgent?: boolean;
   }
 ): Promise<number> {
-  const uids = [...new Set(recipients)].filter((uid) => uid && uid !== exclude);
+  let uids: string[];
+  try {
+    uids = await eligibleRecipients(message.organizationId,
+      [...new Set(recipients)].filter((uid) => uid && uid !== exclude));
+  } catch (e) {
+    logger.error("Could not check notification recipients", e);
+    return 0;
+  }
   let sent = 0;
   for (const recipientUid of uids) {
     try {

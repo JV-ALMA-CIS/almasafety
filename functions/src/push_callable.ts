@@ -94,7 +94,7 @@ export const unregisterPushToken = onCall(async (request) => {
 });
 
 /** The page (hash route) a notification opens, by what it relates to. */
-const ROUTES: Record<string, string> = {
+export const ROUTES: Record<string, string> = {
   correctiveAction: "/corrective-actions",
   hazard: "/hazards",
   incident: "/incidents",
@@ -105,20 +105,14 @@ const ROUTES: Record<string, string> = {
 };
 
 /** Error codes meaning a token will never work again. */
-const DEAD_TOKEN_CODES = new Set([
+export const DEAD_TOKEN_CODES = new Set([
   "messaging/registration-token-not-registered",
   "messaging/invalid-registration-token",
   "messaging/invalid-argument",
 ]);
 
-/**
- * Pushes a notification to every device [recipientUid] has registered.
- * Never throws.
- *
- * @param {object} params the notification.
- * @return {Promise<number>} how many devices accepted it.
- */
-export async function sendPush(params: {
+/** The push content for one recipient — same as before P2a. */
+export interface PushContent {
   recipientUid: string;
   title: string;
   message: string;
@@ -127,24 +121,47 @@ export async function sendPush(params: {
    * alerts) instead of fading away. Never louder — same sound as any other.
    */
   urgent?: boolean;
-}): Promise<number> {
-  try {
-    const db = getFirestore();
-    const tokens = await db
-      .collection(`users/${params.recipientUid}/push_tokens`)
-      .get();
-    if (tokens.empty) return 0;
+  /** P2a: lets the app record that THIS notification was opened. */
+  notificationId?: string;
+  organizationId?: string;
+}
 
-    const route = (params.relatedEntityType &&
-      ROUTES[params.relatedEntityType]) || "/notifications";
+/** One device's result from the push provider. */
+export interface PushTokenResult {
+  success: boolean;
+  messageId?: string;
+  errorCode?: string;
+}
+
+/**
+ * P2a PROVIDER ADAPTER for push. Production uses FCM ([fcmPushAdapter]);
+ * tests substitute a local adapter ([setPushAdapterForTesting]). An
+ * adapter only TRANSMITS: it never stores tokens and never decides
+ * delivery status. Provider acceptance is NOT device receipt.
+ */
+export interface PushAdapter {
+  send(tokens: string[], content: PushContent): Promise<PushTokenResult[]>;
+}
+
+/** The FCM adapter — the exact message P2a inherited, per token. */
+export const fcmPushAdapter: PushAdapter = {
+  async send(tokens, content) {
+    const route = (content.relatedEntityType &&
+      ROUTES[content.relatedEntityType]) || "/notifications";
     const project = process.env.GCLOUD_PROJECT ?? "jva-safety";
     const link = `https://${project}.web.app/#${route}`;
-
-    const docs = tokens.docs;
     const response = await getMessaging().sendEachForMulticast({
-      tokens: docs.map((d) => d.data().token as string),
-      notification: {title: params.title, body: params.message},
-      data: {route, urgent: params.urgent ? "1" : "0"},
+      tokens,
+      notification: {title: content.title, body: content.message},
+      data: {
+        route,
+        urgent: content.urgent ? "1" : "0",
+        // P2a: identifies the notification for open/click evidence.
+        ...(content.notificationId ?
+          {notificationId: content.notificationId} : {}),
+        ...(content.organizationId ?
+          {organizationId: content.organizationId} : {}),
+      },
       webpush: {
         // Clicks are handled in web/firebase-messaging-sw.js (opens the
         // page on whichever address the app is used from); this link is
@@ -153,7 +170,7 @@ export async function sendPush(params: {
         notification: {
           icon: "/icons/Icon-192.png",
           badge: "/favicon.png",
-          ...(params.urgent ? {requireInteraction: true} : {}),
+          ...(content.urgent ? {requireInteraction: true} : {}),
         },
       },
       // The "Safety alerts" channel (android/.../MainActivity.kt): pops up
@@ -167,16 +184,102 @@ export async function sendPush(params: {
         },
       },
     });
+    return response.responses.map((r) => ({
+      success: r.success,
+      messageId: r.messageId,
+      errorCode: r.error?.code,
+    }));
+  },
+};
 
-    const dead = response.responses
-      .map((r, i) => (!r.success && DEAD_TOKEN_CODES.has(r.error?.code ?? "")) ?
+let pushAdapter: PushAdapter = fcmPushAdapter;
+
+/**
+ * TESTS ONLY: replaces the push adapter (null restores FCM).
+ *
+ * @param {PushAdapter | null} adapter the adapter.
+ */
+export function setPushAdapterForTesting(adapter: PushAdapter | null): void {
+  pushAdapter = adapter ?? fcmPushAdapter;
+}
+
+/** What one push attempt to one recipient produced. */
+export interface PushAttempt {
+  /** No registered device: nothing was sent. */
+  noDevices: boolean;
+  /** Registered devices this attempt was sent to (0 with no device). */
+  deviceCount: number;
+  /** Devices the provider ACCEPTED (not proof of receipt or display). */
+  accepted: number;
+  messageIds: string[];
+  /** Error codes of the devices that were not accepted. */
+  errorCodes: string[];
+  /** The whole send failed before any per-device result (network etc.). */
+  sendError: string | null;
+}
+
+/**
+ * Pushes [content] to every device the recipient has registered, removing
+ * tokens the provider reports as permanently dead — the behaviour P2a
+ * inherited. Never throws. Tokens never leave this function.
+ *
+ * @param {PushContent} content the notification.
+ * @return {Promise<PushAttempt>} the outcome.
+ */
+export async function pushToRecipient(content: PushContent):
+  Promise<PushAttempt> {
+  try {
+    const db = getFirestore();
+    const tokens = await db
+      .collection(`users/${content.recipientUid}/push_tokens`)
+      .get();
+    if (tokens.empty) {
+      return {noDevices: true, deviceCount: 0, accepted: 0, messageIds: [],
+        errorCodes: [], sendError: null};
+    }
+    const docs = tokens.docs;
+    let results: PushTokenResult[];
+    try {
+      results = await pushAdapter.send(
+        docs.map((d) => d.data().token as string), content);
+    } catch (e) {
+      logger.error("Push notification failed", e);
+      const code = (e as {code?: unknown})?.code;
+      return {noDevices: false, deviceCount: docs.length, accepted: 0,
+        messageIds: [], errorCodes: [],
+        sendError: typeof code === "string" ? code : "send-exception"};
+    }
+    const dead = results
+      .map((r, i) => (!r.success && DEAD_TOKEN_CODES.has(r.errorCode ?? "")) ?
         docs[i].ref :
         null)
       .filter((ref) => ref !== null);
     await Promise.all(dead.map((ref) => ref.delete()));
-    return response.successCount;
+    return {
+      noDevices: false,
+      deviceCount: docs.length,
+      accepted: results.filter((r) => r.success).length,
+      messageIds: results.filter((r) => r.success && r.messageId)
+        .map((r) => r.messageId as string),
+      errorCodes: results.filter((r) => !r.success)
+        .map((r) => r.errorCode ?? "unknown"),
+      sendError: null,
+    };
   } catch (e) {
     logger.error("Push notification failed", e);
-    return 0;
+    // The device count is unknown here (the token read itself failed).
+    return {noDevices: false, deviceCount: 0, accepted: 0, messageIds: [],
+      errorCodes: [], sendError: "send-exception"};
   }
+}
+
+/**
+ * Pushes a notification to every device [recipientUid] has registered.
+ * Never throws. Kept with its original signature and result.
+ *
+ * @param {PushContent} params the notification.
+ * @return {Promise<number>} how many devices accepted it.
+ */
+export async function sendPush(params: PushContent): Promise<number> {
+  return (await pushToRecipient(params)).accepted;
 }

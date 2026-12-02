@@ -29,8 +29,9 @@ void main() {
   });
 
   group('AppRole.canReviewDailySafetyMeetings', () {
-    test('grants review authority to Admin and Site Manager', () {
-      expect(AppRole.admin.canReviewDailySafetyMeetings, isTrue);
+    test('grants review authority to Site Manager — never the system-only '
+        'Admin (R1)', () {
+      expect(AppRole.admin.canReviewDailySafetyMeetings, isFalse);
       expect(AppRole.siteManager.canReviewDailySafetyMeetings, isTrue);
     });
 
@@ -90,15 +91,20 @@ void main() {
       expect(AppRole.worker.canCreateOrganization, isFalse);
     });
 
-    test('canManageSafetyLearningLibrary is admin-only', () {
+    test('R1: no role manages the non-video learning library — not even '
+        'the system-only Admin', () {
       for (final role in AppRole.values) {
-        expect(role.canManageSafetyLearningLibrary, role == AppRole.admin);
+        expect(role.canManageSafetyLearningLibrary, isFalse);
       }
     });
 
-    test('canManageSafetyMeetingPointLibrary is admin-only', () {
+    test('R1: canManageSafetyMeetingPointLibrary is Site Manager only — '
+        'never the system-only Admin', () {
       for (final role in AppRole.values) {
-        expect(role.canManageSafetyMeetingPointLibrary, role == AppRole.admin);
+        expect(
+          role.canManageSafetyMeetingPointLibrary,
+          role == AppRole.siteManager,
+        );
       }
     });
 
@@ -169,9 +175,9 @@ void main() {
       expect(role.canManageOrgContent, isFalse);
     });
 
-    test('canOverseeSafety (Phase 2): Admin, Site Manager and Safety Officer '
-        'only — a read-oversight flag, not management', () {
-      expect(AppRole.admin.canOverseeSafety, isTrue);
+    test('canOverseeSafety (Phase 2): Site Manager and Safety Officer only '
+        '— never the system-only Admin (R1)', () {
+      expect(AppRole.admin.canOverseeSafety, isFalse);
       expect(AppRole.siteManager.canOverseeSafety, isTrue);
       expect(AppRole.safetyOfficer.canOverseeSafety, isTrue);
       expect(AppRole.foreman.canOverseeSafety, isFalse);
@@ -181,7 +187,8 @@ void main() {
       expect(AppRole.safetyOfficer.canReviewPendingAccounts, isFalse);
     });
 
-    test('existing roles keep exactly their previous capability flags', () {
+    test('existing roles keep their capability flags; R1 removes the '
+        "system-only Admin's safety flags", () {
       // [admin, siteManager, foreman, worker]
       List<bool> flags(bool Function(AppRole) f) => [
         f(AppRole.admin),
@@ -196,13 +203,18 @@ void main() {
         false,
       ]);
       expect(flags((r) => r.canReviewDailySafetyMeetings), [
-        true,
+        false,
         true,
         false,
         false,
       ]);
       expect(flags((r) => r.canCreateOrganization), [true, true, false, false]);
-      expect(flags((r) => r.canAuthorSafetyVideos), [true, true, false, false]);
+      expect(flags((r) => r.canAuthorSafetyVideos), [
+        false,
+        true,
+        false,
+        false,
+      ]);
       expect(flags((r) => r.canApproveForemen), [true, true, false, false]);
       expect(flags((r) => r.canApproveWorkers), [true, true, true, false]);
       expect(flags((r) => r.canManageOrgContent), [true, true, false, false]);

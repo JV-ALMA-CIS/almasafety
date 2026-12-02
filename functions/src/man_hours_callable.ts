@@ -92,9 +92,8 @@ async function requireCaller(
   const name = typeof profile.name === "string" && profile.name.trim() ?
     profile.name.trim() :
     null;
-  if (profile.platformRole === "admin") {
-    return {uid, name, role: "admin", siteIds: []};
-  }
+  // The system-only Admin performs no operational safety action.
+  if (profile.platformRole === "admin") throw denied();
   const membership = (
     await db.doc(`users/${uid}/memberships/${organizationId}`).get()
   ).data();
@@ -150,7 +149,7 @@ export const saveManHours = onCall(async (request) => {
     null;
 
   const caller = await requireCaller(request, organizationId);
-  const isManager = caller.role === "admin" || caller.role === "siteManager";
+  const isManager = caller.role === "siteManager";
   const isForemanHere =
     caller.role === "foreman" && caller.siteIds.includes(siteId);
   if (!isManager && !isForemanHere) throw denied();
@@ -182,7 +181,7 @@ export const markManHoursReported = onCall(async (request) => {
   const organizationId = requireString(request, "organizationId");
   const month = requireMonth(request);
   const caller = await requireCaller(request, organizationId);
-  if (caller.role !== "admin" && caller.role !== "siteManager") {
+  if (caller.role !== "siteManager") {
     throw denied();
   }
   const db = getFirestore();
@@ -222,7 +221,7 @@ export const getManHoursSuggestion = onCall(async (request) => {
   const siteId = requireString(request, "siteId");
   const month = requireMonth(request);
   const caller = await requireCaller(request, organizationId);
-  const isManager = caller.role === "admin" || caller.role === "siteManager";
+  const isManager = caller.role === "siteManager";
   if (!isManager &&
     !(caller.role === "foreman" && caller.siteIds.includes(siteId))) {
     throw denied();

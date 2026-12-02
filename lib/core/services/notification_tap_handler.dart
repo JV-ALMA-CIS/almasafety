@@ -24,12 +24,18 @@ class NotificationTapHandler {
     required this.go,
     this._initialMessage,
     this._openedApp,
+    this.recordOpen,
   });
 
   final SessionController session;
 
   /// Navigates — `GoRouter.go` in the app.
   final void Function(String route) go;
+
+  /// Records the open of the tapped notification (P2a telemetry), called
+  /// once the person is signed in, with the push's data and the time of the
+  /// tap on this device.
+  final void Function(Map<String, dynamic> data, DateTime tappedAt)? recordOpen;
 
   final Future<RemoteMessage?> Function()? _initialMessage;
   final Stream<RemoteMessage>? _openedApp;
@@ -55,6 +61,8 @@ class NotificationTapHandler {
   }
 
   String? _pending;
+  Map<String, dynamic>? _pendingData;
+  DateTime? _pendingAt;
   StreamSubscription<RemoteMessage>? _subscription;
   bool _listeningToSession = false;
 
@@ -81,6 +89,8 @@ class NotificationTapHandler {
 
   void _handle(RemoteMessage message) {
     _pending = routeFor(message.data);
+    _pendingData = message.data;
+    _pendingAt = DateTime.now();
     _openWhenSignedIn();
   }
 
@@ -90,7 +100,12 @@ class NotificationTapHandler {
     if (session.status == AuthStatus.authenticated) {
       _pending = null;
       _stopListeningToSession();
+      final data = _pendingData;
+      final at = _pendingAt;
+      _pendingData = null;
+      _pendingAt = null;
       go(route);
+      if (data != null && at != null) recordOpen?.call(data, at);
     } else if (!_listeningToSession) {
       _listeningToSession = true;
       session.addListener(_openWhenSignedIn);

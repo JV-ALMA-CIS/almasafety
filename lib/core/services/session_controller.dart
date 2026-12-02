@@ -210,11 +210,12 @@ class SessionController extends ChangeNotifier {
   }
 
   /// PHASE 2: whether the signed-in user may READ safety information across
-  /// every project and site of their active organization — an Admin, or an
-  /// ACTIVE membership whose role has [AppRole.canOverseeSafety]. UI only;
-  /// the rules and callables enforce the same boundary.
+  /// every project and site of their active organization — an ACTIVE
+  /// membership whose role has [AppRole.canOverseeSafety]. Never the
+  /// system-only Admin (R1). UI only; the rules and callables enforce the
+  /// same boundary.
   bool get canOverseeSafety {
-    if (profile?.isPlatformAdministrator ?? false) return true;
+    if (profile?.isPlatformAdministrator ?? false) return false;
     final membership = activeMembership;
     return membership != null &&
         membership.status == MembershipStatus.active &&

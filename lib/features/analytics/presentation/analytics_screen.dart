@@ -23,7 +23,6 @@ import '../domain/attendance_metrics.dart';
 import '../domain/concern_metrics.dart';
 import '../domain/corrective_action_metrics.dart';
 import '../domain/safety_alert_metrics.dart';
-import '../domain/safety_learning_metrics.dart';
 import '../../../core/widgets/feature_header.dart';
 
 /// The Analytics dashboard — read-only summary metrics across Safety
@@ -358,8 +357,7 @@ class _DashboardView extends StatelessWidget {
     final hasAnyData =
         dashboard.meetings.totalCount > 0 ||
         dashboard.safetyAlerts.totalCount > 0 ||
-        dashboard.correctiveActions.totalCount > 0 ||
-        dashboard.safetyLearning.assignedCount > 0;
+        dashboard.correctiveActions.totalCount > 0;
 
     if (!hasAnyData) {
       return const Padding(
@@ -416,9 +414,6 @@ class _DashboardView extends StatelessWidget {
         const SizedBox(height: AppSpacing.lg),
         _SectionTitle('Safety Alerts'),
         _SafetyAlertSection(metrics: dashboard.safetyAlerts),
-        const SizedBox(height: AppSpacing.lg),
-        _SectionTitle('Safety Learning'),
-        _SafetyLearningSection(metrics: dashboard.safetyLearning),
       ],
     );
   }
@@ -745,28 +740,6 @@ class _SafetyAlertSection extends StatelessWidget {
             for (final entry in metrics.byCategory.entries)
               entry.key.label: entry.value,
           },
-        ),
-      ],
-    );
-  }
-}
-
-class _SafetyLearningSection extends StatelessWidget {
-  const _SafetyLearningSection({required this.metrics});
-
-  final SafetyLearningMetrics metrics;
-
-  @override
-  Widget build(BuildContext context) {
-    return _MetricRow(
-      cards: [
-        _MetricCard(label: 'Assigned', value: '${metrics.assignedCount}'),
-        _MetricCard(label: 'Completed', value: '${metrics.completedCount}'),
-        _MetricCard(label: 'In Progress', value: '${metrics.inProgressCount}'),
-        _MetricCard(label: 'Outstanding', value: '${metrics.outstandingCount}'),
-        _MetricCard(
-          label: 'Completion %',
-          value: '${metrics.completionPercentage.toStringAsFixed(0)}%',
         ),
       ],
     );

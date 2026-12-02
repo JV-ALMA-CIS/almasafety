@@ -21,7 +21,13 @@
   direct write, and cannot approve/reject/activate anyone (including itself)
   by direct write — see "the bootstrap System Administrator". The one READ
   exception (`isSystemAdministrator()`) lets it read every organization,
-  project and site rather than only its own, since it belongs to none;
+  project and site rather than only its own, since it belongs to none.
+  R1: this system-only Admin reads NO operational safety record (only
+  users, memberships, organizations, projects, sites and its own
+  notifications) — see "R1 system-only Admin" in
+  `firestore.rules.test.js`, and `admin_operational_denial_callable.test.js`,
+  which calls every operational callable as Admin and expects
+  `permission-denied` with no stored record changed;
 - pending / suspended / rejected accounts reach no operational data;
 - organization isolation for operational collections, and for
   `organizations/{orgId}/projects` and `.../sites` specifically — see "the

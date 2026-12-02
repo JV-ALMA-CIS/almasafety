@@ -911,11 +911,9 @@ describe("the bootstrap Admin", () => {
     await assertSucceeds(db.doc(`organizations/${ORG_B}`).get());
     await assertFails(db.doc("audit_logs/log-1").get());
     await assertFails(db.collection("users").get());
-    // Operational collections beneath an organization also grant isAdmin()
-    // a read, same as organizations/projects/sites — see the
-    // `belongsToOrganization(organizationId) || isAdmin()` shape repeated
-    // on every operational collection's read rule in firestore.rules.
-    await assertSucceeds(
+    // R1: the system-only Admin reads NO operational safety record —
+    // isAdmin() is confined to accounts and organization structure.
+    await assertFails(
       db.doc(`organizations/${ORG_A}/hazards/hazard-1`).get()
     );
   });
@@ -1294,14 +1292,15 @@ describe("the Site -> Activity -> Worker Assignment foundation", () => {
       );
     });
 
-  test("an Admin can read every organization's activities " +
+  test("R1: the system-only Admin cannot read any organization's " +
+    "activities " +
     "and assignments", async () => {
     const db = actor("sysadmin-a", "sysadmin-a@example.com");
 
-    await assertSucceeds(
+    await assertFails(
       db.doc(`organizations/${ORG_A}/activities/activity-1`).get()
     );
-    await assertSucceeds(
+    await assertFails(
       db.doc(assignmentPath(ORG_A, "activity-1", "active-a")).get()
     );
   });
@@ -1500,12 +1499,12 @@ describe("the Safety Requirement / Safety Learning foundation", () => {
     );
   });
 
-  test("an Admin can read every organization's safety " +
+  test("R1: the system-only Admin cannot read every organization's safety " +
     "learning and safety requirements", async () => {
     const db = actor("sysadmin-a", "sysadmin-a@example.com");
 
-    await assertSucceeds(db.doc(learningPath(ORG_A, "learning-1")).get());
-    await assertSucceeds(
+    await assertFails(db.doc(learningPath(ORG_A, "learning-1")).get());
+    await assertFails(
       db.doc(requirementPath(ORG_A, "requirement-1")).get()
     );
   });
@@ -1636,11 +1635,11 @@ describe("the Safety Requirement / Safety Learning foundation", () => {
     );
   });
 
-  test("an Admin can read any worker's learning record",
+  test("R1: the system-only Admin cannot read any worker's learning record",
     async () => {
       const db = actor("sysadmin-a", "sysadmin-a@example.com");
 
-      await assertSucceeds(
+      await assertFails(
         db.doc(recordPath(ORG_A, "active-a_learning-1")).get()
       );
     });
@@ -1844,11 +1843,11 @@ describe("the Safety Meeting Point foundation", () => {
       );
     });
 
-  test("an Admin can read every organization's safety " +
+  test("R1: the system-only Admin cannot read every organization's safety " +
     "meeting points", async () => {
     const db = actor("sysadmin-a", "sysadmin-a@example.com");
 
-    await assertSucceeds(db.doc(meetingPointPath(ORG_A, "point-1")).get());
+    await assertFails(db.doc(meetingPointPath(ORG_A, "point-1")).get());
   });
 
   test("no client, Admin included, can create or update a " +
@@ -2074,11 +2073,11 @@ describe("the Daily Safety Meeting foundation", () => {
       );
     });
 
-  test("an Admin can read every organization's daily " +
+  test("R1: the system-only Admin cannot read every organization's daily " +
     "safety meetings", async () => {
     const db = actor("sysadmin-a", "sysadmin-a@example.com");
 
-    await assertSucceeds(db.doc(meetingPath(ORG_A, "meeting-1")).get());
+    await assertFails(db.doc(meetingPath(ORG_A, "meeting-1")).get());
   });
 
   test("no client, including the meeting's own foreman, can create a " +
@@ -2210,11 +2209,11 @@ describe("the Daily Safety Meeting foundation", () => {
       );
     });
 
-    test("an Admin can read attendance in any organization",
+    test("R1: the system-only Admin cannot read attendance in any organization",
       async () => {
         const db = actor("sysadmin-a", "sysadmin-a@example.com");
 
-        await assertSucceeds(
+        await assertFails(
           db.doc(attendancePath(ORG_A, "meeting-1", "worker-a")).get()
         );
       });
@@ -2387,11 +2386,11 @@ describe("the Daily Safety Meeting foundation", () => {
       );
     });
 
-    test("an Admin can read concerns in any organization",
+    test("R1: the system-only Admin cannot read concerns in any organization",
       async () => {
         const db = actor("sysadmin-a", "sysadmin-a@example.com");
 
-        await assertSucceeds(
+        await assertFails(
           db.doc(concernPath(ORG_A, "meeting-1", "concern-1")).get()
         );
       });
@@ -2532,10 +2531,11 @@ describe("the Daily Safety Meeting foundation", () => {
         );
       });
 
-    test("an Admin can read point notes in any organization", async () => {
+    test("R1: the system-only Admin cannot read point notes in any " +
+      "organization", async () => {
       const db = actor("sysadmin-a", "sysadmin-a@example.com");
 
-      await assertSucceeds(
+      await assertFails(
         db.doc(pointNotePath(ORG_A, "meeting-1", "point-1")).get()
       );
     });
@@ -2637,11 +2637,15 @@ describe("the Daily Safety Meeting foundation", () => {
       });
     });
 
-    test("an org member, an Admin and the meeting's own foreman can read " +
-      "them", async () => {
+    test("an org member and the meeting's own foreman can read them; the " +
+      "system-only Admin cannot (R1)", async () => {
+      await assertFails(
+        actor("sysadmin-a", "sysadmin-a@example.com")
+          .doc(foremanPointPath(ORG_A, "meeting-1", "pointAbc12345"))
+          .get()
+      );
       for (const [uid, email] of [
         ["active-a", "active-a@example.com"],
-        ["sysadmin-a", "sysadmin-a@example.com"],
         ["foreman-a", "foreman-a@example.com"],
       ]) {
         await assertSucceeds(
@@ -2752,10 +2756,11 @@ describe("the Daily Safety Meeting foundation", () => {
         );
       });
 
-    test("an Admin can read evidence in any organization", async () => {
+    test("R1: the system-only Admin cannot read evidence in any " +
+      "organization", async () => {
       const db = actor("sysadmin-a", "sysadmin-a@example.com");
 
-      await assertSucceeds(
+      await assertFails(
         db.doc(evidencePath(ORG_A, "meeting-1", "evidence-1")).get()
       );
     });
@@ -2829,6 +2834,48 @@ describe("the Daily Safety Meeting foundation", () => {
             .delete()
         );
       });
+  });
+
+  describe("submissions (R4/P5 review history)", () => {
+    // Immutable snapshots written by `completeDailySafetyMeeting`; read
+    // like the meeting's other records; never written by any client.
+    const subPath = (n) => `${meetingPath(ORG_A, "meeting-1")}/` +
+      `submissions/${n}`;
+
+    beforeEach(async () => {
+      await seed(async (db) => {
+        await db.doc(subPath("1")).set({submissionNumber: 1,
+          submittedBy: "foreman-a", meeting: {summary: "SYNTHETIC"}});
+        await db.doc(`users/worker-a/memberships/${ORG_A}`)
+          .set(membership("worker-a", ORG_A, {role: "worker",
+            siteIds: ["site-1"]}));
+      });
+    });
+
+    test("the org reviewer and the meeting's own foreman read it",
+      async () => {
+        await assertSucceeds(actor("active-a", "active-a@example.com")
+          .doc(subPath("1")).get());
+        await assertSucceeds(actor("foreman-a", "foreman-a@example.com")
+          .doc(subPath("1")).get());
+      });
+
+    test("another foreman, a worker and the Admin cannot", async () => {
+      for (const [uid, email] of [["foreman-b", "foreman-b@example.com"],
+        ["worker-a", "worker-a@example.com"],
+        ["sysadmin-a", "sysadmin-a@example.com"]]) {
+        await assertFails(actor(uid, email).doc(subPath("1")).get());
+      }
+    });
+
+    test("no client creates, edits or deletes a submission", async () => {
+      const db = actor("foreman-a", "foreman-a@example.com");
+      await assertFails(db.doc(subPath("2")).set({submissionNumber: 2}));
+      await assertFails(db.doc(subPath("1")).update({meeting: {}}));
+      await assertFails(db.doc(subPath("1")).delete());
+      const reviewer = actor("active-a", "active-a@example.com");
+      await assertFails(reviewer.doc(subPath("1")).update({meeting: {}}));
+    });
   });
 });
 
@@ -2910,11 +2957,11 @@ describe("the Hazards foundation", () => {
     );
   });
 
-  test("an Admin can read every organization's hazards",
+  test("R1: the system-only Admin cannot read every organization's hazards",
     async () => {
       const db = actor("sysadmin-a", "sysadmin-a@example.com");
 
-      await assertSucceeds(db.doc(hazardPath(ORG_A, "hazard-1")).get());
+      await assertFails(db.doc(hazardPath(ORG_A, "hazard-1")).get());
     });
 
   test("no client, including the reporting worker, can create a hazard " +
@@ -3074,8 +3121,8 @@ describe("the Incidents foundation", () => {
       );
     });
 
-  test("the System Administrator can read it", async () => {
-    await assertSucceeds(
+  test("R1: the system-only Admin cannot read it", async () => {
+    await assertFails(
       actor("sysadmin-a", "sysadmin-a@example.com")
         .doc(incidentPath(ORG_A, "incident-1"))
         .get()
@@ -3300,11 +3347,12 @@ describe("the Corrective Actions foundation", () => {
       );
     });
 
-  test("an Admin can read every organization's corrective " +
+  test("R1: the system-only Admin cannot read any organization's " +
+    "corrective " +
     "actions", async () => {
     const db = actor("sysadmin-a", "sysadmin-a@example.com");
 
-    await assertSucceeds(db.doc(actionPath(ORG_A, "action-1")).get());
+    await assertFails(db.doc(actionPath(ORG_A, "action-1")).get());
   });
 
   test("no client, including the meeting's own foreman, can create a " +
@@ -3462,12 +3510,13 @@ describe("the Safety Alerts foundation", () => {
     );
   });
 
-  test("an Admin can read every organization's safety alerts",
-    async () => {
-      const db = actor("sysadmin-a", "sysadmin-a@example.com");
+  test("R1: the system-only Admin cannot read any organization's " +
+    "safety alerts",
+  async () => {
+    const db = actor("sysadmin-a", "sysadmin-a@example.com");
 
-      await assertSucceeds(db.doc(alertPath(ORG_A, "alert-1")).get());
-    });
+    await assertFails(db.doc(alertPath(ORG_A, "alert-1")).get());
+  });
 
   test("no client, including an authorized reviewer, can create a safety " +
     "alert by direct write", async () => {
@@ -3644,11 +3693,11 @@ describe("the Notifications foundation", () => {
     );
   });
 
-  test("an Admin can read any organization's notifications",
+  test("R1: the system-only Admin cannot read any organization's notifications",
     async () => {
       const db = actor("sysadmin-a", "sysadmin-a@example.com");
 
-      await assertSucceeds(db.doc(notificationPath(ORG_A, "notif-1")).get());
+      await assertFails(db.doc(notificationPath(ORG_A, "notif-1")).get());
     });
 
   test("no client, including the recipient, can create a notification by " +
@@ -3987,13 +4036,14 @@ describe("the Daily Pre-Start Check foundation", () => {
     });
   });
 
-  test("the worker, their site's Foreman, a Site Manager and an Admin can " +
-    "read it", async () => {
-    for (const uid of [
-      "active-a", "foreman-site-1", "approver-a", "sysadmin-a",
-    ]) {
+  test("the worker, their site's Foreman and a Site Manager can read it; " +
+    "the system-only Admin cannot (R1)", async () => {
+    for (const uid of ["active-a", "foreman-site-1", "approver-a"]) {
       await assertSucceeds(actor(uid, `${uid}@example.com`).doc(CHECK).get());
     }
+    await assertFails(
+      actor("sysadmin-a", "sysadmin-a@example.com").doc(CHECK).get()
+    );
   });
 
   test("another worker, another site's Foreman and another organization " +
@@ -4378,16 +4428,25 @@ describe("the Safety Officer role (Phase 2: org-wide READ access)", () => {
 
   // ---- F. existing roles unchanged ---------------------------------------
 
-  test("Site Manager and Admin reads are unchanged", async () => {
+  test("Site Manager reads are unchanged; the system-only Admin reads " +
+    "structure only (R1)", async () => {
     const manager = actor("approver-a", "approver-a@example.com");
     const admin = actor("sysadmin-a", "sysadmin-a@example.com");
-    for (const db of [manager, admin]) {
-      for (const docPath of oversightOnly(A)) {
-        await named(docPath, assertSucceeds(db.doc(docPath).get()));
-      }
-      await assertSucceeds(db.collection(`${A}/sites`).get());
-      await assertSucceeds(db.collection(`${A}/daily_safety_meetings`).get());
+    for (const docPath of oversightOnly(A)) {
+      await named(docPath, assertSucceeds(manager.doc(docPath).get()));
     }
+    await assertSucceeds(manager.collection(`${A}/sites`).get());
+    await assertSucceeds(manager.collection(`${A}/daily_safety_meetings`)
+      .get());
+    for (const docPath of oversightOnly(A)) {
+      // Organization structure stays readable; safety records do not.
+      const structure = /\/(projects|sites)\//.test(docPath);
+      await named(docPath, structure ?
+        assertSucceeds(admin.doc(docPath).get()) :
+        assertFails(admin.doc(docPath).get()));
+    }
+    await assertSucceeds(admin.collection(`${A}/sites`).get());
+    await assertFails(admin.collection(`${A}/daily_safety_meetings`).get());
     // A Site Manager of ORG_A still sees nothing of ORG_B.
     await assertFails(manager.doc(safetyDocs(B).meeting).get());
   });
@@ -4416,3 +4475,600 @@ describe("the Safety Officer role (Phase 2: org-wide READ access)", () => {
     }
   });
 });
+
+describe("R1 Stop Work events (organizations/{org}/stop_work_events)", () => {
+  const A = `organizations/${ORG_A}`;
+  const B = `organizations/${ORG_B}`;
+  const EVENT_1 = `${A}/stop_work_events/stop-1`; // site-1
+  const EVENT_2 = `${A}/stop_work_events/stop-2`; // site-2
+
+  const people = {
+    "so-a": {role: "safetyOfficer", siteIds: []},
+    "sm-a": {role: "siteManager", siteIds: []},
+    "foreman-1": {role: "foreman", siteIds: ["site-1"]},
+    "worker-1": {role: "worker", siteIds: ["site-1"]},
+    "worker-2": {role: "worker", siteIds: ["site-2"]},
+    // Malformed: a Safety Officer must never carry site ids.
+    "so-bad": {role: "safetyOfficer", siteIds: ["site-1"]},
+    "suspended-sm": {role: "siteManager", siteIds: [], status: "suspended"},
+  };
+
+  beforeEach(async () => {
+    await seed(async (db) => {
+      for (const [uid, overrides] of Object.entries(people)) {
+        await db.doc(userPath(uid)).set(profile(uid, "active"));
+        await db.doc(`users/${uid}/memberships/${ORG_A}`)
+          .set(membership(uid, ORG_A, overrides));
+      }
+      await db.doc(userPath("admin-1"))
+        .set(profile("admin-1", "active", {platformRole: "admin"}));
+      await db.doc(userPath("so-b")).set(profile("so-b", "active"));
+      await db.doc(`users/so-b/memberships/${ORG_B}`)
+        .set(membership("so-b", ORG_B, {role: "safetyOfficer"}));
+      const event = (siteId) => ({organizationId: ORG_A, siteId,
+        status: "stopped", severity: "low", initiatedBy: "worker-1"});
+      await db.doc(EVENT_1).set(event("site-1"));
+      await db.doc(EVENT_2).set(event("site-2"));
+      await db.doc(`${B}/stop_work_events/stop-b`).set({
+        organizationId: ORG_B, siteId: "site-1", status: "stopped"});
+    });
+  });
+
+  const db = (uid) => actor(uid, `${uid}@example.com`);
+
+  test("Safety Officer and Site Manager read stops at every site", async () => {
+    for (const uid of ["so-a", "sm-a"]) {
+      await assertSucceeds(db(uid).doc(EVENT_1).get());
+      await assertSucceeds(db(uid).doc(EVENT_2).get());
+      await assertSucceeds(db(uid).collection(`${A}/stop_work_events`).get());
+    }
+  });
+
+  test("Foremen and Workers read stops at their own sites only", async () => {
+    await assertSucceeds(db("foreman-1").doc(EVENT_1).get());
+    await assertSucceeds(db("worker-1").doc(EVENT_1).get());
+    await assertFails(db("foreman-1").doc(EVENT_2).get());
+    await assertFails(db("worker-1").doc(EVENT_2).get());
+    await assertSucceeds(db("worker-2").doc(EVENT_2).get());
+    await assertSucceeds(db("worker-1").collection(`${A}/stop_work_events`)
+      .where("siteId", "==", "site-1").get());
+    await assertFails(db("worker-1")
+      .collection(`${A}/stop_work_events`).get());
+  });
+
+  test("the system-only Admin cannot read stops", async () => {
+    await assertFails(db("admin-1").doc(EVENT_1).get());
+  });
+
+  test("a malformed Safety Officer or suspended Site Manager reads nothing",
+    async () => {
+      await assertFails(db("so-bad").doc(EVENT_1).get());
+      await assertFails(db("suspended-sm").doc(EVENT_1).get());
+    });
+
+  test("another organization's Safety Officer reads nothing here", async () => {
+    await assertFails(db("so-b").doc(EVENT_1).get());
+    await assertSucceeds(db("so-b").doc(`${B}/stop_work_events/stop-b`).get());
+  });
+
+  test("no client may create, edit or delete a stop — not even the Safety " +
+    "Officer resuming work", async () => {
+    for (const uid of ["so-a", "sm-a", "foreman-1", "worker-1", "admin-1"]) {
+      await assertFails(db(uid).doc(`${A}/stop_work_events/new-${uid}`).set({
+        organizationId: ORG_A, siteId: "site-1", status: "stopped"}));
+      await assertFails(db(uid).doc(EVENT_1).update({status: "resumed"}));
+      await assertFails(db(uid).doc(EVENT_1).delete());
+    }
+  });
+
+  test("a member cannot grant themselves content permissions", async () => {
+    await assertFails(db("sm-a").doc(`users/sm-a/memberships/${ORG_A}`)
+      .update({contentPermissions: ["submit", "approve"]}));
+  });
+});
+
+describe("R1 system-only Admin: structure and own notifications", () => {
+  const A = `organizations/${ORG_A}`;
+
+  beforeEach(async () => {
+    await seed(async (db) => {
+      await db.doc(userPath("admin-x"))
+        .set(profile("admin-x", "active", {platformRole: "admin"}));
+      await db.doc(userPath("worker-x")).set(profile("worker-x", "active"));
+      await db.doc(`users/worker-x/memberships/${ORG_A}`)
+        .set(membership("worker-x", ORG_A, {siteIds: ["site-1"]}));
+      await db.doc(A).set({name: "JV"});
+      await db.doc(`${A}/projects/project-1`).set({organizationId: ORG_A});
+      await db.doc(`${A}/sites/site-1`).set({organizationId: ORG_A,
+        projectId: "project-1", status: "active"});
+      await db.doc(`${A}/notifications/to-admin`).set({organizationId: ORG_A,
+        recipientUid: "admin-x", type: "system"});
+      await db.doc(`${A}/notifications/to-worker`).set({organizationId: ORG_A,
+        recipientUid: "worker-x", type: "hazard"});
+    });
+  });
+
+  const admin = () => actor("admin-x", "admin-x@example.com");
+
+  test("reads organization structure and memberships", async () => {
+    await assertSucceeds(admin().doc(A).get());
+    await assertSucceeds(admin().doc(`${A}/projects/project-1`).get());
+    await assertSucceeds(admin().doc(`${A}/sites/site-1`).get());
+    await assertSucceeds(admin()
+      .doc(`users/worker-x/memberships/${ORG_A}`).get());
+  });
+
+  test("reads its own notifications but nobody else's", async () => {
+    await assertSucceeds(admin().doc(`${A}/notifications/to-admin`).get());
+    await assertFails(admin().doc(`${A}/notifications/to-worker`).get());
+    await assertSucceeds(actor("worker-x", "worker-x@example.com")
+      .doc(`${A}/notifications/to-worker`).get());
+  });
+});
+
+describe("R2 Safety Plans (organizations/{org}/safety_plans)", () => {
+  const P = `organizations/${ORG_A}/safety_plans/plan-1`;
+  const DRAFT = `${P}/versions/v-draft`;
+  const PUB = `${P}/versions/v-pub`;
+  const OLD = `${P}/versions/v-old`;
+
+  const people = {
+    "so-a": {role: "safetyOfficer", siteIds: []},
+    "sm-a": {role: "siteManager", siteIds: []},
+    "foreman-a": {role: "foreman", siteIds: ["site-1"]},
+    "worker-a": {role: "worker", siteIds: ["site-1"]},
+  };
+
+  beforeEach(async () => {
+    await seed(async (db) => {
+      for (const [uid, overrides] of Object.entries(people)) {
+        await db.doc(userPath(uid)).set(profile(uid, "active"));
+        await db.doc(`users/${uid}/memberships/${ORG_A}`)
+          .set(membership(uid, ORG_A, overrides));
+      }
+      await db.doc(userPath("admin-a"))
+        .set(profile("admin-a", "active", {platformRole: "admin"}));
+      await db.doc(userPath("so-b")).set(profile("so-b", "active"));
+      await db.doc(`users/so-b/memberships/${ORG_B}`)
+        .set(membership("so-b", ORG_B, {role: "safetyOfficer"}));
+      await db.doc(P).set({organizationId: ORG_A, siteId: "site-1"});
+      await db.doc(DRAFT).set({status: "draft"});
+      await db.doc(PUB).set({status: "published"});
+      await db.doc(OLD).set({status: "superseded"});
+      for (const v of [DRAFT, PUB, OLD]) {
+        await db.doc(`${v}/items/i-1`).set({type: "site"});
+        await db.doc(`${v}/items/i-1/corrections/c-1`).set({reason: "x"});
+        await db.doc(`${v}/issues/is-1`).set({type: "gap"});
+      }
+      await db.doc(`${P}/documents/d-1`).set({title: "Plan"});
+      await db.doc(`${P}/documents/d-1/revisions/r-1`)
+        .set({storagePath: "x", sha256: "0"});
+      await db.doc(`organizations/${ORG_A}/safety_plan_upload_sessions/s-1`)
+        .set({uploaderUid: "admin-a"});
+    });
+  });
+
+  const as = (uid) => actor(uid, `${uid}@example.com`);
+  const everything = [P, DRAFT, PUB, OLD, `${DRAFT}/items/i-1`,
+    `${PUB}/items/i-1`, `${DRAFT}/items/i-1/corrections/c-1`,
+    `${DRAFT}/issues/is-1`, `${P}/documents/d-1`,
+    `${P}/documents/d-1/revisions/r-1`];
+
+  test("Admin and Safety Officer read every part", async () => {
+    for (const uid of ["admin-a", "so-a"]) {
+      for (const path of everything) {
+        await assertSucceeds(as(uid).doc(path).get());
+      }
+    }
+  });
+
+  test("a Site Manager reads only the plan, published/superseded " +
+    "baselines and document metadata", async () => {
+    const sm = as("sm-a");
+    for (const path of [P, PUB, OLD, `${PUB}/items/i-1`, `${OLD}/items/i-1`,
+      `${P}/documents/d-1`, `${P}/documents/d-1/revisions/r-1`]) {
+      await assertSucceeds(sm.doc(path).get());
+    }
+    for (const path of [DRAFT, `${DRAFT}/items/i-1`,
+      `${PUB}/items/i-1/corrections/c-1`, `${PUB}/issues/is-1`,
+      `${DRAFT}/issues/is-1`]) {
+      await assertFails(sm.doc(path).get());
+    }
+  });
+
+  test("Foremen, Workers and other organizations read nothing", async () => {
+    for (const uid of ["foreman-a", "worker-a", "so-b"]) {
+      for (const path of everything) {
+        await assertFails(as(uid).doc(path).get());
+      }
+    }
+  });
+
+  test("no client writes anything, Admin included", async () => {
+    for (const uid of ["admin-a", "so-a", "sm-a"]) {
+      for (const path of everything) {
+        await assertFails(as(uid).doc(path).set({x: 1}, {merge: true}));
+        await assertFails(as(uid).doc(path).delete());
+      }
+      await assertFails(as(uid).doc(`${P}/versions/new`)
+        .set({status: "published"}));
+    }
+  });
+
+  test("upload sessions are server-only", async () => {
+    for (const uid of ["admin-a", "so-a", "sm-a"]) {
+      await assertFails(as(uid)
+        .doc(`organizations/${ORG_A}/safety_plan_upload_sessions/s-1`).get());
+    }
+  });
+});
+
+describe("R3 schedules and briefing requirements", () => {
+  const W = `organizations/${ORG_A}/work_schedules/site-1_2030-01-07`;
+  const B = `organizations/${ORG_A}/briefing_requirements`;
+
+  const people = {
+    "sm-a": {role: "siteManager", siteIds: []},
+    "so-a": {role: "safetyOfficer", siteIds: []},
+    "foreman-1": {role: "foreman", siteIds: ["site-1"]},
+    "worker-1": {role: "worker", siteIds: ["site-1"]},
+    "worker-x": {role: "worker", siteIds: ["site-1"]},
+    "foreman-2": {role: "foreman", siteIds: ["site-2"]},
+  };
+
+  beforeEach(async () => {
+    await seed(async (db) => {
+      for (const [uid, overrides] of Object.entries(people)) {
+        await db.doc(userPath(uid)).set(profile(uid, "active"));
+        await db.doc(`users/${uid}/memberships/${ORG_A}`)
+          .set(membership(uid, ORG_A, overrides));
+      }
+      await db.doc(userPath("admin-a"))
+        .set(profile("admin-a", "active", {platformRole: "admin"}));
+      await db.doc(W).set({siteId: "site-1", status: "issued"});
+      await db.doc(`${W}/entries/e-1`).set({activityItemId: "act-1"});
+      await db.doc(`${W}/history/h-1`).set({kind: "weekCreated"});
+      await db.doc(`${B}/req-1`).set({siteId: "site-1",
+        workerUid: "worker-1", status: "required"});
+    });
+  });
+
+  const as = (uid) => actor(uid, `${uid}@example.com`);
+  const paths = [W, `${W}/entries/e-1`, `${W}/history/h-1`];
+
+  test("Site Managers, Safety Officers and the site's crew read the week",
+    async () => {
+      for (const uid of ["sm-a", "so-a", "foreman-1", "worker-1"]) {
+        for (const path of paths) {
+          await assertSucceeds(as(uid).doc(path).get());
+        }
+      }
+    });
+
+  test("other sites' crews and the Admin read nothing; nobody writes",
+    async () => {
+      for (const uid of ["foreman-2", "admin-a"]) {
+        for (const path of paths) await assertFails(as(uid).doc(path).get());
+      }
+      for (const uid of ["sm-a", "so-a", "foreman-1", "admin-a"]) {
+        await assertFails(as(uid).doc(`${W}/entries/new`)
+          .set({activityItemId: "manual"}));
+        await assertFails(as(uid).doc(W).update({status: "draft"}));
+        await assertFails(as(uid).doc(`${W}/history/h-1`).delete());
+      }
+    });
+
+  test("a worker reads only their own briefing requirements", async () => {
+    await assertSucceeds(as("worker-1").doc(`${B}/req-1`).get());
+    await assertFails(as("worker-x").doc(`${B}/req-1`).get());
+    for (const uid of ["sm-a", "so-a", "foreman-1"]) {
+      await assertSucceeds(as(uid).doc(`${B}/req-1`).get());
+    }
+    for (const uid of ["foreman-2", "admin-a"]) {
+      await assertFails(as(uid).doc(`${B}/req-1`).get());
+    }
+    await assertFails(as("sm-a").doc(`${B}/req-1`)
+      .update({status: "satisfied"}));
+  });
+});
+
+describe("R4 learning videos and evidence are server-only", () => {
+  const O = `organizations/${ORG_A}`;
+  const docs = [
+    `${O}/learning_videos/vid-1`,
+    `${O}/learning_videos/vid-1/video_versions/ver-1`,
+    `${O}/learning_videos/vid-1/video_history/h-1`,
+    `${O}/video_upload_sessions/s-1`,
+    `${O}/video_playback/ver-1_en_worker-1`,
+    `${O}/learning_acknowledgements/video_ver-1_worker-1`,
+    `${O}/alternative_briefings/b-1`,
+    `${O}/learning_concerns/c-1`,
+    `${O}/briefing_requirements/req-1/history/h-1`,
+  ];
+  const people = {
+    "sm-a": {role: "siteManager", siteIds: []},
+    "so-a": {role: "safetyOfficer", siteIds: []},
+    "foreman-1": {role: "foreman", siteIds: ["site-1"]},
+    "worker-1": {role: "worker", siteIds: ["site-1"]},
+  };
+
+  beforeEach(async () => {
+    await seed(async (db) => {
+      for (const [uid, overrides] of Object.entries(people)) {
+        await db.doc(userPath(uid)).set(profile(uid, "active"));
+        await db.doc(`users/${uid}/memberships/${ORG_A}`)
+          .set(membership(uid, ORG_A, overrides));
+      }
+      await db.doc(userPath("admin-a"))
+        .set(profile("admin-a", "active", {platformRole: "admin"}));
+      for (const path of docs) {
+        await db.doc(path).set({siteId: "site-1", workerUid: "worker-1",
+          raisedBy: "worker-1", status: "published"});
+      }
+    });
+  });
+
+  const as = (uid) => actor(uid, `${uid}@example.com`);
+
+  test("no role — not even the Admin or the worker concerned — reads one",
+    async () => {
+      for (const uid of ["admin-a", ...Object.keys(people)]) {
+        for (const path of docs) {
+          await assertFails(as(uid).doc(path).get());
+        }
+      }
+    });
+
+  test("no role writes one: no self-acknowledging, approving or " +
+    "watched-marking from a client", async () => {
+    for (const uid of ["admin-a", ...Object.keys(people)]) {
+      await assertFails(as(uid).doc(
+        `${O}/learning_acknowledgements/video_ver-2_${uid}`)
+        .set({workerUid: uid, subject: {kind: "video"}}));
+      await assertFails(as(uid).doc(`${O}/video_playback/ver-1_en_${uid}`)
+        .set({workerUid: uid, coverage: 1, watched: true}));
+      await assertFails(as(uid).doc(
+        `${O}/learning_videos/vid-1/video_versions/ver-1`)
+        .update({status: "approved"}));
+      await assertFails(as(uid).doc(`${O}/alternative_briefings/b-2`)
+        .set({workerUids: [uid]}));
+      await assertFails(as(uid).doc(`${O}/learning_concerns/c-1`).delete());
+    }
+  });
+
+  test("an R4 collection is not readable through a list query", async () => {
+    for (const uid of ["admin-a", "so-a", "worker-1"]) {
+      await assertFails(as(uid).collection(`${O}/learning_acknowledgements`)
+        .get());
+      await assertFails(as(uid).collection(`${O}/learning_videos`).get());
+    }
+  });
+});
+
+describe("P1 safety review records are server-only", () => {
+  const O = `organizations/${ORG_A}`;
+  const W = `${O}/work_schedules/site-1_2030-01-07`;
+  const docs = [
+    `${W}/safety_reviews/e-1`,
+    `${W}/safety_findings/f-1`,
+    `${W}/safety_review_history/h-1`,
+    `${O}/learning_content_issues/f-1`,
+  ];
+  const people = {
+    "sm-a": {role: "siteManager", siteIds: []},
+    "so-a": {role: "safetyOfficer", siteIds: []},
+    "foreman-1": {role: "foreman", siteIds: ["site-1"]},
+    "worker-1": {role: "worker", siteIds: ["site-1"]},
+  };
+
+  beforeEach(async () => {
+    await seed(async (db) => {
+      for (const [uid, overrides] of Object.entries(people)) {
+        await db.doc(userPath(uid)).set(profile(uid, "active"));
+        await db.doc(`users/${uid}/memberships/${ORG_A}`)
+          .set(membership(uid, ORG_A, overrides));
+      }
+      await db.doc(userPath("admin-a"))
+        .set(profile("admin-a", "active", {platformRole: "admin"}));
+      await db.doc(W).set({siteId: "site-1", status: "issued"});
+      await db.doc(`${W}/entries/e-1`).set({activityItemId: "act-1"});
+      for (const path of docs) {
+        await db.doc(path).set({entryId: "e-1", siteId: "site-1",
+          text: "SYNTHETIC internal", status: "open"});
+      }
+    });
+  });
+
+  const as = (uid) => actor(uid, `${uid}@example.com`);
+
+  test("no role reads or writes a review, finding, review history or " +
+    "content issue directly", async () => {
+    for (const uid of ["admin-a", ...Object.keys(people)]) {
+      for (const path of docs) {
+        await assertFails(as(uid).doc(path).get());
+        await assertFails(as(uid).doc(path).set({status: "closed"}));
+      }
+      await assertFails(as(uid).collection(`${W}/safety_findings`).get());
+      await assertFails(as(uid).collection(
+        `${O}/learning_content_issues`).get());
+    }
+  });
+
+  test("the crew still read their week's entries (unchanged R3 access)",
+    async () => {
+      for (const uid of ["foreman-1", "worker-1", "sm-a", "so-a"]) {
+        await assertSucceeds(as(uid).doc(`${W}/entries/e-1`).get());
+      }
+    });
+});
+
+describe("P2a notification pipeline records are server-only", () => {
+  const O = `organizations/${ORG_A}`;
+  const EVENT = `${O}/notification_events/evt-1`;
+  const DELIVERY = `${O}/notification_deliveries/evt-1_push`;
+  const NOTE = `${O}/notifications/n-1`;
+  const people = {
+    "sm-a": {role: "siteManager", siteIds: []},
+    "so-a": {role: "safetyOfficer", siteIds: []},
+    "foreman-1": {role: "foreman", siteIds: ["site-1"]},
+    "worker-1": {role: "worker", siteIds: ["site-1"]},
+  };
+
+  beforeEach(async () => {
+    await seed(async (db) => {
+      for (const [uid, overrides] of Object.entries(people)) {
+        await db.doc(userPath(uid)).set(profile(uid, "active"));
+        await db.doc(`users/${uid}/memberships/${ORG_A}`)
+          .set(membership(uid, ORG_A, overrides));
+      }
+      await db.doc(userPath("admin-a"))
+        .set(profile("admin-a", "active", {platformRole: "admin"}));
+      await db.doc(NOTE).set({organizationId: ORG_A, recipientUid: "worker-1",
+        type: "hazard", title: "SYNTHETIC", message: "SYNTHETIC",
+        isRead: false, readAt: null});
+      // The recipient's own event and delivery: even they cannot see them.
+      await db.doc(EVENT).set({organizationId: ORG_A,
+        recipientUid: "worker-1", notificationId: "n-1", type: "hazard"});
+      await db.doc(DELIVERY).set({organizationId: ORG_A, eventId: "evt-1",
+        recipientUid: "worker-1", channel: "push", status: "pending",
+        attempts: 0});
+    });
+  });
+
+  const as = (uid) => actor(uid, `${uid}@example.com`);
+
+  test("no role — not even the recipient or the Admin — reads or writes " +
+    "an event or a delivery", async () => {
+    for (const uid of ["admin-a", ...Object.keys(people)]) {
+      for (const path of [EVENT, DELIVERY]) {
+        await assertFails(as(uid).doc(path).get());
+        await assertFails(as(uid).doc(path).set({status: "providerAccepted"}));
+        await assertFails(as(uid).doc(path).update({
+          "interactions.opened": {at: "now"}}));
+        await assertFails(as(uid).doc(path).delete());
+      }
+      await assertFails(as(uid).doc(`${O}/notification_events/new`)
+        .set({organizationId: ORG_A, recipientUid: uid}));
+      await assertFails(as(uid).doc(`${O}/notification_deliveries/new_push`)
+        .set({organizationId: ORG_A, recipientUid: uid}));
+    }
+  });
+
+  test("not exposed by the organisation-wide catch-all (list queries)",
+    async () => {
+      for (const uid of ["admin-a", ...Object.keys(people)]) {
+        await assertFails(as(uid).collection(`${O}/notification_events`)
+          .get());
+        await assertFails(as(uid).collection(`${O}/notification_deliveries`)
+          .get());
+        await assertFails(as(uid).collection(`${O}/notification_events`)
+          .where("recipientUid", "==", uid).get());
+      }
+    });
+
+  test("the inbox notification keeps its existing access, and its open " +
+    "or read state cannot be written by the client", async () => {
+    await assertSucceeds(as("worker-1").doc(NOTE).get());
+    await assertFails(as("sm-a").doc(NOTE).get());
+    await assertFails(as("worker-1").doc(NOTE).update({isRead: true}));
+    await assertFails(as("worker-1").doc(NOTE).update({openedAt: "now"}));
+  });
+});
+
+describe("P6 AI extraction records are server-only", () => {
+  const P = `organizations/${ORG_A}/safety_plans/plan-1`;
+  const DRAFT = `${P}/versions/v-draft`;
+  const RUN = `${DRAFT}/ai_extraction_runs/run-1`;
+  const PROPOSAL = `${DRAFT}/ai_proposals/prop-1`;
+  const people = {
+    "so-a": {role: "safetyOfficer", siteIds: []},
+    "sm-a": {role: "siteManager", siteIds: []},
+    "worker-a": {role: "worker", siteIds: ["site-1"]},
+  };
+
+  beforeEach(async () => {
+    await seed(async (db) => {
+      for (const [uid, overrides] of Object.entries(people)) {
+        await db.doc(userPath(uid)).set(profile(uid, "active"));
+        await db.doc(`users/${uid}/memberships/${ORG_A}`)
+          .set(membership(uid, ORG_A, overrides));
+      }
+      await db.doc(userPath("admin-a"))
+        .set(profile("admin-a", "active", {platformRole: "admin"}));
+      await db.doc(P).set({organizationId: ORG_A, siteId: "site-1"});
+      await db.doc(DRAFT).set({status: "draft"});
+      await db.doc(RUN).set({status: "completed"});
+      await db.doc(PROPOSAL).set({status: "proposed", kind: "item",
+        fields: {name: "SYNTHETIC"}});
+    });
+  });
+
+  const as = (uid) => actor(uid, `${uid}@example.com`);
+
+  test("no role — not even the Admin or the Safety Officer, who read the " +
+    "plan — reads or writes a run or a proposal directly", async () => {
+    for (const uid of ["admin-a", ...Object.keys(people)]) {
+      for (const path of [RUN, PROPOSAL]) {
+        await assertFails(as(uid).doc(path).get());
+        await assertFails(as(uid).doc(path).set({status: "adopted"}));
+        await assertFails(as(uid).doc(path).update({status: "adopted"}));
+        await assertFails(as(uid).doc(path).delete());
+      }
+      await assertFails(as(uid).collection(`${DRAFT}/ai_proposals`).get());
+      await assertFails(as(uid).collection(`${DRAFT}/ai_extraction_runs`)
+        .get());
+    }
+    // The plan itself stays readable to its governors (unchanged).
+    await assertSucceeds(as("admin-a").doc(DRAFT).get());
+    await assertSucceeds(as("so-a").doc(DRAFT).get());
+  });
+});
+
+describe("P5 schedule-linked meetings follow the existing meeting rules",
+  () => {
+    const M = `organizations/${ORG_A}/daily_safety_meetings/` +
+    "sched-site-1-2030-01-07-foreman-1";
+    const people = {
+      "so-a": {role: "safetyOfficer", siteIds: []},
+      "sm-a": {role: "siteManager", siteIds: []},
+      "foreman-1": {role: "foreman", siteIds: ["site-1"]},
+      "foreman-2": {role: "foreman", siteIds: ["site-1"]},
+      "worker-1": {role: "worker", siteIds: ["site-1"]},
+    };
+
+    beforeEach(async () => {
+      await seed(async (db) => {
+        for (const [uid, overrides] of Object.entries(people)) {
+          await db.doc(userPath(uid)).set(profile(uid, "active"));
+          await db.doc(`users/${uid}/memberships/${ORG_A}`)
+            .set(membership(uid, ORG_A, overrides));
+        }
+        await db.doc(userPath("admin-a"))
+          .set(profile("admin-a", "active", {platformRole: "admin"}));
+        await db.doc(M).set({organizationId: ORG_A, siteId: "site-1",
+          foremanId: "foreman-1", source: "schedule", status: "inProgress",
+          scheduleEntryIds: ["e-1"], supplementaryBriefings: []});
+        await db.doc(`${M}/attendance/worker-1`).set({status: "late"});
+      });
+    });
+
+    const as = (uid) => actor(uid, `${uid}@example.com`);
+
+    test("Safety Officer and Site Manager review it; only its own Foreman " +
+    "among Foremen; the Admin has no access; nobody writes", async () => {
+      for (const uid of ["so-a", "sm-a", "foreman-1", "worker-1"]) {
+        await assertSucceeds(as(uid).doc(M).get());
+      }
+      await assertSucceeds(as("worker-1").doc(`${M}/attendance/worker-1`)
+        .get());
+      for (const uid of ["foreman-2", "admin-a"]) {
+        await assertFails(as(uid).doc(M).get());
+        await assertFails(as(uid).doc(`${M}/attendance/worker-1`).get());
+      }
+      for (const uid of ["so-a", "sm-a", "foreman-1", "worker-1", "admin-a"]) {
+        await assertFails(as(uid).doc(M).update({supplementaryBriefings: []}));
+        await assertFails(as(uid).doc(`${M}/attendance/worker-1`)
+          .set({status: "present"}));
+      }
+    });
+  });

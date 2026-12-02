@@ -13,7 +13,6 @@ import 'package:jva_safety/features/analytics/domain/attendance_metrics.dart';
 import 'package:jva_safety/features/analytics/domain/concern_metrics.dart';
 import 'package:jva_safety/features/analytics/domain/corrective_action_metrics.dart';
 import 'package:jva_safety/features/analytics/domain/safety_alert_metrics.dart';
-import 'package:jva_safety/features/analytics/domain/safety_learning_metrics.dart';
 import 'package:jva_safety/features/analytics/domain/safety_meeting_metrics.dart';
 import 'package:jva_safety/features/authentication/domain/account_status.dart';
 import 'package:jva_safety/features/authentication/domain/app_role.dart';
@@ -22,8 +21,6 @@ import 'package:jva_safety/features/authentication/domain/user_profile.dart';
 import 'package:jva_safety/features/dashboard/presentation/site_manager_dashboard_screen.dart';
 import 'package:jva_safety/features/hazards/data/hazard_repository.dart';
 import 'package:jva_safety/features/organizations/data/site_repository.dart';
-import 'package:jva_safety/features/safety_learning_compliance/data/safety_compliance_repository.dart';
-import 'package:jva_safety/features/safety_learning_compliance/domain/activity_compliance_summary.dart';
 import 'package:jva_safety/routing/app_routes.dart';
 
 class _FakeSession extends SessionController {
@@ -68,20 +65,7 @@ class _FakeAnalyticsRepository extends AnalyticsRepository {
     String? siteId,
     DateTime? from,
     DateTime? to,
-    bool includeSafetyLearning = true,
   }) async => dashboard;
-}
-
-class _FakeComplianceRepository extends SafetyComplianceRepository {
-  _FakeComplianceRepository({
-    required super.firestoreService,
-    required super.organizationId,
-  });
-
-  @override
-  Future<List<ActivityComplianceSummary>> buildSiteCompliance(
-    String siteId,
-  ) async => const [];
 }
 
 AnalyticsDashboard _dashboard({
@@ -93,8 +77,6 @@ AnalyticsDashboard _dashboard({
   int openActions = 0,
   int overdueActions = 0,
   int completedActions = 0,
-  int assignedLearning = 0,
-  int completedLearning = 0,
 }) {
   return AnalyticsDashboard(
     meetings: SafetyMeetingMetrics(
@@ -122,12 +104,6 @@ AnalyticsDashboard _dashboard({
       resolvedCount: 0,
       bySeverity: {},
       byCategory: {},
-    ),
-    safetyLearning: SafetyLearningMetrics(
-      assignedCount: assignedLearning,
-      completedCount: completedLearning,
-      inProgressCount: 0,
-      outstandingCount: assignedLearning - completedLearning,
     ),
   );
 }
@@ -178,10 +154,6 @@ void main() {
               firestoreService: firestoreService,
               organizationId: 'org-alpha',
             ),
-            safetyComplianceRepository: _FakeComplianceRepository(
-              firestoreService: firestoreService,
-              organizationId: 'org-alpha',
-            ),
           ),
         ),
         GoRoute(
@@ -199,11 +171,6 @@ void main() {
           builder: (context, state) =>
               const Scaffold(body: Text('Meetings screen')),
         ),
-        GoRoute(
-          path: AppRoutes.safetyLearningCompliance,
-          builder: (context, state) =>
-              const Scaffold(body: Text('Learning Compliance screen')),
-        ),
       ],
     );
 
@@ -219,8 +186,8 @@ void main() {
 
     expect(find.text('Dashboard'), findsOneWidget);
     expect(find.text('Site KPIs'), findsOneWidget);
-    expect(find.text('Learning Compliance'), findsOneWidget);
-    expect(find.text('View site learning readiness'), findsOneWidget);
+    expect(find.text('Briefing Compliance'), findsOneWidget);
+    expect(find.text('View briefing compliance'), findsOneWidget);
     expect(find.text('Safety Reports'), findsOneWidget);
     expect(find.text('to investigate'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Corrective Actions'), 200);

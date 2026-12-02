@@ -136,7 +136,10 @@ void main() {
   }
 
   group('AppShell navigation — role visibility', () {
-    testWidgets('an Admin sees every section', (tester) async {
+    testWidgets('R1: the system-only Admin sees system administration '
+        'only — no safety, meetings, learning or insights section', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -144,91 +147,42 @@ void main() {
       await tester.pumpWidget(wrap(role: AppRole.admin));
       await tester.pumpAndSettle();
       await openDrawer(tester);
-      // Brings a menu entry into view, scrolling only when it isn't built.
-      Future<void> reveal(String text) async {
-        if (find.text(text).evaluate().isEmpty) {
-          await tester.scrollUntilVisible(
-            find.text(text),
-            200,
-            scrollable: find
-                .descendant(
-                  of: find.byType(Drawer),
-                  matching: find.byType(Scrollable),
-                )
-                .first,
-          );
-        }
-        await tester.ensureVisible(find.text(text));
-        await tester.pumpAndSettle();
+
+      final drawer = find.byType(Drawer);
+      Finder inDrawer(String text) =>
+          find.descendant(of: drawer, matching: find.text(text));
+
+      expect(inDrawer('Dashboard'), findsOneWidget);
+      expect(inDrawer('ADMINISTRATION'), findsOneWidget);
+      expect(inDrawer('Administration'), findsOneWidget);
+      expect(inDrawer('Pending Approvals'), findsOneWidget);
+      expect(inDrawer('Projects & Sites'), findsOneWidget);
+      expect(inDrawer('Settings'), findsOneWidget);
+      for (final operational in [
+        'SAFETY',
+        'Report a Safety Issue',
+        'Hazards',
+        'Incidents',
+        'Inspections',
+        'Risk Assessments (AHA)',
+        'Monthly Man-Hours',
+        'Corrective Actions',
+        'Safety Alerts',
+        'MEETINGS & LEARNING',
+        'Daily Safety Meetings',
+        'Weekly & Monthly Meetings',
+        'Safety Learning',
+        'Safety Videos',
+        'INSIGHTS',
+        'Analytics',
+        'Reports',
+        'Learning Compliance',
+        'Safety Learning Library',
+        'Safety Requirements',
+        'Safety Meeting Points',
+      ]) {
+        expect(inDrawer(operational), findsNothing, reason: operational);
       }
-
-      // The drawer's entry; on a phone the top bar names the page too.
-      expect(
-        find.descendant(
-          of: find.byType(Drawer),
-          matching: find.text('Dashboard'),
-        ),
-        findsOneWidget,
-      );
-      expect(find.text('OPERATIONS'), findsOneWidget);
-      // The menu's entry; a phone's bottom bar has a Projects tab too.
-      expect(
-        find.descendant(
-          of: find.byType(Drawer),
-          matching: find.text('Projects'),
-        ),
-        findsOneWidget,
-      );
-      expect(find.text('SAFETY'), findsOneWidget);
-      expect(find.text('Hazards'), findsOneWidget);
-      await reveal('Risk Assessments (AHA)');
-      expect(find.text('Risk Assessments (AHA)'), findsOneWidget);
-      await reveal('Monthly Man-Hours');
-      expect(find.text('Monthly Man-Hours'), findsOneWidget);
-      await reveal('Corrective Actions');
-      expect(find.text('Corrective Actions'), findsOneWidget);
-      await reveal('Safety Alerts');
-      expect(find.text('Safety Alerts'), findsOneWidget);
-      await reveal('MEETINGS & LEARNING');
-      expect(find.text('MEETINGS & LEARNING'), findsOneWidget);
-      await reveal('Daily Safety Meetings');
-      expect(find.text('Daily Safety Meetings'), findsOneWidget);
-      // "Safety Learning" here is a Foreman/Worker's own required-learning
-      // list — an Admin has no personal learning records and reviews
-      // org-wide via "Learning Compliance" under Insights instead. See
-      // AppShell._sectionsFor's doc comment.
-      expect(find.text('Safety Learning'), findsNothing);
-      await reveal('Safety Videos');
-      expect(find.text('Safety Videos'), findsOneWidget);
-      // The sidebar header now also shows the user's name and role, so
-      // this entry may sit below the fold — scroll it into view first.
-      await tester.scrollUntilVisible(
-        find.text('Analytics'),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text('INSIGHTS'), findsOneWidget);
-      expect(find.text('Analytics'), findsOneWidget);
-
-      // The drawer's ListView can be taller than the viewport with every
-      // section visible for an Admin — ListView only builds items near the
-      // visible range, so scroll all the way to the last entry first; every
-      // entry above it is then within the built (if not strictly visible)
-      // range and findable.
-      await tester.dragUntilVisible(
-        find.text('Safety Meeting Points'),
-        find.byType(ListView),
-        const Offset(0, -300),
-      );
-      expect(find.text('Reports'), findsOneWidget);
-      expect(find.text('ADMINISTRATION'), findsOneWidget);
-      expect(find.text('Administration'), findsWidgets);
-      expect(find.text('Pending Approvals'), findsOneWidget);
-      // Safety Learning Library is admin-only; Safety Meeting Points is
-      // also reachable by a Site Manager (see the Site Manager test below)
-      // but Admin sees it too, as they can act on any organization.
-      expect(find.text('Safety Learning Library'), findsOneWidget);
-      expect(find.text('Safety Meeting Points'), findsOneWidget);
     });
 
     testWidgets('a Site Manager sees Operations, Safety, Meetings & Learning, '
@@ -419,7 +373,20 @@ void main() {
           ),
           findsOneWidget,
         );
+        // R3: the assigned work schedule (read-only for a Worker).
+        expect(find.text('WORK'), findsOneWidget);
+        expect(find.text('Work Schedule'), findsOneWidget);
         expect(find.text('SAFETY'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('MEETINGS & LEARNING'),
+          200,
+          scrollable: find
+              .descendant(
+                of: find.byType(Drawer),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
         expect(find.text('MEETINGS & LEARNING'), findsOneWidget);
         expect(find.text('OPERATIONS'), findsNothing);
         expect(find.text('INSIGHTS'), findsNothing);
@@ -436,7 +403,8 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
-      await tester.pumpWidget(wrap(role: AppRole.admin));
+      // A Site Manager: the system-only Admin has no Hazards entry (R1).
+      await tester.pumpWidget(wrap(role: AppRole.siteManager));
       await tester.pumpAndSettle();
       await openDrawer(tester);
 
@@ -455,7 +423,7 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
-      await tester.pumpWidget(wrap(role: AppRole.admin));
+      await tester.pumpWidget(wrap(role: AppRole.siteManager));
       await tester.pumpAndSettle();
 
       expect(find.byIcon(Icons.menu), findsNothing);
@@ -519,11 +487,12 @@ void main() {
         'Safety Alerts',
         'Daily Safety Meetings',
         'Weekly & Monthly Meetings',
-        'Safety Videos',
-        'Safety Requirements',
+        // R4: the uploaded-video library and crew briefings replace the
+        // retired learning library, requirements and compliance screens.
+        'Crew Briefings',
+        'Safety Video Library',
         'Analytics',
         'Reports',
-        'Learning Compliance',
       ]) {
         await tester.scrollUntilVisible(
           find.text(shown),
@@ -541,6 +510,8 @@ void main() {
         'Safety Learning Library',
         'Safety Meeting Points',
         'Crew Compliance',
+        'Safety Requirements',
+        'Learning Compliance',
       ]) {
         expect(find.text(hidden), findsNothing, reason: '$hidden is hidden');
       }

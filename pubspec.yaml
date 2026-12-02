@@ -79,6 +79,11 @@ dependencies:
   # which most OSes/browsers refuse to open inline (see
   # SafetyLearningLibraryScreen's upload flow).
   mime: ^2.0.0
+
+  # SHA-256 of a Safety Plan source document, declared on upload and
+  # re-computed by the server (D2: server-verified hashes). Already resolved
+  # transitively; pinned here because the app now uses it directly.
+  crypto: ^3.0.6
   camera: ^0.12.1
   pdf: ^3.13.1
   printing: ^5.15.1

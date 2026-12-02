@@ -7,7 +7,8 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/widgets/choice_list.dart';
 import '../../../core/widgets/feature_header.dart';
-import '../../activities/data/activity_admin_service.dart';
+import '../../../core/services/firestore_service.dart';
+import '../../activities/data/activity_repository.dart';
 import '../../activities/domain/activity.dart';
 import '../../authentication/presentation/auth_error_banner.dart';
 import '../../organizations/data/site_repository.dart';
@@ -22,14 +23,16 @@ import '../../../core/widgets/mobile_title.dart';
 typedef SiteActivitiesLoader =
     Future<List<Activity>> Function(String organizationId, String siteId);
 
-/// The default [SiteActivitiesLoader]: the `getSiteActivities` callable.
+/// The default [SiteActivitiesLoader]: the site's historical activities,
+/// read-only (old risk assessments are kept under the G5 archive process;
+/// the manual-activity callables were retired on 2026-12-02).
 Future<List<Activity>> loadSiteActivities(
   String organizationId,
   String siteId,
-) => ActivityAdminService().getSiteActivities(
+) => ActivityRepository(
+  firestoreService: FirestoreService(),
   organizationId: organizationId,
-  siteId: siteId,
-);
+).watchBySite(siteId).first;
 
 /// Prepares an AHA: a new draft from [initial] (a standard draft or blank,
 /// site chosen here) or edits the draft [existing]. Pops the draft's id once

@@ -33,34 +33,12 @@ class AppRoutes {
   /// exposed.
   static const String manageSites = '/administration/sites';
 
-  /// The Activities management screen for one site. Gated the same as
-  /// [manageSites] — see [ActivitiesScreen]'s `canManage` getter.
-  static const String manageActivities = '/administration/activities';
-
-  /// The worker-assignment screen for one activity. Gated the same as
-  /// [manageActivities].
-  static const String manageActivityWorkers =
-      '/administration/activities/workers';
-
   /// The worker-assignment screen for one site. Reachable by Admin (any
   /// organization) or [AppRole.siteManager] (the organization(s) they
   /// manage) — see [SiteWorkersScreen]'s `canManage` getter. This is where
   /// `assignWorkerToSite`/`removeWorkerFromSite` are actually exposed in the
   /// UI.
   static const String manageSiteWorkers = '/administration/sites/workers';
-
-  /// The Safety Learning library management screen. Gated on
-  /// [SessionController.isPlatformAdministrator] alone — the company-wide
-  /// Safety Learning library is an `admin`-only responsibility, deliberately
-  /// not delegated to `siteManager` (PROJECT_CONTEXT.md §4, §12; see
-  /// [SafetyLearningLibraryScreen]'s `canManage` getter, which checks
-  /// `canManageSafetyLearningLibrary`).
-  static const String manageSafetyLearning = '/administration/safety-learning';
-
-  /// The Safety Requirements management screen. Gated the same as
-  /// [manageSafetyLearning].
-  static const String manageSafetyRequirements =
-      '/administration/safety-requirements';
 
   /// The Safety Meeting Points management screen. Reachable by Admin (any
   /// organization) or an [AppRole.siteManager] of the matching organization
@@ -104,14 +82,7 @@ class AppRoutes {
   /// Activities/Workers.
   static const String projects = '/projects';
   static const String sites = '/sites';
-  static const String activities = '/activities';
-  static const String safetyLearning = '/safety-learning';
   static const String safetyMeetingPoints = '/safety-meeting-points';
-
-  /// Placeholder — no screen exists yet. Included in the sidebar per the
-  /// navigation redesign's "Meetings & Learning" group so the information
-  /// architecture is visible ahead of the feature shipping.
-  static const String safetyVideos = '/safety-videos';
 
   /// The bottom-nav "Meetings" destination — dispatches by role via
   /// [DailySafetyMeetingsRouterScreen]: the foreman's own operational
@@ -142,14 +113,33 @@ class AppRoutes {
   static const String reports = '/reports';
   static const String analytics = '/analytics';
 
-  /// Site Manager/Admin oversight: **Site -> Activity -> Workers** Safety
-  /// Learning readiness — "which workers are ready for the work happening
-  /// at my site, and what are they missing." Gated the same as
-  /// [reports]/[analytics] (`canManageOrgContent`) — see
-  /// [SafetyLearningComplianceScreen]'s own `canManage` getter.
-  static const String safetyLearningCompliance = '/safety-learning-compliance';
   static const String administration = '/administration';
 
   /// Account, appearance, notifications and Sign Out — every role.
   static const String settings = '/settings';
+
+  /// R2 Safety Plans: the landing page (Admin: plans and work in progress;
+  /// Safety Officer: review queue; Site Manager: published baselines), one
+  /// plan's versions, and one version's workspace. The plan and version
+  /// screens take `org`, `plan` and `version` query parameters.
+  static const String safetyPlans = '/safety-plans';
+  static const String safetyPlan = '/safety-plans/plan';
+  static const String safetyPlanVersion = '/safety-plans/version';
+
+  /// R3 work schedule: the Site Manager's weekly planner, the Foreman's and
+  /// Worker's read-only assigned work, and the Safety Officer's read-only
+  /// cross-site oversight with make-safe reviews. Never the Admin.
+  static const String workSchedule = '/work-schedule';
+
+  /// R4: briefings before work — a Foreman's/Worker's own videos and
+  /// acknowledgements, and the crew view (Foremen, Site Managers, Safety
+  /// Officers). Never the Admin.
+  static const String briefings = '/briefings';
+
+  /// R4: the safety video library (Admin manages content; Safety Officer
+  /// read-only).
+  static const String learningVideos = '/learning-videos';
+
+  /// R4: questions and concerns about videos and briefings.
+  static const String learningConcerns = '/learning-concerns';
 }

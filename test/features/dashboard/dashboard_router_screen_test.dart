@@ -21,10 +21,7 @@ import 'package:jva_safety/features/hazards/data/hazard_repository.dart';
 import 'package:jva_safety/features/organizations/data/organization_repository.dart';
 import 'package:jva_safety/features/organizations/data/project_repository.dart';
 import 'package:jva_safety/features/organizations/data/site_repository.dart';
-import 'package:jva_safety/features/safety_learning_compliance/data/safety_compliance_repository.dart';
-import 'package:jva_safety/features/safety_learning_compliance/domain/activity_compliance_summary.dart';
 import 'package:jva_safety/features/safety_alerts/data/safety_alert_repository.dart';
-import 'package:jva_safety/features/safety_requirements/data/safety_requirement_repository.dart';
 
 class _FakeSession extends SessionController {
   _FakeSession({
@@ -32,20 +29,20 @@ class _FakeSession extends SessionController {
     String? organizationId,
     MembershipStatus membershipStatus = MembershipStatus.active,
   }) : _profile = UserProfile(
-        uid: 'uid-1',
-        name: 'Test User',
-        email: 'user@example.com',
-        accountStatus: AccountStatus.active,
-        platformRole: role == AppRole.admin ? role : null,
-      ),
-      _membership =
-          role == null || role == AppRole.admin || organizationId == null
-          ? null
-          : Membership(
-              organizationId: organizationId,
-              role: role,
-              status: membershipStatus,
-            );
+         uid: 'uid-1',
+         name: 'Test User',
+         email: 'user@example.com',
+         accountStatus: AccountStatus.active,
+         platformRole: role == AppRole.admin ? role : null,
+       ),
+       _membership =
+           role == null || role == AppRole.admin || organizationId == null
+           ? null
+           : Membership(
+               organizationId: organizationId,
+               role: role,
+               status: membershipStatus,
+             );
 
   final UserProfile _profile;
   final Membership? _membership;
@@ -69,18 +66,6 @@ class _FakeApprovalService extends AccountApprovalService {
     AccountStatus status = AccountStatus.active,
     String? organizationId,
   }) async => const [];
-}
-
-class _FakeComplianceRepository extends SafetyComplianceRepository {
-  _FakeComplianceRepository({
-    required super.firestoreService,
-    required super.organizationId,
-  });
-
-  @override
-  Future<List<ActivityComplianceSummary>> buildSiteCompliance(
-    String siteId,
-  ) async => const [];
 }
 
 void main() {
@@ -116,10 +101,6 @@ void main() {
       child: MaterialApp(
         home: Scaffold(
           body: DashboardRouterScreen(
-            safetyRequirementRepository: SafetyRequirementRepository(
-              firestoreService: firestoreService,
-              organizationId: resolvedOrganizationId,
-            ),
             dailySafetyMeetingRepository: DailySafetyMeetingRepository(
               firestoreService: firestoreService,
               organizationId: resolvedOrganizationId,
@@ -158,10 +139,6 @@ void main() {
             organizationRepository: OrganizationRepository(
               firestoreService: firestoreService,
             ),
-            safetyComplianceRepository: _FakeComplianceRepository(
-              firestoreService: firestoreService,
-              organizationId: resolvedOrganizationId,
-            ),
             safetyAlertRepository: SafetyAlertRepository(
               firestoreService: firestoreService,
               organizationId: resolvedOrganizationId,
@@ -180,7 +157,7 @@ void main() {
 
     // WorkerDashboardScreen's own section titles — see
     // worker_dashboard_screen_test.dart for its full content coverage.
-    expect(find.text('Ready for Today'), findsOneWidget);
+    expect(find.text('My Briefings'), findsOneWidget);
     expect(find.text("Today's Meeting"), findsOneWidget);
   });
 
@@ -212,17 +189,30 @@ void main() {
     expect(find.text('Site KPIs'), findsOneWidget);
   });
 
-  testWidgets('an admin sees the admin dashboard, regardless of membership', (
-    tester,
-  ) async {
+  testWidgets('R1: the system-only Admin sees system administration only — '
+      'no safety data', (tester) async {
     await seedOrg('org-alpha');
+    await firestore.doc('organizations/org-alpha/hazards/h1').set({
+      'organizationId': 'org-alpha',
+      'siteId': 'site-1',
+      'category': 'electrical',
+      'description': 'Exposed wire',
+      'status': 'reported',
+      'createdAt': Timestamp.now(),
+    });
 
     await tester.pumpWidget(wrap(role: AppRole.admin, organizationId: null));
     await tester.pumpAndSettle();
 
-    // AdminDashboardScreen's own section title — see
-    // admin_dashboard_screen_test.dart for its full content coverage.
-    expect(find.text('Organization KPIs'), findsOneWidget);
+    expect(find.text('System administration'), findsOneWidget);
+    expect(find.text('Pending Approvals'), findsOneWidget);
+    expect(find.text('Projects & Sites'), findsOneWidget);
+    // None of the safety dashboards' content.
+    expect(find.text('Organization KPIs'), findsNothing);
+    expect(find.text("What's Due"), findsNothing);
+    expect(find.text('Site KPIs'), findsNothing);
+    expect(find.textContaining('Exposed wire'), findsNothing);
+    expect(find.textContaining('Hazard'), findsNothing);
   });
 
   testWidgets(

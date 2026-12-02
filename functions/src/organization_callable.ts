@@ -54,6 +54,8 @@
 
 import {FieldValue, getFirestore} from "firebase-admin/firestore";
 import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
+import {legacyManagedByGrants} from "./legacy_managed_by";
+import {isValidTimeZone} from "./schedule_model";
 
 /** The two values of the shared organization/project/site status field. */
 export const RECORD_STATUSES = ["active", "inactive"] as const;
@@ -171,22 +173,38 @@ export async function requireAdmin(request: CallableRequest): Promise<string> {
 }
 
 /**
- * Authorizes the caller as `admin` (any organization) or `siteManager` of
- * [organizationId] (read from `organizations/{organizationId}.managedBy`, or
- * their own profile's `organizationId` — see this file's header note), or
- * throws. Exported for reuse by `activity_callable.ts` and
- * `site_assignment_callable.ts`.
+ * Whether a shared authorization helper admits the restricted, system-only
+ * Admin. FAIL-CLOSED: Admin is refused unless the caller opts in, which
+ * only SYSTEM ADMINISTRATION does — organization/project/site structure
+ * and assigning people to sites. Every operational safety action
+ * (activities, learning, meeting points, emergency information, activity
+ * assignments, ...) leaves it unset, so Admin cannot perform them.
+ */
+export interface SystemAdminOption {
+  allowSystemAdmin?: boolean;
+}
+
+/**
+ * Authorizes the caller as an active `siteManager` of [organizationId]
+ * (membership, or the legacy `managedBy` list — see `legacy_managed_by.ts`)
+ * or, ONLY when [options.allowSystemAdmin] is set, the system-only `admin`.
+ * Throws otherwise. Exported for reuse across callables.
  *
  * @param {CallableRequest} request the incoming callable request.
  * @param {string} organizationId the organization the action targets.
+ * @param {SystemAdminOption} options whether Admin is admitted.
  * @return {Promise<string>} the authorized caller's uid.
  */
 export async function requireOrganizationScopedManager(
   request: CallableRequest,
-  organizationId: string
+  organizationId: string,
+  options: SystemAdminOption = {}
 ): Promise<string> {
   const caller = await requireActiveCaller(request);
-  if (caller.role === "admin") return caller.uid;
+  if (caller.role === "admin") {
+    if (options.allowSystemAdmin === true) return caller.uid;
+    throw denied();
+  }
   if (caller.role !== "siteManager") throw denied();
 
   // Fast path: an active siteManager membership in THIS organization,
@@ -208,13 +226,16 @@ export async function requireOrganizationScopedManager(
   const orgSnapshot = await getFirestore()
     .doc(`organizations/${organizationId}`)
     .get();
-  const org = orgSnapshot.data();
-  const managedBy: string[] = org && Array.isArray(org.managedBy) ?
-    org.managedBy.filter(
-      (id: unknown): id is string => typeof id === "string"
-    ) :
-    [];
-  if (!managedBy.includes(caller.uid)) throw denied();
+  if (
+    !legacyManagedByGrants(
+      organizationId,
+      orgSnapshot.data(),
+      caller.uid,
+      "requireOrganizationScopedManager"
+    )
+  ) {
+    throw denied();
+  }
 
   return caller.uid;
 }
@@ -237,8 +258,8 @@ export interface OrganizationScopedActor {
 }
 
 /**
- * Authorizes the caller as `admin` (any organization), `siteManager` of
- * [organizationId] (same as [requireOrganizationScopedManager]), OR an
+ * Authorizes the caller as `siteManager` of [organizationId] (same as
+ * [requireOrganizationScopedManager]; `admin` only when opted in), OR an
  * active `foreman` of [organizationId] — returning enough to let the
  * caller further confine a Foreman's authority to their own site(s).
  *
@@ -255,11 +276,14 @@ export interface OrganizationScopedActor {
  *
  * @param {CallableRequest} request the incoming callable request.
  * @param {string} organizationId the organization the action targets.
+ * @param {SystemAdminOption} options whether the system-only Admin is
+ * admitted (system administration only — see [SystemAdminOption]).
  * @return {Promise<OrganizationScopedActor>} the authorized caller's scope.
  */
 export async function requireOrganizationScopedManagerOrForeman(
   request: CallableRequest,
-  organizationId: string
+  organizationId: string,
+  options: SystemAdminOption = {}
 ): Promise<OrganizationScopedActor> {
   const uid = request.auth?.uid;
   if (!uid) throw denied();
@@ -270,7 +294,11 @@ export async function requireOrganizationScopedManagerOrForeman(
   if (profile.accountStatus !== "active") throw denied();
 
   if (profile.platformRole === "admin") {
-    return {uid, isManager: true, siteIds: []};
+    // System-only Admin: admitted only for system administration.
+    if (options.allowSystemAdmin === true) {
+      return {uid, isManager: true, siteIds: []};
+    }
+    throw denied();
   }
 
   const membershipSnapshot = await getFirestore()
@@ -299,13 +327,16 @@ export async function requireOrganizationScopedManagerOrForeman(
   const orgSnapshot = await getFirestore()
     .doc(`organizations/${organizationId}`)
     .get();
-  const org = orgSnapshot.data();
-  const managedBy: string[] = org && Array.isArray(org.managedBy) ?
-    org.managedBy.filter(
-      (id: unknown): id is string => typeof id === "string"
-    ) :
-    [];
-  if (managedBy.includes(uid)) return {uid, isManager: true, siteIds: []};
+  if (
+    legacyManagedByGrants(
+      organizationId,
+      orgSnapshot.data(),
+      uid,
+      "requireOrganizationScopedManagerOrForeman"
+    )
+  ) {
+    return {uid, isManager: true, siteIds: []};
+  }
 
   throw denied();
 }
@@ -398,6 +429,9 @@ function optionalDate(request: CallableRequest, field: string): Date | null {
  * `code` is not enforced unique server-side at this stage — cross-
  * organization uniqueness checking is deferred rather than half-built.
  */
+/** R2: see [createSite]; kept so its legacy body stays readable. */
+const SITES_FROM_SAFETY_PLAN = true;
+
 export const createOrganization = onCall(async (request) => {
   const caller = await requireActiveCaller(request);
   if (caller.role !== "admin" && caller.role !== "siteManager") {
@@ -463,7 +497,9 @@ export const createOrganization = onCall(async (request) => {
  */
 export const updateOrganization = onCall(async (request) => {
   const id = requireString(request, "id");
-  const actorUid = await requireOrganizationScopedManager(request, id);
+  const actorUid = await requireOrganizationScopedManager(request, id, {
+    allowSystemAdmin: true,
+  });
   const name = optionalString(request, "name");
   const code = optionalString(request, "code");
   const status = (request.data ?? {}).status !== undefined ?
@@ -518,7 +554,8 @@ export const createProject = onCall(async (request) => {
   const organizationId = requireString(request, "organizationId");
   const actorUid = await requireOrganizationScopedManager(
     request,
-    organizationId
+    organizationId,
+    {allowSystemAdmin: true}
   );
   const name = requireString(request, "name");
   const code = requireString(request, "code");
@@ -569,7 +606,8 @@ export const updateProject = onCall(async (request) => {
   const organizationId = requireString(request, "organizationId");
   const actorUid = await requireOrganizationScopedManager(
     request,
-    organizationId
+    organizationId,
+    {allowSystemAdmin: true}
   );
   const id = requireString(request, "id");
   const name = optionalString(request, "name");
@@ -629,11 +667,18 @@ export const updateProject = onCall(async (request) => {
  * organization must match its project's."
  */
 export const createSite = onCall(async (request) => {
+  // R2: a NEW site originates only from publishing an approved Safety Plan
+  // (`publishSafetyPlanVersion`). Nobody — Admin included — creates an
+  // empty operational site; an Admin may only LINK an existing site to its
+  // plan (`createSafetyPlan` with `siteId`).
+  if (SITES_FROM_SAFETY_PLAN) {
+    throw new HttpsError(
+      "permission-denied",
+      "New sites are created by publishing an approved Safety Plan."
+    );
+  }
   const organizationId = requireString(request, "organizationId");
-  const actorUid = await requireOrganizationScopedManager(
-    request,
-    organizationId
-  );
+  const actorUid = await requireAdmin(request);
   const projectId = requireString(request, "projectId");
   const name = requireString(request, "name");
   const code = requireString(request, "code");
@@ -693,18 +738,35 @@ export const createSite = onCall(async (request) => {
  */
 export const updateSite = onCall(async (request) => {
   const organizationId = requireString(request, "organizationId");
-  const actorUid = await requireOrganizationScopedManager(
-    request,
-    organizationId
-  );
+  // R2: a site's IDENTITY (name, code, location, description) is derived
+  // from its published Safety Plan baseline (`publishSafetyPlanVersion`);
+  // nobody edits it by hand — not a Site Manager, not the Admin. The Admin
+  // may only LINK an existing site to its plan (`createSafetyPlan` with
+  // `siteId`) and change its active/inactive STATUS (structure).
+  const actorUid = await requireAdmin(request);
   const id = requireString(request, "id");
-  const name = optionalString(request, "name");
-  const code = optionalString(request, "code");
-  const location = optionalString(request, "location");
-  const description = optionalString(request, "description");
-  const status = (request.data ?? {}).status !== undefined ?
-    targetStatus(request) :
-    null;
+  const data = request.data ?? {};
+  const identityFields = ["name", "code", "location", "description"]
+    .filter((field) => data[field] !== undefined);
+  if (identityFields.length > 0) {
+    throw new HttpsError(
+      "permission-denied",
+      "A site's name, code, location and description come from its " +
+        "published Safety Plan and cannot be edited here."
+    );
+  }
+  // R3: the site's scheduling time zone (IANA; default Africa/Nairobi) is
+  // site CONFIGURATION, not identity — the Admin may set it.
+  const timeZone = data.timeZone;
+  if (timeZone !== undefined && !isValidTimeZone(timeZone)) {
+    throw new HttpsError("invalid-argument",
+      "timeZone must be an IANA time zone, e.g. Africa/Nairobi.");
+  }
+  if (data.status === undefined && timeZone === undefined) {
+    throw new HttpsError("invalid-argument",
+      "status or timeZone is required.");
+  }
+  const status = data.status === undefined ? null : targetStatus(request);
 
   const ref = getFirestore().doc(`organizations/${organizationId}/sites/${id}`);
   const snapshot = await ref.get();
@@ -712,15 +774,28 @@ export const updateSite = onCall(async (request) => {
     throw new HttpsError("not-found", "That site no longer exists.");
   }
 
-  await ref.update({
-    ...(name !== null ? {name} : {}),
-    ...(code !== null ? {code} : {}),
-    ...(location !== null ? {location} : {}),
-    ...(description !== null ? {description} : {}),
+  const batch = getFirestore().batch();
+  batch.update(ref, {
     ...(status !== null ? {status} : {}),
+    ...(timeZone !== undefined ? {timeZone} : {}),
     updatedAt: FieldValue.serverTimestamp(),
     updatedBy: actorUid,
   });
+  // R3: the time zone decides every scheduling date check for the site,
+  // so a change is audited (before -> after; null = the default).
+  const previousTimeZone = snapshot.get("timeZone") ?? null;
+  if (timeZone !== undefined && timeZone !== previousTimeZone) {
+    batch.set(getFirestore().collection("audit_logs").doc(), {
+      organizationId,
+      actorUid,
+      action: "site.timeZoneChanged",
+      targetCollection: "sites",
+      targetDocId: id,
+      metadata: {before: previousTimeZone, after: timeZone},
+      createdAt: FieldValue.serverTimestamp(),
+    });
+  }
+  await batch.commit();
 
   return {id, organizationId};
 });

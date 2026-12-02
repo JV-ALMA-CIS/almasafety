@@ -57,29 +57,6 @@ class DailySafetyMeetingService {
     return functions;
   }
 
-  /// Starts today's meeting for [siteId] within [organizationId]/
-  /// [projectId]. The server re-validates the caller is a `foreman` with
-  /// [siteId] in their own `siteIds`, and that the site belongs to the given
-  /// organization/project — nothing here is trusted from the client alone.
-  /// Returns the new meeting's id.
-  Future<String> createDailySafetyMeeting({
-    required String organizationId,
-    required String projectId,
-    required String siteId,
-    List<String> activityIds = const [],
-    List<String> meetingPointIds = const [],
-  }) async {
-    final result =
-        await _call<Map<Object?, Object?>>('createDailySafetyMeeting', {
-          'organizationId': organizationId,
-          'projectId': projectId,
-          'siteId': siteId,
-          'activityIds': activityIds,
-          'meetingPointIds': meetingPointIds,
-        });
-    return result['id'] as String? ?? '';
-  }
-
   /// Updates an in-progress meeting's activities, meeting points and/or
   /// concerns. Only the meeting's own foreman may call this — the server
   /// re-checks `meeting.foremanId == request.auth.uid`.
@@ -116,70 +93,6 @@ class DailySafetyMeetingService {
     'crewOutcome': ?crewOutcome?.id,
     'crewOutcomeNote': ?crewOutcomeNote,
   });
-
-  /// The calling Foreman's own outstanding "Needed today" lessons for a
-  /// meeting at [siteId] covering [activityIds] — [meetingId] null before it
-  /// is started. Exactly what Start/Complete will check server-side.
-  Future<List<({String learningId, String title})>> getMyMeetingLearningGate({
-    required String organizationId,
-    required String siteId,
-    required List<String> activityIds,
-    String? meetingId,
-  }) async {
-    final result =
-        await _call<Map<Object?, Object?>>('getMyMeetingLearningGate', {
-          'organizationId': organizationId,
-          'siteId': siteId,
-          'activityIds': activityIds,
-          'meetingId': ?meetingId,
-        });
-    final outstanding = result['outstanding'];
-    return [
-      if (outstanding is List)
-        for (final entry in outstanding.whereType<Map<Object?, Object?>>())
-          if (entry['learningId'] is String)
-            (
-              learningId: entry['learningId']! as String,
-              title: entry['title'] is String
-                  ? entry['title']! as String
-                  : entry['learningId']! as String,
-            ),
-    ];
-  }
-
-  /// The meeting points suggested for a meeting at [siteId] covering
-  /// [activityIds], best first, each with the reasons it is suggested —
-  /// the same list `createDailySafetyMeeting` records on the meeting as its
-  /// suggestion snapshot.
-  Future<List<({String pointId, List<String> reasons})>>
-  getMeetingPointSuggestions({
-    required String organizationId,
-    required String siteId,
-    required List<String> activityIds,
-  }) async {
-    final result = await _call<Map<Object?, Object?>>(
-      'getMeetingPointSuggestions',
-      {
-        'organizationId': organizationId,
-        'siteId': siteId,
-        'activityIds': activityIds,
-      },
-    );
-    final suggestions = result['suggestions'];
-    return [
-      if (suggestions is List)
-        for (final entry in suggestions.whereType<Map<Object?, Object?>>())
-          if (entry['pointId'] is String)
-            (
-              pointId: entry['pointId']! as String,
-              reasons: [
-                if (entry['reasons'] is List)
-                  for (final reason in entry['reasons']! as List)
-                    if (reason is String) reason,
-              ],
-            ),
-    ];
-  }
 
   /// Sets (creates or overwrites) the discussion note for one meeting point
   /// on an in-progress meeting — what was actually explained/discussed
@@ -259,6 +172,18 @@ class DailySafetyMeetingService {
     'organizationId': organizationId,
     'meetingId': meetingId,
     'pointId': pointId,
+  });
+
+  /// The Foreman's summary of the meeting. Saved on this phone with no
+  /// signal.
+  Future<void> setMeetingSummary({
+    required String organizationId,
+    required String meetingId,
+    required String summary,
+  }) => _send('setMeetingSummary', 'Meeting summary', {
+    'organizationId': organizationId,
+    'meetingId': meetingId,
+    'summary': summary,
   });
 
   /// Sends [name] through the [Outbox], mirroring

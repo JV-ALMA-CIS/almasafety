@@ -16,10 +16,6 @@ import 'package:jva_safety/features/daily_safety_meetings/data/daily_safety_meet
 import 'package:jva_safety/features/daily_safety_meetings/data/meeting_attendance_repository.dart';
 import 'package:jva_safety/features/dashboard/presentation/worker_dashboard_screen.dart';
 import 'package:jva_safety/features/hazards/data/hazard_repository.dart';
-import 'package:jva_safety/features/safety_learning/data/worker_learning_repository.dart';
-import 'package:jva_safety/features/safety_learning/data/worker_learning_service.dart';
-import 'package:jva_safety/features/safety_learning/domain/todays_safety_readiness.dart';
-import 'package:jva_safety/features/safety_requirements/data/safety_requirement_repository.dart';
 import 'package:jva_safety/routing/app_routes.dart';
 
 class _FakeSession extends SessionController {
@@ -50,42 +46,14 @@ class _FakeSession extends SessionController {
   Membership? get activeMembership => _membership;
 }
 
-class _FakeWorkerLearningService extends WorkerLearningService {
-  _FakeWorkerLearningService(this.readiness);
-
-  final TodaysSafetyReadiness readiness;
-
-  @override
-  Future<void> getMyRequiredLearning({required String organizationId}) async {}
-
-  @override
-  Future<TodaysSafetyReadiness> getMyTodaysSafetyReadiness({
-    required String organizationId,
-  }) async => readiness;
-}
-
-ReadinessItem _item(String id) => ReadinessItem(
-  learningId: id,
-  title: 'Learning $id',
-  status: ReadinessItemStatus.notStarted,
-  canStart: true,
-);
-
 void main() {
   late FakeFirebaseFirestore firestore;
-  late List<String> openedAllLearning;
 
   setUp(() {
     firestore = FakeFirebaseFirestore();
-    openedAllLearning = [];
   });
 
-  Widget wrap({
-    List<String> siteIds = const ['site-1'],
-    TodaysSafetyReadiness readiness = const TodaysSafetyReadiness(
-      gatingSource: ReadinessGatingSource.assignments,
-    ),
-  }) {
+  Widget wrap({List<String> siteIds = const ['site-1']}) {
     final firestoreService = FirestoreService(firestore: firestore);
     final router = GoRouter(
       initialLocation: AppRoutes.dashboard,
@@ -93,10 +61,6 @@ void main() {
         GoRoute(
           path: AppRoutes.dashboard,
           builder: (context, state) => WorkerDashboardScreen(
-            safetyRequirementRepository: SafetyRequirementRepository(
-              firestoreService: firestoreService,
-              organizationId: 'org-alpha',
-            ),
             dailySafetyMeetingRepository: DailySafetyMeetingRepository(
               firestoreService: firestoreService,
               organizationId: 'org-alpha',
@@ -119,18 +83,12 @@ void main() {
                   organizationId: 'org-alpha',
                   meetingId: meetingId,
                 ),
-            workerLearningService: _FakeWorkerLearningService(readiness),
-            onOpenAllLearning: (_) async => openedAllLearning.add('all'),
-            workerLearningRepository: WorkerLearningRepository(
-              firestoreService: firestoreService,
-              organizationId: 'org-alpha',
-            ),
           ),
         ),
         GoRoute(
-          path: AppRoutes.safetyLearning,
+          path: AppRoutes.briefings,
           builder: (context, state) =>
-              const Scaffold(body: Text('Safety Learning screen')),
+              const Scaffold(body: Text('Briefings screen')),
         ),
         GoRoute(
           path: AppRoutes.hazards,
@@ -194,15 +152,30 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Dashboard'), findsOneWidget);
-    expect(find.text('Ready for Today'), findsOneWidget);
+    // Briefings for the worker's scheduled work replace the retired
+    // standalone learning cards (2026-12-02).
+    expect(find.text('My Briefings'), findsOneWidget);
+    expect(find.text('Ready for Today'), findsNothing);
+    expect(find.text('All My Learning'), findsNothing);
     expect(find.text("Today's Meeting"), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('All My Learning'), 200);
-    expect(find.text('All My Learning'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('My Safety Reports'), 200);
     expect(find.text('My Safety Reports'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('My Corrective Actions'), 200);
     expect(find.text('My Corrective Actions'), findsOneWidget);
     expect(find.text('Report a Safety Issue'), findsOneWidget);
+  });
+
+  testWidgets('My Briefings opens the briefings for scheduled work', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(wrap());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('my-briefings')));
+    await tester.pumpAndSettle();
+    expect(find.text('Briefings screen'), findsOneWidget);
   });
 
   testWidgets('shows a message when the worker has no assigned site', (
@@ -264,51 +237,6 @@ void main() {
 
     await tester.scrollUntilVisible(find.text('action open'), 200);
     expect(find.text('action open'), findsOneWidget);
-  });
-
-  testWidgets("Ready for Today leads the dashboard with only today's "
-      'before-meeting and before-work counts', (tester) async {
-    tester.view.physicalSize = const Size(800, 1800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      wrap(
-        readiness: TodaysSafetyReadiness(
-          gatingSource: ReadinessGatingSource.assignments,
-          projects: const [ReadinessScopeRef(id: 'p', name: 'Rosslyn Project')],
-          beforeMeeting: [_item('g1'), _item('g2')],
-          beforeWork: [_item('p1')],
-          additional: [_item('x1'), _item('x2'), _item('x3')],
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Rosslyn Project'), findsOneWidget);
-    expect(find.text('2 items remaining'), findsOneWidget);
-    expect(find.text('1 item remaining'), findsOneWidget);
-    expect(find.text('Continue Learning'), findsOneWidget);
-    expect(find.text('Learning x1'), findsNothing);
-  });
-
-  testWidgets('tapping "See all" under All My Learning opens the full '
-      'learning list on its own page', (tester) async {
-    tester.view.physicalSize = const Size(800, 1800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(wrap());
-    await tester.pumpAndSettle();
-
-    // The Pre-Start Check card sits above this section; bring the section
-    // heading into view first so its "See all" button is built at all.
-    await tester.scrollUntilVisible(find.text('All My Learning'), 200);
-    final seeAll = find.widgetWithText(TextButton, 'See all').first;
-    await tester.ensureVisible(seeAll);
-    await tester.pumpAndSettle();
-    await tester.tap(seeAll);
-    await tester.pumpAndSettle();
-
-    expect(openedAllLearning, ['all']);
   });
 
   testWidgets('Report a Safety Issue opens the chooser, which opens the '

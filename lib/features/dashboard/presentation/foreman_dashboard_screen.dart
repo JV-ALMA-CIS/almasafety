@@ -32,14 +32,9 @@ import '../../corrective_actions/domain/corrective_action.dart';
 import '../../daily_safety_meetings/data/daily_safety_meeting_repository.dart';
 import '../../daily_safety_meetings/data/meeting_attendance_service.dart';
 import '../../daily_safety_meetings/domain/daily_safety_meeting.dart';
-import '../../daily_safety_meetings/presentation/crew_readiness_card.dart';
 import '../../hazards/data/hazard_repository.dart';
 import '../../hazards/domain/hazard.dart';
 import '../../organizations/data/site_repository.dart';
-import '../../safety_learning/data/worker_learning_repository.dart';
-import '../../safety_learning/data/worker_learning_service.dart';
-import '../../safety_learning/presentation/ready_for_today_card.dart';
-import '../../safety_learning_compliance/data/safety_compliance_repository.dart';
 
 /// A Foreman's dashboard: Today's Meeting, Site workers, Learning
 /// readiness, Open hazards, Corrective actions, and quick actions —
@@ -82,11 +77,8 @@ class ForemanDashboardScreen extends StatefulWidget {
     this.incidentRepository,
     this.hazardRepository,
     this.correctiveActionRepository,
-    this.safetyComplianceRepository,
     this.approvalService,
     this.meetingAttendanceService,
-    this.workerLearningService,
-    this.workerLearningRepository,
     this.preStartCheckService,
   });
 
@@ -98,13 +90,10 @@ class ForemanDashboardScreen extends StatefulWidget {
   final IncidentRepository? incidentRepository;
   final HazardRepository? hazardRepository;
   final CorrectiveActionRepository? correctiveActionRepository;
-  final SafetyComplianceRepository? safetyComplianceRepository;
   final AccountApprovalService? approvalService;
   final MeetingAttendanceService? meetingAttendanceService;
 
   /// Injected in tests. Back the Foreman's own "My Readiness" card.
-  final WorkerLearningService? workerLearningService;
-  final WorkerLearningRepository? workerLearningRepository;
 
   /// Injected in tests. Backs the "Crew Pre-Start Checks" card.
   final PreStartCheckService? preStartCheckService;
@@ -114,17 +103,14 @@ class ForemanDashboardScreen extends StatefulWidget {
 }
 
 class _ForemanDashboardScreenState extends State<ForemanDashboardScreen> {
-  late final MeetingAttendanceService _attendanceService =
-      widget.meetingAttendanceService ?? MeetingAttendanceService();
   late final PreStartCheckService _preStartService =
       widget.preStartCheckService ?? PreStartCheckService();
 
   String? _usersOrganizationId;
   Future<List<OrganizationUser>>? _usersFuture;
-  Future<Map<String, String>>? _workerNames;
 
   /// Active users of [organizationId], fetched once per organization (not
-  /// once per rebuild) and shared by Site Workers and crew readiness names.
+  /// once per rebuild) for Site Workers.
   Future<List<OrganizationUser>> _users(
     AccountApprovalService service,
     String organizationId,
@@ -136,9 +122,6 @@ class _ForemanDashboardScreenState extends State<ForemanDashboardScreen> {
         organizationId: organizationId,
       );
       _usersFuture = users;
-      _workerNames = users.then(
-        (list) => {for (final user in list) user.uid: user.name},
-      );
     }
     return _usersFuture!;
   }
@@ -203,7 +186,6 @@ class _ForemanDashboardScreenState extends State<ForemanDashboardScreen> {
         );
     final approvalService = widget.approvalService ?? AccountApprovalService();
     final usersFuture = _users(approvalService, organizationId);
-    final workerNames = _workerNames!;
     final todaysMeetings = meetingRepository.watchForForemanSiteAndDate(
       foremanId: foremanUid,
       siteId: siteIds.first,
@@ -322,61 +304,6 @@ class _ForemanDashboardScreenState extends State<ForemanDashboardScreen> {
                     ],
                   ),
                 ),
-              );
-            },
-          ),
-        ),
-        const SizedBox(height: AppSpacing.lg),
-        DashboardSection(
-          title: 'My Readiness',
-          color: AppColors.learning,
-          icon: Icons.school_outlined,
-          // The Foreman's OWN learning: what must be done before
-          // `createDailySafetyMeeting` will let them start today's meeting.
-          child: ReadyForTodayCard(
-            key: ValueKey('my-readiness-$organizationId'),
-            organizationId: organizationId,
-            workerUid: foremanUid,
-            workerLearningService:
-                widget.workerLearningService ?? WorkerLearningService(),
-            workerLearningRepository:
-                widget.workerLearningRepository ??
-                WorkerLearningRepository(
-                  firestoreService: firestoreService,
-                  organizationId: organizationId,
-                ),
-          ),
-        ),
-        const SizedBox(height: AppSpacing.lg),
-        DashboardSection(
-          title: 'Crew Readiness',
-          color: AppColors.compliance,
-          icon: Icons.verified_user_outlined,
-          trailing: TextButton(
-            onPressed: () => context.go(AppRoutes.safetyLearningCompliance),
-            child: const Text('Full compliance'),
-          ),
-          child: LiveStreamBuilder<List<DailySafetyMeeting>>(
-            streamKey: (
-              organizationId,
-              foremanUid,
-              siteIds.first,
-              meetingDate(),
-            ),
-            stream: () => todaysMeetings,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting &&
-                  !snapshot.hasData) {
-                return const _LoadingCard();
-              }
-              final meeting =
-                  (snapshot.data ?? const <DailySafetyMeeting>[]).firstOrNull;
-              return CrewReadinessCard(
-                organizationId: organizationId,
-                siteId: siteIds.first,
-                meetingId: meeting?.id,
-                attendanceService: _attendanceService,
-                workerNames: workerNames,
               );
             },
           ),

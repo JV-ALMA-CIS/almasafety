@@ -215,12 +215,68 @@ service cloud.firestore {
           : false);
     }
 
+    // R2: an active account with an ACTIVE `siteManager` membership in this
+    // organization. Ternary for the same reason as belongsToOrganization.
+    function isOrgSiteManager(organizationId) {
+      return isActiveUser()
+        && (hasMembership(organizationId)
+          ? membershipDoc(organizationId).status == 'active'
+            && membershipDoc(organizationId).role == 'siteManager'
+          : false);
+    }
+
+    // R2: who governs and independently reviews Safety Plans — an active
+    // Admin (plan records; no operational access) or an organization-wide
+    // Safety Officer.
+    function isPlanGovernor(organizationId) {
+      return isAdmin() || isOrgWideSafetyReader(organizationId);
+    }
+
+    // R3: an active Foreman or Worker assigned to [siteId]. Ternary for the
+    // same reason as belongsToOrganization.
+    function isSiteCrew(organizationId, siteId) {
+      return isActiveUser()
+        && (hasMembership(organizationId)
+          ? membershipDoc(organizationId).status == 'active'
+            && membershipDoc(organizationId).role in ['foreman', 'worker']
+            && siteId in membershipDoc(organizationId).get('siteIds', [])
+          : false);
+    }
+
+    // R3: who reads a site's schedule — Site Managers and Safety Officers
+    // of the organization, and the site's own Foremen and Workers. Never
+    // the system-only Admin.
+    function isScheduleReader(organizationId, siteId) {
+      return isOrgSiteManager(organizationId)
+        || isOrgWideSafetyReader(organizationId)
+        || isSiteCrew(organizationId, siteId);
+    }
+
+    // R1 Stop Work reader: given the caller's own (existing) membership
+    // document, whether it may read a stop at [siteId]. Safety Officers
+    // (well-formed: empty siteIds) and Site Managers read every site;
+    // Foremen and Workers read stops at their own sites only. Only ever
+    // called from a ternary branch that has already proved the membership
+    // exists — see belongsToOrganization for why.
+    function isStopWorkReader(member, siteId) {
+      return member.status == 'active'
+        && ((member.role == 'safetyOfficer'
+              && member.get('siteIds', []) == [])
+          || member.role == 'siteManager'
+          || (member.role in ['foreman', 'worker']
+            && siteId in member.get('siteIds', [])));
+    }
+
     // The platform-level role, read the same way every other authorization
-    // check here reads the caller's own profile. This is a READ grant only:
-    // it is used below to let an Admin read every organization/project/site
-    // rather than just their own (they have none of their own — see
-    // AppRole.isPlatformLevel in the Flutter source), and confers no write
-    // power anywhere in this file. Creating and editing these records
+    // check here reads the caller's own profile. This is a READ grant only,
+    // and R1 confines it to SYSTEM ADMINISTRATION: user profiles and
+    // memberships, organizations, projects and sites (the Admin has none of
+    // their own — see AppRole.isPlatformLevel in the Flutter source), plus
+    // the Admin's own notifications. The restricted, system-only Admin reads
+    // NO operational safety record — no activity, meeting, hazard, incident,
+    // inspection, corrective action, alert, Stop Work, pre-start, learning
+    // or risk-assessment data. It confers no write power anywhere in this
+    // file. Creating and editing these records
     // remains Admin-SDK-only via `organization_callable.ts`'s
     // `requireAdmin`/`requireOrganizationScopedManager`, exactly like
     // account review — one authorization path, not a second rules-language
@@ -328,12 +384,12 @@ service cloud.firestore {
     // `organizationId` — instead of a path segment. This is exactly the
     // pattern Firestore's own collection-group rules documentation
     // prescribes: "store the field, and use `resource.data`, never the
-    // path" for a collection-group match. `belongsToOrganization` and
-    // `isAdmin` are unaffected — both already read the CALLER's own
-    // profile/membership, never touching this document's path or data.
+    // path" for a collection-group match. `belongsToOrganization` is
+    // unaffected — it reads the CALLER's own profile/membership, never
+    // touching this document's path or data. The system-only Admin has no
+    // read here (R1): activity assignments are operational data.
     match /{path=**}/assignments/{uid} {
-      allow read: if belongsToOrganization(resource.data.organizationId)
-        || isAdmin();
+      allow read: if belongsToOrganization(resource.data.organizationId);
       allow write: if false;
     }
 
@@ -502,16 +558,14 @@ service cloud.firestore {
         // the forms Firestore's static prover simplifies away, unlike a
         // plain `==`), even though that account never needed the
         // Foreman-only branch to succeed at all.
-        allow get: if isAdmin()
-          || isOrgWideSafetyReader(organizationId)
+        allow get: if isOrgWideSafetyReader(organizationId)
           || (belongsToOrganization(organizationId)
             ? membershipDoc(organizationId).role == 'siteManager'
               || (membershipDoc(organizationId).siteIds is list
                   && membershipDoc(organizationId).siteIds
                       .hasAny([resource.data.siteId]))
             : false);
-        allow list: if isAdmin()
-          || isOrgWideSafetyReader(organizationId)
+        allow list: if isOrgWideSafetyReader(organizationId)
           || (belongsToOrganization(organizationId)
               && membershipDoc(organizationId).role == 'siteManager');
         // Provisioned exclusively through `createActivity`/`updateActivity`
@@ -528,7 +582,7 @@ service cloud.firestore {
         // across every activity's assignments subcollection at once) is
         // covered by an explicit rule rather than falling through to deny.
         match /assignments/{uid} {
-          allow read: if belongsToOrganization(organizationId) || isAdmin();
+          allow read: if belongsToOrganization(organizationId);
           // Provisioned exclusively through `assignWorkerToActivity`/
           // `removeWorkerFromActivity` (`activity_assignment_callable.ts`),
           // which re-validates organization membership, site membership and
@@ -540,7 +594,7 @@ service cloud.firestore {
       // ---- organizations/{organizationId}/safety_learning/{learningId} ----
       // Flat under the organization, matching `activities/{activityId}`.
       match /safety_learning/{learningId} {
-        allow read: if belongsToOrganization(organizationId) || isAdmin();
+        allow read: if belongsToOrganization(organizationId);
         // Provisioned exclusively through `createSafetyLearning`/
         // `updateSafetyLearning` (`safety_learning_callable.ts`).
         allow write: if false;
@@ -565,7 +619,7 @@ service cloud.firestore {
 
       // ---- organizations/{organizationId}/safety_requirements/{requirementId} ----
       match /safety_requirements/{requirementId} {
-        allow read: if belongsToOrganization(organizationId) || isAdmin();
+        allow read: if belongsToOrganization(organizationId);
         // Provisioned exclusively through `createSafetyRequirement`/
         // `updateSafetyRequirement` (`safety_learning_callable.ts`), which
         // additionally verifies server-side that every id in
@@ -577,7 +631,7 @@ service cloud.firestore {
       // ---- organizations/{organizationId}/safety_meeting_points/{id} ----
       // Flat under the organization, matching `safety_learning/{learningId}`.
       match /safety_meeting_points/{meetingPointId} {
-        allow read: if belongsToOrganization(organizationId) || isAdmin();
+        allow read: if belongsToOrganization(organizationId);
         // Provisioned exclusively through `createSafetyMeetingPoint`/
         // `updateSafetyMeetingPoint`/`activateSafetyMeetingPoint`/
         // `deactivateSafetyMeetingPoint` (`safety_meeting_point_callable.ts`).
@@ -612,8 +666,7 @@ service cloud.firestore {
         // A Safety Officer reads every meeting and every subcollection
         // below org-wide (isOrgWideSafetyReader) — read only; the Foreman
         // who conducted a meeting remains the only one who can record it.
-        allow read: if isAdmin()
-          || isOrgWideSafetyReader(organizationId)
+        allow read: if isOrgWideSafetyReader(organizationId)
           || (belongsToOrganization(organizationId)
             ? membershipDoc(organizationId).role == 'siteManager'
               || (membershipDoc(organizationId).role == 'foreman'
@@ -647,8 +700,7 @@ service cloud.firestore {
         // `workerId` is never the caller's own uid — a worker cannot mark
         // themselves present.
         match /attendance/{workerId} {
-          allow read: if isAdmin()
-            || isOrgWideSafetyReader(organizationId)
+          allow read: if isOrgWideSafetyReader(organizationId)
             || (belongsToOrganization(organizationId)
               ? membershipDoc(organizationId).role == 'siteManager'
                 || (membershipDoc(organizationId).role == 'foreman'
@@ -674,8 +726,7 @@ service cloud.firestore {
         // refuse, so a concern can never be silently altered after the
         // meeting closes.
         match /concerns/{concernId} {
-          allow read: if isAdmin()
-            || isOrgWideSafetyReader(organizationId)
+          allow read: if isOrgWideSafetyReader(organizationId)
             || (belongsToOrganization(organizationId)
               ? membershipDoc(organizationId).role == 'siteManager'
                 || (membershipDoc(organizationId).role == 'foreman'
@@ -698,8 +749,7 @@ service cloud.firestore {
         // meeting's own foreman and that the meeting is still
         // `inProgress` — once `completed`, both refuse.
         match /point_notes/{meetingPointId} {
-          allow read: if isAdmin()
-            || isOrgWideSafetyReader(organizationId)
+          allow read: if isOrgWideSafetyReader(organizationId)
             || (belongsToOrganization(organizationId)
               ? membershipDoc(organizationId).role == 'siteManager'
                 || (membershipDoc(organizationId).role == 'foreman'
@@ -715,8 +765,7 @@ service cloud.firestore {
         // `saveMeetingForemanPoint`/`removeMeetingForemanPoint`
         // (`daily_safety_meeting_callable.ts`).
         match /foreman_points/{pointId} {
-          allow read: if isAdmin()
-            || isOrgWideSafetyReader(organizationId)
+          allow read: if isOrgWideSafetyReader(organizationId)
             || (belongsToOrganization(organizationId)
               ? membershipDoc(organizationId).role == 'siteManager'
                 || (membershipDoc(organizationId).role == 'foreman'
@@ -743,8 +792,23 @@ service cloud.firestore {
         // why. `removeMeetingEvidence` is still `inProgress`-only, matching
         // `corrective_actions`' "no delete once permanent" rule.
         match /evidence/{evidenceId} {
-          allow read: if isAdmin()
-            || isOrgWideSafetyReader(organizationId)
+          allow read: if isOrgWideSafetyReader(organizationId)
+            || (belongsToOrganization(organizationId)
+              ? membershipDoc(organizationId).role == 'siteManager'
+                || (membershipDoc(organizationId).role == 'foreman'
+                    && get(/databases/$(database)/documents/organizations/$(organizationId)/daily_safety_meetings/$(meetingId)).data.foremanId == request.auth.uid)
+              : false);
+          allow write: if false;
+        }
+
+        // ---- .../daily_safety_meetings/{meetingId}/submissions/{n} ----
+        // R4/P5 (Area D): the immutable snapshot written at each completion
+        // (`completeDailySafetyMeeting` → `snapshotSubmission`), kept for
+        // the Site Manager's review, return and re-review. Read like the
+        // meeting's other records; NEVER written by a client (server only,
+        // and the server never updates or deletes one).
+        match /submissions/{submissionNumber} {
+          allow read: if isOrgWideSafetyReader(organizationId)
             || (belongsToOrganization(organizationId)
               ? membershipDoc(organizationId).role == 'siteManager'
                 || (membershipDoc(organizationId).role == 'foreman'
@@ -764,7 +828,7 @@ service cloud.firestore {
       // the permanent safety record, visible to any active org member, not
       // personal data scoped to the reporter alone.
       match /hazards/{hazardId} {
-        allow read: if belongsToOrganization(organizationId) || isAdmin();
+        allow read: if belongsToOrganization(organizationId);
         // Provisioned exclusively through `createHazard`/`acknowledgeHazard`/
         // `linkHazardCorrectiveAction`/`closeHazard` (`hazard_callable.ts`).
         // `createHazard` additionally verifies server-side that the caller
@@ -782,6 +846,170 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      // ---- organizations/{organizationId}/stop_work_events/{eventId} ----
+      // R1 Stop Work (`stop_work_callable.ts`). Read by the organization's
+      // Safety Officers (independent oversight) and Site Managers
+      // (cross-project operational scope), and by Foremen and Workers for
+      // stops at THEIR OWN sites. The system-only Admin has no read here.
+      // Every write — raise, link/unlink a blocking corrective action,
+      // Safety-Officer-only resumption — goes through the callables, with
+      // an audit entry in the same transaction. No delete: a stop is a
+      // permanent part of the safety record.
+      match /stop_work_events/{eventId} {
+        allow read: if isActiveUser()
+          && (hasMembership(organizationId)
+            ? isStopWorkReader(membershipDoc(organizationId),
+                resource.data.siteId)
+            : false);
+        allow write: if false;
+      }
+
+      // ---- organizations/{organizationId}/safety_plans/{planId}/... ----
+      // R2 Safety Plan lifecycle (`safety_plan_callable.ts`,
+      // `safety_plan_document_callable.ts`). EVERY write is callable-only.
+      // Reads:
+      //  - Admin (plan records) and Safety Officers (independent review):
+      //    everything — plans, versions, items, corrections, issues,
+      //    documents and revisions;
+      //  - Site Managers: the plan record, and ONLY published or superseded
+      //    versions with their items and document metadata — never drafts,
+      //    corrections or issues;
+      //  - Foremen and Workers: nothing.
+      // Source FILES are never readable here or in Storage: they are read
+      // through `readSafetyPlanDocumentChunk`, which re-checks access.
+      match /safety_plans/{planId} {
+        allow read: if isPlanGovernor(organizationId)
+          || isOrgSiteManager(organizationId);
+        allow write: if false;
+
+        match /versions/{versionId} {
+          allow read: if isPlanGovernor(organizationId)
+            || (isOrgSiteManager(organizationId)
+              && resource.data.status in ['published', 'superseded']);
+          allow write: if false;
+
+          match /items/{itemId} {
+            allow read: if isPlanGovernor(organizationId)
+              || (isOrgSiteManager(organizationId)
+                && get(/databases/$(database)/documents/organizations/$(organizationId)/safety_plans/$(planId)/versions/$(versionId)).data.status
+                  in ['published', 'superseded']);
+            allow write: if false;
+
+            match /corrections/{correctionId} {
+              allow read: if isPlanGovernor(organizationId);
+              allow write: if false;
+            }
+          }
+
+          match /issues/{issueId} {
+            allow read: if isPlanGovernor(organizationId);
+            allow write: if false;
+          }
+        }
+
+        match /documents/{documentId} {
+          allow read: if isPlanGovernor(organizationId)
+            || isOrgSiteManager(organizationId);
+          allow write: if false;
+
+          match /revisions/{revisionId} {
+            allow read: if isPlanGovernor(organizationId)
+              || isOrgSiteManager(organizationId);
+            allow write: if false;
+          }
+        }
+      }
+
+      // ---- organizations/{organizationId}/work_schedules/{scheduleId} ----
+      // R3 weekly schedules (`schedule_callable.ts`). Every write is
+      // callable-only (Site Managers schedule). Read by the organization's
+      // Site Managers and Safety Officers and by the site's Foremen and
+      // Workers; entries and history inherit the week's site.
+      match /work_schedules/{scheduleId} {
+        allow read: if isScheduleReader(organizationId, resource.data.siteId);
+        allow write: if false;
+
+        match /{child}/{childId} {
+          allow read: if (child == 'entries' || child == 'history')
+            && isScheduleReader(organizationId,
+              get(/databases/$(database)/documents/organizations/$(organizationId)/work_schedules/$(scheduleId)).data.siteId);
+          allow write: if false;
+        }
+      }
+
+      // ---- organizations/{organizationId}/briefing_requirements/{id} ----
+      // R3 supplementary-briefing requirements. A worker reads only their
+      // own; Site Managers, Safety Officers and the site's Foremen read the
+      // site's. Server-only writes.
+      match /briefing_requirements/{requirementId} {
+        allow read: if isOrgSiteManager(organizationId)
+          || isOrgWideSafetyReader(organizationId)
+          || (isSiteCrew(organizationId, resource.data.siteId)
+            && (membershipDoc(organizationId).role == 'foreman'
+              || resource.data.workerUid == request.auth.uid));
+        allow write: if false;
+      }
+
+      // Chunked-upload bookkeeping — server-only, never client-readable.
+      match /safety_plan_upload_sessions/{sessionId} {
+        allow read, write: if false;
+      }
+
+      // ---- R4 safety learning videos and learning evidence ----
+      // `video_callable.ts`. SERVER-ONLY: no client reads or writes any of
+      // these directly — not even the Admin. Videos, versions, briefs and
+      // decisions (content governance), playback, acknowledgements,
+      // alternative briefings, concerns and upload bookkeeping are served
+      // through the R4 callables, which check the caller's role and site
+      // on every call (workers see only their own evidence; the Admin sees
+      // content, never worker evidence). Each is also excluded from the
+      // organization catch-all below.
+      match /learning_videos/{document=**} {
+        allow read, write: if false;
+      }
+      match /video_upload_sessions/{document=**} {
+        allow read, write: if false;
+      }
+      match /video_playback/{document=**} {
+        allow read, write: if false;
+      }
+      match /learning_acknowledgements/{document=**} {
+        allow read, write: if false;
+      }
+      match /alternative_briefings/{document=**} {
+        allow read, write: if false;
+      }
+      match /learning_concerns/{document=**} {
+        allow read, write: if false;
+      }
+
+      // ---- P1 learning-content issues (Safety-Officer-raised) ----
+      // `safety_review_callable.ts`. SERVER-ONLY: the content-only mirror of
+      // a Safety Officer's learning-content finding, served to the Admin and
+      // Safety Officers through callables. Excluded from the catch-all
+      // below, which would otherwise expose it to every member. (The P1
+      // schedule subcollections — safety_reviews, safety_findings,
+      // safety_review_history — are already client-denied by the
+      // work_schedules child allow-list, which admits only entries and
+      // history.)
+      match /learning_content_issues/{document=**} {
+        allow read, write: if false;
+      }
+
+      // ---- P2a notification pipeline records ----
+      // `notification_pipeline.ts`. SERVER-ONLY: the central notification
+      // events (incl. open/click telemetry, recorded only through
+      // `recordNotificationInteraction`) and per-recipient per-channel
+      // delivery records. No client — recipient, Safety Officer, Site
+      // Manager or Admin — reads or writes them directly. Excluded from the
+      // catch-all below, which would otherwise expose them to every member.
+      match /notification_events/{document=**} {
+        allow read, write: if false;
+      }
+      match /notification_deliveries/{document=**} {
+        allow read, write: if false;
+      }
+
       // ---- organizations/{organizationId}/inspection_templates/{id} ----
       // ---- organizations/{organizationId}/inspections/{id} ----
       // Site inspections (daily site inspection, weekly HSE walk-down) and
@@ -793,19 +1021,17 @@ service cloud.firestore {
       // inspection's checklist asked) but configures, starts and signs off
       // nothing — every write stays callable-only.
       match /inspection_templates/{templateId} {
-        allow read: if isAdmin()
-          || isOrgWideSafetyReader(organizationId)
+        allow read: if isOrgWideSafetyReader(organizationId)
           || (belongsToOrganization(organizationId)
             && membershipDoc(organizationId).role in
-              ['admin', 'siteManager', 'foreman']);
+              ['siteManager', 'foreman']);
         allow write: if false;
       }
       match /inspections/{inspectionId} {
-        allow read: if isAdmin()
-          || isOrgWideSafetyReader(organizationId)
+        allow read: if isOrgWideSafetyReader(organizationId)
           || (belongsToOrganization(organizationId)
             && membershipDoc(organizationId).role in
-              ['admin', 'siteManager', 'foreman']);
+              ['siteManager', 'foreman']);
         allow write: if false;
       }
 
@@ -815,11 +1041,10 @@ service cloud.firestore {
       // (Admin/Site Manager/Foreman) and the System Administrator; written
       // only by the callable, and permanent once recorded.
       match /safety_meetings/{meetingId} {
-        allow read: if isAdmin()
-          || isOrgWideSafetyReader(organizationId)
+        allow read: if isOrgWideSafetyReader(organizationId)
           || (belongsToOrganization(organizationId)
             && membershipDoc(organizationId).role in
-              ['admin', 'siteManager', 'foreman']);
+              ['siteManager', 'foreman']);
         allow write: if false;
       }
 
@@ -836,12 +1061,11 @@ service cloud.firestore {
         // A Safety Officer reads every incident org-wide (read only — no
         // investigation or closure; those stay with the callables' own
         // investigator check).
-        allow read: if isAdmin()
-          || isOrgWideSafetyReader(organizationId)
+        allow read: if isOrgWideSafetyReader(organizationId)
           || (belongsToOrganization(organizationId)
             && (resource.data.reportedByUid == request.auth.uid
               || membershipDoc(organizationId).role in
-                ['admin', 'siteManager', 'foreman']));
+                ['siteManager', 'foreman']));
         // Provisioned exclusively through `createIncident`/
         // `startIncidentInvestigation`/`linkIncidentCorrectiveAction`/
         // `closeIncident` (`incident_callable.ts`). Never deletable.
@@ -858,7 +1082,7 @@ service cloud.firestore {
       // `daily_safety_meetings`: a corrective action is part of the
       // permanent safety record, not personal data scoped to one user.
       match /corrective_actions/{actionId} {
-        allow read: if belongsToOrganization(organizationId) || isAdmin();
+        allow read: if belongsToOrganization(organizationId);
         // Provisioned exclusively through `createCorrectiveAction`
         // (`corrective_action_callable.ts`), which accepts EITHER a
         // `meetingId` (verifying server-side that the caller is that
@@ -898,7 +1122,7 @@ service cloud.firestore {
       // "Workers/foremen can view alerts applicable to their organization/
       // site" from this feature's task description.
       match /safety_alerts/{alertId} {
-        allow read: if belongsToOrganization(organizationId) || isAdmin();
+        allow read: if belongsToOrganization(organizationId);
         // Provisioned exclusively through `createSafetyAlert`/
         // `acknowledgeSafetyAlert`/`resolveSafetyAlert`
         // (`safety_alert_callable.ts`), which additionally verify
@@ -924,8 +1148,10 @@ service cloud.firestore {
       // grants nobody but the recipient themself visibility into their own
       // notifications.
       match /notifications/{notificationId} {
-        allow read: if isAdmin()
-          || (belongsToOrganization(organizationId) && resource.data.recipientUid == request.auth.uid);
+        // Everyone — including the system-only Admin, who holds no
+        // membership — reads only notifications addressed to themselves.
+        allow read: if resource.data.recipientUid == request.auth.uid
+          && (belongsToOrganization(organizationId) || isAdmin());
         // Provisioned exclusively server-side: `createNotification`
         // (`notification_callable.ts`) is a plain internal function, never
         // an `onCall` callable and never exported from `index.ts`, so no
@@ -962,8 +1188,7 @@ service cloud.firestore {
       // and computes the outcome server-side — a check, once submitted, is
       // a permanent safety record, so no client may write or delete one.
       match /pre_start_checks/{checkId} {
-        allow read: if isAdmin()
-          || isOrgWideSafetyReader(organizationId)
+        allow read: if isOrgWideSafetyReader(organizationId)
           || (belongsToOrganization(organizationId)
             ? resource.data.workerUid == request.auth.uid
               || membershipDoc(organizationId).role == 'siteManager'
@@ -985,8 +1210,7 @@ service cloud.firestore {
         // A Safety Officer reads every worker's learning record org-wide
         // (compliance oversight) — read only; completion and results are
         // still written only by the worker's own callables.
-        allow read: if isAdmin()
-          || isOrgWideSafetyReader(organizationId)
+        allow read: if isOrgWideSafetyReader(organizationId)
           || (belongsToOrganization(organizationId) && resource.data.workerUid == request.auth.uid)
           || (belongsToOrganization(organizationId)
             ? membershipDoc(organizationId).role == 'siteManager'
@@ -1060,7 +1284,27 @@ service cloud.firestore {
           // Supervisor-only — see their own `match` blocks above.
           && operationalCollection != 'inspection_templates'
           && operationalCollection != 'inspections'
-          && operationalCollection != 'safety_meetings';
+          && operationalCollection != 'safety_meetings'
+          // R1 Stop Work — site-scoped; see its own `match` block above.
+          && operationalCollection != 'stop_work_events'
+          // R2 Safety Plans — governed by their own `match` blocks above.
+          && operationalCollection != 'safety_plans'
+          && operationalCollection != 'safety_plan_upload_sessions'
+          // R3 scheduling — governed by their own `match` blocks above.
+          && operationalCollection != 'work_schedules'
+          && operationalCollection != 'briefing_requirements'
+          // R4 learning videos and evidence — server-only; see above.
+          && operationalCollection != 'learning_videos'
+          && operationalCollection != 'video_upload_sessions'
+          && operationalCollection != 'video_playback'
+          && operationalCollection != 'learning_acknowledgements'
+          && operationalCollection != 'alternative_briefings'
+          && operationalCollection != 'learning_concerns'
+          // P1 learning-content issues — server-only; see above.
+          && operationalCollection != 'learning_content_issues'
+          // P2a notification pipeline records — server-only; see above.
+          && operationalCollection != 'notification_events'
+          && operationalCollection != 'notification_deliveries';
         allow write: if false;
       }
     }

@@ -1,0 +1,1401 @@
+/**
+ * R3 — weekly work scheduling from the published Safety Plan baseline.
+ *
+ * `organizations/{org}/work_schedules/{siteId}_{weekStart}` — one week of
+ * one site's work, pinned to the baseline version it was planned against.
+ *   entries/{entryId}  — one scheduled activity: the baseline activity
+ *     item, its days, Foreman and crew, its order, and a SNAPSHOT of the
+ *     AHAs, hazards, controls and PPE that apply to it;
+ *   history/{id}       — every change, with before/after and (for an
+ *     issued week) its reason.
+ * `organizations/{org}/briefing_requirements/{versionId}_{activityId}_{uid}`
+ *   — a person who must be briefed on an activity under a baseline
+ *     version before working on it (initial, changed activity, or carried
+ *     forward from a superseded baseline). R4/R5 will satisfy them.
+ *
+ * RULES
+ *  - Only an active Site Manager schedules (cross-project operational
+ *    scope). Admin, Safety Officers, Foremen and Workers read only
+ *    (Admin not at all).
+ *  - Only activities of the site's ACTIVE published baseline; no manual
+ *    activity ever. A Foreman must be assigned to the site; the crew must
+ *    be Workers assigned to the site. The trade is the work package's.
+ *  - An activity blocked by an outstanding gap (R2
+ *    `blockedActivityItemIds`) or by an active Stop Work cannot be
+ *    normally scheduled, issued or executed. The ONLY exception is an
+ *    URGENT MAKE-SAFE entry: one day, a mandatory reason, flagged
+ *    `authorizesNormalWork: false`; it never authorises normal work and
+ *    never resumes stopped work — only a Safety Officer authorises
+ *    resumption (`stop_work_callable.ts`).
+ *  - A week is `draft` until ISSUED. Every change to an ISSUED week is a
+ *    material change and needs a reason. Every change is in `history`.
+ *  - When a new baseline is published, current and future weeks are
+ *    REBASED onto it ([rebaseSchedulesForBaseline]); entries for activities
+ *    no longer in it become `needsReplanning`; people on new or changed
+ *    activities get supplementary briefing requirements. Past weeks are
+ *    never touched — they stay as historical evidence of what was planned
+ *    against which baseline.
+ *  - The switch-over is TRACKED on the site (`scheduleRebase`: pending →
+ *    completed | failed, with attempts, audited). A Site Manager can
+ *    retry it ([retryScheduleRebase]); it is idempotent. Until a week is
+ *    on the site's current baseline, it cannot be issued or changed.
+ *  - Dates are read in the SITE's time zone (`sites/{id}.timeZone`, IANA;
+ *    default Africa/Nairobi).
+ *  - An urgent make-safe entry goes to the Safety Officers' independent
+ *    REVIEW ([listMakeSafeRecords], [reviewMakeSafeEntry]); the review is
+ *    recorded but authorises nothing.
+ *  - A scheduled activity is never CLEARED for execution while anyone
+ *    assigned to it has a briefing requirement still `required`.
+ */
+
+import {FieldValue, getFirestore, Transaction} from "firebase-admin/firestore";
+import {logger} from "firebase-functions";
+import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
+import {
+  coversSite,
+  hasRoleCapability,
+  operationalScope,
+} from "./permissions";
+import {requiredString} from "./safety_plan_model";
+import {
+  reconcileForActivity,
+  reconcileQuietly,
+  updateVideoCoverageForBaseline,
+} from "./briefing_satisfaction";
+import {
+  entryReviewSummary,
+  entrySafetyBlocks,
+  prepareSafetyReviewRebase,
+} from "./safety_review_callable";
+import {currentSiteMonday} from "./safety_review_model";
+import {
+  ActiveStop,
+  BLOCK_MESSAGES,
+  BaselineItem,
+  ScheduleBlock,
+  activityRequirements,
+  changedActivities,
+  mondayOf,
+  requireDays,
+  requireWeekStart,
+  scheduleBlocks,
+  siteTimeZone,
+  todayInSiteZone,
+  weekDays,
+} from "./schedule_model";
+
+type Data = FirebaseFirestore.DocumentData;
+type Ref = FirebaseFirestore.DocumentReference;
+
+/**
+ * The opaque refusal.
+ *
+ * @return {HttpsError} permission-denied.
+ */
+function denied(): HttpsError {
+  return new HttpsError(
+    "permission-denied",
+    "You do not have permission to do that."
+  );
+}
+
+/**
+ * A failed-precondition error.
+ *
+ * @param {string} message the message.
+ * @return {HttpsError} the error.
+ */
+function precondition(message: string): HttpsError {
+  return new HttpsError("failed-precondition", message);
+}
+
+/**
+ * A required string argument.
+ *
+ * @param {CallableRequest} request the request.
+ * @param {string} field the argument.
+ * @param {number} [max] the longest accepted value.
+ * @return {string} the value.
+ */
+function arg(request: CallableRequest, field: string, max = 200): string {
+  return requiredString((request.data ?? {})[field], field, max);
+}
+
+/**
+ * An optional string argument; absent or blank gives null.
+ *
+ * @param {CallableRequest} request the request.
+ * @param {string} field the argument.
+ * @param {number} [max] the longest accepted value.
+ * @return {string | null} the value.
+ */
+function optionalArg(
+  request: CallableRequest,
+  field: string,
+  max = 1000
+): string | null {
+  const value = (request.data ?? {})[field];
+  if (value === undefined || value === null ||
+    (typeof value === "string" && !value.trim())) {
+    return null;
+  }
+  return requiredString(value, field, max);
+}
+
+/**
+ * Authorizes an active Site Manager of [organizationId] — the only role
+ * that schedules work.
+ *
+ * @param {CallableRequest} request the request.
+ * @param {string} organizationId the organization.
+ * @return {Promise<string>} the Site Manager's uid.
+ */
+async function requireScheduler(
+  request: CallableRequest,
+  organizationId: string
+): Promise<string> {
+  const uid = request.auth?.uid;
+  if (!uid) throw denied();
+  const db = getFirestore();
+  const [profile, membership] = await Promise.all([
+    db.doc(`users/${uid}`).get(),
+    db.doc(`users/${uid}/memberships/${organizationId}`).get(),
+  ]);
+  if (profile.data()?.accountStatus !== "active") throw denied();
+  if (operationalScope(membership.data())?.kind !== "organization") {
+    throw denied();
+  }
+  return uid;
+}
+
+/**
+ * Authorizes a reader of [siteId]'s schedule: a Site Manager or Safety
+ * Officer of the organization, or a Foreman/Worker assigned to the site.
+ *
+ * @param {CallableRequest} request the request.
+ * @param {string} organizationId the organization.
+ * @param {string} siteId the site.
+ * @return {Promise<string>} the caller's uid.
+ */
+async function requireReader(
+  request: CallableRequest,
+  organizationId: string,
+  siteId: string
+): Promise<string> {
+  const uid = request.auth?.uid;
+  if (!uid) throw denied();
+  const db = getFirestore();
+  const [profile, membership] = await Promise.all([
+    db.doc(`users/${uid}`).get(),
+    db.doc(`users/${uid}/memberships/${organizationId}`).get(),
+  ]);
+  if (profile.data()?.accountStatus !== "active") throw denied();
+  if (!coversSite(membership.data(), siteId)) throw denied();
+  return uid;
+}
+
+/**
+ * Loads the site, its active baseline and that version's items.
+ *
+ * @param {Transaction | null} tx a transaction, or null for plain reads.
+ * @param {string} organizationId the organization.
+ * @param {string} siteId the site.
+ * @return {Promise<object>} the site, baseline and items.
+ */
+async function loadBaseline(
+  tx: Transaction | null,
+  organizationId: string,
+  siteId: string
+): Promise<{site: Data; baseline: Data | null; items: BaselineItem[]}> {
+  const db = getFirestore();
+  const siteRef = db.doc(`organizations/${organizationId}/sites/${siteId}`);
+  const site = (tx ? await tx.get(siteRef) : await siteRef.get()).data();
+  if (!site) throw new HttpsError("not-found", "That site does not exist.");
+  const baseline = site.activeBaseline ?? null;
+  if (!baseline) return {site, baseline: null, items: []};
+  const itemsRef = db.collection(`organizations/${organizationId}/` +
+    `safety_plans/${baseline.planId}/versions/${baseline.versionId}/items`);
+  const snapshot = tx ? await tx.get(itemsRef) : await itemsRef.get();
+  return {
+    site,
+    baseline,
+    items: snapshot.docs.map((d) => toBaselineItem(d.id, d.data())),
+  };
+}
+
+/**
+ * The scheduling view of one baseline item.
+ *
+ * @param {string} id the item id.
+ * @param {Data} data the item document.
+ * @return {BaselineItem} the view.
+ */
+function toBaselineItem(id: string, data: Data): BaselineItem {
+  return {
+    id,
+    type: data.type,
+    parentItemId: data.parentItemId ?? null,
+    status: data.status,
+    verificationStatus: data.verificationStatus,
+    fields: data.fields ?? {},
+    carriedFromVersionId: data.carriedFromVersionId ?? null,
+    correctionCount: data.correctionCount ?? 0,
+  };
+}
+
+/**
+ * The active (stopped) Stop Work events at [siteId].
+ *
+ * @param {Transaction | null} tx a transaction, or null.
+ * @param {string} organizationId the organization.
+ * @param {string} siteId the site.
+ * @return {Promise<ActiveStop[]>} the stops.
+ */
+async function loadActiveStops(
+  tx: Transaction | null,
+  organizationId: string,
+  siteId: string
+): Promise<ActiveStop[]> {
+  const query = getFirestore()
+    .collection(`organizations/${organizationId}/stop_work_events`)
+    .where("siteId", "==", siteId)
+    .where("status", "==", "stopped");
+  const snapshot = tx ? await tx.get(query) : await query.get();
+  return snapshot.docs.map((d) => ({
+    id: d.id,
+    baselineActivityItemId: d.data().baselineActivityItemId ?? null,
+    legacyActivityId: d.data().activityId ?? null,
+  }));
+}
+
+/**
+ * Throws with the block messages when [blocks] is not empty.
+ *
+ * @param {ScheduleBlock[]} blocks the blocks.
+ */
+function refuseIfBlocked(blocks: readonly ScheduleBlock[]): void {
+  if (blocks.length > 0) {
+    throw precondition(blocks.map((b) => BLOCK_MESSAGES[b]).join(" "));
+  }
+}
+
+/**
+ * Validates the Foreman and crew against the site, inside [tx].
+ *
+ * @param {Transaction} tx the transaction.
+ * @param {string} organizationId the organization.
+ * @param {string} siteId the site.
+ * @param {string} foremanUid the Foreman.
+ * @param {string[]} crewUids the crew.
+ */
+async function requirePeople(
+  tx: Transaction,
+  organizationId: string,
+  siteId: string,
+  foremanUid: string,
+  crewUids: readonly string[]
+): Promise<void> {
+  const db = getFirestore();
+  const check = async (uid: string, role: string, label: string) => {
+    const [profile, membership] = await Promise.all([
+      tx.get(db.doc(`users/${uid}`)),
+      tx.get(db.doc(`users/${uid}/memberships/${organizationId}`)),
+    ]);
+    const m = membership.data();
+    if (profile.data()?.accountStatus !== "active" ||
+      m?.status !== "active" || m?.role !== role ||
+      !(Array.isArray(m?.siteIds) && m.siteIds.includes(siteId))) {
+      throw new HttpsError("invalid-argument",
+        `${label} must be an active ${role} assigned to this site.`);
+    }
+  };
+  await check(foremanUid, "foreman", "The Foreman");
+  for (const uid of crewUids) await check(uid, "worker", "Each crew member");
+}
+
+/**
+ * The crew argument: distinct uids, at most 100.
+ *
+ * @param {unknown} raw the untrusted list.
+ * @return {string[]} the uids.
+ */
+function requireCrew(raw: unknown): string[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw) || raw.length > 100 ||
+    !raw.every((u) => typeof u === "string" && u.trim())) {
+    throw new HttpsError("invalid-argument",
+      "crewUids must be a list of up to 100 workers.");
+  }
+  return Array.from(new Set(raw as string[]));
+}
+
+/**
+ * Adds a history entry to [tx].
+ *
+ * @param {Transaction} tx the transaction.
+ * @param {Ref} scheduleRef the week.
+ * @param {object} change what changed.
+ * @param {string} change.kind the kind of change.
+ * @param {string | null} change.entryId the entry, if any.
+ * @param {string | null} change.actorUid who (null: the system).
+ * @param {string | null} change.reason why.
+ * @param {unknown} change.before the values before.
+ * @param {unknown} change.after the values after.
+ */
+function recordHistory(tx: Transaction, scheduleRef: Ref, change: {
+  kind: string;
+  entryId: string | null;
+  actorUid: string | null;
+  reason: string | null;
+  before: unknown;
+  after: unknown;
+}): void {
+  tx.create(scheduleRef.collection("history").doc(), {
+    ...change,
+    before: change.before ?? null,
+    after: change.after ?? null,
+    at: FieldValue.serverTimestamp(),
+  });
+}
+
+/**
+ * Adds an `audit_logs` entry to [tx].
+ *
+ * @param {Transaction} tx the transaction.
+ * @param {object} event the event.
+ * @param {string} event.organizationId the organization.
+ * @param {string} event.scheduleId the week.
+ * @param {string | null} event.actorUid who.
+ * @param {string} event.action the action.
+ * @param {Record<string, unknown>} event.metadata details.
+ */
+function audit(tx: Transaction, event: {
+  organizationId: string;
+  scheduleId: string;
+  actorUid: string | null;
+  action: string;
+  metadata: Record<string, unknown>;
+}): void {
+  tx.set(getFirestore().collection("audit_logs").doc(), {
+    organizationId: event.organizationId,
+    actorUid: event.actorUid,
+    action: event.action,
+    targetCollection: "work_schedules",
+    targetDocId: event.scheduleId,
+    metadata: event.metadata,
+    createdAt: FieldValue.serverTimestamp(),
+  });
+}
+
+/** A briefing requirement to ensure for one person. */
+interface BriefingNeed {
+  uid: string;
+  reason: "initial" | "changedActivity" | "carriedForward";
+}
+
+/**
+ * Reads, then writes, briefing requirements for [needs] inside [tx]:
+ * created when missing, otherwise linked to [entryId]. Reads first, as
+ * transactions require.
+ *
+ * @param {Transaction} tx the transaction.
+ * @param {object} scope where the briefing applies.
+ * @param {string} scope.organizationId the organization.
+ * @param {string} scope.siteId the site.
+ * @param {string} scope.planId the plan.
+ * @param {string} scope.versionId the baseline version.
+ * @param {string} scope.activityItemId the activity.
+ * @param {string} scope.entryId the schedule entry.
+ * @param {BriefingNeed[]} needs who needs briefing, and why.
+ * @return {Promise<Function>} the writes, to run after other reads.
+ */
+async function prepareBriefings(tx: Transaction, scope: {
+  organizationId: string;
+  siteId: string;
+  planId: string;
+  versionId: string;
+  activityItemId: string;
+  entryId: string;
+}, needs: readonly BriefingNeed[]): Promise<() => void> {
+  const db = getFirestore();
+  const refs = needs.map((n) => db.doc(
+    `organizations/${scope.organizationId}/briefing_requirements/` +
+    `${scope.versionId}_${scope.activityItemId}_${n.uid}`));
+  const existing = refs.length > 0 ? await tx.getAll(...refs) : [];
+  return () => {
+    needs.forEach((need, i) => {
+      if (existing[i].exists) {
+        tx.update(refs[i], {
+          entryIds: FieldValue.arrayUnion(scope.entryId),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      } else {
+        tx.create(refs[i], {
+          organizationId: scope.organizationId,
+          siteId: scope.siteId,
+          planId: scope.planId,
+          baselineVersionId: scope.versionId,
+          activityItemId: scope.activityItemId,
+          workerUid: need.uid,
+          reason: need.reason,
+          status: "required",
+          entryIds: [scope.entryId],
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
+    });
+  };
+}
+
+/**
+ * Loads a schedule week inside [tx], refusing a closed one or one planned
+ * against a superseded baseline that has not been rebased.
+ *
+ * @param {Transaction} tx the transaction.
+ * @param {string} organizationId the organization.
+ * @param {string} scheduleId the week.
+ * @return {Promise<object>} the week and its reference.
+ */
+async function loadWeek(
+  tx: Transaction,
+  organizationId: string,
+  scheduleId: string
+): Promise<{ref: Ref; week: Data; site: Data; today: string}> {
+  const db = getFirestore();
+  const ref = db
+    .doc(`organizations/${organizationId}/work_schedules/${scheduleId}`);
+  const week = (await tx.get(ref)).data();
+  if (!week) throw new HttpsError("not-found", "That schedule does not exist.");
+  const site = (await tx.get(
+    db.doc(`organizations/${organizationId}/sites/${week.siteId}`))).data();
+  if (!site) throw new HttpsError("not-found", "That site does not exist.");
+  const today = todayInSiteZone(new Date(), siteTimeZone(site));
+  const lastDay = weekDays(week.weekStart)[6];
+  if (lastDay < today) {
+    throw precondition("A past week is kept as a record and cannot change.");
+  }
+  if (week.baselineVersionId !== site.activeBaseline?.versionId) {
+    throw precondition(BLOCK_MESSAGES.supersededBaseline +
+      " A Site Manager can retry it from the schedule.");
+  }
+  return {ref, week, site, today};
+}
+
+/** The fields of a scheduled entry that a change may alter. */
+const TRACKED = ["days", "foremanUid", "crewUids", "status"] as const;
+
+/**
+ * The tracked fields of an entry.
+ *
+ * @param {Data} entry the entry.
+ * @return {Record<string, unknown>} the tracked values.
+ */
+function tracked(entry: Data): Record<string, unknown> {
+  return Object.fromEntries(TRACKED.map((f) => [f, entry[f] ?? null]));
+}
+
+// ------------------------------------------------------------- catalogue
+
+/**
+ * What can be scheduled at a site: every activity of its published
+ * baseline, with its work package, trade, requirements, and any reasons
+ * it cannot be normally scheduled.
+ */
+export const getSiteScheduleCatalogue = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  const siteId = arg(request, "siteId");
+  await requireReader(request, organizationId, siteId);
+  const {baseline, items} = await loadBaseline(null, organizationId, siteId);
+  if (!baseline) return {baseline: null, activities: []};
+  const stops = await loadActiveStops(null, organizationId, siteId);
+  const uid = request.auth?.uid as string;
+  const membership = (await getFirestore().doc(
+    `users/${uid}/memberships/${organizationId}`).get()).data();
+  const people = operationalScope(membership)?.kind === "organization" ?
+    await sitePeople(organizationId, siteId) :
+    {foremen: [], workers: []};
+  return {
+    people,
+    baseline: {planId: baseline.planId, versionId: baseline.versionId,
+      versionNumber: baseline.versionNumber},
+    activities: items
+      .filter((i) => i.type === "activity" && i.status === "active")
+      .map((activity) => {
+        const blocks = scheduleBlocks({activeBaseline: baseline, items,
+          activityId: activity.id, activeStops: stops});
+        return {
+          activityItemId: activity.id,
+          name: activity.fields.name ?? "",
+          blocks,
+          blockMessages: blocks.map((b) => BLOCK_MESSAGES[b]),
+          requirements: activityRequirements(items, activity.id),
+        };
+      }),
+  };
+});
+
+/**
+ * The active Foremen and Workers assigned to [siteId], with names.
+ *
+ * @param {string} organizationId the organization.
+ * @param {string} siteId the site.
+ * @return {Promise<object>} the Foremen and Workers.
+ */
+async function sitePeople(
+  organizationId: string,
+  siteId: string
+): Promise<{foremen: Array<{uid: string; name: string}>;
+  workers: Array<{uid: string; name: string}>}> {
+  const db = getFirestore();
+  const memberships = await db.collectionGroup("memberships")
+    .where("organizationId", "==", organizationId)
+    .where("siteIds", "array-contains", siteId)
+    .get();
+  const foremen: Array<{uid: string; name: string}> = [];
+  const workers: Array<{uid: string; name: string}> = [];
+  for (const doc of memberships.docs) {
+    const m = doc.data();
+    const uid = doc.ref.parent.parent?.id;
+    if (!uid || m.status !== "active") continue;
+    const profile = (await db.doc(`users/${uid}`).get()).data();
+    if (profile?.accountStatus !== "active") continue;
+    const person = {uid, name: profile.name ?? uid};
+    if (m.role === "foreman") foremen.push(person);
+    if (m.role === "worker") workers.push(person);
+  }
+  const byName = (a: {name: string}, b: {name: string}) =>
+    a.name.localeCompare(b.name);
+  return {foremen: foremen.sort(byName), workers: workers.sort(byName)};
+}
+
+// ------------------------------------------------------------------ weeks
+
+/**
+ * Opens a week's schedule for a site, pinned to its active baseline.
+ * Site Manager only; the current or a future week.
+ */
+export const createScheduleWeek = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  const siteId = arg(request, "siteId");
+  const weekStart = requireWeekStart((request.data ?? {}).weekStart);
+  const uid = await requireScheduler(request, organizationId);
+  const scheduleId = `${siteId}_${weekStart}`;
+  const ref = getFirestore()
+    .doc(`organizations/${organizationId}/work_schedules/${scheduleId}`);
+  await getFirestore().runTransaction(async (tx) => {
+    const {site, baseline} = await loadBaseline(tx, organizationId, siteId);
+    if (weekDays(weekStart)[6] <
+      todayInSiteZone(new Date(), siteTimeZone(site))) {
+      throw precondition("You can't schedule a week that has passed.");
+    }
+    if (!baseline) refuseIfBlocked(["noBaseline"]);
+    if ((await tx.get(ref)).exists) {
+      throw new HttpsError("already-exists", "That week is already open.");
+    }
+    tx.create(ref, {
+      organizationId,
+      siteId,
+      weekStart,
+      status: "draft",
+      baselinePlanId: baseline?.planId,
+      baselineVersionId: baseline?.versionId,
+      baselineVersionNumber: baseline?.versionNumber ?? null,
+      entryCount: 0,
+      createdBy: uid,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    recordHistory(tx, ref, {kind: "weekCreated", entryId: null,
+      actorUid: uid, reason: null, before: null,
+      after: {baselineVersionId: baseline?.versionId}});
+    audit(tx, {organizationId, scheduleId, actorUid: uid,
+      action: "schedule.weekCreated", metadata: {siteId, weekStart}});
+  });
+  return {scheduleId};
+});
+
+/**
+ * Issues a draft week to the crews. Every normal entry must still be
+ * schedulable. From now on every change needs a reason.
+ */
+export const issueScheduleWeek = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  const scheduleId = arg(request, "scheduleId");
+  const uid = await requireScheduler(request, organizationId);
+  await getFirestore().runTransaction(async (tx) => {
+    const {ref, week} = await loadWeek(tx, organizationId, scheduleId);
+    if (week.status !== "draft") throw precondition("Already issued.");
+    const {baseline, items} = await loadBaseline(tx, organizationId,
+      week.siteId);
+    const stops = await loadActiveStops(tx, organizationId, week.siteId);
+    const entries = await tx.get(ref.collection("entries")
+      .where("status", "==", "scheduled"));
+    if (entries.empty) throw precondition("Schedule some work first.");
+    for (const entry of entries.docs) {
+      if (entry.data().kind !== "normal") continue;
+      refuseIfBlocked(scheduleBlocks({activeBaseline: baseline, items,
+        activityId: entry.data().activityItemId, activeStops: stops}));
+    }
+    tx.update(ref, {status: "issued", issuedBy: uid,
+      issuedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()});
+    recordHistory(tx, ref, {kind: "weekIssued", entryId: null, actorUid: uid,
+      reason: null, before: {status: "draft"}, after: {status: "issued"}});
+    audit(tx, {organizationId, scheduleId, actorUid: uid,
+      action: "schedule.weekIssued", metadata: {}});
+  });
+  return {scheduleId, status: "issued"};
+});
+
+// ---------------------------------------------------------------- entries
+
+/**
+ * Schedules a baseline activity in a week. Site Manager only. A `normal`
+ * entry is refused while the activity is blocked (outstanding gap, Stop
+ * Work, not verified). An `urgentMakeSafe` entry — one day, mandatory
+ * reason — is the only exception, and never authorises normal work.
+ */
+export const scheduleActivity = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  const scheduleId = arg(request, "scheduleId");
+  const activityItemId = arg(request, "activityItemId", 128);
+  const foremanUid = arg(request, "foremanUid", 128);
+  const crewUids = requireCrew((request.data ?? {}).crewUids);
+  const kind = (request.data ?? {}).kind ?? "normal";
+  if (kind !== "normal" && kind !== "urgentMakeSafe") {
+    throw new HttpsError("invalid-argument",
+      "kind must be normal or urgentMakeSafe.");
+  }
+  const reason = optionalArg(request, "reason");
+  const uid = await requireScheduler(request, organizationId);
+  const db = getFirestore();
+
+  const created = await db.runTransaction(async (tx) => {
+    const {ref, week, today} = await loadWeek(tx, organizationId,
+      scheduleId);
+    const days = requireDays((request.data ?? {}).days, week.weekStart,
+      today);
+    const {baseline, items} = await loadBaseline(tx, organizationId,
+      week.siteId);
+    const stops = await loadActiveStops(tx, organizationId, week.siteId);
+    const blocks = scheduleBlocks({activeBaseline: baseline, items,
+      activityId: activityItemId, activeStops: stops});
+    if (kind === "normal") {
+      refuseIfBlocked(blocks);
+    } else {
+      // Make-safe: never outside the baseline, never unverified content.
+      refuseIfBlocked(blocks.filter((b) =>
+        b !== "outstandingGap" && b !== "stopWork"));
+      if (!reason) {
+        throw new HttpsError("invalid-argument",
+          "An urgent make-safe entry needs its reason.");
+      }
+      if (days.length !== 1) {
+        throw new HttpsError("invalid-argument",
+          "An urgent make-safe entry covers a single day.");
+      }
+    }
+    if (week.status === "issued" && !reason) {
+      throw new HttpsError("invalid-argument",
+        "This week has been issued: give the reason for the change.");
+    }
+    const duplicate = await tx.get(ref.collection("entries")
+      .where("activityItemId", "==", activityItemId)
+      .where("status", "==", "scheduled")
+      .where("kind", "==", kind).limit(1));
+    if (!duplicate.empty) {
+      throw new HttpsError("already-exists",
+        "That activity is already scheduled this week; change it instead.");
+    }
+    await requirePeople(tx, organizationId, week.siteId, foremanUid,
+      crewUids);
+    const entryRef = ref.collection("entries").doc();
+    const writeBriefings = await prepareBriefings(tx, {
+      organizationId, siteId: week.siteId, planId: baseline?.planId,
+      versionId: baseline?.versionId, activityItemId,
+      entryId: entryRef.id,
+    }, [foremanUid, ...crewUids].map((u) => ({uid: u,
+      reason: "initial" as const})));
+
+    const requirements = activityRequirements(items, activityItemId);
+    const activity = items.find((i) => i.id === activityItemId);
+    const entry = {
+      organizationId,
+      siteId: week.siteId,
+      scheduleId,
+      weekStart: week.weekStart,
+      activityItemId,
+      activityName: activity?.fields.name ?? "",
+      kind,
+      authorizesNormalWork: kind === "normal",
+      makeSafeReason: kind === "urgentMakeSafe" ? reason : null,
+      // Every make-safe record goes to the Safety Officers' independent
+      // review; the review authorises nothing.
+      makeSafeReview: kind === "urgentMakeSafe" ?
+        {status: "pendingReview"} :
+        null,
+      days,
+      foremanUid,
+      crewUids,
+      trade: requirements.trade,
+      requirements,
+      baselineVersionId: baseline?.versionId,
+      originalBaselineVersionId: baseline?.versionId,
+      sequence: (week.entryCount ?? 0) + 1,
+      status: "scheduled",
+      createdBy: uid,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    };
+    tx.create(entryRef, entry);
+    tx.update(ref, {entryCount: FieldValue.increment(1),
+      updatedAt: FieldValue.serverTimestamp()});
+    writeBriefings();
+    recordHistory(tx, ref, {kind: kind === "normal" ?
+      "entryScheduled" : "makeSafeRecorded", entryId: entryRef.id,
+    actorUid: uid, reason, before: null, after: tracked(entry)});
+    audit(tx, {organizationId, scheduleId, actorUid: uid,
+      action: kind === "normal" ?
+        "schedule.activityScheduled" :
+        "schedule.makeSafeRecorded",
+      metadata: {entryId: entryRef.id, activityItemId, kind}});
+    return {entryId: entryRef.id, versionId: baseline?.versionId as string,
+      people: [foremanUid, ...crewUids]};
+  });
+  // R4: settle the new requirements against existing evidence (e.g. a
+  // video already acknowledged). Left `required` on failure — the safe side.
+  await reconcileQuietly(() => reconcileForActivity(organizationId, {
+    baselineVersionId: created.versionId, activityItemId,
+    workerUids: created.people}, {cause: "scheduled", actorUid: uid}),
+  {organizationId, scheduleId});
+  return {scheduleId, entryId: created.entryId};
+});
+
+/**
+ * Changes an entry's days, Foreman or crew. Site Manager only; a reason is
+ * needed once the week is issued. A blocked activity's entry can only be
+ * cancelled, not changed.
+ */
+export const updateScheduledActivity = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  const scheduleId = arg(request, "scheduleId");
+  const entryId = arg(request, "entryId", 128);
+  const reason = optionalArg(request, "reason");
+  const data = request.data ?? {};
+  const uid = await requireScheduler(request, organizationId);
+
+  const changed = await getFirestore().runTransaction(async (tx) => {
+    const {ref, week, today} = await loadWeek(tx, organizationId,
+      scheduleId);
+    const entryRef = ref.collection("entries").doc(entryId);
+    const entry = (await tx.get(entryRef)).data();
+    if (!entry) throw new HttpsError("not-found", "That entry is gone.");
+    if (entry.status !== "scheduled") {
+      throw precondition("Only scheduled work can be changed.");
+    }
+    if (entry.kind !== "normal") {
+      throw precondition("A make-safe entry can only be cancelled.");
+    }
+    if (week.status === "issued" && !reason) {
+      throw new HttpsError("invalid-argument",
+        "This week has been issued: give the reason for the change.");
+    }
+    const {baseline, items} = await loadBaseline(tx, organizationId,
+      week.siteId);
+    const stops = await loadActiveStops(tx, organizationId, week.siteId);
+    refuseIfBlocked(scheduleBlocks({activeBaseline: baseline, items,
+      activityId: entry.activityItemId, activeStops: stops}));
+    const days = data.days === undefined ? entry.days :
+      requireDays(data.days, week.weekStart, today);
+    const foremanUid = data.foremanUid === undefined ? entry.foremanUid :
+      requiredString(data.foremanUid, "foremanUid", 128);
+    const crewUids = data.crewUids === undefined ? entry.crewUids :
+      requireCrew(data.crewUids);
+    await requirePeople(tx, organizationId, week.siteId, foremanUid,
+      crewUids);
+    const before = tracked(entry);
+    const after = {...before, days, foremanUid, crewUids};
+    if (JSON.stringify(before) === JSON.stringify(after)) {
+      throw new HttpsError("invalid-argument", "Nothing was changed.");
+    }
+    const previous = new Set([entry.foremanUid, ...entry.crewUids]);
+    const added = [foremanUid, ...crewUids].filter((u) => !previous.has(u));
+    const writeBriefings = await prepareBriefings(tx, {
+      organizationId, siteId: week.siteId, planId: baseline?.planId,
+      versionId: entry.baselineVersionId,
+      activityItemId: entry.activityItemId, entryId,
+    }, added.map((u) => ({uid: u, reason: "initial" as const})));
+    tx.update(entryRef, {days, foremanUid, crewUids,
+      updatedAt: FieldValue.serverTimestamp()});
+    writeBriefings();
+    recordHistory(tx, ref, {kind: "entryChanged", entryId, actorUid: uid,
+      reason, before, after});
+    audit(tx, {organizationId, scheduleId, actorUid: uid,
+      action: "schedule.activityChanged", metadata: {entryId, reason}});
+    return {versionId: entry.baselineVersionId as string,
+      activityItemId: entry.activityItemId as string, added};
+  });
+  if (changed.added.length > 0) {
+    await reconcileQuietly(() => reconcileForActivity(organizationId, {
+      baselineVersionId: changed.versionId,
+      activityItemId: changed.activityItemId, workerUids: changed.added},
+    {cause: "scheduled", actorUid: uid}), {organizationId, scheduleId});
+  }
+  return {scheduleId, entryId};
+});
+
+/** Cancels an entry, with a reason. Site Manager only. Kept, not deleted. */
+export const cancelScheduledActivity = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  const scheduleId = arg(request, "scheduleId");
+  const entryId = arg(request, "entryId", 128);
+  const reason = arg(request, "reason", 1000);
+  const uid = await requireScheduler(request, organizationId);
+  await getFirestore().runTransaction(async (tx) => {
+    const {ref} = await loadWeek(tx, organizationId, scheduleId);
+    const entryRef = ref.collection("entries").doc(entryId);
+    const entry = (await tx.get(entryRef)).data();
+    if (!entry) throw new HttpsError("not-found", "That entry is gone.");
+    if (entry.status === "cancelled") throw precondition("Already cancelled.");
+    tx.update(entryRef, {status: "cancelled", cancelledBy: uid,
+      cancelledAt: FieldValue.serverTimestamp(), cancellationReason: reason,
+      updatedAt: FieldValue.serverTimestamp()});
+    recordHistory(tx, ref, {kind: "entryCancelled", entryId, actorUid: uid,
+      reason, before: tracked(entry),
+      after: {...tracked(entry), status: "cancelled"}});
+    audit(tx, {organizationId, scheduleId, actorUid: uid,
+      action: "schedule.activityCancelled", metadata: {entryId, reason}});
+  });
+  return {scheduleId, entryId, status: "cancelled"};
+});
+
+/**
+ * Puts the week's scheduled entries in a new order. Site Manager only;
+ * `orderedEntryIds` must list every scheduled entry exactly once; a reason
+ * is needed once the week is issued.
+ */
+export const resequenceSchedule = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  const scheduleId = arg(request, "scheduleId");
+  const reason = optionalArg(request, "reason");
+  const ordered = (request.data ?? {}).orderedEntryIds;
+  const uid = await requireScheduler(request, organizationId);
+  await getFirestore().runTransaction(async (tx) => {
+    const {ref, week} = await loadWeek(tx, organizationId, scheduleId);
+    if (week.status === "issued" && !reason) {
+      throw new HttpsError("invalid-argument",
+        "This week has been issued: give the reason for the change.");
+    }
+    const entries = await tx.get(ref.collection("entries")
+      .where("status", "==", "scheduled"));
+    const ids = entries.docs.map((d) => d.id).sort();
+    if (!Array.isArray(ordered) ||
+      JSON.stringify([...ordered].sort()) !== JSON.stringify(ids)) {
+      throw new HttpsError("invalid-argument",
+        "orderedEntryIds must list every scheduled entry exactly once.");
+    }
+    const before = entries.docs
+      .sort((a, b) => a.data().sequence - b.data().sequence)
+      .map((d) => d.id);
+    (ordered as string[]).forEach((id, index) => {
+      tx.update(ref.collection("entries").doc(id), {sequence: index + 1,
+        updatedAt: FieldValue.serverTimestamp()});
+    });
+    recordHistory(tx, ref, {kind: "resequenced", entryId: null,
+      actorUid: uid, reason, before, after: ordered});
+    audit(tx, {organizationId, scheduleId, actorUid: uid,
+      action: "schedule.resequenced", metadata: {reason}});
+  });
+  return {scheduleId};
+});
+
+// -------------------------------------------------------------- execution
+
+/**
+ * Whether one scheduled entry may be EXECUTED as normal work today, from
+ * the CURRENT baseline and Stop Work state. A make-safe entry is never
+ * normal work. Readable by the site's Foremen and Workers, Site Managers
+ * and Safety Officers.
+ */
+export const getScheduledActivityStatus = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  const scheduleId = arg(request, "scheduleId");
+  const entryId = arg(request, "entryId", 128);
+  const db = getFirestore();
+  const weekRef = db.doc(
+    `organizations/${organizationId}/work_schedules/${scheduleId}`);
+  const week = (await weekRef.get()).data();
+  if (!week) throw new HttpsError("not-found", "That schedule does not exist.");
+  await requireReader(request, organizationId, week.siteId);
+  const entry = (await weekRef.collection("entries").doc(entryId).get())
+    .data();
+  if (!entry) throw new HttpsError("not-found", "That entry is gone.");
+  const {site, baseline, items} = await loadBaseline(null, organizationId,
+    week.siteId);
+  const stops = await loadActiveStops(null, organizationId, week.siteId);
+  return entryStatus(organizationId, scheduleId, entry, entryId, baseline,
+    items, stops, currentSiteMonday(site));
+});
+
+/**
+ * Whether [entry] is CLEARED for execution as normal work now: scheduled,
+ * normal (not make-safe), on the current baseline, not blocked, and with
+ * no assigned person's briefing still `required`.
+ *
+ * @param {string} organizationId the organization.
+ * @param {string} scheduleId the entry's week.
+ * @param {Data} entry the entry.
+ * @param {string} entryId its id.
+ * @param {Data | null} baseline the site's active baseline.
+ * @param {BaselineItem[]} items that version's items.
+ * @param {ActiveStop[]} stops the site's active stops.
+ * @param {string} currentMonday the site's current Monday (site time zone).
+ * @return {Promise<object>} the status.
+ */
+async function entryStatus(
+  organizationId: string,
+  scheduleId: string,
+  entry: Data,
+  entryId: string,
+  baseline: Data | null,
+  items: BaselineItem[],
+  stops: ActiveStop[],
+  currentMonday: string
+): Promise<Record<string, unknown>> {
+  const blocks: ScheduleBlock[] = scheduleBlocks({activeBaseline: baseline,
+    items, activityId: entry.activityItemId, activeStops: stops});
+  if (entry.baselineVersionId !== baseline?.versionId) {
+    blocks.push("supersededBaseline");
+  }
+  // P1 (D1): the Safety Officer's review — part of this SINGLE clearance
+  // calculation; a displayed status, not field enforcement.
+  blocks.push(...await entrySafetyBlocks(organizationId, scheduleId,
+    entryId, entry, currentMonday));
+  const people: string[] = [entry.foremanUid, ...(entry.crewUids ?? [])];
+  const required = await getFirestore()
+    .collection(`organizations/${organizationId}/briefing_requirements`)
+    .where("baselineVersionId", "==", entry.baselineVersionId)
+    .where("activityItemId", "==", entry.activityItemId)
+    .where("status", "==", "required")
+    .get();
+  const outstandingBriefings = required.docs
+    .map((d) => d.data().workerUid as string)
+    .filter((uid) => people.includes(uid))
+    .sort();
+  const reasons = [
+    ...blocks.map((b) => BLOCK_MESSAGES[b]),
+    ...(entry.status === "scheduled" ? [] : [`It is ${entry.status}.`]),
+    ...(entry.kind === "normal" ? [] :
+      ["It is an urgent make-safe entry, not normal work."]),
+    ...(outstandingBriefings.length === 0 ? [] :
+      [`${outstandingBriefings.length} assigned ` +
+        `${outstandingBriefings.length === 1 ? "person has" : "people have"}` +
+        " a briefing still outstanding."]),
+  ];
+  return {
+    entryId,
+    executable: reasons.length === 0,
+    makeSafeOnly: entry.kind === "urgentMakeSafe",
+    blocks,
+    outstandingBriefings,
+    reasons,
+  };
+}
+
+// ------------------------------------------------------------- rebasing
+
+/**
+ * SERVER-INTERNAL (called after `publishSafetyPlanVersion`): rebases the
+ * site's CURRENT and FUTURE weeks onto the newly published baseline.
+ * Past weeks are never touched. For each scheduled entry:
+ *  - activity still in the baseline → pinned to the new version, its
+ *    requirement snapshot refreshed; if the activity is NEW or CHANGED in
+ *    this version, its people get `changedActivity` briefing requirements,
+ *    otherwise their requirements are CARRIED FORWARD to the new version;
+ *  - activity no longer in it → `needsReplanning`.
+ * Every rebase is in the week's history.
+ *
+ * @param {object} params the publication.
+ * @param {string} params.organizationId the organization.
+ * @param {string} params.siteId the site.
+ * @return {Promise<object>} how many weeks and entries changed.
+ */
+export async function rebaseSchedulesForBaseline(params: {
+  organizationId: string;
+  siteId: string;
+}): Promise<{weeks: number; rebased: number; needsReplanning: number}> {
+  const db = getFirestore();
+  const {organizationId, siteId} = params;
+  const siteRef = db.doc(`organizations/${organizationId}/sites/${siteId}`);
+  const siteData = (await siteRef.get()).data();
+  const monday = mondayOf(todayInSiteZone(new Date(),
+    siteTimeZone(siteData)));
+  const weeks = await db
+    .collection(`organizations/${organizationId}/work_schedules`)
+    .where("siteId", "==", siteId)
+    .where("weekStart", ">=", monday)
+    .get();
+  const {baseline, items} = await loadBaseline(null, organizationId, siteId);
+  if (!baseline) return {weeks: 0, rebased: 0, needsReplanning: 0};
+  const {added, changed} = changedActivities(items);
+  const newOrChanged = new Set([...added, ...changed]);
+  const activeActivities = new Set(items
+    .filter((i) => i.type === "activity" && i.status === "active")
+    .map((i) => i.id));
+
+  let weekCount = 0;
+  let rebased = 0;
+  let needsReplanning = 0;
+  for (const weekDoc of weeks.docs) {
+    if (weekDoc.data().baselineVersionId === baseline.versionId) continue;
+    weekCount++;
+    const previousVersionId = weekDoc.data().baselineVersionId;
+    const entries = await weekDoc.ref.collection("entries")
+      .where("status", "==", "scheduled").get();
+    for (const entryDoc of entries.docs) {
+      const entry = entryDoc.data();
+      // Idempotent: an entry already moved by an earlier attempt is kept.
+      if (entry.baselineVersionId === baseline.versionId) continue;
+      await db.runTransaction(async (tx) => {
+        const people: string[] = [entry.foremanUid, ...entry.crewUids];
+        if (!activeActivities.has(entry.activityItemId)) {
+          tx.update(entryDoc.ref, {status: "needsReplanning",
+            updatedAt: FieldValue.serverTimestamp()});
+          recordHistory(tx, weekDoc.ref, {kind: "needsReplanning",
+            entryId: entryDoc.id, actorUid: null,
+            reason: "The activity is not in the new baseline.",
+            before: {baselineVersionId: previousVersionId},
+            after: {baselineVersionId: baseline.versionId}});
+          needsReplanning++;
+          return;
+        }
+        const reason = newOrChanged.has(entry.activityItemId) ?
+          "changedActivity" as const :
+          "carriedForward" as const;
+        const writeBriefings = await prepareBriefings(tx, {
+          organizationId, siteId, planId: baseline.planId,
+          versionId: baseline.versionId,
+          activityItemId: entry.activityItemId, entryId: entryDoc.id,
+        }, people.map((u) => ({uid: u, reason})));
+        // P1 (D2): re-open or carry forward the Safety Officer's review in
+        // the same transaction as the re-base.
+        const writeReview = await prepareSafetyReviewRebase(tx, {
+          organizationId, scheduleId: weekDoc.id, entryId: entryDoc.id,
+          entry, newBaselineVersionId: baseline.versionId,
+          r3ChangedActivity: reason === "changedActivity", items});
+        tx.update(entryDoc.ref, {
+          baselineVersionId: baseline.versionId,
+          requirements: activityRequirements(items, entry.activityItemId),
+          rebasedFromVersionIds: FieldValue.arrayUnion(previousVersionId),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        writeBriefings();
+        writeReview();
+        recordHistory(tx, weekDoc.ref, {kind: "baselineRebased",
+          entryId: entryDoc.id, actorUid: null,
+          reason: reason === "changedActivity" ?
+            "The activity is new or changed in the new baseline; its people " +
+              "need a supplementary briefing." :
+            "The activity is unchanged in the new baseline.",
+          before: {baselineVersionId: previousVersionId},
+          after: {baselineVersionId: baseline.versionId}});
+        rebased++;
+      });
+      // R4: carried-forward requirements may already be met by a video
+      // whose content is unchanged in the new baseline.
+      await reconcileQuietly(() => reconcileForActivity(organizationId, {
+        baselineVersionId: baseline.versionId,
+        activityItemId: entry.activityItemId,
+        workerUids: [entry.foremanUid, ...(entry.crewUids ?? [])]},
+      {cause: "baselineRebased", actorUid: null}),
+      {organizationId, siteId});
+    }
+    await weekDoc.ref.update({
+      baselinePlanId: baseline.planId,
+      baselineVersionId: baseline.versionId,
+      baselineVersionNumber: baseline.versionNumber ?? null,
+      rebasedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+  }
+  logger.info("schedules rebased", {organizationId, siteId, weeks: weekCount,
+    rebased, needsReplanning});
+  return {weeks: weekCount, rebased, needsReplanning};
+}
+
+/**
+ * Runs the schedule switch-over for [siteId] and RECORDS its outcome on
+ * the site (`scheduleRebase`) with an audit entry: `completed`, or
+ * `failed` with the error (then re-thrown). Safe to run again.
+ *
+ * @param {object} params what to run.
+ * @param {string} params.organizationId the organization.
+ * @param {string} params.siteId the site.
+ * @param {string | null} params.actorUid who asked (null: publication).
+ * @return {Promise<object>} the rebase result.
+ */
+export async function runTrackedScheduleRebase(params: {
+  organizationId: string;
+  siteId: string;
+  actorUid: string | null;
+}): Promise<{weeks: number; rebased: number; needsReplanning: number}> {
+  const db = getFirestore();
+  const siteRef = db.doc(
+    `organizations/${params.organizationId}/sites/${params.siteId}`);
+  const target = (await siteRef.get()).data()?.activeBaseline?.versionId ??
+    null;
+  const record = async (status: string, extra: Record<string, unknown>) => {
+    const batch = db.batch();
+    batch.update(siteRef, {
+      "scheduleRebase.status": status,
+      "scheduleRebase.targetVersionId": target,
+      "scheduleRebase.attempts": FieldValue.increment(1),
+      "scheduleRebase.lastAttemptAt": FieldValue.serverTimestamp(),
+      "scheduleRebase.lastAttemptBy": params.actorUid,
+      "scheduleRebase.error": extra.error ?? null,
+    });
+    batch.set(db.collection("audit_logs").doc(), {
+      organizationId: params.organizationId,
+      actorUid: params.actorUid,
+      action: status === "completed" ?
+        "schedule.rebaseCompleted" :
+        "schedule.rebaseFailed",
+      targetCollection: "sites",
+      targetDocId: params.siteId,
+      metadata: {targetVersionId: target, ...extra},
+      createdAt: FieldValue.serverTimestamp(),
+    });
+    await batch.commit();
+  };
+  try {
+    // R4: first decide which approved videos are still accurate for the
+    // new baseline, so carried-forward requirements can use them.
+    const videos = await updateVideoCoverageForBaseline(params);
+    const result = await rebaseSchedulesForBaseline(params);
+    await record("completed", {...result, videos});
+    return result;
+  } catch (error) {
+    await record("failed", {error: String(error).slice(0, 500)});
+    throw error;
+  }
+}
+
+/**
+ * Retries the schedule switch-over for a site after a failure (or to
+ * confirm it). Site Manager only. Audited; idempotent.
+ */
+export const retryScheduleRebase = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  const siteId = arg(request, "siteId");
+  const uid = await requireScheduler(request, organizationId);
+  try {
+    const result = await runTrackedScheduleRebase({organizationId, siteId,
+      actorUid: uid});
+    return {siteId, status: "completed", ...result};
+  } catch (error) {
+    throw new HttpsError("internal",
+      "The schedule switch-over failed again; it has been recorded. " +
+        "Please try later.");
+  }
+});
+
+// ------------------------------------------------------ make-safe review
+
+/**
+ * Every urgent make-safe record in the organization, for the Safety
+ * Officers' independent review. Safety Officer only.
+ */
+export const listMakeSafeRecords = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  await requireOverseer(request, organizationId);
+  const snapshot = await getFirestore().collectionGroup("entries")
+    .where("organizationId", "==", organizationId)
+    .where("kind", "==", "urgentMakeSafe")
+    .get();
+  return {
+    records: snapshot.docs.map((d) => {
+      const e = d.data();
+      return {
+        scheduleId: e.scheduleId,
+        entryId: d.id,
+        siteId: e.siteId,
+        weekStart: e.weekStart,
+        activityItemId: e.activityItemId,
+        activityName: e.activityName,
+        days: e.days,
+        reason: e.makeSafeReason,
+        status: e.status,
+        review: e.makeSafeReview ?? null,
+      };
+    }),
+  };
+});
+
+/**
+ * A Safety Officer's independent review of a make-safe record:
+ * `acknowledged` or `concernRaised`, with a note. It is recorded and
+ * audited, and AUTHORISES NOTHING: it does not make the entry normal work
+ * and does not resume any Stop Work.
+ */
+export const reviewMakeSafeEntry = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  const scheduleId = arg(request, "scheduleId");
+  const entryId = arg(request, "entryId", 128);
+  const outcome = (request.data ?? {}).outcome;
+  if (outcome !== "acknowledged" && outcome !== "concernRaised") {
+    throw new HttpsError("invalid-argument",
+      "outcome must be acknowledged or concernRaised.");
+  }
+  const note = arg(request, "note", 2000);
+  const uid = await requireOverseer(request, organizationId);
+  const weekRef = getFirestore()
+    .doc(`organizations/${organizationId}/work_schedules/${scheduleId}`);
+  await getFirestore().runTransaction(async (tx) => {
+    const entryRef = weekRef.collection("entries").doc(entryId);
+    const entry = (await tx.get(entryRef)).data();
+    if (!entry || entry.kind !== "urgentMakeSafe") {
+      throw new HttpsError("not-found", "That make-safe record is gone.");
+    }
+    tx.update(entryRef, {
+      makeSafeReview: {status: "reviewed", outcome, note, reviewedBy: uid,
+        reviewedAt: FieldValue.serverTimestamp()},
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    recordHistory(tx, weekRef, {kind: "makeSafeReviewed", entryId,
+      actorUid: uid, reason: note, before: entry.makeSafeReview ?? null,
+      after: {status: "reviewed", outcome}});
+    audit(tx, {organizationId, scheduleId, actorUid: uid,
+      action: "schedule.makeSafeReviewed", metadata: {entryId, outcome}});
+  });
+  return {scheduleId, entryId, outcome};
+});
+
+// ----------------------------------------------------------- week view
+
+/**
+ * One site-week as the app shows it: the week (or null), its entries with
+ * their SERVER-computed clearance status and outstanding briefings, the
+ * names of the people on them, and the site's switch-over state. A Site
+ * Manager or Safety Officer sees every entry; a Foreman or Worker only the
+ * entries they are on.
+ */
+export const getScheduleWeekView = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  const siteId = arg(request, "siteId");
+  const weekStart = requireWeekStart((request.data ?? {}).weekStart);
+  const uid = await requireReader(request, organizationId, siteId);
+  const db = getFirestore();
+  const membership = (await db.doc(
+    `users/${uid}/memberships/${organizationId}`).get()).data();
+  const crewOnly = membership?.role === "foreman" ||
+    membership?.role === "worker";
+  const {site, baseline, items} = await loadBaseline(null, organizationId,
+    siteId);
+  const timeZone = siteTimeZone(site);
+  const currentMonday = currentSiteMonday(site);
+  const weekRef = db.doc(`organizations/${organizationId}/work_schedules/` +
+    `${siteId}_${weekStart}`);
+  const week = (await weekRef.get()).data() ?? null;
+  const stops = await loadActiveStops(null, organizationId, siteId);
+  const entryDocs = week ?
+    (await weekRef.collection("entries").get()).docs :
+    [];
+  const [reviewDocs, findingDocs] = week && !crewOnly ?
+    await Promise.all([
+      weekRef.collection("safety_reviews").get().then((s) => s.docs),
+      weekRef.collection("safety_findings").get().then((s) => s.docs),
+    ]) :
+    [[], []];
+  const entries = [];
+  const people = new Set<string>();
+  for (const doc of entryDocs) {
+    const e = doc.data();
+    const onIt = [e.foremanUid, ...(e.crewUids ?? [])];
+    if (crewOnly && !onIt.includes(uid)) continue;
+    onIt.forEach((p) => people.add(p));
+    const status = await entryStatus(organizationId, weekRef.id, e, doc.id,
+      baseline, items, stops, currentMonday);
+    entries.push({
+      entryId: doc.id,
+      activityItemId: e.activityItemId,
+      activityName: e.activityName,
+      kind: e.kind,
+      authorizesNormalWork: e.authorizesNormalWork === true,
+      makeSafeReason: e.makeSafeReason ?? null,
+      makeSafeReview: e.makeSafeReview ?? null,
+      days: e.days,
+      sequence: e.sequence,
+      foremanUid: e.foremanUid,
+      crewUids: e.crewUids ?? [],
+      trade: e.trade ?? null,
+      requirements: e.requirements ?? null,
+      baselineVersionId: e.baselineVersionId,
+      status: e.status,
+      cancellationReason: e.cancellationReason ?? null,
+      clearance: status,
+      // P1: the review state for Site Managers and Safety Officers only;
+      // crews see just the displayed clearance reasons.
+      ...(crewOnly ? {} : {safetyReview: await entryReviewSummary({
+        organizationId, scheduleId: weekRef.id, entryId: doc.id, entry: e,
+        currentMonday,
+        review: reviewDocs.find((r) => r.id === doc.id)?.data(),
+        findings: findingDocs.filter((f) => f.data().entryId === doc.id)
+          .map((f) => f.data())})}),
+    });
+  }
+  entries.sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
+  const names: Record<string, string> = {};
+  const profiles = people.size > 0 ?
+    await db.getAll(...Array.from(people).map((p) => db.doc(`users/${p}`))) :
+    [];
+  for (const profile of profiles) {
+    names[profile.id] = profile.data()?.name ?? profile.id;
+  }
+  return {
+    siteId,
+    weekStart,
+    timeZone,
+    today: todayInSiteZone(new Date(), timeZone),
+    days: weekDays(weekStart),
+    week: week ?
+      {scheduleId: weekRef.id, status: week.status,
+        baselineVersionId: week.baselineVersionId,
+        baselineVersionNumber: week.baselineVersionNumber ?? null,
+        onCurrentBaseline: week.baselineVersionId === baseline?.versionId} :
+      null,
+    currentBaseline: baseline ?
+      {versionId: baseline.versionId,
+        versionNumber: baseline.versionNumber ?? null} :
+      null,
+    scheduleRebase: site.scheduleRebase ?? null,
+    canSchedule: operationalScope(membership)?.kind === "organization",
+    entries,
+    names,
+  };
+});
+
+/**
+ * Authorizes an active Safety Officer of [organizationId].
+ *
+ * @param {CallableRequest} request the request.
+ * @param {string} organizationId the organization.
+ * @return {Promise<string>} the uid.
+ */
+async function requireOverseer(
+  request: CallableRequest,
+  organizationId: string
+): Promise<string> {
+  const uid = request.auth?.uid;
+  if (!uid) throw denied();
+  const db = getFirestore();
+  const [profile, membership] = await Promise.all([
+    db.doc(`users/${uid}`).get(),
+    db.doc(`users/${uid}/memberships/${organizationId}`).get(),
+  ]);
+  if (profile.data()?.accountStatus !== "active") throw denied();
+  if (!hasRoleCapability(membership.data(), "verification.siteSafety")) {
+    throw denied();
+  }
+  return uid;
+}

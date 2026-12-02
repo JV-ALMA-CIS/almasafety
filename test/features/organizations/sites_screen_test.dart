@@ -3,7 +3,6 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
-import 'package:jva_safety/core/errors/app_exception.dart';
 import 'package:jva_safety/core/services/firestore_service.dart';
 import 'package:jva_safety/core/services/session_controller.dart';
 import 'package:jva_safety/features/authentication/domain/account_status.dart';
@@ -18,9 +17,7 @@ import 'package:jva_safety/features/organizations/domain/project.dart';
 import 'package:jva_safety/features/organizations/presentation/sites_screen.dart';
 
 class _FakeAdminService extends OrganizationAdminService {
-  _FakeAdminService({this.createError});
-
-  AppException? createError;
+  _FakeAdminService();
 
   final List<({String organizationId, String projectId, String name})>
   createCalls = [];
@@ -35,14 +32,23 @@ class _FakeAdminService extends OrganizationAdminService {
     String? description,
     OrganizationRecordStatus status = OrganizationRecordStatus.active,
   }) async {
-    final error = createError;
-    if (error != null) throw error;
     createCalls.add((
       organizationId: organizationId,
       projectId: projectId,
       name: name,
     ));
     return 'new-site-id';
+  }
+
+  final List<({String siteId, String timeZone})> timeZoneCalls = [];
+
+  @override
+  Future<void> updateSiteTimeZone(
+    String organizationId,
+    String id,
+    String timeZone,
+  ) async {
+    timeZoneCalls.add((siteId: id, timeZone: timeZone));
   }
 }
 
@@ -106,6 +112,7 @@ void main() {
     String orgId,
     String id, {
     required String projectId,
+    String? timeZone,
   }) async {
     await firestore.doc('organizations/$orgId/sites/$id').set({
       'organizationId': orgId,
@@ -113,6 +120,7 @@ void main() {
       'name': 'Site $id',
       'code': 'CODE-$id',
       'status': 'active',
+      'timeZone': ?timeZone,
       'createdAt': Timestamp.now(),
       'updatedAt': Timestamp.now(),
     });
@@ -156,63 +164,38 @@ void main() {
       expect(find.text('Site s2'), findsNothing);
     });
 
-    testWidgets('creating supplies this organization and project id', (
-      tester,
-    ) async {
+    testWidgets('R2: no Add Site — even for the Admin; a new site comes '
+        'only from a published Safety Plan', (tester) async {
       final service = _FakeAdminService();
 
       await tester.pumpWidget(wrap(service));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.widgetWithText(ElevatedButton, 'Add Site').first);
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Name'),
-        'Rosslyn Site',
+      expect(find.text('Add Site'), findsNothing);
+      expect(
+        find.textContaining('approved Safety Plan baseline is published'),
+        findsOneWidget,
       );
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Code'),
-        'ROSS-SITE-01',
-      );
-      await tester.tap(find.widgetWithText(ElevatedButton, 'Create'));
-      await tester.pumpAndSettle();
-
-      expect(service.createCalls, hasLength(1));
-      expect(service.createCalls.single.organizationId, 'org-alpha');
-      expect(service.createCalls.single.projectId, 'project-1');
+      expect(service.createCalls, isEmpty);
     });
 
-    testWidgets(
-      'surfaces the server refusal when project/organization mismatch',
-      (tester) async {
-        final service = _FakeAdminService(
-          createError: const DataException(
-            'That project does not belong to the given organization.',
+    testWidgets('R2: no manual emergency-contact editing for anyone', (
+      tester,
+    ) async {
+      await seedSite('org-alpha', 's1', projectId: 'project-1');
+      for (final role in [AppRole.admin, AppRole.siteManager]) {
+        await tester.pumpWidget(
+          wrap(
+            _FakeAdminService(),
+            reviewerRole: role,
+            organizationId: role == AppRole.admin ? null : 'org-alpha',
           ),
         );
-
-        await tester.pumpWidget(wrap(service));
         await tester.pumpAndSettle();
-
-        await tester.tap(find.widgetWithText(ElevatedButton, 'Add Site').first);
-        await tester.pumpAndSettle();
-        await tester.enterText(
-          find.widgetWithText(TextFormField, 'Name'),
-          'Rosslyn Site',
-        );
-        await tester.enterText(
-          find.widgetWithText(TextFormField, 'Code'),
-          'ROSS-SITE-01',
-        );
-        await tester.tap(find.widgetWithText(ElevatedButton, 'Create'));
-        await tester.pumpAndSettle();
-
-        expect(
-          find.text('That project does not belong to the given organization.'),
-          findsOneWidget,
-        );
-      },
-    );
+        expect(find.text('Add emergency'), findsNothing);
+        expect(find.text('Emergency'), findsNothing);
+      }
+    });
 
     testWidgets('shows an empty state when there are none', (tester) async {
       await tester.pumpWidget(wrap(_FakeAdminService()));
@@ -259,9 +242,8 @@ void main() {
       expect(find.text('Site s1'), findsNothing);
     });
 
-    testWidgets('can see the Add site action for their own organization — '
-        'createSite uses requireOrganizationScopedManager server-side '
-        '(admin OR siteManager of the org), not admin-only', (tester) async {
+    testWidgets('R2: is offered no Add Site — sites come from approved '
+        'Safety Plans', (tester) async {
       await tester.pumpWidget(
         wrap(
           _FakeAdminService(),
@@ -271,15 +253,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(
-        find.widgetWithText(ElevatedButton, 'Add Site').first,
-        findsOneWidget,
-      );
+      expect(find.text('Add Site'), findsNothing);
     });
 
-    testWidgets('can see the Edit action for their own organization, and sees '
-        'Workers — updateSite uses the same requireOrganizationScopedManager '
-        'authorization as createSite', (tester) async {
+    testWidgets('R2: is offered no Edit, but keeps Workers; the retired '
+        'manual Activities page is gone', (tester) async {
       await seedSite('org-alpha', 's1', projectId: 'project-1');
 
       await tester.pumpWidget(
@@ -291,13 +269,16 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.widgetWithText(OutlinedButton, 'Edit'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, 'Edit'), findsNothing);
       expect(find.widgetWithText(ElevatedButton, 'Workers'), findsOneWidget);
+      // A site's activities come from its published Safety Plan now.
+      expect(find.text('Activities'), findsNothing);
     });
   });
 
-  group('SitesScreen (Admin sees Workers action too)', () {
-    testWidgets('the Workers action is present alongside Edit/Activities', (
+  group('SitesScreen (system-only Admin, R1)', () {
+    testWidgets('keeps people (Workers) but is offered no site editing (R2: '
+        'identity comes from the published plan) and no safety action', (
       tester,
     ) async {
       await seedSite('org-alpha', 's1', projectId: 'project-1');
@@ -305,9 +286,104 @@ void main() {
       await tester.pumpWidget(wrap(_FakeAdminService()));
       await tester.pumpAndSettle();
 
-      expect(find.widgetWithText(OutlinedButton, 'Edit'), findsOneWidget);
-      expect(find.widgetWithText(OutlinedButton, 'Activities'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, 'Edit'), findsNothing);
       expect(find.widgetWithText(ElevatedButton, 'Workers'), findsOneWidget);
+      expect(find.text('Activities'), findsNothing);
+      expect(find.text('Add emergency'), findsNothing);
+      expect(find.text('Emergency'), findsNothing);
+    });
+  });
+
+  group('SitesScreen — site time zone (R3, Admin only)', () {
+    testWidgets('shows the default and lets the Admin choose another zone', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1200, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await seedSite('org-alpha', 's1', projectId: 'project-1');
+      final service = _FakeAdminService();
+
+      await tester.pumpWidget(wrap(service));
+      await tester.pumpAndSettle();
+      expect(find.text('Time zone: Africa/Nairobi (default)'), findsOneWidget);
+
+      await tester.tap(find.text('Time zone'));
+      await tester.pumpAndSettle();
+      expect(find.text('Site time zone'), findsOneWidget);
+      // Saving the current zone unchanged sends nothing.
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(service.timeZoneCalls, isEmpty);
+
+      await tester.tap(find.text('Time zone'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Africa/Kampala'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(service.timeZoneCalls, [
+        (siteId: 's1', timeZone: 'Africa/Kampala'),
+      ]);
+    });
+
+    testWidgets('accepts another IANA name typed by the Admin', (tester) async {
+      tester.view.physicalSize = const Size(1200, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await seedSite('org-alpha', 's1', projectId: 'project-1');
+      final service = _FakeAdminService();
+
+      await tester.pumpWidget(wrap(service));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Time zone'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(
+          TextField,
+          'Other (IANA name, e.g. Africa/Kinshasa)',
+        ),
+        'Africa/Kinshasa',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(service.timeZoneCalls, [
+        (siteId: 's1', timeZone: 'Africa/Kinshasa'),
+      ]);
+    });
+
+    testWidgets('shows a configured zone without "(default)"', (tester) async {
+      await seedSite(
+        'org-alpha',
+        's1',
+        projectId: 'project-1',
+        timeZone: 'Africa/Kigali',
+      );
+      await tester.pumpWidget(wrap(_FakeAdminService()));
+      await tester.pumpAndSettle();
+      expect(find.text('Time zone: Africa/Kigali'), findsOneWidget);
+    });
+
+    testWidgets('a Site Manager or Safety Officer sees the zone but cannot '
+        'change it', (tester) async {
+      await seedSite('org-alpha', 's1', projectId: 'project-1');
+      for (final role in [AppRole.siteManager, AppRole.safetyOfficer]) {
+        await tester.pumpWidget(
+          wrap(
+            _FakeAdminService(),
+            reviewerRole: role,
+            organizationId: 'org-alpha',
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Time zone: Africa/Nairobi (default)'),
+          findsOneWidget,
+          reason: '$role sees the zone',
+        );
+        expect(find.text('Time zone'), findsNothing, reason: '$role');
+      }
     });
   });
 
@@ -324,10 +400,8 @@ void main() {
   });
 
   group('SitesScreen (Safety Officer, Phase 2 read-only)', () {
-    testWidgets('sees every site and can open its activities, but cannot '
-        'add, edit, change emergency contacts or manage workers', (
-      tester,
-    ) async {
+    testWidgets('sees every site, but cannot add, edit, change emergency '
+        'contacts or manage workers', (tester) async {
       await seedSite('org-alpha', 's1', projectId: 'project-1');
 
       await tester.pumpWidget(
@@ -340,7 +414,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Site s1'), findsOneWidget);
-      expect(find.text('Activities'), findsOneWidget);
+      expect(find.text('Activities'), findsNothing);
       expect(find.text('Add Site'), findsNothing);
       expect(find.text('Edit'), findsNothing);
       expect(find.text('Workers'), findsNothing);

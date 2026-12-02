@@ -6,13 +6,14 @@ import '../../../core/services/session_controller.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../authentication/data/account_approval_service.dart';
+import '../../authentication/domain/app_role.dart';
 import '../../organizations/data/organization_repository.dart';
 import '../../organizations/data/project_repository.dart';
 import '../../organizations/data/site_repository.dart';
 import '../../organizations/domain/organization.dart';
 import '../data/daily_safety_meeting_repository.dart';
 import 'admin_daily_safety_meetings_screen.dart';
-import 'daily_safety_meeting_screen.dart';
+import 'scheduled_field_day.dart';
 
 /// The bottom-nav "Meetings" destination ([AppRoutes.dailySafetyMeetings]) —
 /// dispatches to the right screen for the signed-in user's own role, rather
@@ -30,11 +31,9 @@ import 'daily_safety_meeting_screen.dart';
 /// the natural or reachable one for a reviewer looking at their own site's
 /// meetings day to day.
 ///
-/// [AppRole.admin] and [AppRole.worker] are unaffected by this dispatch: an
-/// Admin has no organization of their own to resolve here (they already
-/// reach every organization's meetings through the Administration
-/// drill-down), and a worker holds neither capability, so both fall through
-/// to the existing "not available" messaging.
+/// R1: the system-only [AppRole.admin] is shown a plain "not part of this
+/// role" message — it neither records nor reviews meetings. A worker holds
+/// neither capability and falls through to the existing messaging.
 class DailySafetyMeetingsRouterScreen extends StatelessWidget {
   const DailySafetyMeetingsRouterScreen({
     super.key,
@@ -73,62 +72,53 @@ class DailySafetyMeetingsRouterScreen extends StatelessWidget {
         profile?.platformRole ?? sessionController.activeMembership?.role;
     final isPlatformAdministrator = profile?.isPlatformAdministrator ?? false;
 
+    // R1: the system-only Admin has no meeting workspace and reviews no
+    // meeting — never fall through to the Foreman's recording screen.
+    if (isPlatformAdministrator) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(AppSpacing.lg),
+          child: Text(
+            'Daily Safety Meetings are run by Foremen and reviewed by Site '
+            'Managers and Safety Officers. They are not part of the system '
+            'administration role.',
+            style: AppTextStyles.bodyMedium,
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
+
     // PHASE 2: a Safety Officer gets the read-only organization-wide review
     // list too, never the Foreman's recording workspace.
     if (role == null ||
         !(role.canReviewDailySafetyMeetings ||
             sessionController.isSafetyOversightReadOnly)) {
-      return const DailySafetyMeetingScreen();
+      // Since 2026-12-02 the Foreman's meeting comes ONLY from today's
+      // schedule (activities adopted from the approved Safety Plan); the
+      // retired manual-activity workspace is gone.
+      final org = sessionController.activeOrganizationId;
+      if (role == AppRole.foreman && org != null) {
+        return ScheduledFieldDayScreen(organizationId: org);
+      }
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(AppSpacing.lg),
+          child: Text(
+            'Your Foreman records the Daily Safety Meeting for your scheduled '
+            'work. Your own Pre-Start Check and briefings are on your home '
+            'screen.',
+            style: AppTextStyles.bodyMedium,
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
     }
 
     final resolvedFirestoreService = firestoreService ?? FirestoreService();
     final repository =
         organizationRepository ??
         OrganizationRepository(firestoreService: resolvedFirestoreService);
-
-    // An Admin has no organization of their own ([SessionController
-    // .activeOrganizationId] is always null for them, org-less by
-    // construction — see UserProfile's doc comment) — JV Safety is
-    // single-company, so the sole organization is resolved silently here
-    // the same way [AdminDashboardScreen] does, instead of relying on
-    // activeOrganizationId (which only a Site Manager's own membership
-    // provides). Uses [OrganizationRepository.getAll] (a one-time fetch),
-    // not [OrganizationRepository.watchAll] (a live stream) — the stream's
-    // `.snapshots()` listener can emit an empty LOCAL CACHE result before
-    // the server's real (non-empty) answer arrives on a cold client, which
-    // this screen would have misread as "JV ALMA CIS has not been set up
-    // yet" for a brief, confusing flash before the real content loaded.
-    if (isPlatformAdministrator) {
-      return FutureBuilder<List<Organization>>(
-        future: repository.getAll(),
-        builder: (context, snapshot) {
-          final organizations = snapshot.data;
-          if (organizations == null) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (organizations.length != 1) {
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(AppSpacing.lg),
-                child: Text(
-                  'JV ALMA CIS has not been set up yet.',
-                  style: AppTextStyles.bodyMedium,
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            );
-          }
-          return AdminDailySafetyMeetingsScreen(
-            organization: organizations.single,
-            firestoreService: firestoreService,
-            meetingRepository: meetingRepository,
-            projectRepository: projectRepository,
-            siteRepository: siteRepository,
-            approvalService: approvalService,
-          );
-        },
-      );
-    }
 
     final organizationId = sessionController.activeOrganizationId;
     if (organizationId == null) {

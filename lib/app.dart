@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -8,6 +10,7 @@ import 'core/services/notification_tap_handler.dart';
 import 'core/services/session_controller.dart';
 import 'core/services/theme_controller.dart';
 import 'core/theme/app_theme.dart';
+import 'features/notifications/data/notification_service.dart';
 import 'routing/app_router.dart';
 
 /// Root widget: wires up app-wide providers, theme, and the router.
@@ -57,6 +60,21 @@ class _RoutedAppState extends State<_RoutedApp> {
   late final NotificationTapHandler _notificationTaps = NotificationTapHandler(
     session: context.read<SessionController>(),
     go: _router.go,
+    // P2a: a push tap opens and clicks through (telemetry only).
+    recordOpen: (data, tappedAt) {
+      final org = data['organizationId'];
+      final id = data['notificationId'];
+      if (org is! String || id is! String) return;
+      unawaited(
+        NotificationService().recordInteraction(
+          organizationId: org,
+          notificationId: id,
+          clicked: true,
+          source: 'push',
+          capturedAt: tappedAt,
+        ),
+      );
+    },
   );
 
   final _messengerKey = GlobalKey<ScaffoldMessengerState>();

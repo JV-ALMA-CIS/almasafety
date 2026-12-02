@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../pre_start_checks/domain/pre_start_outcome.dart';
 import 'daily_safety_meeting_status.dart';
+import 'field_day.dart';
 
 /// A record of one toolbox-talk-style Daily Safety Meeting, stored at
 /// `organizations/{organizationId}/daily_safety_meetings/{id}` — a flat
@@ -47,7 +48,38 @@ class DailySafetyMeeting {
     this.suggestionReasons = const {},
     this.concernCount,
     this.foremanPointCount = 0,
+    this.source,
+    this.scheduleLinks = const [],
+    this.baselineAhaIds = const [],
+    this.supplementaryBriefings = const [],
+    this.summary,
+    this.startedLocalTime,
+    this.submissionCount = 0,
+    this.reviewState,
+    this.correction,
+    this.returns = const [],
   });
+
+  /// R4/P5: the Foreman's summary of what was discussed and decided.
+  final String? summary;
+
+  /// R4/P5: the site-local start time (`HH:mm`).
+  final String? startedLocalTime;
+
+  /// R4/P5 (Area D): how many times it was submitted (completed).
+  final int submissionCount;
+
+  /// submitted | returned | accepted (null for a meeting never submitted
+  /// under the review process).
+  final String? reviewState;
+
+  /// The Site Manager's open request for correction, while returned.
+  final MeetingCorrection? correction;
+
+  /// Every return for correction, oldest first (append-only history).
+  final List<MeetingCorrection> returns;
+
+  bool get isReturned => correction != null;
 
   final String id;
   final String organizationId;
@@ -117,6 +149,26 @@ class DailySafetyMeeting {
   /// Every safety point on the meeting: library points and the Foreman's
   /// own.
   int get totalPointCount => meetingPointIds.length + foremanPointCount;
+
+  /// P5: `schedule` for a meeting linked to the weekly schedule; null for
+  /// a legacy (activity-based) meeting.
+  final String? source;
+
+  /// P5: the scheduled activities it covers (snapshot at linking).
+  final List<ScheduleLink> scheduleLinks;
+
+  /// P5: the plan AHAs the Foreman covered with the crew.
+  final List<String> baselineAhaIds;
+
+  /// P5: supplementary briefings recorded at the meeting (a meeting
+  /// record — never learning evidence).
+  final List<SupplementaryBriefing> supplementaryBriefings;
+
+  bool get isScheduleLinked => source == 'schedule';
+
+  /// Activities the meeting covers: scheduled ones, or legacy ones.
+  int get activityCount =>
+      isScheduleLinked ? scheduleLinks.length : activityIds.length;
 
   bool get isCompleted => status == DailySafetyMeetingStatus.completed;
 
@@ -219,6 +271,49 @@ class DailySafetyMeeting {
       },
       concernCount: (data['concernCount'] as num?)?.toInt(),
       foremanPointCount: (data['foremanPointCount'] as num?)?.toInt() ?? 0,
+      source: data['source'] as String?,
+      scheduleLinks: ScheduleLink.listFrom(data['scheduleLinks']),
+      baselineAhaIds: [
+        for (final a in (data['baselineAhaIds'] as List? ?? const []))
+          if (a is String) a,
+      ],
+      supplementaryBriefings: SupplementaryBriefing.listFrom(
+        data['supplementaryBriefings'],
+      ),
+      summary: data['summary'] as String?,
+      startedLocalTime: data['startedLocalTime'] as String?,
+      submissionCount: (data['submissionCount'] as num?)?.toInt() ?? 0,
+      reviewState: (data['review'] as Map?)?['state'] as String?,
+      correction: MeetingCorrection.tryFrom(data['correction']),
+      returns: [
+        for (final r in (data['returns'] as List?) ?? const [])
+          ?MeetingCorrection.tryFrom(r),
+      ],
+    );
+  }
+}
+
+/// A Site Manager's return of a meeting for correction.
+class MeetingCorrection {
+  const MeetingCorrection({
+    required this.reason,
+    required this.returnedBy,
+    required this.submissionNumber,
+    this.returnedAt,
+  });
+
+  final String reason;
+  final String returnedBy;
+  final int submissionNumber;
+  final DateTime? returnedAt;
+
+  static MeetingCorrection? tryFrom(Object? raw) {
+    if (raw is! Map || raw['reason'] is! String) return null;
+    return MeetingCorrection(
+      reason: raw['reason'] as String,
+      returnedBy: raw['returnedBy'] as String? ?? '',
+      submissionNumber: (raw['submissionNumber'] as num?)?.toInt() ?? 1,
+      returnedAt: (raw['returnedAt'] as Timestamp?)?.toDate(),
     );
   }
 }

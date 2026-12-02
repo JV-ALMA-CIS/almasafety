@@ -17,7 +17,8 @@ enum AppNotificationType {
   incident,
   inspection,
   riskAssessment,
-  system;
+  system,
+  stopWork;
 
   /// The value stored in Firestore.
   String get id => name;
@@ -32,6 +33,7 @@ enum AppNotificationType {
     AppNotificationType.inspection => 'Inspection',
     AppNotificationType.riskAssessment => 'Risk Assessment',
     AppNotificationType.system => 'System',
+    AppNotificationType.stopWork => 'Stop Work',
   };
 
   /// Parses a stored value, returning null when [id] is unrecognised.

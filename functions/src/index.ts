@@ -80,44 +80,12 @@ export {
   removeWorkerFromSite,
 } from "./site_assignment_callable";
 
-export {
-  createActivity,
-  updateActivity,
-  getSiteActivities,
-} from "./activity_callable";
-
-export {
-  assignWorkerToActivity,
-  removeWorkerFromActivity,
-} from "./activity_assignment_callable";
-
-export {
-  createSafetyLearning,
-  updateSafetyLearning,
-  createSafetyRequirement,
-  updateSafetyRequirement,
-  addKnowledgeCheckQuestion,
-  updateKnowledgeCheckQuestion,
-  removeKnowledgeCheckQuestion,
-  listKnowledgeCheckQuestions,
-  getVideoQuizSummary,
-} from "./safety_learning_callable";
-
-export {publishLearningUpload} from "./learning_upload_callable";
-export {
-  deleteSafetyLearning,
-  finishPendingLearningDeletions,
-} from "./learning_delete_callable";
-
-export {
-  getMyRequiredLearning,
-  startLearning,
-  completeLearning,
-  getKnowledgeCheckQuestions,
-  practiceKnowledgeCheck,
-  getCrewLearningRecords,
-  getMyTodaysSafetyReadiness,
-} from "./worker_learning_callable";
+// Retired 2026-12-02 (product direction: activities come from the adopted
+// Safety Plan): the manual-activity model (createActivity, updateActivity,
+// getSiteActivities, activity assignments) and the standalone Safety
+// Learning module (learning items, requirements, knowledge checks, uploads,
+// deletions, worker learning records, "Needed today"). Their historical
+// records stay in Firestore, read-only.
 
 export {
   createSafetyMeetingPoint,
@@ -127,14 +95,10 @@ export {
 } from "./safety_meeting_point_callable";
 
 export {
-  createDailySafetyMeeting,
   updateDailySafetyMeeting,
   completeDailySafetyMeeting,
   recordMeetingAttendance,
-  getMeetingAttendeeLearningStatus,
-  getSiteCrewReadiness,
-  getMeetingPointSuggestions,
-  getMyMeetingLearningGate,
+  setMeetingSummary,
   addMeetingConcern,
   updateMeetingConcern,
   removeMeetingConcern,
@@ -227,3 +191,127 @@ export {
   markNotificationRead,
   markAllNotificationsRead,
 } from "./notification_callable";
+
+export {getLearningCompliance} from "./learning_compliance_callable";
+
+export {
+  returnMeetingForCorrection,
+  acceptMeetingReview,
+  getMeetingOversight,
+} from "./meeting_review_callable";
+
+export {
+  setVideoVersionDetails,
+  archiveVideo,
+  restoreVideo,
+  getVideoPreparationQueue,
+} from "./video_governance_callable";
+
+export {
+  getMyFieldDay,
+  startScheduledMeeting,
+  setScheduledMeetingAhaCoverage,
+  recordSupplementaryBriefing,
+} from "./field_operations_callable";
+
+export {
+  getSafetyPlanAiExtraction,
+  runSafetyPlanAiExtraction,
+  adoptSafetyPlanAiProposal,
+  rejectSafetyPlanAiProposal,
+  deferSafetyPlanAiProposal,
+} from "./ai_extraction_callable";
+
+export {
+  recordNotificationInteraction,
+  retryNotificationPushes,
+} from "./notification_pipeline";
+
+export {
+  recordStopWork,
+  linkStopWorkBlockingAction,
+  unlinkStopWorkBlockingAction,
+  authorizeStopWorkResumption,
+} from "./stop_work_callable";
+
+export {
+  createSafetyPlan,
+  startSafetyPlanVersion,
+  withdrawSafetyPlanVersion,
+  addSafetyPlanItem,
+  correctSafetyPlanItem,
+  withdrawSafetyPlanItem,
+  verifySafetyPlanItem,
+  raiseSafetyPlanIssue,
+  resolveSafetyPlanIssue,
+  completeSafetyPlanReview,
+  reopenSafetyPlanVersion,
+  determineSafetyPlanAmendmentImpact,
+  recordSafetyPlanApprovalEvidence,
+  publishSafetyPlanVersion,
+  submitSafetyPlanForReview,
+  returnSafetyPlanToAdmin,
+  getSafetyPlanVersionSummary,
+  getSafetyPlanReviewQueue,
+} from "./safety_plan_callable";
+
+export {
+  startSafetyPlanDocumentUpload,
+  uploadSafetyPlanDocumentChunk,
+  completeSafetyPlanDocumentUpload,
+  readSafetyPlanDocumentChunk,
+} from "./safety_plan_document_callable";
+
+export {
+  getSiteScheduleCatalogue,
+  createScheduleWeek,
+  issueScheduleWeek,
+  scheduleActivity,
+  updateScheduledActivity,
+  cancelScheduledActivity,
+  resequenceSchedule,
+  getScheduledActivityStatus,
+  retryScheduleRebase,
+  listMakeSafeRecords,
+  reviewMakeSafeEntry,
+  getScheduleWeekView,
+} from "./schedule_callable";
+
+// R4 — safety learning video lifecycle and learning workflows.
+export {
+  getVideoWorkspace,
+  getVideoDetail,
+  createVideo,
+  createVideoVersion,
+  startVideoUpload,
+  uploadVideoChunk,
+  completeVideoUpload,
+  submitVideoForReview,
+  recordVideoDecision,
+  publishVideoVersion,
+  withdrawVideoVersion,
+  readVideoChunk,
+  recordVideoPlayback,
+  acknowledgeLearning,
+  recordAssistedLearning,
+  recordAlternativeBriefing,
+  acknowledgeAlternativeBriefing,
+  recordAssistedBriefingAcknowledgement,
+  getMyBriefings,
+  getCrewBriefings,
+  raiseLearningConcern,
+  listLearningConcerns,
+  respondToLearningConcern,
+} from "./video_callable";
+
+// P1 — weekly safety coordination (Safety Officer review of scheduled work).
+export {
+  getSafetyReviewQueue,
+  getEntrySafetyReview,
+  recordEntrySafetyReview,
+  raiseSafetyFinding,
+  respondToSafetyFinding,
+  listLearningContentIssues,
+  respondToLearningContentIssue,
+  closeSafetyFinding,
+} from "./safety_review_callable";

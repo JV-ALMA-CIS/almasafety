@@ -37,7 +37,6 @@ import '../data/meeting_foreman_point_repository.dart';
 import '../data/meeting_point_note_repository.dart';
 import '../domain/daily_safety_meeting.dart';
 import '../domain/meeting_attendance.dart';
-import '../domain/meeting_attendance_status.dart';
 import '../domain/meeting_concern.dart';
 import '../domain/meeting_evidence.dart';
 import '../domain/meeting_foreman_point.dart';
@@ -46,6 +45,8 @@ import '../../pre_start_checks/presentation/pre_start_outcome_style.dart';
 import '../../../core/widgets/accent_card.dart';
 import '../../../core/widgets/feature_header.dart';
 import '../../../core/widgets/mobile_title.dart';
+import '../data/meeting_review_service.dart';
+import 'meeting_oversight_panel.dart';
 
 /// The administrator-facing Daily Safety Meeting review list: every meeting
 /// recorded in one organization, most recent first — a read/history
@@ -81,9 +82,13 @@ class AdminDailySafetyMeetingsScreen extends StatefulWidget {
     this.siteRepository,
     this.approvalService,
     this.concernRepositoryBuilder,
+    this.reviewService,
   });
 
   final Organization organization;
+
+  /// R4/P5 meeting review client (injected in tests).
+  final MeetingReviewService? reviewService;
 
   /// Injected in tests, and threaded through to
   /// [DailySafetyMeetingSummaryScreen] when a meeting is opened, so a test's
@@ -266,6 +271,24 @@ class _AdminDailySafetyMeetingsScreenState
                       color: AppColors.meetings,
                     ),
                     const SizedBox(height: AppSpacing.md),
+                    // R4/P5: missing/overdue detection and the Site
+                    // Manager's review — operational roles only (the
+                    // Admin has no operational access).
+                    if (!isPlatformAdministrator &&
+                        (membershipRole == AppRole.siteManager ||
+                            membershipRole == AppRole.safetyOfficer)) ...[
+                      MeetingOversightPanel(
+                        organizationId: widget.organization.id,
+                        canReview: membershipRole == AppRole.siteManager,
+                        service: widget.reviewService,
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      const Text(
+                        'Completed meetings',
+                        style: AppTextStyles.titleLarge,
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                    ],
                     if (projects.isNotEmpty)
                       ChoiceList<String>(
                         label: 'Project',
@@ -398,7 +421,7 @@ class _AdminMeetingCard extends StatelessWidget {
         AccentDetail(
           icon: Icons.checklist,
           text:
-              '${meeting.activityIds.length} activities · '
+              '${meeting.activityCount} activities · '
               '${meeting.totalPointCount} safety points · '
               '${concernCountLabel(concernCount)}',
         ),
@@ -647,7 +670,7 @@ class _DailySafetyMeetingSummaryScreenState
                                               FeatureChip(
                                                 icon: Icons.handyman,
                                                 label:
-                                                    '${meeting.activityIds.length} '
+                                                    '${meeting.activityCount} '
                                                     'activities',
                                               ),
                                               FeatureChip(
@@ -775,8 +798,19 @@ class _DailySafetyMeetingSummaryScreenState
                                           const SizedBox(height: AppSpacing.lg),
                                           _SummarySection(
                                             title: 'Activities Discussed',
-                                            children:
-                                                meeting.activityIds.isEmpty
+                                            children: meeting.isScheduleLinked
+                                                ? [
+                                                    for (final l
+                                                        in meeting
+                                                            .scheduleLinks)
+                                                      _BulletRow(
+                                                        l.activityName,
+                                                        subtitle:
+                                                            'Scheduled · plan AHAs covered: '
+                                                            '${l.ahas.where((a) => meeting.baselineAhaIds.contains(a.id)).map((a) => a.title).join(', ').ifEmpty('none')}',
+                                                      ),
+                                                  ]
+                                                : meeting.activityIds.isEmpty
                                                 ? [
                                                     const Text(
                                                       'No activities recorded.',
@@ -870,7 +904,7 @@ class _DailySafetyMeetingSummaryScreenState
                                           _SummarySection(
                                             title:
                                                 'Attendance '
-                                                '(${attendance.where((a) => a.status == MeetingAttendanceStatus.present).length}/'
+                                                '(${attendance.where((a) => a.attended).length}/'
                                                 '${attendance.length})',
                                             children: attendance.isEmpty
                                                 ? [
@@ -885,7 +919,8 @@ class _DailySafetyMeetingSummaryScreenState
                                                         in attendance)
                                                       _BulletRow(
                                                         '${_nameFor(record.workerId) ?? record.workerId} '
-                                                        '— ${record.status.label}',
+                                                        '— ${record.status.label}'
+                                                        '${record.note == null ? '' : ' (${record.note})'}',
                                                         subtitle:
                                                             record
                                                                 .briefedInPerson
@@ -895,6 +930,31 @@ class _DailySafetyMeetingSummaryScreenState
                                                       ),
                                                   ],
                                           ),
+                                          if (meeting
+                                              .supplementaryBriefings
+                                              .isNotEmpty) ...[
+                                            const SizedBox(
+                                              height: AppSpacing.lg,
+                                            ),
+                                            _SummarySection(
+                                              title:
+                                                  'Supplementary briefings '
+                                                  '(meeting record, not '
+                                                  'learning evidence)',
+                                              children: [
+                                                for (final b
+                                                    in meeting
+                                                        .supplementaryBriefings)
+                                                  _BulletRow(
+                                                    '${b.activityName}: '
+                                                    '${b.topic}',
+                                                    subtitle:
+                                                        'Briefed: ${b.workerUids.map((u) => _nameFor(u) ?? u).join(', ')}'
+                                                        '${b.note == null ? '' : ' — ${b.note}'}',
+                                                  ),
+                                              ],
+                                            ),
+                                          ],
                                           const SizedBox(height: AppSpacing.lg),
                                           _SummarySection(
                                             title: 'Concerns',
@@ -1213,4 +1273,8 @@ class _BulletRow extends StatelessWidget {
       ),
     );
   }
+}
+
+extension on String {
+  String ifEmpty(String fallback) => isEmpty ? fallback : this;
 }

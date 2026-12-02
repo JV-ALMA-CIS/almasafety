@@ -109,7 +109,6 @@ async function requireCaller(
   role: string | null;
   siteIds: string[];
   name: string | null;
-  isPlatformAdmin: boolean;
 }> {
   const uid = request.auth?.uid;
   if (!uid) throw denied();
@@ -119,9 +118,8 @@ async function requireCaller(
     typeof profile.name === "string" && profile.name.trim() ?
       profile.name.trim() :
       null;
-  if (profile.platformRole === "admin") {
-    return {uid, role: "admin", siteIds: [], name, isPlatformAdmin: true};
-  }
+  // The system-only Admin performs no operational safety action.
+  if (profile.platformRole === "admin") throw denied();
   const membership = (
     await getFirestore().doc(`users/${uid}/memberships/${organizationId}`).get()
   ).data();
@@ -136,7 +134,6 @@ async function requireCaller(
     role: typeof membership.role === "string" ? membership.role : null,
     siteIds,
     name,
-    isPlatformAdmin: false,
   };
 }
 
@@ -155,7 +152,7 @@ async function requireInspector(
   siteId: string
 ): Promise<{uid: string; name: string | null}> {
   const caller = await requireCaller(request, organizationId);
-  if (caller.role === "admin" || caller.role === "siteManager") {
+  if (caller.role === "siteManager") {
     return caller;
   }
   if (caller.role === "foreman" && caller.siteIds.includes(siteId)) {

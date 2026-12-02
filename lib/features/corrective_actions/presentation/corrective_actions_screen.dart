@@ -239,7 +239,7 @@ class _CorrectiveActionsScreenState extends State<CorrectiveActionsScreen> {
           padding: EdgeInsets.all(AppSpacing.lg),
           child: Text(
             'Corrective Actions are available to Organization '
-            'Administrators, Safety Managers and Site Superintendents.',
+            'Administrators, Safety Managers and Site Managers.',
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -264,7 +264,7 @@ class _CorrectiveActionsScreenState extends State<CorrectiveActionsScreen> {
           padding: EdgeInsets.all(AppSpacing.lg),
           child: Text(
             'Corrective Actions are available to Organization '
-            'Administrators, Safety Managers and Site Superintendents.',
+            'Administrators, Safety Managers and Site Managers.',
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),

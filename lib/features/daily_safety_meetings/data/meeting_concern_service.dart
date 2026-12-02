@@ -1,6 +1,9 @@
+import 'dart:math';
+
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_core/firebase_core.dart';
 import '../../../core/errors/app_exception.dart';
+import '../../../core/offline/outbox.dart';
 import '../../organizations/data/organization_admin_service.dart';
 
 /// Client for the `addMeetingConcern`/`updateMeetingConcern`/
@@ -13,9 +16,53 @@ import '../../organizations/data/organization_admin_service.dart';
 /// `reportedBy` argument: the server derives the acting foreman from
 /// `request.auth.uid`, mirroring every other write surface in this feature.
 class MeetingConcernService {
-  MeetingConcernService({FirebaseFunctions? functions}) : _injected = functions;
+  MeetingConcernService({FirebaseFunctions? functions, this._outbox})
+    : _injected = functions;
 
   final FirebaseFunctions? _injected;
+  final Outbox? _outbox;
+
+  /// A fresh concern id (8–64 of [A-Za-z0-9_-]) chosen on this phone, so a
+  /// concern saved with no signal is stored once when replayed.
+  static String newConcernId() {
+    final r = Random.secure();
+    return 'c${DateTime.now().microsecondsSinceEpoch}'
+        '${List.generate(6, (_) => r.nextInt(36).toRadixString(36)).join()}';
+  }
+
+  /// Adds a concern through the [Outbox] with an app-chosen id: with no
+  /// signal it is kept on this phone (throwing [SavedOfflineException])
+  /// and replayed later — stored once; the same id with other content is
+  /// refused by the server, never overwritten. Returns the concern id.
+  Future<String> addMeetingConcernOffline({
+    required String organizationId,
+    required String meetingId,
+    required String description,
+    required String category,
+    String? entryId,
+    String? concernId,
+  }) async {
+    final id = concernId ?? newConcernId();
+    try {
+      await (_outbox ?? Outbox.instance).send(
+        callable: 'addMeetingConcern',
+        data: {
+          'organizationId': organizationId,
+          'meetingId': meetingId,
+          'concernId': id,
+          'description': description,
+          'category': category,
+          'entryId': ?entryId,
+        },
+        label: 'Meeting concern',
+        caller: (name, data) async =>
+            (await _require().httpsCallable(name).call<Object?>(data)).data,
+      );
+    } on FirebaseFunctionsException catch (e) {
+      throw OrganizationAdminService.mapCallableError(e);
+    }
+    return id;
+  }
 
   FirebaseFunctions? get _functions {
     if (_injected != null) return _injected;
@@ -42,12 +89,14 @@ class MeetingConcernService {
     required String meetingId,
     required String description,
     required String category,
+    String? entryId,
   }) async {
     final result = await _call<Map<Object?, Object?>>('addMeetingConcern', {
       'organizationId': organizationId,
       'meetingId': meetingId,
       'description': description,
       'category': category,
+      'entryId': ?entryId,
     });
     return result['id'] as String? ?? '';
   }

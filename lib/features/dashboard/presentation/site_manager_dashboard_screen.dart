@@ -24,7 +24,6 @@ import '../../hazards/data/hazard_repository.dart';
 import '../../hazards/domain/hazard.dart';
 import '../../hazards/domain/hazard_status.dart';
 import '../../organizations/data/site_repository.dart';
-import '../../safety_learning_compliance/data/safety_compliance_repository.dart';
 
 /// A Site Manager's dashboard: Site KPIs, Learning compliance, Hazards,
 /// Corrective Actions, Meetings, and Attention Required — every number
@@ -60,7 +59,6 @@ class SiteManagerDashboardScreen extends StatefulWidget {
     this.incidentRepository,
     this.hazardRepository,
     this.siteRepository,
-    this.safetyComplianceRepository,
   });
 
   /// Injected in tests. Production builds pass nothing and the state
@@ -70,7 +68,6 @@ class SiteManagerDashboardScreen extends StatefulWidget {
   final IncidentRepository? incidentRepository;
   final HazardRepository? hazardRepository;
   final SiteRepository? siteRepository;
-  final SafetyComplianceRepository? safetyComplianceRepository;
 
   @override
   State<SiteManagerDashboardScreen> createState() =>
@@ -113,11 +110,7 @@ class _SiteManagerDashboardScreenState
         );
     try {
       final results = await Future.wait([
-        // Safety Learning is deliberately excluded from this build — see
-        // AnalyticsRepository.build's own doc comment on why an
-        // auto-loading dashboard must not trigger its per-worker
-        // collection-group fan-out.
-        analyticsRepository.build(includeSafetyLearning: false),
+        analyticsRepository.build(),
         hazardRepository.watchForOrganization().first,
         incidentRepository.watchForOrganization().first.catchError(
           (Object _) => const <Incident>[],
@@ -237,7 +230,7 @@ class _SiteManagerDashboardScreenState
             ),
             const SizedBox(height: AppSpacing.lg),
             DashboardSection(
-              title: 'Learning Compliance',
+              title: 'Briefing Compliance',
               color: AppColors.compliance,
               icon: Icons.verified_user_outlined,
               child: Card(
@@ -254,12 +247,13 @@ class _SiteManagerDashboardScreenState
                       color: Colors.white,
                     ),
                   ),
-                  title: const Text('View site learning readiness'),
+                  title: const Text('View briefing compliance'),
                   subtitle: const Text(
-                    'See who is ready for the work at each site.',
+                    'Video and in-person briefings by site, activity and '
+                    'person.',
                   ),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () => context.go(AppRoutes.safetyLearningCompliance),
+                  onTap: () => context.go(AppRoutes.briefings),
                 ),
               ),
             ),

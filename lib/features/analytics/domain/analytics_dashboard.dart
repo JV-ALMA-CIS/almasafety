@@ -2,10 +2,9 @@ import 'attendance_metrics.dart';
 import 'concern_metrics.dart';
 import 'corrective_action_metrics.dart';
 import 'safety_alert_metrics.dart';
-import 'safety_learning_metrics.dart';
 import 'safety_meeting_metrics.dart';
 
-/// The full Analytics dashboard snapshot — all six metric groups this
+/// The full Analytics dashboard snapshot — all five metric groups this
 /// foundation supports, for one filtered generation. Built by
 /// `AnalyticsRepository.build`.
 class AnalyticsDashboard {
@@ -15,7 +14,6 @@ class AnalyticsDashboard {
     required this.concerns,
     required this.correctiveActions,
     required this.safetyAlerts,
-    required this.safetyLearning,
   });
 
   final SafetyMeetingMetrics meetings;
@@ -23,5 +21,4 @@ class AnalyticsDashboard {
   final ConcernMetrics concerns;
   final CorrectiveActionMetrics correctiveActions;
   final SafetyAlertMetrics safetyAlerts;
-  final SafetyLearningMetrics safetyLearning;
 }

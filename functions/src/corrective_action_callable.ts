@@ -105,6 +105,7 @@ import {
 } from "./account_approval";
 import {requireOwnMeeting} from "./daily_safety_meeting_callable";
 import {meetingAuditEntry} from "./meeting_audit";
+import {assertIndependentVerifier} from "./permissions";
 
 /**
  * The single refusal returned for every authorization failure. Mirrors
@@ -433,7 +434,8 @@ export async function requireOrganizationScopedReviewer(
   if (!snapshot.exists || !profile) throw denied();
   if (profile.accountStatus !== "active") throw denied();
 
-  if (profile.platformRole === "admin") return uid;
+  // The system-only Admin performs no operational safety action.
+  if (profile.platformRole === "admin") throw denied();
 
   // A non-admin reviewer's role is per-organization, read from their own
   // membership document for THIS organization rather than a scalar profile
@@ -645,14 +647,10 @@ export async function requireIncidentInvestigator(
   organizationId: string
 ): Promise<string> {
   const uid = await requireOrganizationScopedReviewer(request, organizationId);
-  const profile = (await getFirestore().doc(`users/${uid}`).get()).data();
-  if (profile?.platformRole === "admin") return uid;
   const membership = (
     await getFirestore().doc(`users/${uid}/memberships/${organizationId}`).get()
   ).data();
-  if (membership?.role === "admin" || membership?.role === "siteManager") {
-    return uid;
-  }
+  if (membership?.role === "siteManager") return uid;
   throw denied();
 }
 
@@ -1021,12 +1019,10 @@ export const updateCorrectiveActionStatus = onCall(async (request) => {
       "That corrective action has already been completed."
     );
   }
-  if (status === "completed" && action.assignedTo === uid) {
-    throw new HttpsError(
-      "failed-precondition",
-      "You can't approve work assigned to you — another reviewer must " +
-        "check it."
-    );
+  // Conflict of interest (R1): nobody verifies their own work — neither
+  // the assignee nor whoever submitted the work for review.
+  if (status === "completed") {
+    assertIndependentVerifier(uid, [action.assignedTo, action.submittedBy]);
   }
   if (status === "completed" && action.status !== "submittedForReview") {
     throw new HttpsError(

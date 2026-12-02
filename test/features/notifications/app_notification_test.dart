@@ -188,6 +188,7 @@ void main() {
       'inspection',
       'riskAssessment',
       'system',
+      'stopWork',
     });
   });
 

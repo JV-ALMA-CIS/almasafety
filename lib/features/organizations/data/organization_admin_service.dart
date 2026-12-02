@@ -163,6 +163,18 @@ class OrganizationAdminService {
     if (status != null) 'status': status.id,
   });
 
+  /// R3: sets a site's scheduling time zone (IANA name). Admin only —
+  /// `updateSite` refuses every other role and validates the name.
+  Future<void> updateSiteTimeZone(
+    String organizationId,
+    String id,
+    String timeZone,
+  ) => _call<Object?>('updateSite', {
+    'organizationId': organizationId,
+    'id': id,
+    'timeZone': timeZone,
+  });
+
   /// Saves a site's emergency contacts (Site Manager/Admin).
   Future<void> updateSiteEmergencyInfo(
     String organizationId,

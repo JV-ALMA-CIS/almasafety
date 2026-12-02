@@ -2,6 +2,9 @@
 /// Mirrors [DailySafetyMeetingStatus]'s style.
 enum MeetingAttendanceStatus {
   present,
+
+  /// P5: attended, but arrived after the meeting started.
+  late,
   absent;
 
   /// The value stored in Firestore.
@@ -9,6 +12,7 @@ enum MeetingAttendanceStatus {
 
   String get label => switch (this) {
     MeetingAttendanceStatus.present => 'Present',
+    MeetingAttendanceStatus.late => 'Late',
     MeetingAttendanceStatus.absent => 'Absent',
   };
 

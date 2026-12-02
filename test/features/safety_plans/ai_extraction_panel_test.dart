@@ -1,0 +1,415 @@
+// P6 — the Admin's review of Gemini proposals. SYNTHETIC data only; the
+// service is a local fake (nothing reaches any server or provider).
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jva_safety/core/errors/app_exception.dart';
+import 'package:jva_safety/features/safety_plans/data/safety_plan_service.dart';
+import 'package:jva_safety/features/safety_plans/domain/ai_extraction_models.dart';
+import 'package:jva_safety/features/safety_plans/domain/safety_plan_models.dart';
+import 'package:jva_safety/features/safety_plans/presentation/ai_extraction_panel.dart';
+
+class _FakeService extends SafetyPlanService {
+  _FakeService(this.data);
+
+  Map<Object?, Object?> data;
+  final calls = <String>[];
+  final adopted = <Map<String, Object?>>[];
+  final rejected = <Map<String, Object?>>[];
+
+  @override
+  Future<AiExtractionState> aiExtraction(
+    String org,
+    String plan,
+    String version,
+  ) async => AiExtractionState.fromMap(data);
+
+  @override
+  Future<void> runAiExtraction(
+    String org,
+    String plan,
+    String version, {
+    required String? region,
+    String? requestId,
+  }) async => calls.add('run:$region');
+
+  @override
+  Future<void> adoptAiProposal({
+    required String organizationId,
+    required String planId,
+    required String versionId,
+    required String proposalId,
+    Map<String, String>? fields,
+    String? sourceText,
+    String? parentItemId,
+  }) async => adopted.add({
+    'proposalId': proposalId,
+    'fields': fields,
+    'sourceText': sourceText,
+    'parentItemId': parentItemId,
+  });
+
+  @override
+  Future<void> rejectAiProposal({
+    required String organizationId,
+    required String planId,
+    required String versionId,
+    required String proposalId,
+    String? reason,
+  }) async => rejected.add({'proposalId': proposalId, 'reason': reason});
+
+  final deferred = <Map<String, Object?>>[];
+
+  @override
+  Future<void> deferAiProposal({
+    required String organizationId,
+    required String planId,
+    required String versionId,
+    required String proposalId,
+    required String reason,
+  }) async => deferred.add({'proposalId': proposalId, 'reason': reason});
+}
+
+Map<Object?, Object?> _proposal(
+  String id,
+  String type,
+  Map<String, String> fields, {
+  String status = 'proposed',
+  String? parent,
+  List<Map<String, String>> flags = const [],
+}) => {
+  'proposalId': id,
+  'runId': 'run-1',
+  'kind': 'item',
+  'type': type,
+  'fields': fields,
+  'sourceText': 'SYNTHETIC quoted ${fields.values.first}',
+  'citation': {
+    'documentRevisionId': 'r-1',
+    'documentTitle': 'SYNTHETIC Safety Plan',
+    'page': 5,
+    'section': 'Annex B',
+  },
+  'flags': flags,
+  'status': status,
+  'parentProposalId': ?parent,
+};
+
+Map<Object?, Object?> _state({
+  bool enabled = true,
+  List<Map<Object?, Object?>> proposals = const [],
+}) => {
+  'runRegion': 'europe-west4',
+  'gate': {
+    'enabled': enabled,
+    'reason': enabled ? null : 'gatesNotCleared',
+    'message': enabled
+        ? null
+        : 'Gemini extraction is switched off until the security (G6) and '
+              'data-protection (G7) gates are cleared.',
+  },
+  'runs': [
+    {
+      'runId': 'run-1',
+      'status': 'completed',
+      'model': 'gemini-test-001',
+      'documents': [
+        {'title': 'SYNTHETIC Safety Plan'},
+      ],
+      'skippedDocuments': [
+        {
+          'title': 'SYNTHETIC AHA register',
+          'reason': 'unsupportedType',
+          'note': 'DOCX cannot be read by Gemini; transcribe it manually.',
+        },
+      ],
+      'counts': {'items': 3, 'findings': 0, 'flagged': 1},
+      'dropped': [
+        {'reason': 'has no valid page number'},
+      ],
+    },
+  ],
+  'proposals': proposals,
+};
+
+const _aha = PlanItem(
+  id: 'item-aha',
+  type: PlanItemType.aha,
+  fields: {'title': 'SYNTHETIC AHA-07'},
+  sourceText: 'SYNTHETIC AHA-07',
+  citations: [PlanCitation(documentRevisionId: 'r-1', page: 5)],
+  isActive: true,
+  verificationStatus: 'unverified',
+);
+
+Future<_FakeService> _pump(
+  WidgetTester tester,
+  Map<Object?, Object?> data, {
+  bool editable = true,
+  List<PlanItem> items = const [_aha],
+}) async {
+  final service = _FakeService(data);
+  tester.view.physicalSize = const Size(1200, 4000);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: AiExtractionPanel(
+            organizationId: 'org',
+            planId: 'plan',
+            versionId: 'v',
+            editable: editable,
+            items: items,
+            service: service,
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return service;
+}
+
+void main() {
+  testWidgets('with the G6/G7 gate closed it explains why and offers no '
+      'extraction', (tester) async {
+    await _pump(tester, _state(enabled: false));
+    expect(find.textContaining('(G6)'), findsOneWidget);
+    expect(find.text('Extract'), findsNothing);
+    expect(find.text('switched off'), findsOneWidget);
+  });
+
+  testWidgets('with the gate open, a draft can be extracted', (tester) async {
+    final service = await _pump(tester, _state());
+    await tester.tap(find.text('Extract'));
+    await tester.pumpAndSettle();
+    // P15: called in the pinned region the server reported.
+    expect(service.calls, ['run:europe-west4']);
+  });
+
+  testWidgets('the run shows what was read, skipped and discarded', (
+    tester,
+  ) async {
+    await _pump(tester, _state());
+    expect(find.textContaining('Read: SYNTHETIC Safety Plan'), findsOneWidget);
+    expect(
+      find.textContaining('Not read: SYNTHETIC AHA register'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('1 answer(s) discarded'), findsOneWidget);
+  });
+
+  testWidgets('a proposal shows its source, citation and flags, marked as '
+      'proposed by Gemini, and is adopted as proposed', (tester) async {
+    final service = await _pump(
+      tester,
+      _state(
+        proposals: [
+          _proposal(
+            'p-wp',
+            'workPackage',
+            {'name': 'SYNTHETIC Roof works'},
+            flags: [
+              {
+                'type': 'notVerbatim',
+                'note': 'Check it against the page.',
+                'origin': 'validator',
+              },
+            ],
+          ),
+        ],
+      ),
+    );
+    expect(find.text('Work package: SYNTHETIC Roof works'), findsOneWidget);
+    expect(find.text('Proposed by Gemini'), findsOneWidget);
+    expect(
+      find.text('SYNTHETIC Safety Plan · page 5 · Annex B'),
+      findsOneWidget,
+    );
+    expect(find.text('Not word-for-word'), findsOneWidget);
+    expect(find.text('1 to decide'), findsOneWidget);
+    await tester.tap(find.text('Adopt'));
+    await tester.pumpAndSettle();
+    expect(service.adopted, [
+      {
+        'proposalId': 'p-wp',
+        'fields': null,
+        'sourceText': null,
+        'parentItemId': null,
+      },
+    ]);
+  });
+
+  testWidgets('a hazard whose parent was not adopted asks for its AHA', (
+    tester,
+  ) async {
+    final service = await _pump(
+      tester,
+      _state(
+        proposals: [
+          _proposal('p-h', 'hazard', {
+            'description': 'SYNTHETIC fall',
+          }, parent: 'p-missing'),
+        ],
+      ),
+    );
+    await tester.tap(find.text('Adopt'));
+    await tester.pumpAndSettle();
+    expect(find.text('Adopt: choose the aha'), findsOneWidget);
+    // Adopt is disabled until a parent is chosen.
+    final adopt = find.widgetWithText(FilledButton, 'Adopt');
+    expect(tester.widget<FilledButton>(adopt).onPressed, isNull);
+    await tester.tap(find.text('SYNTHETIC AHA-07'));
+    await tester.pumpAndSettle();
+    await tester.tap(adopt);
+    await tester.pumpAndSettle();
+    expect(service.adopted.single['parentItemId'], 'item-aha');
+    expect(service.adopted.single['fields'], isNull);
+  });
+
+  testWidgets('Correct & adopt sends only real corrections', (tester) async {
+    final service = await _pump(
+      tester,
+      _state(
+        proposals: [
+          _proposal('p-c', 'control', {
+            'description': 'SYNTHETIC harness',
+            'controlType': 'ppe',
+          }, parent: 'p-h'),
+          _proposal('p-h', 'hazard', {
+            'description': 'SYNTHETIC fall',
+          }, status: 'adopted'),
+        ],
+      ),
+    );
+    await tester.tap(find.text('Correct & adopt').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Adopt'));
+    await tester.pumpAndSettle();
+    expect(service.adopted.last['fields'], isNull);
+
+    await tester.tap(find.text('Correct & adopt').first);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'description'),
+      'SYNTHETIC full body harness',
+    );
+    await tester.tap(find.text('procedure'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Adopt'));
+    await tester.pumpAndSettle();
+    expect(service.adopted.last['fields'], {
+      'description': 'SYNTHETIC full body harness',
+      'controlType': 'procedure',
+    });
+  });
+
+  testWidgets('a proposal can be rejected with a reason', (tester) async {
+    final service = await _pump(
+      tester,
+      _state(
+        proposals: [
+          _proposal('p-a', 'activity', {'name': 'SYNTHETIC ghost'}),
+        ],
+      ),
+    );
+    await tester.tap(find.text('Reject'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'SYNTHETIC not in source');
+    await tester.tap(find.widgetWithText(FilledButton, 'Reject'));
+    await tester.pumpAndSettle();
+    expect(service.rejected, [
+      {'proposalId': 'p-a', 'reason': 'SYNTHETIC not in source'},
+    ]);
+  });
+
+  testWidgets('a proposal can be deferred with a reason', (tester) async {
+    final service = await _pump(
+      tester,
+      _state(
+        proposals: [
+          _proposal('p-a', 'activity', {'name': 'SYNTHETIC check me'}),
+        ],
+      ),
+    );
+    await tester.tap(find.text('Defer'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'SYNTHETIC check page 4');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Defer'));
+    await tester.pumpAndSettle();
+    expect(service.deferred, [
+      {'proposalId': 'p-a', 'reason': 'SYNTHETIC check page 4'},
+    ]);
+  });
+
+  testWidgets('a deferred proposal shows why and can still be adopted or '
+      'rejected', (tester) async {
+    final deferred = _proposal('p-b', 'activity', {
+      'name': 'SYNTHETIC later',
+    }, status: 'deferred')..['deferReason'] = 'SYNTHETIC check page 4';
+    await _pump(tester, _state(proposals: [deferred]));
+    expect(find.text('Deferred: SYNTHETIC check page 4'), findsOneWidget);
+    expect(find.text('Adopt'), findsOneWidget);
+    expect(find.text('Reject'), findsOneWidget);
+    expect(find.text('Defer'), findsNothing);
+  });
+
+  testWidgets('outside a draft nothing can be decided or run', (tester) async {
+    await _pump(
+      tester,
+      _state(
+        proposals: [
+          _proposal('p-a', 'activity', {'name': 'SYNTHETIC activity'}),
+          _proposal('p-b', 'activity', {
+            'name': 'SYNTHETIC adopted',
+          }, status: 'adopted'),
+        ],
+      ),
+      editable: false,
+    );
+    expect(find.text('Extract'), findsNothing);
+    expect(find.text('Adopt'), findsNothing);
+    expect(find.text('Reject'), findsNothing);
+    expect(find.text('adopted — unverified'), findsOneWidget);
+  });
+
+  test('a plan item adopted from a proposal is marked by its origin', () {
+    final state = AiExtractionState.fromMap(
+      _state(
+        proposals: [
+          _proposal(
+            'p',
+            'hazard',
+            {'description': 'x'},
+            flags: [
+              {'type': 'parentUnresolved', 'note': 'n', 'origin': 'validator'},
+            ],
+          ),
+        ],
+      ),
+    );
+    expect(state.undecided, 1);
+    expect(state.proposals.single.parentUnresolved, isTrue);
+    expect(state.proposals.single.flags.single.label, 'Parent not identified');
+    final id = SafetyPlanService.newRequestId();
+    expect(RegExp(r'^[A-Za-z0-9_-]{8,64}$').hasMatch(id), isTrue);
+  });
+
+  test('P15: without a pinned region the service calls nothing', () async {
+    await expectLater(
+      SafetyPlanService().runAiExtraction('org', 'plan', 'v', region: null),
+      throwsA(isA<DataException>()),
+    );
+    await expectLater(
+      SafetyPlanService().runAiExtraction('org', 'plan', 'v', region: ''),
+      throwsA(isA<DataException>()),
+    );
+    expect(
+      AiExtractionState.fromMap({'runRegion': 'europe-west4'}).runRegion,
+      'europe-west4',
+    );
+    expect(AiExtractionState.fromMap({}).runRegion, isNull);
+  });
+}

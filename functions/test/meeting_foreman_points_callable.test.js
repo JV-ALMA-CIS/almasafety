@@ -76,6 +76,16 @@ async function seedMeeting(orgId, id, overrides = {}) {
   });
 }
 
+/**
+ * Schedule-linked meeting fields — completion is only possible for a
+ * schedule-linked meeting since the 2026-12-02 retirement of the
+ * manual-activity workflow (legacy meetings are read-only records).
+ */
+const SCHEDULED = {source: "schedule",
+  scheduleLinks: [{scheduleId: "site-1_2026-10-26", entryId: "e-roof",
+    activityName: "SYNTHETIC Roofing", crewUids: [], ahas: []}],
+  scheduleEntryIds: ["e-roof"], baselineAhaIds: []};
+
 /** A Foreman at site-1 with an in-progress roofing meeting, no points. */
 async function seedRoofingMeeting(overrides = {}) {
   await seedUser("foreman-a", ORG_A, "foreman", ["site-1"]);
@@ -219,7 +229,7 @@ describe("saveMeetingForemanPoint", () => {
   });
 
   test("can ADD a point after completion, but not edit one", async () => {
-    await seedRoofingMeeting({meetingPointIds: ["point-height"]});
+    await seedRoofingMeeting({...SCHEDULED, meetingPointIds: ["point-height"]});
     await save("foreman-a", {note: "Before completion"});
     await complete();
 
@@ -358,7 +368,7 @@ describe("removeMeetingForemanPoint", () => {
 
   test("refuses once the meeting is completed, and for another Foreman",
     async () => {
-      await seedRoofingMeeting();
+      await seedRoofingMeeting(SCHEDULED);
       await seedUser("foreman-b", ORG_A, "foreman", ["site-1"]);
       await save("foreman-a", {});
 
@@ -374,7 +384,7 @@ describe("removeMeetingForemanPoint", () => {
 describe("completing a meeting with the Foreman's own points", () => {
   test("completes with only the Foreman's own points and no library point",
     async () => {
-      await seedRoofingMeeting();
+      await seedRoofingMeeting(SCHEDULED);
       await save("foreman-a", {});
 
       const result = await complete();
@@ -388,7 +398,7 @@ describe("completing a meeting with the Foreman's own points", () => {
     });
 
   test("still refuses with no point of either kind", async () => {
-    await seedRoofingMeeting();
+    await seedRoofingMeeting(SCHEDULED);
     await expect(complete()).rejects.toMatchObject({
       code: "failed-precondition",
       message: expect.stringContaining("one meeting point"),
@@ -396,10 +406,10 @@ describe("completing a meeting with the Foreman's own points", () => {
   });
 
   test("still refuses with points but no activity", async () => {
-    await seedRoofingMeeting();
+    await seedRoofingMeeting(SCHEDULED);
     await save("foreman-a", {});
     await db.doc(`organizations/${ORG_A}/daily_safety_meetings/meeting-1`)
-      .update({activityIds: []});
+      .update({scheduleLinks: []});
     await expect(complete())
       .rejects.toMatchObject({code: "failed-precondition"});
   });

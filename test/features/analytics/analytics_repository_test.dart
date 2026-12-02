@@ -22,13 +22,6 @@ class _FakeApprovalService extends AccountApprovalService {
   }) async => users;
 }
 
-OrganizationUser _worker(String uid) => OrganizationUser(
-  uid: uid,
-  name: uid,
-  email: '$uid@example.com',
-  accountStatus: AccountStatus.active,
-);
-
 void main() {
   late FakeFirebaseFirestore firestore;
 
@@ -163,45 +156,6 @@ void main() {
     'createdAt': Timestamp.now(),
     'updatedAt': Timestamp.now(),
   });
-
-  Future<void> seedRequirement(
-    String orgId,
-    String id,
-    List<String> learningIds,
-  ) => firestore.doc('organizations/$orgId/safety_requirements/$id').set({
-    'organizationId': orgId,
-    'name': 'Requirement $id',
-    'category': 'General',
-    'risk': 'medium',
-    'requiredLearningIds': learningIds,
-    'status': 'active',
-  });
-
-  Future<void> seedLearning(String orgId, String id) =>
-      firestore.doc('organizations/$orgId/safety_learning/$id').set({
-        'organizationId': orgId,
-        'title': 'Learning $id',
-        'type': 'document',
-        'contentReference': 'ref',
-        'status': 'active',
-      });
-
-  Future<void> seedLearningRecord(
-    String orgId,
-    String workerUid,
-    String learningId,
-    String status,
-  ) => firestore
-      .doc(
-        'organizations/$orgId/worker_learning_records/'
-        '${workerUid}_$learningId',
-      )
-      .set({
-        'workerUid': workerUid,
-        'organizationId': orgId,
-        'learningId': learningId,
-        'status': status,
-      });
 
   AnalyticsRepository repositoryFor(
     String orgId, {
@@ -437,41 +391,6 @@ void main() {
 
       expect(dashboard.safetyAlerts.totalCount, 0);
     });
-  });
-
-  group('Safety Learning metrics', () {
-    test('aggregates assigned/completed/in-progress/outstanding across '
-        'workers', () async {
-      await seedLearning('org-alpha', 'l1');
-      await seedLearning('org-alpha', 'l2');
-      await seedRequirement('org-alpha', 'req-1', ['l1', 'l2']);
-      await seedLearningRecord('org-alpha', 'worker-1', 'l1', 'completed');
-      await seedLearningRecord('org-alpha', 'worker-2', 'l1', 'inProgress');
-
-      final dashboard = await repositoryFor(
-        'org-alpha',
-        workers: [_worker('worker-1'), _worker('worker-2')],
-      ).build();
-
-      expect(
-        dashboard.safetyLearning.assignedCount,
-        4,
-      ); // 2 workers x 2 required
-      expect(dashboard.safetyLearning.completedCount, 1);
-      expect(dashboard.safetyLearning.inProgressCount, 1);
-      expect(dashboard.safetyLearning.outstandingCount, 2);
-      expect(dashboard.safetyLearning.completionPercentage, closeTo(25, 0.1));
-    });
-
-    test(
-      'completionPercentage is 0 (not NaN/error) with nothing assigned',
-      () async {
-        final dashboard = await repositoryFor('org-alpha').build();
-
-        expect(dashboard.safetyLearning.assignedCount, 0);
-        expect(dashboard.safetyLearning.completionPercentage, 0);
-      },
-    );
   });
 
   group('filtering', () {

@@ -150,7 +150,7 @@ void main() {
       expect(
         find.text(
           'Corrective Actions are available to Organization '
-          'Administrators, Safety Managers and Site Superintendents.',
+          'Administrators, Safety Managers and Site Managers.',
         ),
         findsNothing,
       );
@@ -174,7 +174,7 @@ void main() {
       expect(
         find.text(
           'Corrective Actions are available to Organization '
-          'Administrators, Safety Managers and Site Superintendents.',
+          'Administrators, Safety Managers and Site Managers.',
         ),
         findsNothing,
       );
@@ -225,7 +225,7 @@ void main() {
       expect(
         find.text(
           'Corrective Actions are available to Organization '
-          'Administrators, Safety Managers and Site Superintendents.',
+          'Administrators, Safety Managers and Site Managers.',
         ),
         findsOneWidget,
       );

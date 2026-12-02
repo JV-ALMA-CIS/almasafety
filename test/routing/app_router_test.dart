@@ -2,9 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jva_safety/core/services/session_controller.dart';
-import 'package:jva_safety/core/widgets/placeholder_screen.dart';
-import 'package:jva_safety/features/safety_learning/presentation/safety_learning_library_screen.dart';
-import 'package:jva_safety/features/safety_videos/presentation/safety_videos_screen.dart';
 import 'package:jva_safety/routing/app_router.dart';
 import 'package:jva_safety/routing/app_routes.dart';
 
@@ -19,9 +16,6 @@ const _protectedRoutes = [
   AppRoutes.workers,
   AppRoutes.projects,
   AppRoutes.sites,
-  AppRoutes.activities,
-  AppRoutes.safetyLearning,
-  AppRoutes.safetyVideos,
   AppRoutes.safetyMeetingPoints,
   AppRoutes.dailySafetyMeetings,
   AppRoutes.hazards,
@@ -46,8 +40,6 @@ const _allOperationalRoutes = [
   AppRoutes.manageSiteWorkers,
   AppRoutes.manageSafetyMeetingPoints,
   AppRoutes.manageDailySafetyMeetings,
-  AppRoutes.manageActivities,
-  AppRoutes.manageActivityWorkers,
 ];
 
 /// The three routes gated on [canReviewPendingAccounts] rather than
@@ -64,10 +56,7 @@ const _reviewRoutes = [
 /// Safety Meeting Point libraries are platform-level, `admin`-only
 /// responsibilities, deliberately NOT delegated to `siteManager`
 /// (PROJECT_CONTEXT.md §4, §12).
-const _administrationRoutes = [
-  AppRoutes.manageSafetyLearning,
-  AppRoutes.manageSafetyMeetingPoints,
-];
+const _administrationRoutes = [AppRoutes.manageSafetyMeetingPoints];
 
 /// The routes gated on [isPlatformAdministrator] OR [canManageOrgContent] —
 /// the administration hub, the Project/Site/Activity chain, Site/Activity
@@ -80,8 +69,6 @@ const _orgContentRoutes = [
   AppRoutes.administration,
   AppRoutes.manageSites,
   AppRoutes.manageSiteWorkers,
-  AppRoutes.manageActivities,
-  AppRoutes.manageActivityWorkers,
   AppRoutes.manageDailySafetyMeetings,
 ];
 
@@ -143,41 +130,33 @@ Future<Widget> buildRoute(
 }
 
 void main() {
-  group('Safety Videos route', () {
-    testWidgets('builds the Safety Videos screen, not the placeholder', (
-      tester,
-    ) async {
-      final built = await buildRoute(tester, AppRoutes.safetyVideos);
-      expect(built, isA<SafetyVideosScreen>());
-      expect(built, isNot(isA<PlaceholderScreen>()));
-    });
+  testWidgets('the retired learning and manual-activity routes no longer '
+      'exist (2026-12-02)', (tester) async {
+    final router = buildAppRouter(SessionController());
+    addTearDown(router.dispose);
+    final paths = <String>[];
+    void collect(List<RouteBase> routes) {
+      for (final route in routes) {
+        if (route is GoRoute) paths.add(route.path);
+        collect(route.routes);
+      }
+    }
 
-    test('a Site Manager is turned away from the full library route, even '
-        'with every Site Manager authority — they author videos from Safety '
-        'Videos instead', () {
-      expect(
-        authRedirect(
-          AuthStatus.authenticated,
-          AppRoutes.manageSafetyLearning,
-          canReviewPendingAccounts: true,
-          canManageOrgContent: true,
-        ),
-        AppRoutes.dashboard,
-      );
-      // Safety Videos itself stays open to every active role.
-      expect(
-        authRedirect(AuthStatus.authenticated, AppRoutes.safetyVideos),
-        isNull,
-      );
-    });
-
-    testWidgets('the library route still builds the library screen', (
-      tester,
-    ) async {
-      final built = await buildRoute(tester, AppRoutes.manageSafetyLearning);
-      final library = built as SafetyLearningLibraryScreen;
-      expect(library.organizationId, isNull);
-    });
+    collect(router.configuration.routes);
+    for (final retired in [
+      '/activities',
+      '/safety-learning',
+      '/safety-videos',
+      '/safety-learning-compliance',
+      '/administration/activities',
+      '/administration/activities/workers',
+      '/administration/safety-learning',
+      '/administration/safety-requirements',
+    ]) {
+      expect(paths, isNot(contains(retired)));
+    }
+    // Their activity-based replacements remain.
+    expect(paths, containsAll([AppRoutes.briefings, AppRoutes.learningVideos]));
   });
 
   group('authRedirect (unauthenticated user)', () {
@@ -551,7 +530,8 @@ void main() {
         }
       });
 
-      test('an active Admin may reach both', () {
+      test('R1: the system-only Admin reaches neither safety-content '
+          'library', () {
         for (final route in _administrationRoutes) {
           expect(
             authRedirect(
@@ -559,8 +539,8 @@ void main() {
               route,
               isPlatformAdministrator: true,
             ),
-            isNull,
-            reason: '$route should be reachable with isPlatformAdministrator',
+            AppRoutes.dashboard,
+            reason: '$route is safety content, not system administration',
           );
         }
       });
@@ -582,13 +562,51 @@ void main() {
         }
       });
 
-      test('platform authority grants no other route on its own', () {
-        // isPlatformAdministrator (as tested here) is scoped to exactly the
-        // library screens in _administrationRoutes; the
-        // pending-approvals inbox still requires canReviewPendingAccounts
-        // separately (which SessionController derives from the same role, but
-        // the redirect function itself treats the two flags independently).
-        for (final status in AuthStatus.values) {
+      test('R1: an active system-only Admin reaches exactly the system '
+          'administration routes — no operational safety screen', () {
+        for (final route in _allOperationalRoutes) {
+          final allowed = systemAdministratorRoutes.contains(route);
+          expect(
+            authRedirect(
+              AuthStatus.authenticated,
+              route,
+              isPlatformAdministrator: true,
+              // Even with every other flag the Admin's allowlist decides.
+              canReviewPendingAccounts: true,
+              canManageOrgContent: true,
+            ),
+            allowed ? isNull : AppRoutes.dashboard,
+            reason: allowed
+                ? '$route is system administration'
+                : '$route is an operational safety screen',
+          );
+        }
+      });
+
+      test('R1: the Admin allowlist holds no operational safety route', () {
+        for (final route in [
+          AppRoutes.dailySafetyMeetings,
+          AppRoutes.manageDailySafetyMeetings,
+          AppRoutes.hazards,
+          AppRoutes.incidents,
+          AppRoutes.reportSafetyIssue,
+          AppRoutes.inspections,
+          AppRoutes.correctiveActions,
+          AppRoutes.safetyAlerts,
+          AppRoutes.riskAssessments,
+          AppRoutes.safetyMeetings,
+          AppRoutes.manHours,
+          AppRoutes.safetyMeetingPoints,
+          AppRoutes.manageSafetyMeetingPoints,
+          AppRoutes.analytics,
+          AppRoutes.reports,
+        ]) {
+          expect(systemAdministratorRoutes, isNot(contains(route)));
+        }
+      });
+
+      test('platform authority changes nothing for a non-active account', () {
+        for (final status in _deniedStatuses) {
           for (final route in _protectedRoutes) {
             expect(
               authRedirect(status, route, isPlatformAdministrator: true),
@@ -652,7 +670,13 @@ void main() {
       }
     });
 
-    test('an active Admin may reach every org-content route', () {
+    test('R1: the system-only Admin reaches only the structure and people '
+        'org-content routes', () {
+      const structure = {
+        AppRoutes.administration,
+        AppRoutes.manageSites,
+        AppRoutes.manageSiteWorkers,
+      };
       for (final route in _orgContentRoutes) {
         expect(
           authRedirect(
@@ -660,8 +684,8 @@ void main() {
             route,
             isPlatformAdministrator: true,
           ),
-          isNull,
-          reason: '$route should be reachable with isPlatformAdministrator',
+          structure.contains(route) ? isNull : AppRoutes.dashboard,
+          reason: route,
         );
       }
     });
@@ -785,15 +809,12 @@ void main() {
       for (final route in [
         AppRoutes.projects,
         AppRoutes.manageSites,
-        AppRoutes.manageActivities,
-        AppRoutes.manageSafetyRequirements,
         AppRoutes.hazards,
         AppRoutes.incidents,
         AppRoutes.correctiveActions,
         AppRoutes.dailySafetyMeetings,
         AppRoutes.inspections,
         AppRoutes.riskAssessments,
-        AppRoutes.safetyLearningCompliance,
         AppRoutes.reports,
         AppRoutes.analytics,
       ]) {
@@ -809,13 +830,10 @@ void main() {
         AppRoutes.suspendedUsers,
         AppRoutes.workers,
         AppRoutes.manageSiteWorkers,
-        AppRoutes.manageActivityWorkers,
-        AppRoutes.manageSafetyLearning,
         AppRoutes.manageSafetyMeetingPoints,
         AppRoutes.manageDailySafetyMeetings,
         AppRoutes.manHours,
         AppRoutes.reportSafetyIssue,
-        AppRoutes.safetyLearning,
       ]) {
         expect(
           authRedirect(AuthStatus.authenticated, route, isSafetyOfficer: true),
@@ -894,6 +912,71 @@ void main() {
         ),
         AppRoutes.accessDenied,
       );
+    });
+  });
+
+  group('R2 Safety Plan routes', () {
+    const planRoutes = [
+      AppRoutes.safetyPlans,
+      AppRoutes.safetyPlan,
+      AppRoutes.safetyPlanVersion,
+    ];
+
+    test('the Admin, a Safety Officer and a Site Manager reach them', () {
+      for (final route in planRoutes) {
+        expect(
+          authRedirect(
+            AuthStatus.authenticated,
+            route,
+            isPlatformAdministrator: true,
+          ),
+          isNull,
+          reason: 'Admin: $route',
+        );
+        expect(
+          authRedirect(AuthStatus.authenticated, route, isSafetyOfficer: true),
+          isNull,
+          reason: 'Safety Officer: $route',
+        );
+        expect(
+          authRedirect(
+            AuthStatus.authenticated,
+            route,
+            canManageOrgContent: true,
+          ),
+          isNull,
+          reason: 'Site Manager: $route',
+        );
+      }
+    });
+
+    test('Foremen and Workers, and a suspended Safety Officer, do not', () {
+      for (final route in planRoutes) {
+        expect(
+          authRedirect(
+            AuthStatus.authenticated,
+            route,
+            canReviewPendingAccounts: true,
+          ),
+          AppRoutes.dashboard,
+          reason: 'Foreman: $route',
+        );
+        expect(
+          authRedirect(AuthStatus.authenticated, route),
+          AppRoutes.dashboard,
+          reason: 'Worker: $route',
+        );
+        expect(
+          authRedirect(
+            AuthStatus.authenticated,
+            route,
+            isSafetyOfficer: true,
+            safetyOfficerActive: false,
+          ),
+          AppRoutes.dashboard,
+          reason: 'suspended Safety Officer: $route',
+        );
+      }
     });
   });
 }
