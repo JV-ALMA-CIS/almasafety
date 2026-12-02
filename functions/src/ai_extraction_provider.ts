@@ -39,11 +39,12 @@
  * the page by the Admin (the UI says so).
  */
 
+import {ALL_FIELD_KEYS} from "./ai_extraction_model";
 import {applicationDefault} from "firebase-admin/app";
 import {runtimeConfigProblem} from "./ai_runtime_config";
 
 /** Bumped whenever the instruction or the schema changes. */
-export const PROMPT_VERSION = "jva-plan-extract-2026-12-02";
+export const PROMPT_VERSION = "jva-plan-extract-2026-12-02b";
 
 /** Document types Gemini reads directly. */
 export const AI_SUPPORTED_TYPES = new Set([
@@ -76,7 +77,18 @@ export const ELIGIBLE_VERTEX_REGIONS: ReadonlySet<string> = new Set([
   "us-central1",
   "europe-west1",
   "europe-west4",
+  // Data-residency MULTI-REGIONS (2026-12-02): served only from Google's
+  // residency endpoints (`aiplatform.{us|eu}.rep.googleapis.com`), which
+  // keep processing inside the US or the EU. Verified 2026-12-02: the
+  // current GA Gemini models answer there for `jva-safety`, while no
+  // single-region endpoint serves them for this project. `global` stays
+  // ineligible.
+  "us",
+  "eu",
 ]);
+
+/** Multi-region locations, reached through their residency endpoint. */
+const RESIDENCY_MULTI_REGIONS: ReadonlySet<string> = new Set(["us", "eu"]);
 
 /**
  * Whether [location] is an eligible Vertex AI region (exact match).
@@ -235,6 +247,22 @@ export const SYSTEM_PROMPT = [
   "If the document does not show which parent an item belongs to, set " +
     "parentRef to null and flag it as an ambiguity.",
   "",
+  "FIELDS",
+  "Each proposal gives its values in \"fields\": a list of " +
+    "{\"key\", \"value\"} pairs, copied verbatim. Include EVERY key the " +
+    "documents state for that type, and ALWAYS the required one:",
+  "- site: name (REQUIRED), code, location, description, projectName, " +
+    "projectCode, client, scopeOfWork",
+  "- emergencyInfo: at least one of clinicName, clinicAddress, " +
+    "clinicPhones, ambulancePhone, otherNumbers, assemblyPoint, " +
+    "firstAidKitLocation, firstAiders, notes",
+  "- workPackage: name (REQUIRED), trade, description",
+  "- activity: name (REQUIRED), description, sequence, dependencies, " +
+    "equipment",
+  "- aha: title (REQUIRED), description",
+  "- hazard: description (REQUIRED), riskRating",
+  "- control: description (REQUIRED), controlType",
+  "",
   "FINDINGS",
   "- gap: information a Safety Plan or AHA would need is missing from " +
     "the documents (for example a hazard with no controls, an activity " +
@@ -281,32 +309,17 @@ export const RESPONSE_SCHEMA = {
           type: {type: "STRING",
             enum: ["site", "emergencyInfo", "workPackage", "activity", "aha",
               "hazard", "control"]},
-          name: NS,
-          title: NS,
-          description: NS,
-          trade: NS,
-          code: NS,
-          location: NS,
-          projectName: NS,
-          projectCode: NS,
-          client: NS,
-          scopeOfWork: NS,
-          sequence: NS,
-          dependencies: NS,
-          equipment: NS,
-          clinicName: NS,
-          clinicAddress: NS,
-          clinicPhones: NS,
-          ambulancePhone: NS,
-          otherNumbers: NS,
-          assemblyPoint: NS,
-          firstAidKitLocation: NS,
-          firstAiders: NS,
-          notes: NS,
-          riskRating: NS,
-          controlType: {type: "STRING", nullable: true, enum: ["ppe",
-            "procedure", "training", "inspection", "permit", "engineering",
-            "other"]},
+          fields: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              properties: {
+                key: {type: "STRING", enum: [...ALL_FIELD_KEYS]},
+                value: S,
+              },
+              required: ["key", "value"],
+            },
+          },
           sourceText: S,
           documentIndex: I,
           page: I,
@@ -324,7 +337,8 @@ export const RESPONSE_SCHEMA = {
             },
           },
         },
-        required: ["ref", "type", "sourceText", "documentIndex", "page"],
+        required: ["ref", "type", "fields", "sourceText", "documentIndex",
+          "page"],
       },
     },
     findings: {
@@ -470,7 +484,9 @@ export function vertexEndpoint(o: VertexOptions): string {
     throw new ProviderError("regionNotApproved",
       PROVIDER_ERROR_CODES.regionNotApproved);
   }
-  const host = `${o.location}-aiplatform.googleapis.com`;
+  const host = RESIDENCY_MULTI_REGIONS.has(o.location) ?
+    `aiplatform.${o.location}.rep.googleapis.com` :
+    `${o.location}-aiplatform.googleapis.com`;
   return `https://${host}/v1/projects/${encodeURIComponent(o.project)}` +
     `/locations/${encodeURIComponent(o.location)}/publishers/google/models/` +
     `${encodeURIComponent(o.model)}:generateContent`;

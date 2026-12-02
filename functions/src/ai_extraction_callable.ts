@@ -270,6 +270,17 @@ export const getSafetyPlanAiExtraction = onCall(async (request) => {
 });
 
 /**
+ * Runs allowed per organization per UTC day (`AI_EXTRACTION_DAILY_RUN_LIMIT`,
+ * default 25; a hard application limit — a billing budget only alerts).
+ *
+ * @return {number} the limit.
+ */
+export function dailyRunLimit(): number {
+  const n = Number(process.env.AI_EXTRACTION_DAILY_RUN_LIMIT ?? "25");
+  return Number.isInteger(n) && n > 0 && n <= 1000 ? n : 25;
+}
+
+/**
  * Runs AI extraction on a DRAFT version's source documents. Admin only.
  * Requires a client `requestId` (8–64 of [A-Za-z0-9_-]); repeating it
  * returns the same run. Refused while another run is in progress, and
@@ -310,9 +321,22 @@ async function runExtraction(request: CallableRequest) {
     .digest("hex").slice(0, 40);
   const runRef = refs.runs.doc(runId);
 
+  // Cost control: at most [dailyRunLimit] runs per organization per UTC
+  // day, counted in a server-only document (no client rule matches it).
+  const day = new Date().toISOString().slice(0, 10);
+  const usageRef = db.doc(
+    `organizations/${organizationId}/ai_extraction_usage/${day}`);
+  const limit = dailyRunLimit();
+
   const started = await db.runTransaction(async (tx) => {
     const existing = await tx.get(runRef);
     if (existing.exists) return {existing: existing.data() as Data};
+    const usage = (await tx.get(usageRef)).data();
+    if ((usage?.runs ?? 0) >= limit) {
+      throw new HttpsError("resource-exhausted",
+        `The daily limit of ${limit} AI extractions has been reached. ` +
+          "Try again tomorrow, or ask for the limit to be raised.");
+    }
     const version = await load(tx, refs.version, "plan version");
     requireStatus(version, ["draft"], "run AI extraction on");
     const running = await tx.get(
@@ -340,6 +364,8 @@ async function runExtraction(request: CallableRequest) {
       truncated: false, errorCode: null, errorMessage: null,
       responseSha256: null, usage: null,
     });
+    tx.set(usageRef, {day, runs: FieldValue.increment(1),
+      updatedAt: FieldValue.serverTimestamp()}, {merge: true});
     planAudit(tx, {organizationId, planId, versionId, actorUid: uid,
       action: "safetyPlan.aiExtractionStarted", metadata: {runId}});
     return {existing: null, revisionIds:
@@ -349,9 +375,19 @@ async function runExtraction(request: CallableRequest) {
     return {runId, status: started.existing.status, alreadyRequested: true};
   }
 
+  const startedMs = Date.now();
+  // One structured line per run for monitoring (log-based metrics): never
+  // any document content, prompt or answer.
+  const metric = (outcome: string, extra: Record<string, unknown> = {}) =>
+    logger.info("aiExtraction.run", {metric: "aiExtraction", outcome,
+      organizationId, runId, model: process.env.GEMINI_MODEL ?? null,
+      region: process.env.GEMINI_LOCATION ?? null,
+      latencyMs: Date.now() - startedMs, ...extra});
   const fail = async (code: string, message: string) => {
     await runRef.update({status: "failed", errorCode: code,
-      errorMessage: message, completedAt: FieldValue.serverTimestamp()});
+      errorMessage: message, latencyMs: Date.now() - startedMs,
+      completedAt: FieldValue.serverTimestamp()});
+    metric("failed", {errorCode: code});
     return {runId, status: "failed", errorCode: code, errorMessage: message};
   };
 
@@ -491,11 +527,16 @@ async function runExtraction(request: CallableRequest) {
         responseSha256: createHash("sha256").update(result.rawText)
           .digest("hex"),
         usage: result.usage,
+        latencyMs: Date.now() - startedMs,
       });
       planAudit(tx, {organizationId, planId, versionId, actorUid: uid,
         action: "safetyPlan.aiExtractionCompleted",
         metadata: {runId, model: result.model, ...counts}});
     });
+    metric("completed", {promptTokens: result.usage?.promptTokens ?? null,
+      outputTokens: result.usage?.outputTokens ?? null,
+      items: counts.items, findings: counts.findings,
+      dropped: counts.dropped});
     return {runId, status: "completed", counts};
   } catch (e) {
     logger.error("AI extraction failed", e);

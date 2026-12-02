@@ -56,6 +56,10 @@ const FIELD_KEYS: Record<ExtractedType, string[]> = {
   control: ["description", "controlType"],
 };
 
+/** Every field key the model may use, for the response schema. */
+export const ALL_FIELD_KEYS: readonly string[] = Array.from(new Set(
+  Object.values(FIELD_KEYS).flat()));
+
 /** Fields that are classifications, not quoted text. */
 const CLASSIFICATIONS = new Set(["controlType"]);
 
@@ -224,9 +228,20 @@ export function normalizeExtraction(
     const citation = citationOf(e, documents);
     if (typeof citation === "string") return drop(citation);
 
+    // Values come as a list of {key, value} (the response schema since
+    // 2026-12-02) or, for older answers, as top-level properties.
+    const listed: Record<string, unknown> = {};
+    if (Array.isArray(e.fields)) {
+      for (const f of e.fields as unknown[]) {
+        const kv = (f ?? {}) as Record<string, unknown>;
+        if (typeof kv.key === "string" && !(kv.key in listed)) {
+          listed[kv.key] = kv.value;
+        }
+      }
+    }
     const candidate: Record<string, unknown> = {};
     for (const key of FIELD_KEYS[t]) {
-      const value = e[key];
+      const value = listed[key] ?? e[key];
       if (typeof value === "string" && value.trim()) {
         candidate[key] = value.trim();
       }

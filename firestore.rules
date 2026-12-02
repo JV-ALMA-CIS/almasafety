@@ -1009,6 +1009,12 @@ service cloud.firestore {
       match /notification_deliveries/{document=**} {
         allow read, write: if false;
       }
+      // P6 cost control (2026-12-02): the per-day AI extraction run counter
+      // (`ai_extraction_callable.ts`). SERVER-ONLY, excluded from the
+      // catch-all below.
+      match /ai_extraction_usage/{document=**} {
+        allow read, write: if false;
+      }
 
       // ---- organizations/{organizationId}/inspection_templates/{id} ----
       // ---- organizations/{organizationId}/inspections/{id} ----
@@ -1304,7 +1310,9 @@ service cloud.firestore {
           && operationalCollection != 'learning_content_issues'
           // P2a notification pipeline records — server-only; see above.
           && operationalCollection != 'notification_events'
-          && operationalCollection != 'notification_deliveries';
+          && operationalCollection != 'notification_deliveries'
+          // P6 AI extraction daily usage counters — server-only; see above.
+          && operationalCollection != 'ai_extraction_usage';
         allow write: if false;
       }
     }

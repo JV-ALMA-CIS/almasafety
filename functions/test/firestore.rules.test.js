@@ -4966,6 +4966,17 @@ describe("P2a notification pipeline records are server-only", () => {
       }
     });
 
+  test("AI extraction usage counters (cost control) are server-only",
+    async () => {
+      const usage = `${O}/ai_extraction_usage/2026-12-02`;
+      for (const uid of ["admin-a", ...Object.keys(people)]) {
+        await assertFails(as(uid).doc(usage).get());
+        await assertFails(as(uid).collection(`${O}/ai_extraction_usage`)
+          .get());
+        await assertFails(as(uid).doc(usage).set({runs: 0}));
+      }
+    });
+
   test("the inbox notification keeps its existing access, and its open " +
     "or read state cannot be written by the client", async () => {
     await assertSucceeds(as("worker-1").doc(NOTE).get());

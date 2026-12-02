@@ -1,4 +1,32 @@
-# JVA Safety — Gemini extraction: what blocks production, and the decisions that clear it
+# JVA Safety — Gemini extraction: decisions, approval and production enablement
+
+## 0. APPROVAL RECORD (2026-12-02) — G6 and G7 CLOSED
+
+The owner (JV ALMA CIS, project owner of `jva-safety`) gave explicit
+written approval on 2026-12-02 ("I approve the Gemini integration and the
+infrastructure and configuration changes required to make genuine Gemini
+extraction operational in JVA Safety") covering:
+
+- Gemini through Google Vertex AI as the provider for Safety Plan and AHA
+  extraction (D15 provider and data-protection arrangement: approved);
+- sending uploaded Safety Plan, AHA and appendix PDFs to Vertex AI for
+  this purpose, subject to the Google Cloud data-processing terms
+  (**G7 — CLOSED, approved by the owner**);
+- enabling the Vertex AI API; creating a dedicated extraction service
+  account; granting the minimum required IAM permissions; configuring the
+  model and region; enabling the production extraction function
+  (**G6 — CLOSED, approved by the owner**; identity-based access, no API
+  key or stored secret);
+- synthetic-document testing before real project documents (A8);
+- Vertex AI budget alerts, usage monitoring and quotas.
+
+Not covered (unchanged): broad project IAM grants, unrelated IAM or
+security-policy changes, Storage rules (D2), deletion or restoration of
+production data, GitHub pushes, and real documents before the synthetic
+production test passes. The execution record is in §5.
+
+---
+
 
 Status: 2026-12-02, after commit `ae0d401` and the intake/extraction work
 that follows it. Prepared for the owner (JV ALMA CIS). Nothing here has

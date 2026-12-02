@@ -285,6 +285,13 @@ describe("Gemini on Vertex AI adapter (mocked fetch — nothing sent)", () => {
 
   test("regional endpoints only (global refused); bearer token, never an " +
     "API key", async () => {
+    // Data-residency multi-regions use their residency endpoint.
+    expect(provider.vertexEndpoint({project: "p", location: "us",
+      model: "m"})).toBe("https://aiplatform.us.rep.googleapis.com/v1/" +
+      "projects/p/locations/us/publishers/google/models/m:generateContent");
+    expect(provider.vertexEndpoint({project: "p", location: "eu",
+      model: "m"})).toBe("https://aiplatform.eu.rep.googleapis.com/v1/" +
+      "projects/p/locations/eu/publishers/google/models/m:generateContent");
     expect(provider.vertexEndpoint({project: "p", location: "europe-west4",
       model: "gemini-2.5-pro"})).toBe("https://europe-west4-aiplatform." +
         "googleapis.com/v1/projects/p/locations/europe-west4/publishers/" +
@@ -397,6 +404,31 @@ describe("validation of the model's output", () => {
       documentIndex: 1, page: 1}], findings: []}, sent);
     expect(n.items[0].flags.map((f) => f.type)).toEqual(["notVerbatim",
       "parentUnresolved"]);
+  });
+
+  test("values given as {key, value} fields (the current schema) are " +
+    "validated exactly like top-level ones; unknown keys are ignored", () => {
+    const sentDocs = [{index: 1, documentId: "d1", documentRevisionId: "r1",
+      title: "Plan"}];
+    const out = model.normalizeExtraction({items: [
+      {ref: "s1", type: "site", sourceText: "SYNTHETIC Site A for " +
+        "SYNTHETIC Project B", documentIndex: 1, page: 1, fields: [
+        {key: "name", value: "SYNTHETIC Site A"},
+        {key: "projectName", value: "SYNTHETIC Project B"},
+        {key: "riskRating", value: "ignored for a site"}]},
+      {ref: "c1", type: "control", sourceText: "x", documentIndex: 1,
+        page: 1, fields: [{key: "controlType", value: "ppe"}]},
+    ], findings: []}, sentDocs);
+    expect(out.items).toHaveLength(1);
+    expect(out.items[0].fields).toEqual({name: "SYNTHETIC Site A",
+      projectName: "SYNTHETIC Project B"});
+    expect(out.dropped).toEqual([{index: 1, kind: "item",
+      reason: "fields.description is required."}]);
+    const schema = provider.RESPONSE_SCHEMA.properties.items.items;
+    expect(schema.required).toContain("fields");
+    expect(schema.properties.fields.items.properties.key.enum)
+      .toEqual(expect.arrayContaining(["name", "projectName", "controlType",
+        "assemblyPoint", "equipment"]));
   });
 
   test("verbatim comparison ignores case, spacing and typographic quotes",
@@ -870,14 +902,21 @@ describe("region: eligible regional endpoints and formal approval only",
 
     test("global, empty, malformed and ineligible regions fail closed",
       () => {
-        for (const loc of [undefined, "", " ", "global", "GLOBAL", "us",
-          "eu", "US-CENTRAL1", " us-central1", "us-central1 ",
+        for (const loc of [undefined, "", " ", "global", "GLOBAL", "US",
+          "EU", "US-CENTRAL1", " us-central1", "us-central1 ", "us ",
           "europe-west99", "africa-south1", "asia-southeast1",
           "us-central1/../global"]) {
           expect(provider.extractionGate({...base, GEMINI_LOCATION: loc}))
             .toMatchObject({enabled: false, reason: "regionNotApproved"});
         }
       });
+
+    test("the US and EU data-residency multi-regions are eligible", () => {
+      for (const loc of ["us", "eu", "us-central1"]) {
+        expect(provider.extractionGate({...base, GEMINI_LOCATION: loc}))
+          .toMatchObject({enabled: true});
+      }
+    });
 
     test("an eligible region still needs a formal approval reference", () => {
       for (const ref of [undefined, "", "   "]) {
@@ -894,7 +933,7 @@ describe("region: eligible regional endpoints and formal approval only",
     test("the eligible list is exactly the reviewed set; global is never " +
     "in it", () => {
       expect([...provider.ELIGIBLE_VERTEX_REGIONS].sort())
-        .toEqual(["europe-west1", "europe-west4", "us-central1"]);
+        .toEqual(["eu", "europe-west1", "europe-west4", "us", "us-central1"]);
       expect(provider.isEligibleRegion("global")).toBe(false);
     });
 
@@ -1343,5 +1382,49 @@ describe("the whole operational structure from the Safety Plan and AHA " +
     provider.setAiProviderForTesting(mockProvider(STRUCTURE));
     expect((await run(v, "admin-1", "req-retry-0001")).status)
       .toBe("completed");
+  });
+});
+
+describe("cost control: a hard daily run limit per organization", () => {
+  afterEach(() => {
+    delete process.env.AI_EXTRACTION_DAILY_RUN_LIMIT;
+  });
+
+  test("runs beyond the limit are refused before anything is read or " +
+    "sent; each run records its processing time", async () => {
+    process.env.AI_EXTRACTION_DAILY_RUN_LIMIT = "2";
+    const v = await draft();
+    const calls = [];
+    provider.setAiProviderForTesting(mockProvider((documents) => {
+      calls.push(documents.length);
+      return FIXTURE;
+    }));
+    expect((await run(v, "admin-1", "req-limit-0001")).status)
+      .toBe("completed");
+    expect((await run(v, "admin-1", "req-limit-0002")).status)
+      .toBe("completed");
+    await expect(run(v, "admin-1", "req-limit-0003"))
+      .rejects.toMatchObject({code: "resource-exhausted"});
+    expect(calls).toHaveLength(2);
+    // A repeated request id is not a new run (not counted, not refused).
+    expect((await run(v, "admin-1", "req-limit-0001")).alreadyRequested)
+      .toBe(true);
+    const day = new Date().toISOString().slice(0, 10);
+    expect((await db.doc(`${O}/ai_extraction_usage/${day}`).get()).data()
+      .runs).toBe(2);
+    const runs = await db.collection(`${vpath(v)}/ai_extraction_runs`).get();
+    for (const r of runs.docs) {
+      expect(typeof r.data().latencyMs).toBe("number");
+    }
+  });
+
+  test("the limit defaults to 25 and ignores invalid values", () => {
+    expect(ai.dailyRunLimit()).toBe(25);
+    for (const v of ["0", "-3", "abc", "2.5", "5000"]) {
+      process.env.AI_EXTRACTION_DAILY_RUN_LIMIT = v;
+      expect(ai.dailyRunLimit()).toBe(25);
+    }
+    process.env.AI_EXTRACTION_DAILY_RUN_LIMIT = "40";
+    expect(ai.dailyRunLimit()).toBe(40);
   });
 });
