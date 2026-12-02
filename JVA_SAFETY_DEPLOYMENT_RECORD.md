@@ -250,3 +250,25 @@ sites are NOT restored (owner's decision).
 Rollback: Hosting → `ffa9d828f77a0796` (768442c); functions → redeploy
 `768442c` (the server additions are `attachVideoLink` and the uploader
 name on new revisions).
+
+## 2026-12-02 — intake and document-derived structure (commit `70c16aa`)
+
+**Live investigation (before this release):** the only browser calls
+after the 17:11Z release came from `http://localhost:56083` (a local run
+against production): `createProject` 17:15:34Z and `createSafetyPlan`
+17:16:12Z succeeded; no version was started and no upload was attempted
+(the plan's `openVersionId` stayed null — a plan only accepts documents
+inside a started version). The `getMyPreStartCheck` 400 from a second
+local session is the expected "no scheduled work today" refusal.
+
+| Step (UTC) | Result (verified) |
+|---|---|
+| 17:54–18:03 Functions | 174 by explicit name (adds `getPlanProjectIdentity`), all succeeded, all ACTIVE; Gemini excluded; inventory = deploy list; Scheduler jobs ENABLED with targets |
+| 18:04:58–18:05:25 Hosting | Version `f70696aa40d47d3d`, released 18:05:23Z; live `main.dart.js` byte-identical to the build from `70c16aa` |
+| Rules / data | Unchanged; no Firestore or Storage change |
+
+Gemini: still not deployed. Production: Vertex AI API DISABLED, no
+dedicated service account — see `JVA_SAFETY_GEMINI_ENABLEMENT_DECISIONS.md`.
+
+Rollback: Hosting → `d2cb36583fb86c52` (ae0d401); functions → redeploy
+`ae0d401`.
