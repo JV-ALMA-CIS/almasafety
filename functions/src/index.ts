@@ -175,6 +175,11 @@ export {
 } from "./notification_triggers";
 
 export {
+  onBriefingRequirementCreated,
+  onVideoVersionPublished,
+} from "./briefing_notifications";
+
+export {
   saveRiskAssessment,
   acceptRiskAssessment,
   reviseRiskAssessment,

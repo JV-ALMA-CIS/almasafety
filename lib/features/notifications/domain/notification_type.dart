@@ -27,7 +27,7 @@ enum AppNotificationType {
     AppNotificationType.safetyAlert => 'Safety Alert',
     AppNotificationType.correctiveAction => 'Corrective Action',
     AppNotificationType.safetyMeeting => 'Safety Meeting',
-    AppNotificationType.safetyLearning => 'Safety Learning',
+    AppNotificationType.safetyLearning => 'Safety Briefing',
     AppNotificationType.hazard => 'Hazard',
     AppNotificationType.incident => 'Incident',
     AppNotificationType.inspection => 'Inspection',

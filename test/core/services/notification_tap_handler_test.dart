@@ -83,6 +83,10 @@ void main() {
     );
     expect(NotificationTapHandler.routeFor({}), AppRoutes.notifications);
     expect(
+      NotificationTapHandler.routeFor({'route': '/briefings'}),
+      AppRoutes.briefings,
+    );
+    expect(
       NotificationTapHandler.routeFor({'route': '/incidents'}),
       AppRoutes.incidents,
     );

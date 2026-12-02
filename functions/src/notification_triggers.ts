@@ -20,6 +20,9 @@
  * Daily at 06:00 (Nairobi) — `sendDailyReminders`, each at most once a day:
  * - a corrective action due tomorrow or overdue → the assignee;
  * - an incident reporting step overdue → Site Managers/Admins.
+ * - outstanding briefings and today's Daily Safety Meeting →
+ *   `remindBriefingsAndMeetings` (briefing_notifications.ts), which also
+ *   holds the instant new-briefing and video-published notices.
  *
  * Nobody is notified about their own action. The handlers are exported
  * separately from the triggers so they can be tested directly.
@@ -33,6 +36,7 @@ import * as logger from "firebase-functions/logger";
 import {NotificationType, createNotification} from "./notification_callable";
 import {eligibleRecipients, withActiveAccounts} from
   "./notification_pipeline";
+import {remindBriefingsAndMeetings} from "./briefing_notifications";
 
 type Data = FirebaseFirestore.DocumentData;
 
@@ -636,6 +640,11 @@ export const sendDailyReminders = onSchedule(
         await remindOrganization(org.id, now);
       } catch (e) {
         logger.error(`Daily reminders failed for ${org.id}`, e);
+      }
+      try {
+        await remindBriefingsAndMeetings(org.id, now);
+      } catch (e) {
+        logger.error(`Briefing/meeting reminders failed for ${org.id}`, e);
       }
     }
   }

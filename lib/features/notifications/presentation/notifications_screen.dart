@@ -546,5 +546,6 @@ String? routeForNotification(AppNotification notification) =>
       'riskAssessment' => AppRoutes.riskAssessments,
       'dailySafetyMeeting' => AppRoutes.dailySafetyMeetings,
       'safetyAlert' => AppRoutes.safetyAlerts,
+      'briefing' => AppRoutes.briefings,
       _ => null,
     };

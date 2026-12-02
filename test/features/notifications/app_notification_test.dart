@@ -208,6 +208,13 @@ void main() {
       AppRoutes.correctiveActions,
     );
     expect(routeForNotification(about('inspection')), AppRoutes.inspections);
+    // A briefing notice (new briefing, video ready, reminder) opens
+    // Briefings — acknowledging happens there, never by opening the notice.
+    expect(routeForNotification(about('briefing')), AppRoutes.briefings);
+    expect(
+      routeForNotification(about('dailySafetyMeeting')),
+      AppRoutes.dailySafetyMeetings,
+    );
     expect(routeForNotification(about(null)), isNull);
   });
 }

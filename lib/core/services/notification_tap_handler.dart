@@ -49,6 +49,7 @@ class NotificationTapHandler {
     AppRoutes.riskAssessments,
     AppRoutes.dailySafetyMeetings,
     AppRoutes.safetyAlerts,
+    AppRoutes.briefings,
     AppRoutes.notifications,
   };
 

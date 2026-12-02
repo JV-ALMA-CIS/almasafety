@@ -102,6 +102,7 @@ export const ROUTES: Record<string, string> = {
   riskAssessment: "/risk-assessments",
   dailySafetyMeeting: "/daily-safety-meetings",
   safetyAlert: "/safety-alerts",
+  briefing: "/briefings",
 };
 
 /** Error codes meaning a token will never work again. */
