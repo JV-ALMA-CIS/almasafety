@@ -64,30 +64,74 @@ const FORBIDDEN_ACCOUNT_ID = new RegExp(
   "^(firebase-adminsdk|default)|change-?me|placeholder|example|replace|" +
   "todo|xxx|your-");
 
-/** The dedicated runtime identity (deploy parameter; no default). */
-export const aiExtractionServiceAccount = defineString(
-  AI_EXTRACTION_SERVICE_ACCOUNT_PARAM, {
-    label: "Gemini extraction runtime service account",
-    description: "The DEDICATED service account that only " +
-      "runSafetyPlanAiExtraction runs as (e.g. ai-extraction-runtime@" +
-      "<project>.iam.gserviceaccount.com). Never the default Compute " +
-      "account. It must already exist with its least-privilege roles.",
-    input: {text: {
-      example: "ai-extraction-runtime@<project>.iam.gserviceaccount.com",
-      validationRegex: SERVICE_ACCOUNT_PATTERN,
-      validationErrorMessage: "Enter a user-managed service account email " +
-        "(…@<project>.iam.gserviceaccount.com), not a default account.",
-    }},
-  });
+/**
+ * The DEPLOY SWITCH (owner-approved 2026-12-02). The extraction callable —
+ * and with it its two deploy parameters — exists in the deployed code ONLY
+ * when the deploy environment sets `AI_EXTRACTION_DEPLOY=enabled`
+ * (exactly; e.g. in `functions/.env.<project>`). Otherwise it is not
+ * exported and the parameters are never declared, so a deploy neither
+ * prompts for them nor creates the function: Gemini is absent, not just
+ * gated. Enabling it changes nothing about its safeguards — the
+ * parameters still have no default, the prompts still validate, the
+ * runtime still re-validates, and G6/G7 and the transmission gate still
+ * apply.
+ */
+export const AI_EXTRACTION_DEPLOY_SWITCH = "AI_EXTRACTION_DEPLOY";
 
-/** The pinned Cloud Functions region (deploy parameter; no default). */
-export const aiExtractionFunctionRegion = defineString(
-  AI_EXTRACTION_FUNCTION_REGION_PARAM, {
-    label: "Gemini extraction function region",
-    description: "The Cloud Functions region runSafetyPlanAiExtraction is " +
-      "deployed to. Use the approved Gemini (Vertex AI) region.",
-    input: select(ELIGIBLE_FUNCTION_REGIONS as string[]),
-  });
+/**
+ * Whether this deploy deliberately includes the extraction callable.
+ *
+ * @param {NodeJS.ProcessEnv} [env] the environment (tests).
+ * @return {boolean} only for the exact value `enabled`.
+ */
+export function aiExtractionDeployEnabled(
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  return env[AI_EXTRACTION_DEPLOY_SWITCH] === "enabled";
+}
+
+/** The extraction callable's two deploy parameters. */
+interface AiExtractionParams {
+  serviceAccount: ReturnType<typeof defineString>;
+  region: ReturnType<typeof defineString>;
+}
+
+let declared: AiExtractionParams | null = null;
+
+/**
+ * The two deploy parameters, declared on first use only (no default).
+ * Called only when [aiExtractionDeployEnabled].
+ *
+ * @return {object} the service account and region parameters.
+ */
+export function aiExtractionParams(): AiExtractionParams {
+  if (declared) return declared;
+  declared = {
+    // The dedicated runtime identity (deploy parameter; no default).
+    serviceAccount: defineString(AI_EXTRACTION_SERVICE_ACCOUNT_PARAM, {
+      label: "Gemini extraction runtime service account",
+      description: "The DEDICATED service account that only " +
+        "runSafetyPlanAiExtraction runs as (e.g. ai-extraction-runtime@" +
+        "<project>.iam.gserviceaccount.com). Never the default Compute " +
+        "account. It must already exist with its least-privilege roles.",
+      input: {text: {
+        example: "ai-extraction-runtime@<project>.iam.gserviceaccount.com",
+        validationRegex: SERVICE_ACCOUNT_PATTERN,
+        validationErrorMessage: "Enter a user-managed service account " +
+          "email (…@<project>.iam.gserviceaccount.com), not a default " +
+          "account.",
+      }},
+    }),
+    // The pinned Cloud Functions region (deploy parameter; no default).
+    region: defineString(AI_EXTRACTION_FUNCTION_REGION_PARAM, {
+      label: "Gemini extraction function region",
+      description: "The Cloud Functions region runSafetyPlanAiExtraction " +
+        "is deployed to. Use the approved Gemini (Vertex AI) region.",
+      input: select(ELIGIBLE_FUNCTION_REGIONS as string[]),
+    }),
+  };
+  return declared;
+}
 
 /**
  * Why [value] is not an acceptable dedicated service account, or null.

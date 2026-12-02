@@ -12,11 +12,93 @@ let RESET_VALUE;
 
 beforeAll(() => {
   process.env.GCLOUD_PROJECT = "jva-safety-rules-test";
+  // The suites below inspect the callable as deployed when the deploy
+  // switch is deliberately on; "the deploy switch" covers it off.
+  process.env.AI_EXTRACTION_DEPLOY = "enabled";
   index = require("../lib/index");
   config = require("../lib/ai_runtime_config");
   params = require("firebase-functions/params");
   ({RESET_VALUE} = require("firebase-functions/v2/options"));
 });
+
+afterAll(() => {
+  delete process.env.AI_EXTRACTION_DEPLOY;
+});
+
+/**
+ * The deployment manifest and declared parameters of a fresh load of the
+ * functions with the switch set to [value] (unset when undefined).
+ */
+function loadWith(value) {
+  const saved = process.env.AI_EXTRACTION_DEPLOY;
+  // firebase-functions keeps declared parameters in ONE process-wide list
+  // (a globalThis symbol), which jest.isolateModules does not reset: start
+  // each load from an empty list, then put the previous one back.
+  const registry = params.declaredParams;
+  const before = registry.splice(0, registry.length);
+  if (value === undefined) delete process.env.AI_EXTRACTION_DEPLOY;
+  else process.env.AI_EXTRACTION_DEPLOY = value;
+  let loaded;
+  try {
+    jest.isolateModules(() => {
+      loaded = {index: require("../lib/index")};
+    });
+    loaded.params = {declaredParams: registry.slice()};
+  } finally {
+    registry.splice(0, registry.length, ...before);
+    if (saved === undefined) delete process.env.AI_EXTRACTION_DEPLOY;
+    else process.env.AI_EXTRACTION_DEPLOY = saved;
+  }
+  return loaded;
+}
+
+describe("the deploy switch (Gemini absent unless deliberately enabled)",
+  () => {
+    const names = (p) => p.declaredParams.map((x) => x.name);
+
+    test("off by default: the callable is not exported and its " +
+      "parameters are not declared", () => {
+      const off = loadWith(undefined);
+      expect(off.index.runSafetyPlanAiExtraction).toBeUndefined();
+      expect(names(off.params)).not.toContain(
+        "AI_EXTRACTION_SERVICE_ACCOUNT");
+      expect(names(off.params)).not.toContain(
+        "AI_EXTRACTION_FUNCTION_REGION");
+      // Every other function is still deployed, including the reviewed
+      // get/adopt/reject/defer of earlier proposals.
+      for (const name of ["getSafetyPlanAiExtraction",
+        "adoptSafetyPlanAiProposal", "rejectSafetyPlanAiProposal",
+        "deferSafetyPlanAiProposal", "createVideo",
+        "onBriefingRequirementCreated", "sendDailyReminders"]) {
+        expect(off.index[name].__endpoint).toBeDefined();
+      }
+      const endpoints = Object.values(off.index)
+        .filter((v) => v && v.__endpoint);
+      expect(endpoints.every((v) => v.__endpoint.region === undefined))
+        .toBe(true);
+    });
+
+    test("only the exact value \"enabled\" includes it", () => {
+      for (const v of ["", "true", "1", "yes", "Enabled", "ENABLED",
+        " enabled", "enabled ", "disabled"]) {
+        const l = loadWith(v);
+        expect(l.index.runSafetyPlanAiExtraction).toBeUndefined();
+        expect(names(l.params)).toEqual([]);
+      }
+    });
+
+    test("enabled: included with both parameters, still with no default",
+      () => {
+        const on = loadWith("enabled");
+        expect(on.index.runSafetyPlanAiExtraction.__endpoint).toBeDefined();
+        for (const name of ["AI_EXTRACTION_SERVICE_ACCOUNT",
+          "AI_EXTRACTION_FUNCTION_REGION"]) {
+          const p = on.params.declaredParams.find((x) => x.name === name);
+          expect(p).toBeDefined();
+          expect(p.options.default).toBeUndefined();
+        }
+      });
+  });
 
 const functions = () => Object.entries(index)
   .filter(([, v]) => v && v.__endpoint);

@@ -388,8 +388,15 @@ firebase-functions 7.3.2 supports parameter expressions for a callable's
 - **Scope.** `getSafetyPlanAiExtraction`, `adoptSafetyPlanAiProposal`,
   `rejectSafetyPlanAiProposal` and every other function keep their
   existing identity (the SDK's reset-to-default marker) and region
-  (manifest-tested). These are the codebase's only parameters, so EVERY
-  deploy of the codebase needs them set.
+  (manifest-tested). These are the codebase's only parameters.
+- **Deploy switch (owner-approved 2026-12-02).** The callable and both
+  parameters exist in the deployed code ONLY when the deploy environment
+  sets `AI_EXTRACTION_DEPLOY=enabled` (exact value; e.g. in
+  `functions/.env.<project>`). Otherwise the callable is not exported and
+  the parameters are never declared, so a deploy neither prompts for them
+  nor creates the function: Gemini is ABSENT. Enabling it keeps every
+  safeguard above (no defaults, prompt validation, runtime re-validation,
+  G6/G7, the transmission gate). Production is deployed with it OFF.
 - **App.** The app calls `runSafetyPlanAiExtraction` in the region the
   server reports (`getSafetyPlanAiExtraction.runRegion`, null unless
   valid) and calls nothing without it; all other callables are unchanged.

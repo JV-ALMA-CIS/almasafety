@@ -69,5 +69,64 @@ to delete, 103 retained — all 250 accounted for).
 
 ## Releases
 
-None yet from the current local code. Each release will be recorded here
-with its commit, contents, verification and rollback.
+Each release is recorded here with its commit, contents, verification and
+rollback.
+
+### 2026-12-02 — demonstration release (PARTIAL: stopped at the P15 gate)
+
+Source: commit `511bdc2` (briefing and meeting notifications) on top of
+`da143a4`, branch `r4-p5-completion-legacy-retirement` (not pushed).
+Verified before deploy: callables 970/970 (33 suites), Firestore rules
+295/295, Storage rules 56/56 (configured jest suites, emulators); Flutter
+1148/1148; eslint and `flutter analyze` clean. Web build from the clean
+tree at `511bdc2`, targeting `jva-safety`.
+
+| Item | Result |
+|---|---|
+| Firestore indexes | DEPLOYED 12:13Z — 4 additive (`briefing_requirements`, `entries` group, `memberships` group, `work_schedules`); the 8 existing unchanged; none deleted |
+| Cloud Functions | NOT DEPLOYED — blocked (below) |
+| Firestore rules | NOT DEPLOYED — held with the functions (live ruleset `2d728933-f7c3-432e-a29e-18f201db651d`, 2026-10-29) |
+| Hosting | NOT DEPLOYED — the new app needs the new functions (live version `8010b707a34bf6bb`, 2026-11-16) |
+| Storage rules | NOT DEPLOYED — needs the separate D2 approval |
+
+**Blocker (P15 fail-safe):** `runSafetyPlanAiExtraction` declares the
+deploy parameters `AI_EXTRACTION_SERVICE_ACCOUNT` and
+`AI_EXTRACTION_FUNCTION_REGION` with no default. The Firebase CLI resolves
+every parameter of the codebase before applying `--only`, so ANY functions
+deploy stops (`--only functions:createVideo --dry-run --non-interactive`:
+"In non-interactive mode but have no value for the following environment
+variables"). Supplying values needs the dedicated service account (A7/IAM,
+not granted). Changing the fail-safe needs owner approval.
+
+Rollback points: Firestore ruleset `2d728933-…` (copy kept outside the
+repo); Hosting version `8010b707a34bf6bb`. The new indexes are additive
+and need no rollback.
+
+**Resolution (owner-approved 2026-12-02):** a deploy switch
+(`AI_EXTRACTION_DEPLOY=enabled`, exact value) now decides whether the
+extraction callable and its two parameters exist in the deployed code at
+all. Production is deployed with it OFF: Gemini absent, safeguards
+unchanged, no account created, no IAM change, G6/G7 untouched. A
+non-interactive dry run (`--only functions:createVideo`) then completed.
+
+**Obsolete functions (authorised for removal after the replacement deploy
+succeeds; exact-name inventory, 29):** addKnowledgeCheckQuestion,
+assignWorkerToActivity, completeLearning, createActivity,
+createDailySafetyMeeting, createSafetyLearning, createSafetyRequirement,
+deleteSafetyLearning, finishPendingLearningDeletions,
+getCrewLearningRecords, getKnowledgeCheckQuestions,
+getMeetingAttendeeLearningStatus, getMeetingPointSuggestions,
+getMyMeetingLearningGate, getMyRequiredLearning, getMyTodaysSafetyReadiness,
+getSiteActivities, getSiteCrewReadiness, getVideoQuizSummary,
+listKnowledgeCheckQuestions, practiceKnowledgeCheck, publishLearningUpload,
+removeKnowledgeCheckQuestion, removeWorkerFromActivity, startLearning,
+updateActivity, updateKnowledgeCheckQuestion, updateSafetyLearning,
+updateSafetyRequirement. Dependency check: no call from the app
+(`httpsCallable`), the server, the service worker or any test; remaining
+mentions are doc comments. None is a Firestore trigger.
+`finishPendingLearningDeletions` is scheduled (every 6 hours) and found
+0 production items with `deletion.pending == true`.
+
+Function rollback: the previous production functions match no commit
+(Reconciliation baseline). The retired ones are recoverable only by
+redeploying their source from `4fae10d`.

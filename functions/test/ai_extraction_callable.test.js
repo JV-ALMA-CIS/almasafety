@@ -36,6 +36,9 @@ beforeAll(() => {
   // these SYNTHETIC values stand in for the deploy parameters.
   process.env.AI_EXTRACTION_SERVICE_ACCOUNT = RUNTIME_SA;
   process.env.AI_EXTRACTION_FUNCTION_REGION = "europe-west4";
+  // The deploy switch: these tests exercise the callable itself, so it is
+  // deliberately included (restored in afterAll).
+  process.env.AI_EXTRACTION_DEPLOY = "enabled";
   if (!process.env.FIRESTORE_EMULATOR_HOST) {
     process.env.FIRESTORE_EMULATOR_HOST = "127.0.0.1:8080";
   }
@@ -54,6 +57,9 @@ beforeAll(() => {
 });
 
 afterAll(async () => {
+  delete process.env.AI_EXTRACTION_DEPLOY;
+  delete process.env.AI_EXTRACTION_SERVICE_ACCOUNT;
+  delete process.env.AI_EXTRACTION_FUNCTION_REGION;
   provider.setAiProviderForTesting(null);
   if (app) await deleteApp(app);
 });

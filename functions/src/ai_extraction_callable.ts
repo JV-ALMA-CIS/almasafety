@@ -51,8 +51,8 @@ import {
 } from "./ai_extraction_model";
 import {
   AI_EXTRACTION_FUNCTION_REGION_PARAM,
-  aiExtractionFunctionRegion,
-  aiExtractionServiceAccount,
+  aiExtractionDeployEnabled,
+  aiExtractionParams,
   functionRegionProblem,
   runtimeConfigProblem,
 } from "./ai_runtime_config";
@@ -273,234 +273,246 @@ export const getSafetyPlanAiExtraction = onCall(async (request) => {
  * Requires a client `requestId` (8–64 of [A-Za-z0-9_-]); repeating it
  * returns the same run. Refused while another run is in progress, and
  * whenever the transmission gate is closed (before anything is read).
+ *
+ * @param {CallableRequest} request the call.
+ * @return {Promise<object>} the run's outcome.
  */
-export const runSafetyPlanAiExtraction = onCall(
-  {
-    memory: "1GiB",
-    timeoutSeconds: 540,
-    // P15: this callable ONLY runs as its dedicated identity, in its
-    // pinned region — deploy parameters with no default (see
-    // ai_runtime_config.ts). Every other function is unchanged.
-    serviceAccount: aiExtractionServiceAccount,
-    region: aiExtractionFunctionRegion,
-  },
-  async (request) => {
-    const organizationId = arg(request, "organizationId");
-    const planId = arg(request, "planId");
-    const versionId = arg(request, "versionId");
-    const requestId = (request.data ?? {}).requestId;
-    if (typeof requestId !== "string" ||
-      !/^[A-Za-z0-9_-]{8,64}$/.test(requestId)) {
-      throw new HttpsError("invalid-argument",
-        "requestId must be 8-64 letters, digits, '-' or '_'.");
-    }
-    const uid = await requireAdmin(request);
+async function runExtraction(request: CallableRequest) {
+  const organizationId = arg(request, "organizationId");
+  const planId = arg(request, "planId");
+  const versionId = arg(request, "versionId");
+  const requestId = (request.data ?? {}).requestId;
+  if (typeof requestId !== "string" ||
+    !/^[A-Za-z0-9_-]{8,64}$/.test(requestId)) {
+    throw new HttpsError("invalid-argument",
+      "requestId must be 8-64 letters, digits, '-' or '_'.");
+  }
+  const uid = await requireAdmin(request);
 
-    // P15: refuse unless deployed with its dedicated identity and pinned
-    // region — checked even with a test provider, before anything is read.
-    const configProblem = runtimeConfigProblem();
-    if (configProblem) {
-      throw new HttpsError("failed-precondition", configProblem);
-    }
+  // P15: refuse unless deployed with its dedicated identity and pinned
+  // region — checked even with a test provider, before anything is read.
+  const configProblem = runtimeConfigProblem();
+  if (configProblem) {
+    throw new HttpsError("failed-precondition", configProblem);
+  }
 
-    const gate = extractionGate();
-    if (!gate.enabled) {
-      throw new HttpsError("failed-precondition",
-        gate.message ?? "AI extraction is switched off.");
-    }
+  const gate = extractionGate();
+  if (!gate.enabled) {
+    throw new HttpsError("failed-precondition",
+      gate.message ?? "AI extraction is switched off.");
+  }
 
-    const db = getFirestore();
-    const refs = aiRefs(organizationId, planId, versionId);
-    const runId = createHash("sha256")
-      .update(`${organizationId}|${planId}|${versionId}|${requestId}`)
-      .digest("hex").slice(0, 40);
-    const runRef = refs.runs.doc(runId);
+  const db = getFirestore();
+  const refs = aiRefs(organizationId, planId, versionId);
+  const runId = createHash("sha256")
+    .update(`${organizationId}|${planId}|${versionId}|${requestId}`)
+    .digest("hex").slice(0, 40);
+  const runRef = refs.runs.doc(runId);
 
-    const started = await db.runTransaction(async (tx) => {
-      const existing = await tx.get(runRef);
-      if (existing.exists) return {existing: existing.data() as Data};
-      const version = await load(tx, refs.version, "plan version");
-      requireStatus(version, ["draft"], "run AI extraction on");
-      const running = await tx.get(
-        refs.runs.where("status", "==", "running"));
-      const now = Date.now();
-      for (const r of running.docs) {
-        const at = (r.data().startedAt as Timestamp | null)?.toMillis() ?? 0;
-        if (now - at < RUN_STALE_MS) {
-          throw new HttpsError("failed-precondition",
-            "An extraction is already running for this version.");
-        }
-        tx.update(r.ref, {status: "failed", errorCode: "abandoned",
-          errorMessage: "The run stopped before it finished.",
-          completedAt: FieldValue.serverTimestamp()});
+  const started = await db.runTransaction(async (tx) => {
+    const existing = await tx.get(runRef);
+    if (existing.exists) return {existing: existing.data() as Data};
+    const version = await load(tx, refs.version, "plan version");
+    requireStatus(version, ["draft"], "run AI extraction on");
+    const running = await tx.get(
+      refs.runs.where("status", "==", "running"));
+    const now = Date.now();
+    for (const r of running.docs) {
+      const at = (r.data().startedAt as Timestamp | null)?.toMillis() ?? 0;
+      if (now - at < RUN_STALE_MS) {
+        throw new HttpsError("failed-precondition",
+          "An extraction is already running for this version.");
       }
-      tx.create(runRef, {
-        status: "running", requestedBy: uid, requestId,
-        startedAt: FieldValue.serverTimestamp(), completedAt: null,
-        provider: "gemini", model: null, promptVersion: PROMPT_VERSION,
-        // Where it is processed and which approval allowed that region
-        // (null for the local test provider).
-        region: process.env.GEMINI_LOCATION ?? null,
-        regionApprovalRef: process.env.GEMINI_REGION_APPROVAL_REF ?? null,
-        documents: [], skippedDocuments: [], counts: null, dropped: [],
-        truncated: false, errorCode: null, errorMessage: null,
-        responseSha256: null, usage: null,
+      tx.update(r.ref, {status: "failed", errorCode: "abandoned",
+        errorMessage: "The run stopped before it finished.",
+        completedAt: FieldValue.serverTimestamp()});
+    }
+    tx.create(runRef, {
+      status: "running", requestedBy: uid, requestId,
+      startedAt: FieldValue.serverTimestamp(), completedAt: null,
+      provider: "gemini", model: null, promptVersion: PROMPT_VERSION,
+      // Where it is processed and which approval allowed that region
+      // (null for the local test provider).
+      region: process.env.GEMINI_LOCATION ?? null,
+      regionApprovalRef: process.env.GEMINI_REGION_APPROVAL_REF ?? null,
+      documents: [], skippedDocuments: [], counts: null, dropped: [],
+      truncated: false, errorCode: null, errorMessage: null,
+      responseSha256: null, usage: null,
+    });
+    planAudit(tx, {organizationId, planId, versionId, actorUid: uid,
+      action: "safetyPlan.aiExtractionStarted", metadata: {runId}});
+    return {existing: null, revisionIds:
+      (version.documentRevisionIds ?? []) as string[]};
+  });
+  if (started.existing) {
+    return {runId, status: started.existing.status, alreadyRequested: true};
+  }
+
+  const fail = async (code: string, message: string) => {
+    await runRef.update({status: "failed", errorCode: code,
+      errorMessage: message, completedAt: FieldValue.serverTimestamp()});
+    return {runId, status: "failed", errorCode: code, errorMessage: message};
+  };
+
+  try {
+    // Choose the documents: supported types, intact, within the budget.
+    const revisions = await versionRevisions(organizationId, planId,
+      started.revisionIds ?? []);
+    const sent: Array<Revision & {bytes: Buffer}> = [];
+    const skipped: Array<Record<string, unknown>> = [];
+    let budget = MAX_INLINE_BYTES;
+    const bucket = getStorage().bucket();
+    for (const r of revisions) {
+      const base = {documentId: r.documentId,
+        documentRevisionId: r.documentRevisionId, title: r.title};
+      // Scope first: a document of a role that may not be sent is never
+      // even read from Storage (approval evidence, drawings, other and
+      // unknown roles).
+      if (!AI_PERMITTED_DOCUMENT_ROLES.has(r.role)) {
+        skipped.push({...base, reason: "roleNotPermitted",
+          note: `Documents of role "${r.role}" are never sent to Gemini.`});
+        continue;
+      }
+      if (!AI_SUPPORTED_TYPES.has(r.contentType)) {
+        skipped.push({...base, reason: "unsupportedType",
+          note: `${r.contentType} cannot be read by Gemini; transcribe ` +
+            "it manually."});
+        continue;
+      }
+      if (r.sizeBytes > budget) {
+        skipped.push({...base, reason: "tooLarge",
+          note: "Too large for one extraction run; transcribe it " +
+            "manually or run it separately."});
+        continue;
+      }
+      const [bytes] = await bucket.file(r.storagePath).download();
+      if (createHash("sha256").update(bytes).digest("hex") !== r.sha256) {
+        skipped.push({...base, reason: "integrityCheckFailed",
+          note: "The stored file does not match its recorded SHA-256."});
+        continue;
+      }
+      budget -= bytes.length;
+      sent.push({...r, bytes});
+    }
+    const docsMeta = sent.map((r, i) => ({index: i + 1,
+      documentId: r.documentId, documentRevisionId: r.documentRevisionId,
+      title: r.title, role: r.role, contentType: r.contentType,
+      sha256: r.sha256}));
+    await runRef.update({documents: docsMeta, skippedDocuments: skipped});
+    if (sent.length === 0) {
+      return await fail("noSupportedDocuments",
+        "No document of this version can be sent for extraction.");
+    }
+
+    const provider = currentProvider();
+    const documents: ExtractionDocument[] = sent.map((r, i) => ({
+      index: i + 1, title: r.title, role: r.role, fileName: r.fileName,
+      contentType: r.contentType, bytes: r.bytes}));
+    let result;
+    try {
+      // Checked again immediately before transmission.
+      assertTransmittable(documents);
+      result = await provider.extract(documents);
+    } catch (e) {
+      if (e instanceof ProviderError) {
+        return await fail(e.code, e.message);
+      }
+      logger.error("AI extraction provider failed", e);
+      return await fail("unavailable", PROVIDER_ERROR_CODES.unavailable);
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(result.rawText);
+    } catch {
+      return await fail("invalidResponse",
+        PROVIDER_ERROR_CODES.invalidResponse);
+    }
+    const sentDocs: SentDocument[] = docsMeta.map((d) => ({index: d.index,
+      documentId: d.documentId, documentRevisionId: d.documentRevisionId,
+      title: d.title}));
+    let normalized;
+    try {
+      normalized = normalizeExtraction(parsed, sentDocs);
+    } catch {
+      return await fail("invalidResponse",
+        PROVIDER_ERROR_CODES.invalidResponse);
+    }
+
+    // Write the proposals (several batches), then complete the run: a
+    // run's proposals are shown and adoptable only once it completed.
+    const idOf = (i: number, kind: "i" | "f") =>
+      `${runId.slice(0, 20)}-${kind}${String(i).padStart(4, "0")}`;
+    const idByRef = new Map(normalized.items.map((p, i) =>
+      [p.ref, idOf(i, "i")]));
+    const writes: Array<[string, Record<string, unknown>]> = [];
+    normalized.items.forEach((p, i) => writes.push([idOf(i, "i"), {
+      runId, order: i, kind: "item", type: p.type, ref: p.ref,
+      parentProposalId: p.parentRef ? idByRef.get(p.parentRef) ?? null :
+        null,
+      fields: p.fields, sourceText: p.sourceText, citation: p.citation,
+      flags: p.flags, status: "proposed", model: result.model,
+      promptVersion: PROMPT_VERSION, createdAt: FieldValue.serverTimestamp(),
+    }]));
+    normalized.findings.forEach((f, i) => writes.push([idOf(i, "f"), {
+      runId, order: 100000 + i, kind: "finding", issueType: f.issueType,
+      description: f.description, citation: f.citation,
+      relatedProposalIds: f.relatedRefs.map((r) => idByRef.get(r))
+        .filter((x): x is string => typeof x === "string"),
+      flags: [], status: "proposed", model: result.model,
+      promptVersion: PROMPT_VERSION, createdAt: FieldValue.serverTimestamp(),
+    }]));
+    for (let i = 0; i < writes.length; i += 400) {
+      const batch = db.batch();
+      for (const [id, data] of writes.slice(i, i + 400)) {
+        batch.set(refs.proposals.doc(id), data);
+      }
+      await batch.commit();
+    }
+    const counts = {items: normalized.items.length,
+      findings: normalized.findings.length,
+      dropped: normalized.dropped.length,
+      flagged: normalized.items.filter((p) => p.flags.length > 0).length};
+    await db.runTransaction(async (tx) => {
+      tx.update(runRef, {
+        status: "completed", completedAt: FieldValue.serverTimestamp(),
+        model: result.model, counts,
+        dropped: normalized.dropped.slice(0, 50),
+        truncated: normalized.truncated,
+        responseSha256: createHash("sha256").update(result.rawText)
+          .digest("hex"),
+        usage: result.usage,
       });
       planAudit(tx, {organizationId, planId, versionId, actorUid: uid,
-        action: "safetyPlan.aiExtractionStarted", metadata: {runId}});
-      return {existing: null, revisionIds:
-        (version.documentRevisionIds ?? []) as string[]};
+        action: "safetyPlan.aiExtractionCompleted",
+        metadata: {runId, model: result.model, ...counts}});
     });
-    if (started.existing) {
-      return {runId, status: started.existing.status, alreadyRequested: true};
-    }
-
-    const fail = async (code: string, message: string) => {
-      await runRef.update({status: "failed", errorCode: code,
-        errorMessage: message, completedAt: FieldValue.serverTimestamp()});
-      return {runId, status: "failed", errorCode: code, errorMessage: message};
-    };
-
-    try {
-      // Choose the documents: supported types, intact, within the budget.
-      const revisions = await versionRevisions(organizationId, planId,
-        started.revisionIds ?? []);
-      const sent: Array<Revision & {bytes: Buffer}> = [];
-      const skipped: Array<Record<string, unknown>> = [];
-      let budget = MAX_INLINE_BYTES;
-      const bucket = getStorage().bucket();
-      for (const r of revisions) {
-        const base = {documentId: r.documentId,
-          documentRevisionId: r.documentRevisionId, title: r.title};
-        // Scope first: a document of a role that may not be sent is never
-        // even read from Storage (approval evidence, drawings, other and
-        // unknown roles).
-        if (!AI_PERMITTED_DOCUMENT_ROLES.has(r.role)) {
-          skipped.push({...base, reason: "roleNotPermitted",
-            note: `Documents of role "${r.role}" are never sent to Gemini.`});
-          continue;
-        }
-        if (!AI_SUPPORTED_TYPES.has(r.contentType)) {
-          skipped.push({...base, reason: "unsupportedType",
-            note: `${r.contentType} cannot be read by Gemini; transcribe ` +
-              "it manually."});
-          continue;
-        }
-        if (r.sizeBytes > budget) {
-          skipped.push({...base, reason: "tooLarge",
-            note: "Too large for one extraction run; transcribe it " +
-              "manually or run it separately."});
-          continue;
-        }
-        const [bytes] = await bucket.file(r.storagePath).download();
-        if (createHash("sha256").update(bytes).digest("hex") !== r.sha256) {
-          skipped.push({...base, reason: "integrityCheckFailed",
-            note: "The stored file does not match its recorded SHA-256."});
-          continue;
-        }
-        budget -= bytes.length;
-        sent.push({...r, bytes});
-      }
-      const docsMeta = sent.map((r, i) => ({index: i + 1,
-        documentId: r.documentId, documentRevisionId: r.documentRevisionId,
-        title: r.title, role: r.role, contentType: r.contentType,
-        sha256: r.sha256}));
-      await runRef.update({documents: docsMeta, skippedDocuments: skipped});
-      if (sent.length === 0) {
-        return await fail("noSupportedDocuments",
-          "No document of this version can be sent for extraction.");
-      }
-
-      const provider = currentProvider();
-      const documents: ExtractionDocument[] = sent.map((r, i) => ({
-        index: i + 1, title: r.title, role: r.role, fileName: r.fileName,
-        contentType: r.contentType, bytes: r.bytes}));
-      let result;
-      try {
-        // Checked again immediately before transmission.
-        assertTransmittable(documents);
-        result = await provider.extract(documents);
-      } catch (e) {
-        if (e instanceof ProviderError) {
-          return await fail(e.code, e.message);
-        }
-        logger.error("AI extraction provider failed", e);
-        return await fail("unavailable", PROVIDER_ERROR_CODES.unavailable);
-      }
-
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(result.rawText);
-      } catch {
-        return await fail("invalidResponse",
-          PROVIDER_ERROR_CODES.invalidResponse);
-      }
-      const sentDocs: SentDocument[] = docsMeta.map((d) => ({index: d.index,
-        documentId: d.documentId, documentRevisionId: d.documentRevisionId,
-        title: d.title}));
-      let normalized;
-      try {
-        normalized = normalizeExtraction(parsed, sentDocs);
-      } catch {
-        return await fail("invalidResponse",
-          PROVIDER_ERROR_CODES.invalidResponse);
-      }
-
-      // Write the proposals (several batches), then complete the run: a
-      // run's proposals are shown and adoptable only once it completed.
-      const idOf = (i: number, kind: "i" | "f") =>
-        `${runId.slice(0, 20)}-${kind}${String(i).padStart(4, "0")}`;
-      const idByRef = new Map(normalized.items.map((p, i) =>
-        [p.ref, idOf(i, "i")]));
-      const writes: Array<[string, Record<string, unknown>]> = [];
-      normalized.items.forEach((p, i) => writes.push([idOf(i, "i"), {
-        runId, order: i, kind: "item", type: p.type, ref: p.ref,
-        parentProposalId: p.parentRef ? idByRef.get(p.parentRef) ?? null :
-          null,
-        fields: p.fields, sourceText: p.sourceText, citation: p.citation,
-        flags: p.flags, status: "proposed", model: result.model,
-        promptVersion: PROMPT_VERSION, createdAt: FieldValue.serverTimestamp(),
-      }]));
-      normalized.findings.forEach((f, i) => writes.push([idOf(i, "f"), {
-        runId, order: 100000 + i, kind: "finding", issueType: f.issueType,
-        description: f.description, citation: f.citation,
-        relatedProposalIds: f.relatedRefs.map((r) => idByRef.get(r))
-          .filter((x): x is string => typeof x === "string"),
-        flags: [], status: "proposed", model: result.model,
-        promptVersion: PROMPT_VERSION, createdAt: FieldValue.serverTimestamp(),
-      }]));
-      for (let i = 0; i < writes.length; i += 400) {
-        const batch = db.batch();
-        for (const [id, data] of writes.slice(i, i + 400)) {
-          batch.set(refs.proposals.doc(id), data);
-        }
-        await batch.commit();
-      }
-      const counts = {items: normalized.items.length,
-        findings: normalized.findings.length,
-        dropped: normalized.dropped.length,
-        flagged: normalized.items.filter((p) => p.flags.length > 0).length};
-      await db.runTransaction(async (tx) => {
-        tx.update(runRef, {
-          status: "completed", completedAt: FieldValue.serverTimestamp(),
-          model: result.model, counts,
-          dropped: normalized.dropped.slice(0, 50),
-          truncated: normalized.truncated,
-          responseSha256: createHash("sha256").update(result.rawText)
-            .digest("hex"),
-          usage: result.usage,
-        });
-        planAudit(tx, {organizationId, planId, versionId, actorUid: uid,
-          action: "safetyPlan.aiExtractionCompleted",
-          metadata: {runId, model: result.model, ...counts}});
-      });
-      return {runId, status: "completed", counts};
-    } catch (e) {
-      logger.error("AI extraction failed", e);
-      return await fail("internal", "The extraction could not be completed.");
-    }
+    return {runId, status: "completed", counts};
+  } catch (e) {
+    logger.error("AI extraction failed", e);
+    return await fail("internal", "The extraction could not be completed.");
   }
-);
+}
+
+/**
+ * The deployed callable — ONLY when the deploy switch is on
+ * (`AI_EXTRACTION_DEPLOY=enabled`, ai_runtime_config.ts). Otherwise
+ * undefined: not exported, not deployed, and its parameters not declared.
+ */
+export const runSafetyPlanAiExtraction = aiExtractionDeployEnabled() ?
+  onCall(
+    {
+      memory: "1GiB",
+      timeoutSeconds: 540,
+      // P15: this callable ONLY runs as its dedicated identity, in its
+      // pinned region — deploy parameters with no default (see
+      // ai_runtime_config.ts). Every other function is unchanged.
+      serviceAccount: aiExtractionParams().serviceAccount,
+      region: aiExtractionParams().region,
+    },
+    runExtraction
+  ) :
+  undefined;
 
 /**
  * Loads a proposal that is still undecided, inside [tx], and checks its run
