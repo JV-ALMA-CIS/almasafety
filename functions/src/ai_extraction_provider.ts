@@ -159,6 +159,9 @@ export const PROVIDER_ERROR_CODES: Record<string, string> = {
   unavailable: "Gemini is temporarily unavailable. Try again later.",
   auth: "The extraction service is not authorised to use Gemini.",
   rejected: "Gemini refused the request.",
+  unreadableDocument: "Gemini could not read the documents: one may be " +
+    "damaged, password-protected or not a real PDF. Replace it and run " +
+    "again.",
   blocked: "Gemini declined to answer for these documents.",
   truncated:
     "Gemini's answer was cut off (the documents are too long for one run).",
@@ -458,6 +461,9 @@ export function errorCodeForStatus(status: number): string {
   if (status === 429) return "rateLimited";
   if (status === 401 || status === 403) return "auth";
   if (status >= 500) return "unavailable";
+  // 400 INVALID_ARGUMENT: the request itself — in practice a document
+  // Gemini cannot open (verified 2026-12-02 with a corrupt synthetic PDF).
+  if (status === 400) return "unreadableDocument";
   return "rejected";
 }
 

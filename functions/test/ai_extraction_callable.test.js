@@ -327,7 +327,8 @@ describe("Gemini on Vertex AI adapter (mocked fetch — nothing sent)", () => {
       [make(status(429)), "rateLimited"],
       [make(status(503)), "unavailable"],
       [make(status(403)), "auth"],
-      [make(status(400)), "rejected"],
+      [make(status(400)), "unreadableDocument"],
+      [make(status(404)), "rejected"],
       [make(async () => {
         throw new Error("ECONNRESET");
       }), "network"],
