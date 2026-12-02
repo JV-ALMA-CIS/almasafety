@@ -287,3 +287,14 @@ per organization. Synthetic production test PASSED (identity proven in the
 Vertex audit log). Deny policy NOT applied (needs Deny Admin). Hosting
 unchanged (`f70696aa40d47d3d`). No Storage rules change, data deletion or
 GitHub push.
+
+## 2026-12-02 — extraction in parts and library videos (commit `4094fab`) — PARTIAL
+
+| Step (UTC) | Result |
+|---|---|
+| 21:07–21:14 Functions | 178 by explicit name; **172 succeeded** (including `runSafetyPlanAiExtraction` with extraction in parts, and the new `createLibraryVideo`, `getVideoLibrary`, `linkVideoToActivities`). **6 failed** after quota retries while the deploying credentials expired: `closeSafetyFinding`, `completeVideoUpload`, `createScheduleWeek`, `getPlanProjectIdentity`, `raiseSafetyFinding`, `recordSafetyMeeting` — they keep their previous (compatible) code |
+| 21:15 Hosting | **NOT deployed** — the Firebase CLI and gcloud credentials had expired ("missing authentication"); the live app is still `f70696aa40d47d3d` |
+
+To finish (after `firebase login --reauth` and `gcloud auth login`):
+redeploy those 6 functions by name, then Hosting from the build of
+`4094fab`, then verify the inventory and the live bundle.
