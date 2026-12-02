@@ -25,8 +25,14 @@ import {
   validateItemFields,
 } from "./safety_plan_model";
 
-/** Item types extraction proposes (site details stay manual). */
+/**
+ * Item types extraction proposes — the whole operational structure,
+ * including the site (with the project identity) and its emergency
+ * arrangements (2026-12-02: the documents establish project and site).
+ */
 export const EXTRACTED_TYPES = [
+  "site",
+  "emergencyInfo",
   "workPackage",
   "activity",
   "aha",
@@ -37,8 +43,14 @@ export type ExtractedType = (typeof EXTRACTED_TYPES)[number];
 
 /** The fields each extracted type may take from the model. */
 const FIELD_KEYS: Record<ExtractedType, string[]> = {
+  site: ["name", "code", "location", "description", "projectName",
+    "projectCode", "client", "scopeOfWork"],
+  emergencyInfo: ["clinicName", "clinicAddress", "clinicPhones",
+    "ambulancePhone", "otherNumbers", "assemblyPoint",
+    "firstAidKitLocation", "firstAiders", "notes"],
   workPackage: ["name", "trade", "description"],
-  activity: ["name", "description"],
+  activity: ["name", "description", "sequence", "dependencies",
+    "equipment"],
   aha: ["title", "description"],
   hazard: ["description", "riskRating"],
   control: ["description", "controlType"],
@@ -257,8 +269,16 @@ export function normalizeExtraction(
   const byRef = new Map(out.items.map((i) => [i.ref, i]));
   for (const item of out.items) {
     const wanted = PARENT_TYPE[item.type as PlanItemType];
-    if (item.type === "workPackage") {
+    if (wanted === null) {
       item.parentRef = null;
+      continue;
+    }
+    // Directly under the site: attached to an extracted site when the
+    // model names one; otherwise the Admin chooses the site on adoption
+    // (a version has one site), with no flag.
+    if (wanted === "site") {
+      const site = item.parentRef ? byRef.get(item.parentRef) : undefined;
+      if (!site || site.type !== "site") item.parentRef = null;
       continue;
     }
     const parent = item.parentRef ? byRef.get(item.parentRef) : undefined;

@@ -47,7 +47,10 @@ export const PARENT_TYPE: Readonly<Record<PlanItemType, PlanItemType | null>> =
 const FIELDS: Readonly<
   Record<PlanItemType, {required: string[]; optional: string[]}>
 > = {
-  site: {required: ["name"], optional: ["code", "location", "description"]},
+  // The project identity comes from the documents too (2026-12-02): the
+  // project is established on publication from projectName/projectCode.
+  site: {required: ["name"], optional: ["code", "location", "description",
+    "projectName", "projectCode", "client", "scopeOfWork"]},
   // Multi-value fields (phones, first aiders, other numbers) are one entry
   // per line; other numbers as "Label: number".
   emergencyInfo: {
@@ -65,7 +68,9 @@ const FIELDS: Readonly<
     ],
   },
   workPackage: {required: ["name"], optional: ["trade", "description"]},
-  activity: {required: ["name"], optional: ["description"]},
+  // Sequence, dependencies and equipment only as the documents state them.
+  activity: {required: ["name"], optional: ["description", "sequence",
+    "dependencies", "equipment"]},
   aha: {required: ["title"], optional: ["description"]},
   // A risk rating is recorded ONLY when the source states one.
   hazard: {required: ["description"], optional: ["riskRating"]},

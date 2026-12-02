@@ -105,7 +105,16 @@ class PlanVersion {
 /// server accepts for each (for laying out the form only — the server
 /// validates).
 enum PlanItemType {
-  site('Site', null, ['name', 'code', 'location', 'description']),
+  site('Site', null, [
+    'name',
+    'code',
+    'location',
+    'description',
+    'projectName',
+    'projectCode',
+    'client',
+    'scopeOfWork',
+  ]),
   emergencyInfo('Emergency information', 'site', [
     'clinicName',
     'clinicAddress',
@@ -118,7 +127,13 @@ enum PlanItemType {
     'notes',
   ]),
   workPackage('Work package', 'site', ['name', 'trade', 'description']),
-  activity('Activity', 'workPackage', ['name', 'description']),
+  activity('Activity', 'workPackage', [
+    'name',
+    'description',
+    'sequence',
+    'dependencies',
+    'equipment',
+  ]),
   aha('AHA', 'activity', ['title', 'description']),
   hazard('Hazard', 'aha', ['description', 'riskRating']),
   control('Control', 'hazard', ['description', 'controlType']);
@@ -331,6 +346,45 @@ const documentRoleOrder = [
   'drawing',
   'other',
 ];
+
+/// The project a plan created from its documents would establish
+/// (`getPlanProjectIdentity`).
+class PlanProjectIdentity {
+  const PlanProjectIdentity({
+    required this.needsDecision,
+    this.name,
+    this.code,
+    this.client,
+    this.duplicates = const [],
+  });
+
+  final bool needsDecision;
+  final String? name;
+  final String? code;
+  final String? client;
+
+  /// Existing projects with the same name or code: (id, name, code).
+  final List<({String id, String name, String code})> duplicates;
+
+  static PlanProjectIdentity fromMap(Map<Object?, Object?> m) {
+    final identity = m['identity'] is Map ? m['identity'] as Map : null;
+    return PlanProjectIdentity(
+      needsDecision: m['needsDecision'] == true,
+      name: identity?['name'] as String?,
+      code: identity?['code'] as String?,
+      client: identity?['client'] as String?,
+      duplicates: [
+        for (final d in (m['duplicates'] as List?) ?? const [])
+          if (d is Map)
+            (
+              id: d['id'] as String? ?? '',
+              name: d['name'] as String? ?? '',
+              code: d['code'] as String? ?? '',
+            ),
+      ],
+    );
+  }
+}
 
 /// The server-computed summary of one version
 /// (`getSafetyPlanVersionSummary`).

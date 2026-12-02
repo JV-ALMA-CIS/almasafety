@@ -63,15 +63,17 @@ class SafetyPlanService {
     }
   }
 
+  /// Creates a plan. [projectId] is optional: without it the project is
+  /// established from the documents on first publication.
   Future<String> createPlan({
     required String organizationId,
-    required String projectId,
+    String? projectId,
     required String title,
     String? siteId,
   }) async =>
       (await _call('createSafetyPlan', {
             'organizationId': organizationId,
-            'projectId': projectId,
+            'projectId': ?projectId,
             'title': title,
             'siteId': ?siteId,
           }))['planId']!
@@ -312,8 +314,27 @@ class SafetyPlanService {
     'evidence': evidence,
   });
 
-  Future<void> publish(String org, String plan, String version) =>
-      _call('publishSafetyPlanVersion', _version(org, plan, version));
+  /// Publishes; [projectDecision] settles the project of a plan created
+  /// from its documents (`{kind: create}` or `{kind: link, projectId}`).
+  Future<void> publish(
+    String org,
+    String plan,
+    String version, {
+    Map<String, Object?>? projectDecision,
+  }) => _call('publishSafetyPlanVersion', {
+    ..._version(org, plan, version),
+    'projectDecision': ?projectDecision,
+  });
+
+  /// The project a first publication would establish from the documents,
+  /// with existing projects that look the same.
+  Future<PlanProjectIdentity> projectIdentity(
+    String org,
+    String plan,
+    String version,
+  ) async => PlanProjectIdentity.fromMap(
+    await _call('getPlanProjectIdentity', _version(org, plan, version)),
+  );
 
   Future<PlanVersionSummary> summary(
     String org,

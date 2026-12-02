@@ -4,9 +4,11 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:jva_safety/core/errors/app_exception.dart';
 import 'package:jva_safety/core/services/firestore_service.dart';
 import 'package:jva_safety/core/services/session_controller.dart';
 import 'package:jva_safety/core/widgets/async_error_view.dart';
@@ -21,6 +23,7 @@ import 'package:jva_safety/features/safety_plans/data/safety_plan_repository.dar
 import 'package:jva_safety/features/safety_plans/data/safety_plan_service.dart';
 import 'package:jva_safety/features/safety_plans/domain/safety_plan_models.dart';
 import 'package:jva_safety/features/safety_plans/presentation/plan_documents_panel.dart';
+import 'package:jva_safety/features/safety_plans/presentation/plan_intake.dart';
 import 'package:jva_safety/features/safety_plans/presentation/safety_plan_screen.dart';
 import 'package:jva_safety/features/safety_plans/presentation/safety_plan_version_screen.dart';
 import 'package:jva_safety/features/safety_plans/presentation/safety_plans_screen.dart';
@@ -100,6 +103,53 @@ class _FakeService extends SafetyPlanService {
   ) async {
     calls.add('summary');
     return _summaryValue;
+  }
+}
+
+/// Records the intake's calls.
+class _IntakeService extends SafetyPlanService {
+  _IntakeService({this.failUpload = false});
+  final bool failUpload;
+  final calls = <String>[];
+
+  @override
+  Future<String> createPlan({
+    required String organizationId,
+    String? projectId,
+    required String title,
+    String? siteId,
+  }) async {
+    calls.add('createPlan:project=$projectId:$title');
+    return 'plan-new';
+  }
+
+  @override
+  Future<String> startVersion({
+    required String organizationId,
+    required String planId,
+    required bool amendment,
+  }) async {
+    calls.add('startVersion:${amendment ? 'amendment' : 'original'}');
+    return 'v-new';
+  }
+
+  @override
+  Future<void> uploadDocument({
+    required String organizationId,
+    required String planId,
+    required String versionId,
+    required Uint8List bytes,
+    required String fileName,
+    required String contentType,
+    String? documentId,
+    String? title,
+    String? role,
+    void Function(double fraction)? onProgress,
+  }) async {
+    if (failUpload) {
+      throw const NetworkException('No connection to JVA Safety.');
+    }
+    calls.add('upload:$fileName:$role');
   }
 }
 
@@ -459,6 +509,169 @@ void main() {
         ]).label,
         'Replaced by a later revision',
       );
+    });
+  });
+
+  group('one-step intake: Safety Plan and AHA, no project by hand', () {
+    test('a title comes from the file name', () {
+      expect(
+        titleFromFileName('Lonetree_Safety-Plan_v2.pdf'),
+        'Lonetree Safety Plan v2',
+      );
+      expect(titleFromFileName('.pdf'), 'Safety Plan');
+    });
+
+    test('the plan and its draft are created with NO project and both '
+        'documents stored with their roles', () async {
+      final service = _IntakeService();
+      final outcome = await runPlanIntake(
+        service: service,
+        organizationId: _org,
+        choice: IntakeChoice(
+          safetyPlan: IntakeFile(name: 'plan.pdf', bytes: Uint8List(4)),
+          aha: IntakeFile(name: 'aha.pdf', bytes: Uint8List(4)),
+          title: 'SYNTHETIC plan',
+        ),
+      );
+      expect(outcome.error, isNull);
+      expect(outcome.planId, 'plan-new');
+      expect(outcome.versionId, 'v-new');
+      expect(service.calls, [
+        'createPlan:project=null:SYNTHETIC plan',
+        'startVersion:original',
+        'upload:plan.pdf:safetyPlan',
+        'upload:aha.pdf:aha',
+      ]);
+    });
+
+    test('a failure after the plan exists keeps it and says how to '
+        'continue', () async {
+      final service = _IntakeService(failUpload: true);
+      final outcome = await runPlanIntake(
+        service: service,
+        organizationId: _org,
+        choice: IntakeChoice(
+          safetyPlan: IntakeFile(name: 'plan.pdf', bytes: Uint8List(4)),
+          title: 'SYNTHETIC plan',
+        ),
+      );
+      expect(outcome.planId, 'plan-new');
+      expect(outcome.error, contains('open it to retry'));
+    });
+
+    testWidgets('the dialog needs the Safety Plan PDF and warns when the '
+        'AHA is missing', (tester) async {
+      final picks = [
+        FilePickerResult([
+          PlatformFile(
+            name: 'Lonetree_Safety_Plan.pdf',
+            size: 4,
+            bytes: Uint8List(4),
+          ),
+        ]),
+      ];
+      IntakeChoice? chosen;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () async => chosen = await pickPlanDocuments(
+                context,
+                picker: () async => picks.removeAt(0),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      ElevatedButton upload() => tester.widget<ElevatedButton>(
+        find.byKey(const ValueKey('start-intake')),
+      );
+      expect(upload().onPressed, isNull);
+      await tester.tap(find.byKey(const ValueKey('pick-safety-plan')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('no-aha-warning')), findsOne);
+      expect(find.text('Lonetree Safety Plan'), findsOne);
+      await tester.tap(find.byKey(const ValueKey('start-intake')));
+      await tester.pumpAndSettle();
+      expect(chosen?.title, 'Lonetree Safety Plan');
+      expect(chosen?.aha, isNull);
+    });
+  });
+
+  group('confirming the project the documents name', () {
+    Future<Map<String, Object?>?> confirm(
+      WidgetTester tester,
+      PlanProjectIdentity identity,
+    ) async {
+      Map<String, Object?>? decision;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () async =>
+                  decision = await confirmPlanProject(context, identity),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      return decision;
+    }
+
+    testWidgets('no duplicate: create it as named', (tester) async {
+      await confirm(
+        tester,
+        const PlanProjectIdentity(
+          needsDecision: true,
+          name: 'SYNTHETIC Roof Replacement',
+          code: 'SRR-9',
+        ),
+      );
+      expect(find.text('Create "SYNTHETIC Roof Replacement"'), findsOne);
+      await tester.tap(find.byKey(const ValueKey('confirm-project')));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a likely duplicate: only linking is offered', (tester) async {
+      Map<String, Object?>? decision;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () async => decision = await confirmPlanProject(
+                context,
+                const PlanProjectIdentity(
+                  needsDecision: true,
+                  name: 'SYNTHETIC Roof Replacement',
+                  duplicates: [
+                    (id: 'p-1', name: 'Synthetic roof replacement', code: ''),
+                  ],
+                ),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Create'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('confirm-project')));
+      await tester.pumpAndSettle();
+      expect(decision, {'kind': 'link', 'projectId': 'p-1'});
+    });
+
+    testWidgets('no project name in the documents: nothing to confirm', (
+      tester,
+    ) async {
+      await confirm(tester, const PlanProjectIdentity(needsDecision: true));
+      expect(find.byKey(const ValueKey('no-project-name')), findsOne);
+      expect(find.byKey(const ValueKey('confirm-project')), findsNothing);
     });
   });
 

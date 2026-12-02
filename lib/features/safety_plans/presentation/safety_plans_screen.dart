@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -22,6 +23,7 @@ import '../../organizations/domain/site.dart';
 import '../data/safety_plan_repository.dart';
 import '../data/safety_plan_service.dart';
 import '../domain/safety_plan_models.dart';
+import 'plan_intake.dart';
 import '../../../core/widgets/async_error_view.dart';
 
 /// Who is looking at the Safety Plan screens. Decided from the session for
@@ -74,7 +76,11 @@ class SafetyPlansScreen extends StatefulWidget {
     this.organizationRepository,
     this.projectRepository,
     this.siteRepository,
+    this.picker,
   });
+
+  /// The file picker (injected in tests).
+  final Future<FilePickerResult?> Function()? picker;
 
   final SafetyPlanService? service;
   final SafetyPlanRepository? repository;
@@ -196,13 +202,38 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
             icon: Icons.menu_book,
             color: AppColors.riskAssessments,
             footer: viewer == SafetyPlanViewer.admin
-                ? ElevatedButton.icon(
-                    onPressed: () => _createPlan(context, organizationId),
-                    icon: const Icon(Icons.add),
-                    label: const Text('New Safety Plan'),
+                ? Wrap(
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.xs,
+                    children: [
+                      ElevatedButton.icon(
+                        key: const ValueKey('upload-plan-intake'),
+                        onPressed: _intakeStep != null
+                            ? null
+                            : () => _intake(context, organizationId),
+                        icon: const Icon(Icons.upload_file),
+                        label: const Text('Upload Safety Plan and AHA'),
+                      ),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: () => _createPlan(context, organizationId),
+                        icon: const Icon(Icons.add),
+                        label: const Text('New Safety Plan'),
+                      ),
+                    ],
                   )
                 : null,
           ),
+          if (_intakeStep != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(_intakeStep!, style: AppTextStyles.bodyMedium),
+            LinearProgressIndicator(
+              key: const ValueKey('intake-progress'),
+              value: _intakeFraction,
+            ),
+          ],
           if (viewer != SafetyPlanViewer.siteManager) ...[
             const SizedBox(height: AppSpacing.lg),
             Text(
@@ -316,6 +347,67 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  String? _intakeStep;
+  double? _intakeFraction;
+
+  /// One step: the Admin chooses the Safety Plan PDF and its AHA; the plan
+  /// and its draft version are created and both documents stored. No
+  /// project or site is created by hand — they come from the documents.
+  Future<void> _intake(BuildContext context, String organizationId) async {
+    final choice = await pickPlanDocuments(context, picker: widget.picker);
+    if (choice == null || !context.mounted) return;
+    setState(() => _intakeStep = 'Starting');
+    final outcome = await runPlanIntake(
+      service: _service,
+      organizationId: organizationId,
+      choice: choice,
+      onProgress: (step, fraction) {
+        if (mounted) {
+          setState(() {
+            _intakeStep = step;
+            _intakeFraction = fraction;
+          });
+        }
+      },
+    );
+    if (!mounted) return;
+    setState(() {
+      _intakeStep = null;
+      _intakeFraction = null;
+      _loadQueue(organizationId);
+    });
+    if (!context.mounted) return;
+    if (outcome.error != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(outcome.error!)));
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            choice.aha == null
+                ? 'Safety Plan stored (no AHA yet). Next: extract and review.'
+                : 'Safety Plan and AHA stored. Next: extract and review.',
+          ),
+        ),
+      );
+    }
+    final planId = outcome.planId;
+    if (planId == null) return;
+    context.go(
+      Uri(
+        path: outcome.versionId == null
+            ? AppRoutes.safetyPlan
+            : AppRoutes.safetyPlanVersion,
+        queryParameters: {
+          'org': organizationId,
+          'plan': planId,
+          'version': ?outcome.versionId,
+        },
+      ).toString(),
     );
   }
 

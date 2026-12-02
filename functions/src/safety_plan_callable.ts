@@ -352,24 +352,33 @@ export function requireStatus(
 // ---------------------------------------------------------------- plans
 
 /**
- * Creates the plan record for a site. Admin only. `siteId` links an
- * existing site; otherwise the site is created when the first baseline is
- * published. One plan per site.
+ * Creates the plan record for a site. Admin only. `projectId` is OPTIONAL
+ * (2026-12-02): without it, the project is established from the
+ * documents' project identity when the first baseline is published, after
+ * the Admin confirms it (`getPlanProjectIdentity`). `siteId` links an
+ * existing site; otherwise the site is created on publication. One plan
+ * per site.
  */
 export const createSafetyPlan = onCall(async (request) => {
   const organizationId = arg(request, "organizationId");
-  const projectId = arg(request, "projectId");
+  const projectId = optionalArg(request, "projectId");
   const title = arg(request, "title", 200);
   const siteId = optionalArg(request, "siteId");
+  if (siteId && !projectId) {
+    throw new HttpsError("invalid-argument",
+      "Linking an existing site needs its project.");
+  }
   const admin = await requirePlanAdmin(request, organizationId);
 
   const db = getFirestore();
   const org = `organizations/${organizationId}`;
   const ref = db.collection(`${org}/safety_plans`).doc();
   await db.runTransaction(async (tx) => {
-    const project = await load(tx, db.doc(`${org}/projects/${projectId}`),
-      "project");
-    if (project.organizationId !== organizationId) throw denied();
+    if (projectId) {
+      const project = await load(tx, db.doc(`${org}/projects/${projectId}`),
+        "project");
+      if (project.organizationId !== organizationId) throw denied();
+    }
     if (siteId) {
       const site = await load(tx, db.doc(`${org}/sites/${siteId}`), "site");
       if (site.projectId !== projectId) {
@@ -1362,6 +1371,97 @@ export const recordSafetyPlanApprovalEvidence = onCall(async (request) => {
 
 // ---------------------------------------------------------- publication
 
+/** The project identity the documents give (site item fields). */
+interface ProjectIdentity {
+  name: string;
+  code: string | null;
+  client: string | null;
+}
+
+/**
+ * The project identity recorded on the site item, or null without a name.
+ *
+ * @param {Record<string, string>} fields the site item's fields.
+ * @return {ProjectIdentity | null} the identity.
+ */
+function projectIdentityOf(fields: Record<string, string>):
+  ProjectIdentity | null {
+  const name = (fields.projectName ?? "").trim();
+  if (!name) return null;
+  return {name, code: (fields.projectCode ?? "").trim() || null,
+    client: (fields.client ?? "").trim() || null};
+}
+
+/** How the Admin settles the project of a plan created from documents. */
+type ProjectDecision = {kind: "create"} | {kind: "link"; projectId: string};
+
+/**
+ * Validates a project decision (absent: null).
+ *
+ * @param {unknown} raw the untrusted value.
+ * @return {ProjectDecision | null} the decision.
+ */
+function readProjectDecision(raw: unknown): ProjectDecision | null {
+  if (raw === undefined || raw === null) return null;
+  const d = raw as Record<string, unknown>;
+  if (d.kind === "create") return {kind: "create"};
+  if (d.kind === "link" && typeof d.projectId === "string" &&
+    /^[A-Za-z0-9_-]{1,128}$/.test(d.projectId)) {
+    return {kind: "link", projectId: d.projectId};
+  }
+  throw new HttpsError("invalid-argument",
+    "projectDecision must be {kind: \"create\"} or {kind: \"link\", " +
+      "projectId}.");
+}
+
+/**
+ * Existing projects with the same name (case-insensitive) or code.
+ *
+ * @param {Transaction | null} tx a transaction, or null to read directly.
+ * @param {string} org the organization path.
+ * @param {ProjectIdentity} identity the identity.
+ * @return {Promise<Array<{id: string, name: string, code: string}>>}
+ *     the likely duplicates.
+ */
+async function findProjectDuplicates(tx: Transaction | null, org: string,
+  identity: ProjectIdentity):
+  Promise<Array<{id: string; name: string; code: string}>> {
+  const query = getFirestore().collection(`${org}/projects`);
+  const snap = tx ? await tx.get(query) : await query.get();
+  const norm = (v: unknown) => String(v ?? "").trim().toLowerCase();
+  return snap.docs
+    .filter((d) => norm(d.data().name) === norm(identity.name) ||
+      (identity.code !== null && norm(d.data().code) === norm(identity.code)))
+    .map((d) => ({id: d.id, name: String(d.data().name ?? ""),
+      code: String(d.data().code ?? "")}));
+}
+
+/**
+ * The project a version would establish (plans created from documents):
+ * the documents' identity and any existing project that looks the same.
+ * Admin only; reads only.
+ */
+export const getPlanProjectIdentity = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  const planId = arg(request, "planId");
+  const versionId = arg(request, "versionId");
+  await requirePlanAdmin(request, organizationId);
+  const refs = planRefs(organizationId, planId);
+  const plan = (await refs.plan.get()).data();
+  if (!plan) throw new HttpsError("not-found", "That plan does not exist.");
+  if (plan.projectId) {
+    return {needsDecision: false, projectId: plan.projectId,
+      identity: null, duplicates: []};
+  }
+  const sites = await refs.version(versionId).collection("items")
+    .where("type", "==", "site").where("status", "==", "active").get();
+  const identity = sites.size === 1 ?
+    projectIdentityOf(sites.docs[0].data().fields ?? {}) : null;
+  const duplicates = identity ? await findProjectDuplicates(null,
+    `organizations/${organizationId}`, identity) : [];
+  return {needsDecision: true, projectId: null, identity, duplicates};
+});
+
 /**
  * Publishes a reviewed version as the site's ONE active baseline. Admin
  * only. In one transaction: checks the approval rules, marks the previous
@@ -1373,6 +1473,8 @@ export const publishSafetyPlanVersion = onCall(async (request) => {
   const planId = arg(request, "planId");
   const versionId = arg(request, "versionId");
   const admin = await requirePlanAdmin(request, organizationId);
+  const projectDecision = readProjectDecision(
+    (request.data ?? {}).projectDecision);
   const refs = planRefs(organizationId, planId);
   const db = getFirestore();
   const org = `organizations/${organizationId}`;
@@ -1425,6 +1527,48 @@ export const publishSafetyPlanVersion = onCall(async (request) => {
     }
     const siteFields = siteItems.docs[0].data().fields as
       Record<string, string>;
+    // The project: the plan's own, or — first publication of a plan
+    // created from its documents — established from the documents'
+    // project identity, as the Admin explicitly confirmed it.
+    let projectId: string = plan.projectId ?? "";
+    let newProject: Record<string, unknown> | null = null;
+    let projectRef: Ref | null = null;
+    if (!plan.projectId) {
+      const identity = projectIdentityOf(siteFields);
+      if (!identity) {
+        throw precondition("The documents' project name is not recorded: " +
+          "add it to the site item (from the Safety Plan) before " +
+          "publishing.");
+      }
+      if (!projectDecision) {
+        throw precondition("Confirm the project first: create it from " +
+          "the documents, or link this plan to an existing project.");
+      }
+      if (projectDecision.kind === "link") {
+        const linked = await load(tx,
+          db.doc(`${org}/projects/${projectDecision.projectId}`), "project");
+        if (linked.organizationId !== organizationId) throw denied();
+        projectId = projectDecision.projectId;
+      } else {
+        const duplicates = await findProjectDuplicates(tx, org, identity);
+        if (duplicates.length > 0) {
+          throw new HttpsError("already-exists",
+            "A project with this name or code already exists: link to it " +
+              "instead of creating a duplicate.");
+        }
+        projectRef = db.collection(`${org}/projects`).doc();
+        projectId = projectRef.id;
+        newProject = {
+          organizationId,
+          name: identity.name,
+          code: identity.code ?? "",
+          ...(identity.client ? {client: identity.client} : {}),
+          status: "active",
+          derivedFrom: {planId, versionId,
+            siteItemId: siteItems.docs[0].id},
+        };
+      }
+    }
     const previous = plan.currentVersionId ?
       await load(tx, refs.version(plan.currentVersionId), "baseline") :
       null;
@@ -1488,7 +1632,18 @@ export const publishSafetyPlanVersion = onCall(async (request) => {
       previousSiteEmergency: existingSite?.emergency ?? null,
       updatedAt: now,
     });
+    if (projectRef && newProject) {
+      tx.create(projectRef, {...newProject, createdAt: now,
+        createdBy: admin.uid, updatedAt: now, updatedBy: admin.uid});
+      planAudit(tx, {organizationId, planId, versionId, actorUid: admin.uid,
+        action: "safetyPlan.projectEstablished",
+        metadata: {projectId, name: newProject.name}});
+    } else if (!plan.projectId) {
+      planAudit(tx, {organizationId, planId, versionId, actorUid: admin.uid,
+        action: "safetyPlan.projectLinked", metadata: {projectId}});
+    }
     tx.update(refs.plan, {
+      projectId,
       siteId: siteRef.id,
       currentVersionId: versionId,
       currentVersionNumber: version.versionNumber,
@@ -1511,7 +1666,7 @@ export const publishSafetyPlanVersion = onCall(async (request) => {
     } else {
       tx.create(siteRef, {
         organizationId,
-        projectId: plan.projectId,
+        projectId,
         code: "",
         location: null,
         description: null,

@@ -241,6 +241,7 @@ export const getSafetyPlanAiExtraction = onCall(async (request) => {
         documents: d.documents ?? [], skippedDocuments:
           d.skippedDocuments ?? [], counts: d.counts ?? null,
         dropped: d.dropped ?? [], truncated: d.truncated === true,
+        warnings: d.warnings ?? [],
         errorCode: d.errorCode ?? null, errorMessage: d.errorMessage ?? null,
       };
     }),
@@ -398,7 +399,15 @@ async function runExtraction(request: CallableRequest) {
       documentId: r.documentId, documentRevisionId: r.documentRevisionId,
       title: r.title, role: r.role, contentType: r.contentType,
       sha256: r.sha256}));
-    await runRef.update({documents: docsMeta, skippedDocuments: skipped});
+    // The Safety Plan and its AHA are processed together: say so when one
+    // of them is missing (the run still proposes what the others state).
+    const warnings: string[] = [];
+    if (!sent.some((r) => r.role === "aha")) warnings.push("noAhaDocument");
+    if (!sent.some((r) => r.role === "safetyPlan")) {
+      warnings.push("noSafetyPlanDocument");
+    }
+    await runRef.update({documents: docsMeta, skippedDocuments: skipped,
+      warnings});
     if (sent.length === 0) {
       return await fail("noSupportedDocuments",
         "No document of this version can be sent for extraction.");
@@ -603,24 +612,36 @@ export const adoptSafetyPlanAiProposal = onCall(async (request) => {
       requiredString(data.sourceText, "sourceText", 4000);
 
     // The parent: chosen by the Admin, the adopted parent proposal, or —
-    // for a work package — the version's one active site item.
+    // for what hangs directly under the site (work package, emergency
+    // arrangements) — the version's one active site item. A site has no
+    // parent, and a version has exactly one site.
     let parent = parentItemId;
-    if (!parent && type === "workPackage") {
-      const sites = await tx.get(refs.version.collection("items")
-        .where("type", "==", "site"));
-      const active = sites.docs.filter((d) => d.data().status === "active");
-      if (active.length !== 1) {
-        throw new HttpsError("failed-precondition",
-          "Add the site item first (or choose which site this belongs to).");
-      }
-      parent = active[0].id;
-    } else if (!parent && proposal.parentProposalId) {
+    const underSite = type === "workPackage" || type === "emergencyInfo";
+    const activeSites = async () => (await tx.get(refs.version
+      .collection("items").where("type", "==", "site"))).docs
+      .filter((d) => d.data().status === "active");
+    if (!parent && proposal.parentProposalId) {
       const parentProposal = (await tx.get(
         refs.proposals.doc(proposal.parentProposalId))).data();
       parent = parentProposal?.status === "adopted" ?
         parentProposal.adoptedItemId ?? null : null;
     }
-    if (!parent) {
+    if (type === "site") {
+      if ((await activeSites()).length > 0) {
+        throw new HttpsError("failed-precondition",
+          "This version already has a site item: correct it from this " +
+            "proposal instead, or reject the proposal.");
+      }
+      parent = null;
+    } else if (!parent && underSite) {
+      const active = await activeSites();
+      if (active.length !== 1) {
+        throw new HttpsError("failed-precondition",
+          "Adopt the site first (or choose which site this belongs to).");
+      }
+      parent = active[0].id;
+    }
+    if (!parent && type !== "site") {
       throw new HttpsError("failed-precondition",
         "Adopt its parent proposal first, or choose an existing parent item.");
     }

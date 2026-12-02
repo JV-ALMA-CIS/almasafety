@@ -1206,3 +1206,142 @@ describe("acceptance — Safety Plan and AHA, multi-page (MOCKED provider)",
       expect(stored.length).toBeGreaterThanOrEqual(2);
     });
   });
+
+// ===========================================================================
+describe("the whole operational structure from the Safety Plan and AHA " +
+  "together (2026-12-02)", () => {
+  const STRUCTURE = {
+    items: [
+      {ref: "s1", type: "site", name: "SYNTHETIC House 514",
+        location: "SYNTHETIC Lonetree Compound",
+        projectName: "SYNTHETIC Roof Replacement", projectCode: "SRR-9",
+        client: "SYNTHETIC Client", scopeOfWork: "SYNTHETIC roof works",
+        sourceText: "SYNTHETIC Project: SYNTHETIC Roof Replacement " +
+          "(SRR-9) for SYNTHETIC Client at SYNTHETIC House 514, SYNTHETIC " +
+          "Lonetree Compound. Scope: SYNTHETIC roof works",
+        documentIndex: 1, page: 1, section: "1"},
+      {ref: "e1", parentRef: "s1", type: "emergencyInfo",
+        assemblyPoint: "SYNTHETIC gate", ambulancePhone: "999",
+        sourceText: "SYNTHETIC Assembly: SYNTHETIC gate. Ambulance 999",
+        documentIndex: 1, page: 2},
+      {ref: "w1", parentRef: "s1", type: "workPackage", name: "SYNTHETIC " +
+        "roofing", sourceText: "SYNTHETIC roofing", documentIndex: 1,
+      page: 3},
+      {ref: "a1", parentRef: "w1", type: "activity", name: "SYNTHETIC " +
+        "strip sheets", sequence: "1", equipment: "SYNTHETIC scaffold",
+      sourceText: "SYNTHETIC 1. SYNTHETIC strip sheets using SYNTHETIC " +
+        "scaffold", documentIndex: 2, page: 1},
+      {ref: "h1", parentRef: "a1", type: "aha", title: "SYNTHETIC AHA",
+        sourceText: "SYNTHETIC AHA", documentIndex: 2, page: 1},
+      {ref: "z1", parentRef: "h1", type: "hazard", description: "SYNTHETIC " +
+        "fall", riskRating: "High", sourceText: "SYNTHETIC fall — High",
+      documentIndex: 2, page: 2},
+      ...[["ppe", "SYNTHETIC harness"], ["inspection", "SYNTHETIC daily " +
+        "scaffold check"], ["permit", "SYNTHETIC roof permit"],
+      ["training", "SYNTHETIC working at height card"]].map(([t, d], i) =>
+        ({ref: `c${i}`, parentRef: "z1", type: "control", description: d,
+          controlType: t, sourceText: d, documentIndex: 2, page: 2})),
+    ],
+    findings: [{type: "conflict", description: "The Safety Plan says two " +
+      "harness points; the AHA says one.", documentIndex: 2, page: 2,
+    relatedRefs: ["c0"]}],
+  };
+
+  /** A draft with a Safety Plan and an AHA and NO site item yet. */
+  async function draftWithAha({aha = true} = {}) {
+    const {planId} = await call(plan.createSafetyPlan, "admin-1",
+      {title: "SYNTHETIC plan"});
+    const {versionId} = await call(plan.startSafetyPlanVersion, "admin-1",
+      {planId, kind: "original"});
+    await upload(planId, versionId, syntheticPdf("P"));
+    if (aha) {
+      await upload(planId, versionId, syntheticPdf("H"),
+        {title: "SYNTHETIC AHA", role: "aha"});
+    }
+    return {planId, versionId};
+  }
+
+  test("both documents are sent together; site, project identity, " +
+    "emergency arrangements, sequence, equipment and typed controls are " +
+    "proposed with page citations; conflicts become findings", async () => {
+    const v = await draftWithAha();
+    const sent = [];
+    provider.setAiProviderForTesting(mockProvider((documents) => {
+      sent.push(...documents.map((d) => d.role));
+      return STRUCTURE;
+    }));
+    const r = await run(v);
+    expect(r.status).toBe("completed");
+    expect(sent.sort()).toEqual(["aha", "safetyPlan"]);
+    const {proposals, runs} = await view(v);
+    expect(runs[0].warnings).toEqual([]);
+    const site = proposals.find((p) => p.type === "site");
+    expect(site.fields).toMatchObject({name: "SYNTHETIC House 514",
+      projectName: "SYNTHETIC Roof Replacement", projectCode: "SRR-9",
+      client: "SYNTHETIC Client"});
+    expect(site.citation).toMatchObject({page: 1, section: "1"});
+    expect(proposals.find((p) => p.type === "activity").fields)
+      .toMatchObject({sequence: "1", equipment: "SYNTHETIC scaffold"});
+    expect(proposals.filter((p) => p.type === "control")
+      .map((p) => p.fields.controlType).sort())
+      .toEqual(["inspection", "permit", "ppe", "training"]);
+    expect(proposals.find((p) => p.kind === "finding"))
+      .toMatchObject({issueType: "conflict"});
+  });
+
+  test("adopting the extracted site, then its work package and emergency " +
+    "arrangements, chains automatically; a second site is refused; the " +
+    "project identity is ready for publication", async () => {
+    const v = await draftWithAha();
+    provider.setAiProviderForTesting(mockProvider(STRUCTURE));
+    await run(v);
+    const {proposals} = await view(v);
+    const id = (t) => proposals.find((p) => p.type === t).proposalId;
+    const {itemId: siteItem} = await adopt(v, id("site"));
+    const {itemId: wpItem} = await adopt(v, id("workPackage"));
+    const {itemId: eItem} = await adopt(v, id("emergencyInfo"));
+    const items = db.collection(`${vpath(v)}/items`);
+    expect((await items.doc(wpItem).get()).data().parentItemId)
+      .toBe(siteItem);
+    expect((await items.doc(eItem).get()).data().parentItemId)
+      .toBe(siteItem);
+    expect((await items.doc(siteItem).get()).data()).toMatchObject({
+      type: "site", parentItemId: null, verificationStatus: "unverified",
+      origin: {kind: "aiProposal"}});
+    // A second run's site cannot become a second site item.
+    provider.setAiProviderForTesting(mockProvider(STRUCTURE));
+    await run(v, "admin-1", "req-00000002");
+    const second = (await view(v)).proposals.find((p) => p.type === "site" &&
+      p.status === "proposed");
+    await expect(adopt(v, second.proposalId)).rejects.toThrow(/already has/);
+    const identity = await call(plan.getPlanProjectIdentity, "admin-1",
+      {planId: v.planId, versionId: v.versionId});
+    expect(identity.identity).toEqual({name: "SYNTHETIC Roof Replacement",
+      code: "SRR-9", client: "SYNTHETIC Client"});
+  });
+
+  test("a missing AHA is reported on the run, never silently", async () => {
+    const v = await draftWithAha({aha: false});
+    provider.setAiProviderForTesting(mockProvider(STRUCTURE));
+    await run(v);
+    expect((await view(v)).runs[0].warnings).toEqual(["noAhaDocument"]);
+  });
+
+  test("quota exhaustion, timeouts and interrupted processing fail the " +
+    "run with a stable code and can be retried with a new request",
+  async () => {
+    const v = await draftWithAha();
+    const cases = [["rateLimited", "rateLimited"], ["timeout", "timeout"],
+      ["truncated", "truncated"], ["network", "network"]];
+    let i = 0;
+    for (const [code, expected] of cases) {
+      provider.setAiProviderForTesting(
+        mockProvider(new provider.ProviderError(code, code)));
+      expect(await run(v, "admin-1", `req-quota-00${i++}`))
+        .toMatchObject({status: "failed", errorCode: expected});
+    }
+    provider.setAiProviderForTesting(mockProvider(STRUCTURE));
+    expect((await run(v, "admin-1", "req-retry-0001")).status)
+      .toBe("completed");
+  });
+});

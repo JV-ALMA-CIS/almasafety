@@ -121,11 +121,12 @@ const cite = (revisionId, page = 1) => [{documentRevisionId: revisionId,
   page, section: "SYNTHETIC §1"}];
 
 /** Transcribes a minimal valid hierarchy; returns the item ids. */
-async function transcribe(planId, versionId, revisionId) {
+async function transcribe(planId, versionId, revisionId, siteFields = {}) {
   const add = (type, fields, parentItemId) => call(plan.addSafetyPlanItem,
     "admin-1", {planId, versionId, type, fields, parentItemId,
       citations: cite(revisionId), sourceText: `SYNTHETIC ${type} text`});
-  const site = (await add("site", {name: "Synthetic Site"})).itemId;
+  const site = (await add("site", {name: "Synthetic Site", ...siteFields}))
+    .itemId;
   const wp = (await add("workPackage", {name: "Synthetic WP"}, site)).itemId;
   const act = (await add("activity", {name: "Synthetic activity"}, wp))
     .itemId;
@@ -163,10 +164,10 @@ const evidence = (kind) => ({kind,
   reference: "SYNTHETIC-APPROVAL-REF"});
 
 /** An original version transcribed, verified and reviewed. */
-async function reviewedOriginal(extra = {}) {
+async function reviewedOriginal(extra = {}, siteFields = {}) {
   const {planId, versionId} = await newPlan(extra);
   const {revisionId} = await upload(planId, versionId, syntheticPdf());
-  const ids = await transcribe(planId, versionId, revisionId);
+  const ids = await transcribe(planId, versionId, revisionId, siteFields);
   await submit(planId, versionId);
   await verifyAll(planId, versionId);
   await call(plan.completeSafetyPlanReview, "so-1", {planId, versionId});
@@ -439,6 +440,83 @@ describe("source-grounded transcription and corrections", () => {
       `documents/${first.documentId}/revisions`).get();
     expect(revisions.size).toBe(2);
   });
+});
+
+describe("project established from the documents", () => {
+  const IDENTITY = {projectName: "SYNTHETIC Lonetree Compound",
+    projectCode: "SLC-1", client: "SYNTHETIC client",
+    scopeOfWork: "SYNTHETIC roof replacement"};
+
+  async function reviewedWithoutProject(siteFields = IDENTITY) {
+    const ctx = await reviewedOriginal({projectId: undefined}, siteFields);
+    await call(plan.recordSafetyPlanApprovalEvidence, "admin-1",
+      {planId: ctx.planId, versionId: ctx.versionId,
+        evidence: evidence("original")});
+    return ctx;
+  }
+  const publish = (ctx, projectDecision) => call(
+    plan.publishSafetyPlanVersion, "admin-1", {planId: ctx.planId,
+      versionId: ctx.versionId, projectDecision});
+
+  test("a plan needs no project to start; the Admin confirms the " +
+    "documents' project, which is created on publication", async () => {
+    const ctx = await reviewedWithoutProject();
+    expect((await db.doc(`${O}/safety_plans/${ctx.planId}`).get()).data()
+      .projectId).toBeNull();
+    const identity = await call(plan.getPlanProjectIdentity, "admin-1",
+      {planId: ctx.planId, versionId: ctx.versionId});
+    expect(identity).toMatchObject({needsDecision: true,
+      identity: {name: "SYNTHETIC Lonetree Compound", code: "SLC-1",
+        client: "SYNTHETIC client"}, duplicates: []});
+    await expect(publish(ctx)).rejects.toThrow(/Confirm the project/);
+    const {siteId} = await publish(ctx, {kind: "create"});
+    const planDoc = (await db.doc(`${O}/safety_plans/${ctx.planId}`).get())
+      .data();
+    const project = (await db.doc(`${O}/projects/${planDoc.projectId}`)
+      .get()).data();
+    expect(project).toMatchObject({organizationId: ORG,
+      name: "SYNTHETIC Lonetree Compound", code: "SLC-1",
+      client: "SYNTHETIC client", status: "active", createdBy: "admin-1",
+      derivedFrom: {planId: ctx.planId, versionId: ctx.versionId,
+        siteItemId: ctx.ids.site}});
+    expect((await db.doc(`${O}/sites/${siteId}`).get()).data().projectId)
+      .toBe(planDoc.projectId);
+    expect(await audit("safetyPlan.projectEstablished")).toHaveLength(1);
+  });
+
+  test("a duplicate name or code is refused; linking the existing " +
+    "project works", async () => {
+    await db.doc(`${O}/projects/dup-1`).set({organizationId: ORG,
+      name: "synthetic lonetree compound", code: "OTHER", status: "active"});
+    const ctx = await reviewedWithoutProject();
+    const identity = await call(plan.getPlanProjectIdentity, "admin-1",
+      {planId: ctx.planId, versionId: ctx.versionId});
+    expect(identity.duplicates.map((d) => d.id)).toEqual(["dup-1"]);
+    await expect(publish(ctx, {kind: "create"}))
+      .rejects.toThrow(/already exists/);
+    await publish(ctx, {kind: "link", projectId: "dup-1"});
+    expect((await db.doc(`${O}/safety_plans/${ctx.planId}`).get()).data()
+      .projectId).toBe("dup-1");
+    expect(await audit("safetyPlan.projectLinked")).toHaveLength(1);
+  });
+
+  test("without a project name in the documents, publication is refused",
+    async () => {
+      const ctx = await reviewedWithoutProject({});
+      await expect(publish(ctx, {kind: "create"}))
+        .rejects.toThrow(/project name is not recorded/);
+    });
+
+  test("only the Admin reads the identity; a bad decision is refused",
+    async () => {
+      const ctx = await reviewedWithoutProject();
+      for (const uid of ["so-1", "sm-1"]) {
+        await expect(call(plan.getPlanProjectIdentity, uid,
+          {planId: ctx.planId, versionId: ctx.versionId})).rejects.toThrow();
+      }
+      await expect(publish(ctx, {kind: "merge"}))
+        .rejects.toThrow(/projectDecision/);
+    });
 });
 
 describe("Safety Plan and AHA documents", () => {

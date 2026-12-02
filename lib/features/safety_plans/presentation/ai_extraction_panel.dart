@@ -210,6 +210,16 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
             icon: Icons.flag,
             text: '${run.flaggedCount} proposal(s) flagged for checking.',
           ),
+        for (final w in run.warnings)
+          AccentDetail(
+            icon: Icons.warning_amber,
+            text: w == 'noAhaDocument'
+                ? 'No AHA document was uploaded: hazards and controls may be '
+                      'missing. Upload the AHA and run again.'
+                : w == 'noSafetyPlanDocument'
+                ? 'No Safety Plan document was uploaded.'
+                : w,
+          ),
         if (run.truncated)
           const AccentDetail(
             icon: Icons.content_cut,
@@ -222,6 +232,8 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
   }
 
   static const _typeOrder = [
+    'site',
+    'emergencyInfo',
     'workPackage',
     'activity',
     'aha',
@@ -324,7 +336,14 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
 
   /// Whether the Admin must choose the parent (none adopted or found).
   bool _needsParent(AiExtractionState state, AiProposal p) {
-    if (!p.isItem || p.type == 'workPackage') return false;
+    // The site has no parent; what hangs under the site attaches to the
+    // version's site on the server.
+    if (!p.isItem ||
+        p.type == 'site' ||
+        p.type == 'workPackage' ||
+        p.type == 'emergencyInfo') {
+      return false;
+    }
     final parent = state.byId(p.parentProposalId);
     return parent == null || parent.status != 'adopted';
   }

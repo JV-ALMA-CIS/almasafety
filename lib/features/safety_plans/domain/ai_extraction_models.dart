@@ -62,7 +62,11 @@ class AiExtractionRun {
     this.flaggedCount = 0,
     this.truncated = false,
     this.errorMessage,
+    this.warnings = const [],
   });
+
+  /// `noAhaDocument` / `noSafetyPlanDocument`: what was missing.
+  final List<String> warnings;
 
   final String runId;
 
@@ -111,6 +115,10 @@ class AiExtractionRun {
       flaggedCount: _i(counts['flagged']),
       truncated: m['truncated'] == true,
       errorMessage: _s(m['errorMessage']),
+      warnings: [
+        for (final w in (m['warnings'] as List?) ?? const [])
+          if (w is String) w,
+      ],
     );
   }
 }

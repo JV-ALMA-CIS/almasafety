@@ -255,6 +255,7 @@ export {
   determineSafetyPlanAmendmentImpact,
   recordSafetyPlanApprovalEvidence,
   publishSafetyPlanVersion,
+  getPlanProjectIdentity,
   submitSafetyPlanForReview,
   returnSafetyPlanToAdmin,
   getSafetyPlanVersionSummary,

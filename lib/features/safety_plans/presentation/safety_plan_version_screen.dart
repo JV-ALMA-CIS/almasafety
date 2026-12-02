@@ -13,6 +13,7 @@ import '../data/safety_plan_repository.dart';
 import '../data/safety_plan_service.dart';
 import '../domain/safety_plan_models.dart';
 import 'ai_extraction_panel.dart';
+import 'plan_intake.dart';
 import 'safety_plan_dialogs.dart';
 import 'safety_plans_screen.dart';
 import '../../../core/widgets/async_error_view.dart';
@@ -251,15 +252,7 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
           );
         }),
       if (isAdmin && status == PlanVersionStatus.reviewed) ...[
-        _action(
-          Icons.publish,
-          'Publish baseline',
-          () => _run(
-            viewer,
-            'Baseline published.',
-            () => _service.publish(_org, _plan, _version),
-          ),
-        ),
+        _action(Icons.publish, 'Publish baseline', () => _publish(viewer)),
         _action(
           Icons.lock_open,
           'Reopen for changes',
@@ -706,6 +699,32 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
           if (mounted) setState(() => _uploadProgress = f);
         },
       ),
+    );
+  }
+
+  /// Publishes; a plan created from its documents first confirms the
+  /// project the documents name (create it, or link the existing one).
+  Future<void> _publish(SafetyPlanViewer viewer) async {
+    Map<String, Object?>? decision;
+    try {
+      final identity = await _service.projectIdentity(_org, _plan, _version);
+      if (identity.needsDecision) {
+        if (!mounted) return;
+        decision = await confirmPlanProject(context, identity);
+        if (decision == null) return;
+      }
+    } on AppException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+      return;
+    }
+    await _run(
+      viewer,
+      'Baseline published.',
+      () => _service.publish(_org, _plan, _version, projectDecision: decision),
     );
   }
 

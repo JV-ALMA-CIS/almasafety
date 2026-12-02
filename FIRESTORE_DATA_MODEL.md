@@ -342,6 +342,31 @@ hazards and controls are the published baseline's verified items.
 | Other callables | Role checked per call from stored profile/membership; Admin gains no operational access; Safety Officer powers via `verification.siteSafety` / `safetyPlan.determineAmendmentImpact`. |
 
 
+### 1B-INTAKE. Plans from documents (2026-12-02)
+
+- `createSafetyPlan` no longer needs a `projectId`. The Admin's intake is
+  one step: choose the Safety Plan PDF and its AHA PDF; the plan, its
+  original draft version and both documents (roles `safetyPlan`, `aha`)
+  are created and stored. No project or site is created by hand.
+- The site item may carry the documents' project identity:
+  `projectName`, `projectCode`, `client`, `scopeOfWork`; activities may
+  carry `sequence`, `dependencies`, `equipment` (only as stated).
+- `getPlanProjectIdentity` (Admin, read-only) returns that identity and
+  existing projects with the same name (case-insensitive) or code. On the
+  FIRST publication of a plan without a project,
+  `publishSafetyPlanVersion` requires `projectDecision`: `{kind: create}`
+  (refused when a same-name/code project exists) or `{kind: link,
+  projectId}`; the project is created in the publication transaction
+  with `derivedFrom {planId, versionId, siteItemId}` and audited
+  (`safetyPlan.projectEstablished` / `safetyPlan.projectLinked`). The site
+  is created from the site item as before.
+- Extraction now also proposes the `site` (with the project identity) and
+  `emergencyInfo`; work packages and emergency arrangements attach to the
+  adopted site; a second site proposal cannot be adopted. Runs record
+  `warnings` (`noAhaDocument`, `noSafetyPlanDocument`). Prompt version
+  `jva-plan-extract-2026-12-02`. Gemini itself remains gated — see
+  `JVA_SAFETY_GEMINI_ENABLEMENT_DECISIONS.md`.
+
 ### 1B-AI. P6 Gemini extraction into proposals *(server-only; implemented locally 2026-12-01, mocked-provider tested, NOT connected to Gemini — G6/G7 not cleared)*
 
 `ai_extraction_callable.ts`, `ai_extraction_model.ts`,
