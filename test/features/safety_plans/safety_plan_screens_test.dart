@@ -832,6 +832,14 @@ void main() {
       expect(service.calls, contains('verifyAll'));
     });
 
+    testWidgets('a Safety Officer opening a draft is told it is still being '
+        'prepared and will reach them when submitted', (tester) async {
+      final db = await _seed(versionStatus: 'draft');
+      await pump(tester, AppRole.safetyOfficer, db, _FakeService());
+      expect(find.byKey(const ValueKey('officer-waiting')), findsOne);
+      expect(find.text('Verify'), findsNothing);
+    });
+
     testWidgets('the Admin is never offered Verify all', (tester) async {
       final db = await _seed(versionStatus: 'inReview');
       await pump(tester, AppRole.admin, db, _FakeService());

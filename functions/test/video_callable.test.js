@@ -1634,3 +1634,26 @@ describe("library videos — uploaded before a plan, linked later", () => {
       .rejects.toThrow(/active activity/);
   });
 });
+
+describe("published videos — watchable by every account", () => {
+  test("Admin, Safety Officer and Site Manager see every published video; " +
+    "Foremen and Workers those of their sites; unpublished library videos " +
+    "are not listed; each can fetch the video to play it", async () => {
+    const {videoId, versionId} = await publishedVideo();
+    await call(vid.createLibraryVideo, "admin-1", {title: "SYNTHETIC draft"});
+    for (const uid of ["admin-1", "so-1", "sm-1", "worker-1", "foreman-1"]) {
+      const list = (await call(vid.getPublishedVideos, uid, {})).videos;
+      expect(list.map((v) => v.videoId)).toEqual([videoId]);
+      expect(list[0]).toMatchObject({versionId,
+        languages: {en: {sourceType: "upload", durationSeconds: 100}}});
+      const chunk = await call(vid.readVideoChunk, uid, {videoId, versionId,
+        language: "en", offset: 0});
+      expect(chunk.totalSize).toBeGreaterThan(0);
+    }
+    // Another site's Foreman sees nothing and cannot read it.
+    expect((await call(vid.getPublishedVideos, "foreman-x", {})).videos)
+      .toEqual([]);
+    await expect(call(vid.readVideoChunk, "foreman-x", {videoId, versionId,
+      language: "en", offset: 0})).rejects.toThrow();
+  });
+});

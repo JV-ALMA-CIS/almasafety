@@ -20,6 +20,7 @@ import '../../safety_plans/presentation/safety_plan_dialogs.dart';
 import '../data/video_service.dart';
 import '../domain/video_models.dart';
 import 'video_dialogs.dart';
+import 'video_preview_screen.dart';
 import 'learning_content_issues_panel.dart';
 import '../../work_schedule/data/safety_review_service.dart';
 
@@ -81,12 +82,23 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
     final isAdmin = session.profile?.isPlatformAdministrator == true;
     final isOfficer = session.activeMembership?.role == AppRole.safetyOfficer;
     if (!isAdmin && !isOfficer) {
-      return const Center(
-        child: Text(
-          'The video library is managed by the Admin and overseen by the '
-          'Safety Officer.',
-          style: AppTextStyles.bodyMedium,
-        ),
+      // Site Managers, Foremen and Workers: watch the published videos.
+      final org = session.activeOrganizationId;
+      return ListView(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        children: [
+          const FeatureHeader(
+            title: 'Safety Videos',
+            subtitle: 'The approved safety videos you can watch',
+            icon: Icons.video_library,
+            color: AppColors.videos,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          if (org == null)
+            const Text('No organization selected.')
+          else
+            _publishedSection(org),
+        ],
       );
     }
     final org = _videoOrganization(session, _pickedOrg);
@@ -139,6 +151,8 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
                   ),
           ),
         if (org != null) ...[
+          _publishedSection(org),
+          const SizedBox(height: AppSpacing.md),
           _librarySection(org, isAdmin),
           const SizedBox(height: AppSpacing.md),
           // R4: upcoming scheduled work without suitable published
@@ -203,6 +217,80 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
       ],
     );
   }
+
+  Future<List<PublishedVideo>>? _published;
+  String? _publishedOrg;
+
+  Future<List<PublishedVideo>> _publishedFor(String org) {
+    if (_publishedOrg != org || _published == null) {
+      _publishedOrg = org;
+      _published = _service.publishedVideos(org);
+    }
+    return _published!;
+  }
+
+  /// The approved videos, each playable in the platform.
+  Widget _publishedSection(String org) => FutureBuilder<List<PublishedVideo>>(
+    future: _publishedFor(org),
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return AsyncErrorView(
+          error: snapshot.error,
+          compact: true,
+          onRetry: () => setState(() => _published = null),
+        );
+      }
+      final videos = snapshot.data;
+      if (videos == null) return const LinearProgressIndicator();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('Published safety videos', style: AppTextStyles.label),
+          const SizedBox(height: AppSpacing.xs),
+          if (videos.isEmpty)
+            const Text(
+              'No video has been approved and published yet.',
+              key: ValueKey('no-published-videos'),
+              style: AppTextStyles.bodyMedium,
+            ),
+          for (final v in videos)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              child: AccentCard(
+                key: ValueKey('published-${v.videoId}'),
+                color: AppColors.videos,
+                icon: Icons.play_circle,
+                title: v.title,
+                body: v.activityNames.join(', '),
+                actions: [
+                  for (final l in v.languages)
+                    ElevatedButton.icon(
+                      key: ValueKey('play-${v.videoId}-${l.language}'),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => VideoPreviewScreen(
+                            organizationId: org,
+                            videoId: v.videoId,
+                            versionId: v.versionId,
+                            title: v.title,
+                            language: l.language,
+                            youTubeUrl: l.youTubeUrl,
+                            service: _service,
+                          ),
+                        ),
+                      ),
+                      icon: const Icon(Icons.play_arrow),
+                      label: Text(
+                        'Play ${videoLanguageNames[l.language] ?? l.language}',
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      );
+    },
+  );
 
   Future<List<VideoSummary>>? _library;
   String? _libraryOrg;
@@ -978,6 +1066,29 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
             ),
         ],
         actions: [
+          // Watch it in the platform, at any stage (Admin / Safety Officer).
+          for (final lang in videoLanguages)
+            if (v.files[lang] != null)
+              OutlinedButton.icon(
+                key: ValueKey('play-version-${v.versionId}-$lang'),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => VideoPreviewScreen(
+                      organizationId: _org,
+                      videoId: widget.videoId,
+                      versionId: v.versionId,
+                      title: d.video.title,
+                      language: lang,
+                      youTubeUrl: v.files[lang]!.isLink
+                          ? v.files[lang]!.url
+                          : null,
+                      service: _service,
+                    ),
+                  ),
+                ),
+                icon: const Icon(Icons.play_arrow),
+                label: Text('Play ${videoLanguageNames[lang]}'),
+              ),
           if (manage && v.status == 'draft') ...[
             TextButton(
               onPressed: () => _details(v),

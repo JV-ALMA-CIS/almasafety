@@ -395,6 +395,20 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
             children: actions,
           ),
         ],
+        if (isOfficer && status == PlanVersionStatus.draft) ...[
+          const SizedBox(height: AppSpacing.sm),
+          AccentCard(
+            key: const ValueKey('officer-waiting'),
+            color: AppColors.warning,
+            icon: Icons.hourglass_top,
+            title: 'Being prepared by the Admin',
+            body:
+                '${items.where((i) => i.isActive).length} item(s) adopted so '
+                'far. This version reaches you for verification when the '
+                'Admin submits it; then every item can be verified or '
+                'disputed here (one by one, or all at once).',
+          ),
+        ],
         if (adminEdits && items.any((i) => i.isActive)) ...[
           const SizedBox(height: AppSpacing.sm),
           AccentCard(

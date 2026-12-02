@@ -109,6 +109,15 @@ class VideoService {
     );
   }
 
+  /// The published videos the signed-in account may watch.
+  Future<List<PublishedVideo>> publishedVideos(String org) async {
+    final m = await _call('getPublishedVideos', {'organizationId': org});
+    return [
+      for (final v in (m['videos'] as List?) ?? const [])
+        if (v is Map) PublishedVideo.fromMap(v),
+    ];
+  }
+
   /// The library videos not yet linked to adopted activities.
   Future<List<VideoSummary>> library(String org) async {
     final m = await _call('getVideoLibrary', {'organizationId': org});

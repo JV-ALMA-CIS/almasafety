@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+import 'package:jva_safety/core/errors/app_exception.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -101,6 +103,24 @@ class _FakeService extends VideoService {
   _FakeService({this.mine = const [], this.crew, this.detailData});
 
   List<Map<String, Object?>> libraryData = const [];
+  List<Map<String, Object?>> publishedData = const [];
+
+  @override
+  Future<List<PublishedVideo>> publishedVideos(String org) async => [
+    for (final m in publishedData) PublishedVideo.fromMap(m),
+  ];
+
+  @override
+  Future<({Uint8List bytes, String contentType})> download({
+    required String organizationId,
+    required String videoId,
+    required String versionId,
+    required String language,
+    void Function(double progress)? onProgress,
+  }) async {
+    calls.add('download:$videoId:$language');
+    throw const NetworkException('No connection to JVA Safety.');
+  }
 
   @override
   Future<List<VideoSummary>> library(String org) async => [
@@ -403,6 +423,87 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('create-library-video')));
       await tester.pumpAndSettle();
       expect(chosen, (title: 'SYNTHETIC clip', language: 'sw', youTube: true));
+    });
+
+    testWidgets('every account sees the published videos and can play them '
+        'in the platform', (tester) async {
+      final service = _FakeService()
+        ..publishedData = [
+          {
+            'videoId': 'vid-1',
+            'title': 'SYNTHETIC Working at height',
+            'versionId': 'ver-1',
+            'versionNumber': 1,
+            'activityNames': ['SYNTHETIC strip sheets'],
+            'languages': {
+              'en': {'durationSeconds': 60, 'sourceType': 'upload'},
+              'sw': {
+                'durationSeconds': 45,
+                'sourceType': 'youtube',
+                'url': 'https://www.youtube.com/shorts/AbCdEfGhI_1',
+              },
+            },
+          },
+        ];
+      await _pump(tester, AppRole.worker, VideoLibraryScreen(service: service));
+      expect(find.text('SYNTHETIC Working at height'), findsOneWidget);
+      expect(find.byKey(const ValueKey('play-vid-1-en')), findsOne);
+      expect(find.byKey(const ValueKey('play-vid-1-sw')), findsOne);
+      await tester.tap(find.byKey(const ValueKey('play-vid-1-en')));
+      await tester.pumpAndSettle();
+      // The player loads the file through the server (here: refused).
+      expect(service.calls, contains('download:vid-1:en'));
+      expect(find.byKey(const ValueKey('preview-error')), findsOne);
+      expect(find.textContaining('does not complete a briefing'), findsOne);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('play-vid-1-sw')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('preview-youtube')), findsOne);
+    });
+
+    testWidgets('the video page plays each uploaded language', (tester) async {
+      final service = _FakeService(
+        detailData: {
+          'canManage': true,
+          'video': {
+            'videoId': 'lib-1',
+            'title': 'SYNTHETIC library clip',
+            'siteId': null,
+            'activityNames': <String>[],
+            'latestVersionNumber': 1,
+            'latestStatus': 'draft',
+          },
+          'versions': [
+            {
+              'versionId': 'ver-1',
+              'versionNumber': 1,
+              'status': 'draft',
+              'languages': {
+                'en': {
+                  'fileName': 'clip.mp4',
+                  'sizeBytes': 10,
+                  'sha256': 'x',
+                  'durationSeconds': 60,
+                },
+              },
+            },
+          ],
+          'history': <Object>[],
+          'names': <String, String>{},
+        },
+      );
+      await _pump(
+        tester,
+        AppRole.admin,
+        VideoDetailScreen(
+          organizationId: _org,
+          videoId: 'lib-1',
+          service: service,
+        ),
+      );
+      expect(find.byKey(const ValueKey('play-version-ver-1-en')), findsOne);
+      expect(find.byKey(const ValueKey('play-version-ver-1-sw')), findsNothing);
     });
 
     test('a library video is unlinked until it has a site', () {

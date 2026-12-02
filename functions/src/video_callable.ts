@@ -739,6 +739,39 @@ export const createLibraryVideo = onCall(async (request) => {
 });
 
 /**
+ * Every account: the PUBLISHED (approved, current) safety videos it may
+ * watch — Admin, Safety Officer and Site Manager: all of the organization;
+ * a Foreman or Worker: those of their own sites. Archived videos are left
+ * out. Watching here is viewing only: it never records a briefing (that is
+ * Briefings, with its own playback and acknowledgement).
+ */
+export const getPublishedVideos = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  const caller = await loadCaller(request, organizationId);
+  const everything = caller.isAdmin || isOfficer(caller) || isManager(caller);
+  if (!everything && !isLearner(caller)) throw denied();
+  const docs = (await getFirestore().collection(paths(organizationId).videos)
+    .get()).docs.filter((d) => {
+    const v = d.data();
+    if (!v.published?.versionId || v.archived) return false;
+    return everything || (typeof v.siteId === "string" &&
+      isCrewAt(caller, v.siteId));
+  });
+  return {videos: docs.map((d) => {
+    const v = d.data();
+    return {videoId: d.id, title: v.title ?? "", siteId: v.siteId ?? null,
+      activityNames: v.activityNames ?? [],
+      versionId: v.published.versionId,
+      versionNumber: v.published.versionNumber ?? null,
+      languages: Object.fromEntries(Object.entries(v.published.languages ??
+        {}).map(([lang, f]) => [lang, {
+        durationSeconds: (f as Data).durationSeconds ?? 0,
+        sourceType: (f as Data).sourceType ?? "upload",
+        url: (f as Data).url ?? null}]))};
+  }).sort((a, b) => String(a.title).localeCompare(String(b.title)))};
+});
+
+/**
  * Admin or Safety Officer: the library videos not yet linked to any
  * adopted activity.
  */

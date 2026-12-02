@@ -151,9 +151,10 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
         title: const Text('Adopt all proposals?'),
         content: const Text(
           'Every undecided proposal is adopted as proposed (deferred ones '
-          'stay for you). Adopted items stay UNVERIFIED: the Safety Officer '
-          'checks each against its cited page. Findings become open review '
-          'issues.',
+          'stay for you), and — when nothing is left to decide — the '
+          'version is sent to the Safety Officer. Adopted items stay '
+          'UNVERIFIED until the Safety Officer checks each against its '
+          'cited page. Findings become open review issues.',
         ),
         actions: [
           TextButton(
@@ -176,10 +177,27 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
         widget.planId,
         widget.versionId,
       );
-      message = r.skipped == 0
-          ? 'Adopted ${r.adopted}. Next: submit for Safety Officer review.'
-          : 'Adopted ${r.adopted}; ${r.skipped} need your decision '
-                '(${r.firstReason ?? 'see below'}).';
+      if (r.skipped > 0) {
+        message =
+            'Adopted ${r.adopted}; ${r.skipped} need your decision '
+            '(${r.firstReason ?? 'see below'}).';
+        return;
+      }
+      // Nothing left to decide: send it to the Safety Officer now.
+      try {
+        await widget.service.submitForReview(
+          widget.organizationId,
+          widget.planId,
+          widget.versionId,
+        );
+        message =
+            'Adopted ${r.adopted} and sent to the Safety Officer for '
+            'verification.';
+      } on AppException catch (e) {
+        message =
+            'Adopted ${r.adopted}. Not yet sent to the Safety Officer: '
+            '${e.message}';
+      }
     }, message: () => message);
   }
 

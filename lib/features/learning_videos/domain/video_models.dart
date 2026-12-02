@@ -829,3 +829,58 @@ class LearningCompliance {
     );
   }
 }
+
+/// One language of a published video, as the library plays it.
+class PublishedLanguage {
+  const PublishedLanguage({
+    required this.language,
+    required this.durationSeconds,
+    this.youTubeUrl,
+  });
+
+  final String language;
+  final int durationSeconds;
+
+  /// Set when this language is a YouTube link.
+  final String? youTubeUrl;
+}
+
+/// A published (approved, current) video anyone allowed may watch.
+class PublishedVideo {
+  const PublishedVideo({
+    required this.videoId,
+    required this.title,
+    required this.versionId,
+    required this.activityNames,
+    required this.languages,
+    this.versionNumber,
+  });
+
+  final String videoId;
+  final String title;
+  final String versionId;
+  final int? versionNumber;
+  final List<String> activityNames;
+  final List<PublishedLanguage> languages;
+
+  static PublishedVideo fromMap(Map<Object?, Object?> m) => PublishedVideo(
+    videoId: m['videoId'] as String,
+    title: _s(m['title']) ?? '',
+    versionId: m['versionId'] as String,
+    versionNumber: _int(m['versionNumber']),
+    activityNames: _list(m['activityNames']),
+    languages: [
+      for (final l in videoLanguages)
+        if (_map(m['languages'])[l] is Map)
+          PublishedLanguage(
+            language: l,
+            durationSeconds:
+                _int(_map(_map(m['languages'])[l])['durationSeconds']) ?? 0,
+            youTubeUrl:
+                _s(_map(_map(m['languages'])[l])['sourceType']) == 'youtube'
+                ? _s(_map(_map(m['languages'])[l])['url'])
+                : null,
+          ),
+    ],
+  );
+}

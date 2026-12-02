@@ -713,6 +713,14 @@ class AppShell extends StatelessWidget {
             route: AppRoutes.briefings,
             color: AppColors.videos,
           ),
+          // The published safety videos, watchable by everyone.
+          const NavSectionEntry(
+            icon: Icons.video_library_outlined,
+            selectedIcon: Icons.video_library,
+            label: 'Safety Videos',
+            route: AppRoutes.learningVideos,
+            color: AppColors.videos,
+          ),
           if (canManageOrgContent || isForeman)
             const NavSectionEntry(
               icon: Icons.forum_outlined,

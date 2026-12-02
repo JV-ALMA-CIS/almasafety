@@ -43,6 +43,10 @@ class _FakeService extends SafetyPlanService {
   }
 
   @override
+  Future<void> submitForReview(String org, String plan, String version) async =>
+      calls.add('submit');
+
+  @override
   Future<void> adoptAiProposal({
     required String organizationId,
     required String planId,
@@ -201,9 +205,10 @@ void main() {
     expect(find.textContaining('stay UNVERIFIED'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('confirm-adopt-all')));
     await tester.pumpAndSettle();
-    expect(service.calls, contains('adoptAll'));
+    // Nothing left undecided: the version goes to the Safety Officer.
+    expect(service.calls, containsAllInOrder(['adoptAll', 'submit']));
     expect(
-      find.textContaining('Next: submit for Safety Officer review'),
+      find.textContaining('sent to the Safety Officer for verification'),
       findsOneWidget,
     );
   });

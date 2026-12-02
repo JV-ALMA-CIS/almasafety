@@ -293,6 +293,7 @@ export {
   createVideo,
   createLibraryVideo,
   getVideoLibrary,
+  getPublishedVideos,
   linkVideoToActivities,
   createVideoVersion,
   startVideoUpload,

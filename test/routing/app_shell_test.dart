@@ -408,6 +408,17 @@ void main() {
       await tester.pumpAndSettle();
       await openDrawer(tester);
 
+      // The menu is longer than a phone screen: scroll to the entry.
+      await tester.scrollUntilVisible(
+        find.text('Hazards'),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(Drawer),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       await tester.tap(find.text('Hazards'));
       await tester.pumpAndSettle();
 
