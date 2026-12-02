@@ -131,6 +131,17 @@ class _FakeService extends VideoService {
   }
 
   @override
+  Future<Object?> declareExternalWatch({
+    required String organizationId,
+    required String videoId,
+    required String versionId,
+    required String language,
+  }) async {
+    calls.add('declared:$language');
+    return null;
+  }
+
+  @override
   Future<void> recordAssisted({
     required String organizationId,
     required String workerUid,
@@ -576,6 +587,58 @@ void main() {
       await tester.tap(find.widgetWithText(ElevatedButton, 'Acknowledge'));
       await tester.pumpAndSettle();
       expect(service.calls, ['ack:alternativeBriefing:shared']);
+    });
+
+    testWidgets('a YouTube link is watched on YouTube; the worker declares a '
+        'full watch, then acknowledges separately', (tester) async {
+      final service = _FakeService();
+      final map = _briefing();
+      map['video'] = {
+        ...(map['video']! as Map<String, Object?>),
+        'languages': {
+          'en': {
+            'durationSeconds': 45,
+            'sourceType': 'youtube',
+            'url': 'https://www.youtube.com/shorts/AbCdEfGhI_1',
+          },
+        },
+      };
+      final item = BriefingItem.fromMap(map);
+      expect(item.video!.links, {
+        'en': 'https://www.youtube.com/shorts/AbCdEfGhI_1',
+      });
+      await _pump(
+        tester,
+        AppRole.worker,
+        LearningPlayerScreen(
+          organizationId: _org,
+          item: item,
+          service: service,
+        ),
+      );
+      expect(find.byKey(const ValueKey('watch-on-youtube')), findsOneWidget);
+      // No in-app download for a link, and nothing to acknowledge yet.
+      expect(find.textContaining('Load the'), findsNothing);
+      for (final text in ackStatements.values) {
+        expect(find.text(text), findsNothing);
+      }
+      await tester.tap(find.text('I watched all of this video on YouTube'));
+      await tester.pumpAndSettle();
+      for (final text in ackStatements.values) {
+        await tester.ensureVisible(find.text(text));
+        await tester.tap(find.text(text));
+        await tester.pumpAndSettle();
+      }
+      await tester.ensureVisible(find.text('My own phone'));
+      await tester.tap(find.text('My own phone'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.widgetWithText(ElevatedButton, 'Acknowledge'),
+      );
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Acknowledge'));
+      await tester.pumpAndSettle();
+      // The declaration and the acknowledgement are two separate records.
+      expect(service.calls, ['declared:en', 'ack:video:own']);
     });
 
     testWidgets('a video cannot be acknowledged before it is watched', (

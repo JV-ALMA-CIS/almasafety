@@ -13,6 +13,7 @@ import '../../../routing/app_routes.dart';
 import '../data/safety_plan_repository.dart';
 import '../data/safety_plan_service.dart';
 import '../domain/safety_plan_models.dart';
+import 'plan_documents_panel.dart';
 import 'safety_plans_screen.dart';
 import '../../../core/widgets/async_error_view.dart';
 
@@ -59,6 +60,9 @@ class SafetyPlanScreen extends StatelessWidget {
                 viewer == SafetyPlanViewer.admin &&
                 snapshot.hasData &&
                 versions.isEmpty;
+            final openDraft = versions
+                .where((v) => v.status == PlanVersionStatus.draft)
+                .firstOrNull;
             final canStartAmendment =
                 viewer == SafetyPlanViewer.admin &&
                 plan.hasPublishedBaseline &&
@@ -96,6 +100,8 @@ class SafetyPlanScreen extends StatelessWidget {
                     'No version yet.',
                     style: AppTextStyles.bodyMedium,
                   ),
+                if (snapshot.hasError)
+                  AsyncErrorView(error: snapshot.error, compact: true),
                 for (final version in versions)
                   Padding(
                     padding: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -134,6 +140,37 @@ class SafetyPlanScreen extends StatelessWidget {
                       ),
                     ),
                   ),
+                if (snapshot.hasData &&
+                    viewer != SafetyPlanViewer.siteManager) ...[
+                  const SizedBox(height: AppSpacing.lg),
+                  PlanDocumentsPanel(
+                    key: ValueKey('documents-$planId-${versions.length}'),
+                    organizationId: organizationId,
+                    planId: planId,
+                    versions: versions,
+                    repository: repo,
+                    service: svc,
+                    onUpload:
+                        viewer == SafetyPlanViewer.admin && openDraft != null
+                        ? () => _openVersion(context, openDraft.id)
+                        : null,
+                    uploadHint: viewer != SafetyPlanViewer.admin
+                        ? null
+                        : openDraft != null
+                        ? 'Opens draft v${openDraft.versionNumber}, where '
+                              'documents and new revisions are uploaded.'
+                        : canStartAmendment
+                        ? 'To upload a revised Safety Plan or AHA, start an '
+                              'amendment above. Earlier revisions stay '
+                              'available.'
+                        : canStartOriginal
+                        ? 'Start the original version above, then upload '
+                              'the Safety Plan and its AHA.'
+                        : 'The open version is with the Safety Officer. '
+                              'Documents can be added again if it is returned '
+                              'for correction.',
+                  ),
+                ],
               ],
             );
           },
@@ -141,6 +178,17 @@ class SafetyPlanScreen extends StatelessWidget {
       },
     );
   }
+
+  void _openVersion(BuildContext context, String versionId) => context.go(
+    Uri(
+      path: AppRoutes.safetyPlanVersion,
+      queryParameters: {
+        'org': organizationId,
+        'plan': planId,
+        'version': versionId,
+      },
+    ).toString(),
+  );
 
   Future<void> _start(
     BuildContext context,

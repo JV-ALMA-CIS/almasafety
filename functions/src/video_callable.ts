@@ -108,6 +108,7 @@ import {
   buildActivityBrief,
   coverageOf,
   mergeSegments,
+  parseYouTubeLink,
   requireConfirmedStatements,
   requireLanguage,
   videoContentMatches,
@@ -602,6 +603,8 @@ export const getVideoDetail = onCall(async (request) => {
             return [lang, {fileName: file.fileName, sizeBytes: file.sizeBytes,
               sha256: file.sha256, contentType: file.contentType,
               durationSeconds: file.durationSeconds,
+              sourceType: file.sourceType ?? "upload",
+              url: file.url ?? null,
               uploadedAt: iso(file.uploadedAt)}];
           })),
         createdBy: v.createdBy,
@@ -806,6 +809,72 @@ export const startVideoUpload = onCall(async (request) => {
     createdAt: FieldValue.serverTimestamp(),
   });
   return {sessionId: ref.id, chunkBytes: VIDEO_CHUNK_BYTES};
+});
+
+/**
+ * Admin: sets one language of a DRAFT version to a YouTube video LINK
+ * (Shorts, watch or youtu.be). Kept distinct from an uploaded file
+ * (`sourceType: "youtube"`); nothing is downloaded or copied. The same
+ * review, decision, publication and assignment steps apply. The Admin
+ * confirms the use is permitted (licence/terms) — recorded with the link.
+ */
+export const attachVideoLink = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  const videoId = arg(request, "videoId", 128);
+  const versionId = arg(request, "versionId", 128);
+  const language = requireLanguage((request.data ?? {}).language);
+  const link = parseYouTubeLink((request.data ?? {}).url);
+  if (!link) {
+    throw new HttpsError("invalid-argument",
+      "Enter a YouTube Shorts or video link (https://www.youtube.com/" +
+        "shorts/…, https://www.youtube.com/watch?v=… or https://youtu.be/…).");
+  }
+  const {durationSeconds, usagePermitted} = request.data ?? {};
+  if (typeof durationSeconds !== "number" ||
+    !Number.isFinite(durationSeconds) ||
+    durationSeconds < MIN_DURATION_SECONDS ||
+    durationSeconds > MAX_DURATION_SECONDS) {
+    throw new HttpsError("invalid-argument",
+      "durationSeconds must be between 10 seconds and 30 minutes.");
+  }
+  if (usagePermitted !== true) {
+    throw new HttpsError("invalid-argument",
+      "Confirm that this video may be used for JVA Safety briefings " +
+        "(its licence or terms allow it).");
+  }
+  const admin = await requireAdmin(request, organizationId);
+  const db = getFirestore();
+  const versionRef = db.doc(paths(organizationId).version(videoId, versionId));
+  await db.runTransaction(async (tx) => {
+    const version = (await tx.get(versionRef)).data();
+    if (!version) {
+      throw new HttpsError("not-found", "That video version does not exist.");
+    }
+    if (version.status !== "draft") {
+      throw precondition("Videos can only be added to a draft version.");
+    }
+    const replaced = version.languages?.[language] ?? null;
+    tx.update(versionRef, {
+      [`languages.${language}`]: {
+        sourceType: "youtube",
+        youtubeId: link.youtubeId,
+        url: link.url,
+        fileName: `YouTube ${link.youtubeId}`,
+        durationSeconds: Math.round(durationSeconds),
+        usagePermittedConfirmedBy: admin.uid,
+        uploadedBy: admin.uid,
+        uploadedAt: FieldValue.serverTimestamp(),
+      },
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    recordVideoEvent(tx, {organizationId, videoId, versionId,
+      actorUid: admin.uid, kind: replaced ? "fileReplaced" : "linkAttached",
+      action: "video.linkAttached",
+      details: {language, url: link.url,
+        replacedSha256: replaced?.sha256 ?? null,
+        replacedUrl: replaced?.url ?? null}});
+  });
+  return {videoId, versionId, language, url: link.url};
 });
 
 /** Admin: the next chunk (base64) of an open upload; in order. */
@@ -1070,8 +1139,10 @@ export const recordVideoDecision = onCall(async (request) => {
         rejectionReason: decision.rejectionReason,
         note: decision.note,
         reviewedFiles: Object.fromEntries(Object.entries(files).map(
-          ([lang, f]) => [lang, {sha256: (f as Data).sha256,
-            sizeBytes: (f as Data).sizeBytes}])),
+          ([lang, f]) => [lang, {sha256: (f as Data).sha256 ?? null,
+            sizeBytes: (f as Data).sizeBytes ?? 0,
+            sourceType: (f as Data).sourceType ?? "upload",
+            url: (f as Data).url ?? null}])),
         decidedBy: admin.uid,
         decidedByName: admin.profile?.name ?? "",
         preparedBy: Array.from(preparers).filter((u) => u),
@@ -1146,7 +1217,9 @@ export const publishVideoVersion = onCall(async (request) => {
       languages: Object.fromEntries(Object.entries(version.languages ?? {})
         .map(([lang, f]) => [lang, {
           durationSeconds: (f as Data).durationSeconds,
-          sizeBytes: (f as Data).sizeBytes}])),
+          sizeBytes: (f as Data).sizeBytes ?? 0,
+          sourceType: (f as Data).sourceType ?? "upload",
+          url: (f as Data).url ?? null}])),
     };
     tx.update(versionRef, {status: "published",
       coveredBaselineVersionIds: covered,
@@ -1264,6 +1337,9 @@ export const readVideoChunk = onCall(async (request) => {
   if (!file) {
     throw new HttpsError("not-found",
       `There is no ${LANGUAGE_NAMES[language]} video for this version.`);
+  }
+  if (file.sourceType === "youtube") {
+    throw precondition("This video is a YouTube link: open it on YouTube.");
   }
   if (offset >= file.sizeBytes) {
     throw new HttpsError("invalid-argument", "offset is past the end.");
@@ -1399,12 +1475,20 @@ export const recordVideoPlayback = onCall(async (request) => {
   if (!isLearner(caller)) throw denied();
   const {file} = await loadWatchable(organizationId, caller, videoId,
     versionId, language);
-  const segments = mergeSegments((request.data ?? {}).segments,
-    file.durationSeconds);
+  // A YouTube link plays outside JVA Safety, so nothing can be measured:
+  // the only playback evidence is the person's own explicit declaration
+  // that they watched all of it, recorded as such ("declaredExternal").
+  const external = file.sourceType === "youtube";
+  if (external && (request.data ?? {}).declaredFullyWatched !== true) {
+    throw new HttpsError("invalid-argument",
+      "For a YouTube video, confirm that you watched all of it.");
+  }
+  const segments = external ? [[0, file.durationSeconds]] :
+    mergeSegments((request.data ?? {}).segments, file.durationSeconds);
   const result = await getFirestore().runTransaction((tx) => mergePlayback(tx,
     {organizationId, videoId, versionId, language, workerUid: caller.uid,
-      enteredBy: caller.uid, method: "self", segments,
-      durationSeconds: file.durationSeconds, capturedAt}));
+      enteredBy: caller.uid, method: external ? "declaredExternal" : "self",
+      segments, durationSeconds: file.durationSeconds, capturedAt}));
   return {videoId, versionId, language, ...result};
 });
 
@@ -1539,7 +1623,9 @@ async function writeVideoAcknowledgement(p: {
     versionNumber: loaded.version.versionNumber,
     language: p.subject.language,
     activityItemIds: loaded.version.activityItemIds,
-    fileSha256: loaded.file.sha256};
+    fileSha256: loaded.file.sha256 ?? null,
+    sourceType: loaded.file.sourceType ?? "upload",
+    url: loaded.file.url ?? null};
   const ackRef = db.doc(`${pa.acks}/${ackId}`);
   const outcome = await db.runTransaction(async (tx) => {
     const existing = await tx.get(ackRef);

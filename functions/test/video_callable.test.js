@@ -1495,3 +1495,86 @@ describe("R4/P5 acceptance — five roles, synthetic, end to end", () => {
     }
   }, 60000);
 });
+
+describe("YouTube links — a distinct source, same review and briefing", () => {
+  const model = () => require("../lib/video_model");
+  const SHORT = "https://www.youtube.com/shorts/AbCdEfGhI_1";
+
+  test("only plain https YouTube video links are accepted, normalized to " +
+    "the Shorts URL", () => {
+    const {parseYouTubeLink} = model();
+    for (const ok of [SHORT, "https://youtube.com/shorts/AbCdEfGhI_1/",
+      "https://m.youtube.com/watch?v=AbCdEfGhI_1",
+      "https://youtu.be/AbCdEfGhI_1"]) {
+      expect(parseYouTubeLink(ok)).toEqual({youtubeId: "AbCdEfGhI_1",
+        url: SHORT});
+    }
+    for (const bad of ["http://www.youtube.com/shorts/AbCdEfGhI_1",
+      "https://evil.com/shorts/AbCdEfGhI_1",
+      "https://www.youtube.com.evil.com/shorts/AbCdEfGhI_1",
+      "https://www.youtube.com/shorts/short", "https://www.youtube.com/",
+      "https://user:pw@www.youtube.com/shorts/AbCdEfGhI_1",
+      "javascript:alert(1)", 42, null]) {
+      expect(parseYouTubeLink(bad)).toBeNull();
+    }
+  });
+
+  test("an Admin attaches a link (licence confirmed) to a draft; it goes " +
+    "through review, decision and publication; a worker declares a full " +
+    "watch and then acknowledges separately", async () => {
+    await scheduleAct1();
+    const {videoId, versionId} = await call(vid.createVideo, "admin-1", {
+      siteId: "site-1", title: "SYNTHETIC link", activityItemIds: ["act-1"]});
+    const attach = (extra) => call(vid.attachVideoLink, "admin-1", {videoId,
+      versionId, language: "en", url: SHORT, durationSeconds: 45,
+      usagePermitted: true, ...extra});
+    await expect(attach({usagePermitted: false})).rejects.toThrow(/licence/);
+    await expect(attach({url: "https://evil.com/x"}))
+      .rejects.toThrow(/YouTube/);
+    await expect(call(vid.attachVideoLink, "sm-1", {videoId, versionId,
+      language: "en", url: SHORT, durationSeconds: 45, usagePermitted: true}))
+      .rejects.toThrow();
+    expect((await attach()).url).toBe(SHORT);
+    const v = (await db.doc(`${O}/learning_videos/${videoId}/video_versions/` +
+      versionId).get()).data();
+    expect(v.languages.en).toMatchObject({sourceType: "youtube",
+      youtubeId: "AbCdEfGhI_1", url: SHORT, durationSeconds: 45,
+      usagePermittedConfirmedBy: "admin-1"});
+    expect(v.languages.en.storagePath).toBeUndefined();
+
+    await details(videoId, versionId);
+    await call(vid.submitVideoForReview, "admin-1", {videoId, versionId});
+    await call(vid.recordVideoDecision, "admin-2", {videoId, versionId,
+      versionNumber: 1, decision: "approved", inPersonReview: review()});
+    await call(vid.publishVideoVersion, "admin-1", {videoId, versionId});
+    const video = (await db.doc(`${O}/learning_videos/${videoId}`).get())
+      .data();
+    expect(video.published.languages.en).toMatchObject({
+      sourceType: "youtube", url: SHORT});
+
+    // No bytes are ever served for a link.
+    await expect(call(vid.readVideoChunk, "worker-1", {videoId, versionId,
+      language: "en", offset: 0})).rejects.toThrow(/YouTube/);
+    // Nothing is measured: only an explicit full-watch declaration counts.
+    await expect(call(vid.recordVideoPlayback, "worker-1", {videoId,
+      versionId, language: "en", segments: [[0, 45]]}))
+      .rejects.toThrow(/watched all of it/);
+    await expect(ack("worker-1", videoId, versionId))
+      .rejects.toThrow(/whole video/);
+    const played = await call(vid.recordVideoPlayback, "worker-1", {videoId,
+      versionId, language: "en", declaredFullyWatched: true});
+    expect(played.watched).toBe(true);
+    const playback = (await db.doc(`${O}/video_playback/` +
+      `${versionId}_en_worker-1`).get()).data();
+    expect(playback.methods).toEqual(["declaredExternal"]);
+    // Watching is not acknowledging: still required until the worker's
+    // own explicit acknowledgement.
+    expect((await requirement("worker-1")).status).toBe("required");
+    const a = await ack("worker-1", videoId, versionId);
+    const saved = (await db.doc(`${O}/learning_acknowledgements/` +
+      a.acknowledgementId).get()).data();
+    expect(saved.subject).toMatchObject({sourceType: "youtube", url: SHORT,
+      fileSha256: null});
+    expect((await requirement("worker-1")).status).toBe("satisfied");
+  });
+});

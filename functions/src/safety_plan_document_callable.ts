@@ -333,6 +333,8 @@ export const completeSafetyPlanDocumentUpload = onCall(async (request) => {
     },
   });
 
+  // Shown in the document history (other users cannot read profiles).
+  const uploaderName = (await db.doc(`users/${uid}`).get()).data()?.name;
   const versionRef = db.doc(`${planPath}/versions/${session.versionId}`);
   const result = await db.runTransaction(async (tx) => {
     const fresh = (await tx.get(ref)).data();
@@ -385,6 +387,8 @@ export const completeSafetyPlanDocumentUpload = onCall(async (request) => {
       planVersionId: session.versionId,
       replacesRevisionId: replaced,
       uploadedBy: uid,
+      uploadedByName: typeof uploaderName === "string" && uploaderName ?
+        uploaderName.slice(0, 120) : null,
       uploadedAt: FieldValue.serverTimestamp(),
     });
     const revisions = (version.documentRevisionIds ?? [])

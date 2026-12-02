@@ -510,3 +510,124 @@ class _VersionDetailsDialogState extends State<_VersionDetailsDialog> {
     );
   }
 }
+
+/// A YouTube link with its playing time and the Admin's confirmation that
+/// it may be used.
+class PickedLink {
+  const PickedLink({required this.url, required this.durationSeconds});
+  final String url;
+  final int durationSeconds;
+}
+
+/// Asks for a YouTube Shorts or video link — a LINK, kept distinct from an
+/// uploaded file. The server validates it; nothing is downloaded.
+Future<PickedLink?> pickYouTubeLink(BuildContext context, String language) =>
+    showDialog<PickedLink>(
+      context: context,
+      builder: (_) => _YouTubeLinkDialog(language: language),
+    );
+
+class _YouTubeLinkDialog extends StatefulWidget {
+  const _YouTubeLinkDialog({required this.language});
+  final String language;
+
+  @override
+  State<_YouTubeLinkDialog> createState() => _YouTubeLinkDialogState();
+}
+
+class _YouTubeLinkDialogState extends State<_YouTubeLinkDialog> {
+  final _url = TextEditingController();
+  final _seconds = TextEditingController();
+  bool _permitted = false;
+
+  @override
+  void dispose() {
+    _url.dispose();
+    _seconds.dispose();
+    super.dispose();
+  }
+
+  static final _shape = RegExp(
+    r'^https://(www\.|m\.)?(youtube\.com/(shorts/|watch\?v=)|youtu\.be/)'
+    r'[A-Za-z0-9_-]{11}',
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final seconds = int.tryParse(_seconds.text.trim());
+    final ready =
+        _shape.hasMatch(_url.text.trim()) &&
+        seconds != null &&
+        seconds >= 10 &&
+        seconds <= 1800 &&
+        _permitted;
+    return AlertDialog(
+      title: Text(
+        'Add a YouTube link (${videoLanguageNames[widget.language]})',
+      ),
+      content: SizedBox(
+        width: 480,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                key: const ValueKey('youtube-url'),
+                controller: _url,
+                decoration: const InputDecoration(
+                  labelText: 'YouTube Shorts or video link',
+                  hintText: 'https://www.youtube.com/shorts/…',
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+              TextField(
+                key: const ValueKey('youtube-seconds'),
+                controller: _seconds,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Playing time (seconds)',
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              const Text(
+                'Workers watch it on YouTube and confirm watching all of '
+                'it; that confirmation is recorded as their own declaration.',
+                style: AppTextStyles.bodyMedium,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              MultiChoiceList<String>(
+                items: const [
+                  ChoiceItem(
+                    value: 'permitted',
+                    title:
+                        'Its licence or terms allow JVA Safety to use it for '
+                        'briefings',
+                  ),
+                ],
+                selected: {if (_permitted) 'permitted'},
+                onChanged: (v) =>
+                    setState(() => _permitted = v.contains('permitted')),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          onPressed: !ready
+              ? null
+              : () => Navigator.of(context).pop(
+                  PickedLink(url: _url.text.trim(), durationSeconds: seconds),
+                ),
+          child: const Text('Add link'),
+        ),
+      ],
+    );
+  }
+}

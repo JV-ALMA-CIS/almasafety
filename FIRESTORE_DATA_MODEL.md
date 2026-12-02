@@ -771,6 +771,21 @@ briefing_requirements/{id}   // R3, now settled by R4:
   history/{id}: {from, to, cause, actorUid, at}
 ```
 
+**Video sources (2026-12-02).** A language of a version is EITHER an
+uploaded file (`sourceType` absent or `"upload"`: `storagePath`, `sha256`,
+`sizeBytes`, `contentType`, `fileName`) OR a YouTube link (`attachVideoLink`;
+`sourceType: "youtube"`, `youtubeId`, canonical `url`
+`https://www.youtube.com/shorts/{id}`, `durationSeconds`,
+`usagePermittedConfirmedBy` — the Admin's confirmation that its licence or
+terms allow briefing use). A link is never downloaded or copied, and
+`readVideoChunk` refuses it. Review, decision (which records the reviewed
+`url`), publication and assignment are the same for both. Nothing can be
+measured outside JVA Safety, so a link's ONLY playback evidence is the
+person's explicit declaration of a full watch (`recordVideoPlayback` with
+`declaredFullyWatched: true` → `methods: ["declaredExternal"]`); the
+acknowledgement stays a separate, explicit act. AI-generated video is not
+available (no approved generation service).
+
 Storage (server-only — no client access, no download URL or token;
 create-only, `Cache-Control: private, no-store`):
 `organizations/{org}/learning_videos/{videoId}/{versionId}/{en|sw}/{sha256}.{mp4|webm}`

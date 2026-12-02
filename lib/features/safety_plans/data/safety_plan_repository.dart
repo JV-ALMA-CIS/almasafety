@@ -90,6 +90,10 @@ class SafetyPlanRepository {
             revisionNumber: (r.data()['revisionNumber'] as num?)?.toInt() ?? 1,
             sizeBytes: (r.data()['sizeBytes'] as num?)?.toInt() ?? 0,
             contentType: r.data()['contentType'] as String? ?? '',
+            role: doc.data()['role'] as String? ?? 'other',
+            uploadedAt: (r.data()['uploadedAt'] as Timestamp?)?.toDate(),
+            uploadedByName: r.data()['uploadedByName'] as String?,
+            planVersionId: r.data()['planVersionId'] as String?,
           ),
         );
       }

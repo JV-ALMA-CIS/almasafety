@@ -393,21 +393,40 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
         const Text('Source documents', style: AppTextStyles.titleLarge),
         const SizedBox(height: AppSpacing.sm),
         if (revisions.isEmpty)
-          const Text('No document yet.', style: AppTextStyles.bodyMedium),
-        for (final r in revisions)
-          ListTile(
-            leading: const Icon(Icons.picture_as_pdf),
-            title: Text(r.title),
-            subtitle: Text(
-              'Revision ${r.revisionNumber} · ${r.fileName} · '
-              '${(r.sizeBytes / 1024).ceil()} KB',
-            ),
-            trailing: IconButton(
-              tooltip: 'Download',
-              icon: const Icon(Icons.download),
-              onPressed: _busy ? null : () => _download(viewer, r),
-            ),
+          const Text(
+            'No document yet. Upload the Safety Plan and its AHA (choose the '
+            'document role when uploading).',
+            style: AppTextStyles.bodyMedium,
           ),
+        for (final role in documentRoleOrder)
+          for (final (i, r)
+              in revisions.where((r) => r.role == role).indexed) ...[
+            if (i == 0)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.sm),
+                child: Text(
+                  documentRoleLabel(role),
+                  key: ValueKey('version-documents-$role'),
+                  style: AppTextStyles.label,
+                ),
+              ),
+            ListTile(
+              leading: Icon(
+                role == 'aha' ? Icons.health_and_safety : Icons.picture_as_pdf,
+              ),
+              title: Text(r.title),
+              subtitle: Text(
+                'Revision ${r.revisionNumber} · ${r.fileName} · '
+                '${(r.sizeBytes / 1024).ceil()} KB'
+                '${r.uploadedByName == null ? '' : ' · ${r.uploadedByName}'}',
+              ),
+              trailing: IconButton(
+                tooltip: 'Download',
+                icon: const Icon(Icons.download),
+                onPressed: _busy ? null : () => _download(viewer, r),
+              ),
+            ),
+          ],
         const SizedBox(height: AppSpacing.lg),
         const Text('Transcribed items', style: AppTextStyles.titleLarge),
         const SizedBox(height: AppSpacing.sm),

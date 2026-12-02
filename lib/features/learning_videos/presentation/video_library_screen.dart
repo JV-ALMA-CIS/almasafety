@@ -101,6 +101,14 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
           icon: Icons.video_library,
           color: AppColors.videos,
         ),
+        const SizedBox(height: AppSpacing.sm),
+        const Text(
+          'Video sources: an uploaded file (MP4/WebM, e.g. a licensed stock '
+          'video) or a YouTube link. AI-generated video is not available '
+          'until a generation service is approved.',
+          key: ValueKey('video-sources-note'),
+          style: AppTextStyles.bodyMedium,
+        ),
         const SizedBox(height: AppSpacing.md),
         if (session.activeOrganizationId == null)
           StreamBuilder<List<Organization>>(
@@ -475,6 +483,23 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
     });
   }
 
+  Future<void> _link(VideoVersionView v, String language) async {
+    final picked = await pickYouTubeLink(context, language);
+    if (picked == null) return;
+    await _run(
+      '${videoLanguageNames[language]} YouTube link added.',
+      () => _service.attachLink(
+        organizationId: _org,
+        videoId: widget.videoId,
+        versionId: v.versionId,
+        language: language,
+        url: picked.url,
+        durationSeconds: picked.durationSeconds,
+        usagePermitted: true,
+      ),
+    );
+  }
+
   Future<void> _details(VideoVersionView v) async {
     final form = await showVersionDetailsForm(context, v);
     if (form == null) return;
@@ -674,8 +699,13 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
             AccentDetail(
               icon: Icons.translate,
               text: v.files[lang] == null
-                  ? '${videoLanguageNames[lang]}: no file'
-                  : '${videoLanguageNames[lang]}: ${v.files[lang]!.fileName} '
+                  ? '${videoLanguageNames[lang]}: no video'
+                  : v.files[lang]!.isLink
+                  ? '${videoLanguageNames[lang]}: YouTube link '
+                        '${v.files[lang]!.url} '
+                        '(${v.files[lang]!.durationSeconds} s)'
+                  : '${videoLanguageNames[lang]}: uploaded file '
+                        '${v.files[lang]!.fileName} '
                         '(${v.files[lang]!.durationSeconds} s)',
             ),
           for (final a in v.activities) ...[
@@ -728,14 +758,23 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
                     : 'Add description and objectives',
               ),
             ),
-            for (final lang in videoLanguages)
+            for (final lang in videoLanguages) ...[
               TextButton(
                 onPressed: () => _upload(v, lang),
                 child: Text(
-                  '${v.files[lang] == null ? 'Upload' : 'Replace'} '
-                  '${videoLanguageNames[lang]}',
+                  '${v.files[lang] == null ? 'Upload' : 'Replace with'} '
+                  '${videoLanguageNames[lang]} file',
                 ),
               ),
+              TextButton(
+                key: ValueKey('add-link-$lang'),
+                onPressed: () => _link(v, lang),
+                child: Text(
+                  '${v.files[lang] == null ? 'Add' : 'Replace with'} '
+                  '${videoLanguageNames[lang]} YouTube link',
+                ),
+              ),
+            ],
             if (v.files.isNotEmpty && v.hasDetails)
               ElevatedButton(
                 onPressed: () => _run(

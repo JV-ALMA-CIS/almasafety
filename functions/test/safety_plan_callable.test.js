@@ -441,6 +441,39 @@ describe("source-grounded transcription and corrections", () => {
   });
 });
 
+describe("Safety Plan and AHA documents", () => {
+  test("a Safety Plan PDF and its AHA PDF are separate documents of the " +
+    "same version, each with its own retained revision history and " +
+    "uploader", async () => {
+    const {planId, versionId} = await newPlan();
+    const planDoc = await upload(planId, versionId, syntheticPdf(4096, "P"));
+    const aha1 = await upload(planId, versionId, syntheticPdf(4096, "H"),
+      {title: "AHA roofing", role: "aha"});
+    const aha2 = await upload(planId, versionId, syntheticPdf(4096, "I"),
+      {documentId: aha1.documentId});
+    const base = `${O}/safety_plans/${planId}/documents`;
+    const ahaDoc = (await db.doc(`${base}/${aha1.documentId}`).get()).data();
+    expect(ahaDoc).toMatchObject({title: "AHA roofing", role: "aha",
+      revisionCount: 2, latestRevisionId: aha2.revisionId});
+    expect((await db.doc(`${base}/${planDoc.documentId}`).get()).data().role)
+      .toBe("safetyPlan");
+    const revisions = (await db.collection(`${base}/${aha1.documentId}/` +
+      "revisions").orderBy("revisionNumber").get()).docs.map((d) => d.data());
+    expect(revisions.map((r) => r.revisionNumber)).toEqual([1, 2]);
+    expect(revisions[1].replacesRevisionId).toBe(aha1.revisionId);
+    const admin = (await db.doc("users/admin-1").get()).data();
+    for (const r of revisions) {
+      expect(r.uploadedBy).toBe("admin-1");
+      expect(r.uploadedByName).toBe(admin.name ?? null);
+      expect(r.planVersionId).toBe(versionId);
+    }
+    // The version cites the plan and the LATEST AHA revision only; the
+    // first AHA revision stays stored.
+    expect((await version(planId, versionId)).documentRevisionIds.sort())
+      .toEqual([planDoc.revisionId, aha2.revisionId].sort());
+  });
+});
+
 describe("gaps, ambiguities and conflicts", () => {
   test("Admin or Safety Officer raise; only the Safety Officer resolves",
     async () => {

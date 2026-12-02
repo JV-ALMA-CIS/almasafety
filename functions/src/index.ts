@@ -290,6 +290,7 @@ export {
   createVideo,
   createVideoVersion,
   startVideoUpload,
+  attachVideoLink,
   uploadVideoChunk,
   completeVideoUpload,
   submitVideoForReview,

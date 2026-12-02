@@ -283,6 +283,10 @@ class PlanDocumentRevision {
     required this.revisionNumber,
     required this.sizeBytes,
     required this.contentType,
+    this.role = 'other',
+    this.uploadedAt,
+    this.uploadedByName,
+    this.planVersionId,
   });
 
   final String documentId;
@@ -293,8 +297,40 @@ class PlanDocumentRevision {
   final int sizeBytes;
   final String contentType;
 
+  /// The document's role: `safetyPlan`, `aha`, `approvalEvidence`,
+  /// `appendix`, `drawing` or `other`.
+  final String role;
+  final DateTime? uploadedAt;
+  final String? uploadedByName;
+
+  /// The plan version it was uploaded into.
+  final String? planVersionId;
+
   String get label => '$title · rev $revisionNumber · $fileName';
+
+  /// The heading this document is listed under.
+  String get roleLabel => documentRoleLabel(role);
 }
+
+/// The section a document of [role] is listed under.
+String documentRoleLabel(String role) => switch (role) {
+  'safetyPlan' => 'Safety Plan',
+  'aha' => 'Activity Hazard Analysis (AHA)',
+  'approvalEvidence' => 'Approval evidence',
+  'appendix' => 'Appendices',
+  'drawing' => 'Drawings',
+  _ => 'Other documents',
+};
+
+/// The order those sections appear in.
+const documentRoleOrder = [
+  'safetyPlan',
+  'aha',
+  'approvalEvidence',
+  'appendix',
+  'drawing',
+  'other',
+];
 
 /// The server-computed summary of one version
 /// (`getSafetyPlanVersionSummary`).

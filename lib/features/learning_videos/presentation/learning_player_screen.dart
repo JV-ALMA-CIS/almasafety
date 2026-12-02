@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../../core/errors/app_exception.dart';
@@ -125,7 +126,13 @@ class _LearningPlayerScreenState extends State<LearningPlayerScreen> {
   final _password = TextEditingController();
   bool _busy = false;
 
+  /// The worker's own declaration that they watched all of a YouTube video.
+  bool _declaredExternal = false;
+
   bool get _isBriefing => widget.alternativeBriefing != null;
+
+  /// The chosen language is a YouTube link (watched outside the app).
+  String? get _link => _video?.links[_language];
   BriefingVideo? get _video => widget.item.video;
 
   double get _duration => (_video?.durations[_language] ?? 0).toDouble();
@@ -136,7 +143,8 @@ class _LearningPlayerScreenState extends State<LearningPlayerScreen> {
     return local > earlier ? local : earlier;
   }
 
-  bool get _watched => _isBriefing || _coverage >= 0.9;
+  bool get _watched =>
+      _isBriefing || _coverage >= 0.9 || (_link != null && _declaredExternal);
 
   @override
   void dispose() {
@@ -239,7 +247,18 @@ class _LearningPlayerScreenState extends State<LearningPlayerScreen> {
         );
       } else {
         var savedOffline = false;
-        if (!_isBriefing && _tracker.segments.isNotEmpty) {
+        if (!_isBriefing && _link != null && _declaredExternal) {
+          try {
+            await _service.declareExternalWatch(
+              organizationId: widget.organizationId,
+              videoId: _video!.videoId,
+              versionId: _video!.versionId,
+              language: _language!,
+            );
+          } on SavedOfflineException {
+            savedOffline = true;
+          }
+        } else if (!_isBriefing && _tracker.segments.isNotEmpty) {
           try {
             await _service.recordPlayback(
               organizationId: widget.organizationId,
@@ -399,7 +418,37 @@ class _LearningPlayerScreenState extends State<LearningPlayerScreen> {
                     : (v) => setState(() => _language = v),
               ),
             const SizedBox(height: AppSpacing.sm),
-            if (_controller == null && _downloadProgress == null)
+            if (_link != null) ...[
+              ElevatedButton.icon(
+                key: const ValueKey('watch-on-youtube'),
+                onPressed: () => launchUrl(
+                  Uri.parse(_link!),
+                  mode: LaunchMode.externalApplication,
+                ),
+                icon: const Icon(Icons.open_in_new),
+                label: const Text('Watch on YouTube'),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              if (assisted)
+                const Text(
+                  'A YouTube video is watched on the worker\'s own device: '
+                  'they confirm watching it there themselves.',
+                  style: AppTextStyles.bodyMedium,
+                )
+              else
+                MultiChoiceList<String>(
+                  label: 'After watching',
+                  items: const [
+                    ChoiceItem(
+                      value: 'watched',
+                      title: 'I watched all of this video on YouTube',
+                    ),
+                  ],
+                  selected: {if (_declaredExternal) 'watched'},
+                  onChanged: (v) =>
+                      setState(() => _declaredExternal = v.contains('watched')),
+                ),
+            ] else if (_controller == null && _downloadProgress == null)
               ElevatedButton.icon(
                 onPressed: _load,
                 icon: const Icon(Icons.download),
@@ -418,14 +467,15 @@ class _LearningPlayerScreenState extends State<LearningPlayerScreen> {
               ),
             if (_controller != null) _player(_controller!),
             const SizedBox(height: AppSpacing.sm),
-            LinearProgressIndicator(value: _coverage),
-            Text(
-              _watched
-                  ? 'Watched — you can now acknowledge it.'
-                  : 'Played ${(_coverage * 100).round()} % — watch the '
-                        'whole video (skipping does not count).',
-              style: AppTextStyles.bodyMedium,
-            ),
+            if (_link == null) LinearProgressIndicator(value: _coverage),
+            if (_link == null || _watched)
+              Text(
+                _watched
+                    ? 'Watched — you can now acknowledge it.'
+                    : 'Played ${(_coverage * 100).round()} % — watch the '
+                          'whole video (skipping does not count).',
+                style: AppTextStyles.bodyMedium,
+              ),
           ],
           if (_watched) ...[
             const SizedBox(height: AppSpacing.lg),

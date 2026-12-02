@@ -275,6 +275,10 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
                 return Text(
                   viewer == SafetyPlanViewer.siteManager
                       ? 'No baseline has been published yet.'
+                      : viewer == SafetyPlanViewer.admin
+                      ? 'No Safety Plan yet. Tap "New Safety Plan" (create '
+                            'the project first on the Projects page), then '
+                            'upload the Safety Plan and its AHA.'
                       : 'No Safety Plan yet.',
                   style: AppTextStyles.bodyMedium,
                 );
@@ -449,18 +453,45 @@ class _NewPlanDialogState extends State<_NewPlanDialog> {
               const SizedBox(height: AppSpacing.md),
               StreamBuilder<List<Project>>(
                 stream: widget.projects,
-                builder: (context, snapshot) => ChoiceList<String>(
-                  label: 'Project',
-                  items: [
-                    for (final p in snapshot.data ?? const <Project>[])
-                      ChoiceItem(value: p.id, title: p.name, badge: p.code),
-                  ],
-                  selected: _projectId,
-                  onChanged: (v) => setState(() {
-                    _projectId = v;
-                    _siteId = null;
-                  }),
-                ),
+                builder: (context, snapshot) => snapshot.hasError
+                    ? AsyncErrorView(error: snapshot.error, compact: true)
+                    : snapshot.hasData && snapshot.data!.isEmpty
+                    ? Column(
+                        key: const ValueKey('no-projects'),
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'There is no project yet. Create the project '
+                            "first; the site is created when this plan's "
+                            'first baseline is published.',
+                            style: AppTextStyles.bodyMedium,
+                          ),
+                          TextButton.icon(
+                            onPressed: () {
+                              Navigator.of(context).pop();
+                              GoRouter.of(context).go(AppRoutes.projects);
+                            },
+                            icon: const Icon(Icons.add_business),
+                            label: const Text('Go to Projects'),
+                          ),
+                        ],
+                      )
+                    : ChoiceList<String>(
+                        label: 'Project',
+                        items: [
+                          for (final p in snapshot.data ?? const <Project>[])
+                            ChoiceItem(
+                              value: p.id,
+                              title: p.name,
+                              badge: p.code,
+                            ),
+                        ],
+                        selected: _projectId,
+                        onChanged: (v) => setState(() {
+                          _projectId = v;
+                          _siteId = null;
+                        }),
+                      ),
               ),
               const SizedBox(height: AppSpacing.md),
               StreamBuilder<List<Site>>(

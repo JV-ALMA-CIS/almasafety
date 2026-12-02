@@ -293,6 +293,42 @@ class VideoService {
 
   /// Records the parts of a video this person played themselves. Saved on
   /// this phone with no signal.
+  /// Sets one language of a draft version to a YouTube LINK
+  /// (`attachVideoLink`): kept distinct from an uploaded file.
+  Future<void> attachLink({
+    required String organizationId,
+    required String videoId,
+    required String versionId,
+    required String language,
+    required String url,
+    required int durationSeconds,
+    required bool usagePermitted,
+  }) => _call('attachVideoLink', {
+    'organizationId': organizationId,
+    'videoId': videoId,
+    'versionId': versionId,
+    'language': language,
+    'url': url,
+    'durationSeconds': durationSeconds,
+    'usagePermitted': usagePermitted,
+  });
+
+  /// For a YouTube link nothing can be measured: the person's own explicit
+  /// declaration that they watched all of it (recorded as such).
+  Future<Object?> declareExternalWatch({
+    required String organizationId,
+    required String videoId,
+    required String versionId,
+    required String language,
+  }) => _sendOffline('recordVideoPlayback', {
+    'organizationId': organizationId,
+    'videoId': videoId,
+    'versionId': versionId,
+    'language': language,
+    'declaredFullyWatched': true,
+    'capturedAt': isoWithOffset(DateTime.now()),
+  }, 'Video watched (declared)');
+
   Future<void> recordPlayback({
     required String organizationId,
     required String videoId,

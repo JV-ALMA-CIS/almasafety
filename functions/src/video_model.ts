@@ -464,3 +464,38 @@ export function requirementOutcome(evidence: {
     videoFollowUp: null,
   };
 }
+
+/**
+ * A YouTube video reference (Shorts, watch or youtu.be link), normalized
+ * to its 11-character id and canonical Shorts URL — or null when [raw] is
+ * not a plain https YouTube video link. Nothing is fetched.
+ *
+ * @param {unknown} raw the untrusted URL.
+ * @return {{youtubeId: string, url: string} | null} the reference.
+ */
+export function parseYouTubeLink(raw: unknown):
+  {youtubeId: string; url: string} | null {
+  if (typeof raw !== "string" || raw.length > 300) return null;
+  let u: URL;
+  try {
+    u = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:" || u.username || u.password || u.port) {
+    return null;
+  }
+  const host = u.hostname.toLowerCase();
+  const ID = /^[A-Za-z0-9_-]{11}$/;
+  let id: string | null = null;
+  if (host === "youtu.be") {
+    id = u.pathname.slice(1);
+  } else if (["youtube.com", "www.youtube.com", "m.youtube.com"]
+    .includes(host)) {
+    const shorts = /^\/shorts\/([^/]+)\/?$/.exec(u.pathname);
+    if (shorts) id = shorts[1];
+    else if (u.pathname === "/watch") id = u.searchParams.get("v");
+  }
+  if (!id || !ID.test(id)) return null;
+  return {youtubeId: id, url: `https://www.youtube.com/shorts/${id}`};
+}

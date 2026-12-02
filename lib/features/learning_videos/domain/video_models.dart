@@ -253,7 +253,15 @@ class VideoFile {
     required this.sizeBytes,
     required this.sha256,
     required this.durationSeconds,
+    this.sourceType = 'upload',
+    this.url,
   });
+
+  /// `upload` (a file stored by JVA Safety) or `youtube` (a link).
+  final String sourceType;
+  final String? url;
+
+  bool get isLink => sourceType == 'youtube';
 
   final String language;
   final String fileName;
@@ -339,6 +347,8 @@ class VideoVersionView {
               sizeBytes: _int(_map(e.value)['sizeBytes']) ?? 0,
               sha256: _s(_map(e.value)['sha256']) ?? '',
               durationSeconds: _int(_map(e.value)['durationSeconds']) ?? 0,
+              sourceType: _s(_map(e.value)['sourceType']) ?? 'upload',
+              url: _s(_map(e.value)['url']),
             ),
       },
       activities: [
@@ -408,12 +418,17 @@ class BriefingVideo {
     required this.title,
     required this.durations,
     required this.coverage,
+    this.links = const {},
   });
 
   final String videoId;
   final String versionId;
   final int versionNumber;
   final String title;
+
+  /// Language → YouTube URL, for a language that is a YouTube LINK rather
+  /// than an uploaded file (it is watched on YouTube, not in the app).
+  final Map<String, String> links;
 
   /// Language → playing time (s).
   final Map<String, int> durations;
@@ -541,6 +556,13 @@ class BriefingItem {
                 for (final e in _map(video['coverage']).entries)
                   if (e.key is String && e.value is num)
                     e.key as String: (e.value as num).toDouble(),
+              },
+              links: {
+                for (final e in _map(video['languages']).entries)
+                  if (e.key is String &&
+                      _s(_map(e.value)['sourceType']) == 'youtube' &&
+                      _s(_map(e.value)['url']) != null)
+                    e.key as String: _s(_map(e.value)['url'])!,
               },
             ),
       pendingBriefings: [

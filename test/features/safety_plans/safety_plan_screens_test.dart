@@ -2,8 +2,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -15,9 +15,13 @@ import 'package:jva_safety/features/authentication/domain/app_role.dart';
 import 'package:jva_safety/features/authentication/domain/membership.dart';
 import 'package:jva_safety/features/authentication/domain/user_profile.dart';
 import 'package:jva_safety/features/organizations/data/organization_repository.dart';
+import 'package:jva_safety/features/organizations/data/project_repository.dart';
+import 'package:jva_safety/features/organizations/data/site_repository.dart';
 import 'package:jva_safety/features/safety_plans/data/safety_plan_repository.dart';
 import 'package:jva_safety/features/safety_plans/data/safety_plan_service.dart';
 import 'package:jva_safety/features/safety_plans/domain/safety_plan_models.dart';
+import 'package:jva_safety/features/safety_plans/presentation/plan_documents_panel.dart';
+import 'package:jva_safety/features/safety_plans/presentation/safety_plan_screen.dart';
 import 'package:jva_safety/features/safety_plans/presentation/safety_plan_version_screen.dart';
 import 'package:jva_safety/features/safety_plans/presentation/safety_plans_screen.dart';
 
@@ -308,6 +312,198 @@ void main() {
         expect(find.textContaining('managed by the Admin'), findsOneWidget);
         expect(find.text('SYNTHETIC plan'), findsNothing);
       }
+    });
+  });
+
+  group('plan page — documents (Safety Plan, AHA, approval evidence)', () {
+    /// A plan whose v1 is PUBLISHED (plan rev 1, AHA rev 1) and whose draft
+    /// v2 holds the revised AHA (rev 2): every revision stays listed.
+    Future<FakeFirebaseFirestore> seedDocs() async {
+      final db = FakeFirebaseFirestore();
+      const plan = 'organizations/$_org/safety_plans/plan-9';
+      await db.doc(plan).set({
+        'title': 'SYNTHETIC Lonetree plan',
+        'projectId': 'project-1',
+        'currentVersionId': 'v-1',
+        'currentVersionNumber': 1,
+        'openVersionId': 'v-2',
+      });
+      await db.doc('$plan/versions/v-1').set({
+        'versionNumber': 1,
+        'kind': 'original',
+        'status': 'published',
+        'documentRevisionIds': ['p-1', 'a-1'],
+      });
+      await db.doc('$plan/versions/v-2').set({
+        'versionNumber': 2,
+        'kind': 'amendment',
+        'status': 'draft',
+        'documentRevisionIds': ['p-1', 'a-2'],
+      });
+      Future<void> doc(String id, String title, String role) =>
+          db.doc('$plan/documents/$id').set({'title': title, 'role': role});
+      Future<void> rev(String doc, String id, int n, String version) =>
+          db.doc('$plan/documents/$doc/revisions/$id').set({
+            'revisionNumber': n,
+            'fileName': '$id.pdf',
+            'sizeBytes': 2048,
+            'contentType': 'application/pdf',
+            'planVersionId': version,
+            'uploadedByName': 'SYNTHETIC Admin',
+            'uploadedAt': Timestamp.fromDate(DateTime(2026, 12, 2, 9)),
+          });
+      await doc('plan-doc', 'SYNTHETIC Safety Plan', 'safetyPlan');
+      await doc('aha-doc', 'SYNTHETIC AHA roofing', 'aha');
+      await rev('plan-doc', 'p-1', 1, 'v-1');
+      await rev('aha-doc', 'a-1', 1, 'v-1');
+      await rev('aha-doc', 'a-2', 2, 'v-2');
+      return db;
+    }
+
+    Future<void> pumpPlan(
+      WidgetTester tester,
+      AppRole role,
+      FakeFirebaseFirestore db,
+    ) async {
+      tester.view.physicalSize = const Size(900, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _wrap(
+          role,
+          SafetyPlanScreen(
+            organizationId: _org,
+            planId: 'plan-9',
+            service: _FakeService(),
+            repository: SafetyPlanRepository(
+              organizationId: _org,
+              firestoreService: FirestoreService(firestore: db),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the Admin sees the Safety Plan and AHA in their own '
+        'sections, every revision kept, with date, uploader and status', (
+      tester,
+    ) async {
+      await pumpPlan(tester, AppRole.admin, await seedDocs());
+      expect(find.byKey(const ValueKey('documents-safetyPlan')), findsOne);
+      expect(find.byKey(const ValueKey('documents-aha')), findsOne);
+      expect(find.text('Activity Hazard Analysis (AHA)'), findsOne);
+      // The AHA: rev 2 (draft v2) is the latest; rev 1 stays listed.
+      expect(find.textContaining('Rev 2 · a-2.pdf'), findsOne);
+      expect(find.textContaining('Rev 1 · a-1.pdf'), findsOne);
+      expect(find.textContaining('SYNTHETIC Admin'), findsNWidgets(3));
+      expect(find.textContaining('2026-12-02 09:00'), findsNWidgets(3));
+      expect(
+        find.textContaining('Uploaded — being transcribed (draft v2)'),
+        findsWidgets,
+      );
+      // Uploading is not approval: only the published version's plan
+      // revision is "adopted"; the replaced AHA rev 1 is shown as such.
+      expect(
+        find.textContaining('Adopted — published baseline v1'),
+        findsWidgets,
+      );
+      expect(find.byKey(const ValueKey('download-a-1')), findsOne);
+      expect(find.byKey(const ValueKey('download-a-2')), findsOne);
+      // Uploading new documents or revisions happens in the open draft.
+      expect(find.byKey(const ValueKey('upload-documents')), findsOne);
+      expect(find.textContaining('Opens draft v2'), findsOne);
+    });
+
+    testWidgets('the Safety Officer sees the documents but cannot upload', (
+      tester,
+    ) async {
+      await pumpPlan(tester, AppRole.safetyOfficer, await seedDocs());
+      expect(find.byKey(const ValueKey('documents-aha')), findsOne);
+      expect(find.byKey(const ValueKey('upload-documents')), findsNothing);
+    });
+
+    test('a revision\'s status comes from its version — never "approved" '
+        'just because it was uploaded', () {
+      const r = PlanDocumentRevision(
+        documentId: 'd',
+        revisionId: 'r',
+        title: 't',
+        fileName: 'f',
+        revisionNumber: 1,
+        sizeBytes: 1,
+        contentType: 'application/pdf',
+        planVersionId: 'v',
+      );
+      PlanVersion v(String status, {List<String> revs = const ['r']}) =>
+          PlanVersion(
+            id: 'v',
+            versionNumber: 3,
+            isAmendment: false,
+            status: PlanVersionStatus.fromId(status),
+            documentRevisionIds: revs,
+          );
+      expect(revisionStatus(r, const []).label, 'Uploaded');
+      expect(revisionStatus(r, [v('draft')]).label, contains('draft v3'));
+      expect(
+        revisionStatus(r, [v('inReview')]).label,
+        'Under Safety Officer review (v3)',
+      );
+      expect(
+        revisionStatus(r, [v('published')]).label,
+        'Adopted — published baseline v3',
+      );
+      expect(
+        revisionStatus(r, [
+          v('draft', revs: const ['other']),
+        ]).label,
+        'Replaced by a later revision',
+      );
+    });
+  });
+
+  group('no projects yet', () {
+    testWidgets('New Safety Plan says to create the project first', (
+      tester,
+    ) async {
+      final db = FakeFirebaseFirestore();
+      await db.doc('organizations/$_org').set({
+        'name': 'JV',
+        'code': 'JV',
+        'status': 'active',
+      });
+      tester.view.physicalSize = const Size(900, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _wrap(
+          AppRole.admin,
+          SafetyPlansScreen(
+            service: _FakeService(),
+            repository: SafetyPlanRepository(
+              organizationId: _org,
+              firestoreService: FirestoreService(firestore: db),
+            ),
+            organizationRepository: OrganizationRepository(
+              firestoreService: FirestoreService(firestore: db),
+            ),
+            projectRepository: ProjectRepository(
+              firestoreService: FirestoreService(firestore: db),
+              organizationId: _org,
+            ),
+            siteRepository: SiteRepository(
+              firestoreService: FirestoreService(firestore: db),
+              organizationId: _org,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('create the project first'), findsOne);
+      await tester.tap(find.text('New Safety Plan'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('no-projects')), findsOne);
+      expect(find.text('Go to Projects'), findsOne);
     });
   });
 

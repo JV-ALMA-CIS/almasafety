@@ -206,3 +206,33 @@ deleted site `Bsoyefbl9hWgBZD5iGdq`.
 Rollback: Hosting → `655ab6fcf418ecf3` (386bb3d) or `8010b707a34bf6bb`;
 functions → redeploy `386bb3d` (the only server addition is
 `startPlanInspection`).
+
+## 2026-12-02 — Admin document management investigation
+
+**Owner report:** Safety Plan revision upload and Admin AHA management
+"removed or lost". **Finding:** no document-management code was removed.
+The whole R2 Safety Plan module (plan versions, chunked document upload
+with roles including `aha` and `approvalEvidence`, new revisions of an
+existing document with retained history, approval evidence, transcription
+with page citations) first entered the repository in `da143a4`, and its
+history contains only additions. The production Hosting app before
+2026-12-02 (2026-11-16) had no Safety Plan module at all. What made it
+unusable: (1) with no project, "New Safety Plan" showed an empty project
+list and a disabled Create, with no explanation (sites are created only
+by publishing a plan — R2); (2) uploads and revisions were reachable only
+inside a draft version's workspace (a published plan needs "Start an
+amendment"); (3) there was no visible AHA or document-history section —
+the AHA was only a "document role" in the upload dialog; (4) the old
+Admin/Site Manager AHA path (manual risk assessments) was retired in
+`768442c` at the owner's direction.
+
+**Fix (commit below):** a Documents panel on each plan (Safety Plan, AHA,
+approval evidence, appendices, drawings) listing every revision with date,
+uploader and status derived from its version (uploaded/being transcribed,
+under Safety Officer review, reviewed, adopted in a published baseline,
+replaced, superseded) — never "approved" merely because uploaded — with
+download of every revision and the route to upload; the version workspace
+groups documents by role; the uploader's name is stored with each new
+revision; the empty-project state explains what to do and links to
+Projects. Production data: no Firestore or Storage change; projects and
+sites are NOT restored (owner's decision).
