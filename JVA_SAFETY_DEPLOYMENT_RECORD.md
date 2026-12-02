@@ -272,3 +272,18 @@ dedicated service account — see `JVA_SAFETY_GEMINI_ENABLEMENT_DECISIONS.md`.
 
 Rollback: Hosting → `d2cb36583fb86c52` (ae0d401); functions → redeploy
 `ae0d401`.
+
+## 2026-12-02 — Gemini extraction enabled (commits `a04116d`, `14d8a99`)
+
+Owner-approved. Full record: `JVA_SAFETY_GEMINI_ENABLEMENT_DECISIONS.md`
+sections 5 and 6. Summary: Vertex AI API enabled; dedicated account
+`ai-extraction-runtime` with three custom least-privilege roles and
+`logging.logWriter`; model `gemini-3.8-flash` on the US data-residency
+endpoint; Firestore rules (server-only usage counter) 19:24:40Z; all 175
+functions 19:26–19:34Z with `functions/.env.jva-safety`; the extraction
+functions again 19:42–19:44Z; Vertex Data Access audit logs on; USD 20 per
+month Vertex budget alert; four log-based metrics; daily cap of 25 runs
+per organization. Synthetic production test PASSED (identity proven in the
+Vertex audit log). Deny policy NOT applied (needs Deny Admin). Hosting
+unchanged (`f70696aa40d47d3d`). No Storage rules change, data deletion or
+GitHub push.

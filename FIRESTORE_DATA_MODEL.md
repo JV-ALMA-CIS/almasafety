@@ -367,7 +367,7 @@ hazards and controls are the published baseline's verified items.
   `jva-plan-extract-2026-12-02`. Gemini itself remains gated — see
   `JVA_SAFETY_GEMINI_ENABLEMENT_DECISIONS.md`.
 
-### 1B-AI. P6 Gemini extraction into proposals *(server-only; implemented locally 2026-12-01, mocked-provider tested, NOT connected to Gemini — G6/G7 not cleared)*
+### 1B-AI. P6 Gemini extraction into proposals *(server-only; LIVE in production since 2026-12-02 — owner-approved, G6/G7 closed; gemini-3.8-flash on the Vertex AI `us` residency endpoint; see `JVA_SAFETY_GEMINI_ENABLEMENT_DECISIONS.md`)*
 
 `ai_extraction_callable.ts`, `ai_extraction_model.ts`,
 `ai_extraction_provider.ts`. Admin only, on a DRAFT plan version — the same

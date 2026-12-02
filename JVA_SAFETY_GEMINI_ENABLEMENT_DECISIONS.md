@@ -123,3 +123,58 @@ One written approval from the owner covering:
 6. A8 synthetic window: N1 (synthetic extraction succeeds), N5 (other
    identities denied), N6, N8 (no document content in logs).
 7. First real plan: upload, extract, review — with the Safety Officer.
+
+## 5. Execution record (2026-12-02, owner-approved)
+
+| Step (UTC) | What was done (verified) |
+|---|---|
+| 18:17:47 | `aiplatform.googleapis.com` ENABLED on `jva-safety` (billing `01928C-3DFBE9-B4DE83` linked) |
+| 18:20–19:00 | Model and region chosen on evidence (synthetic content only). Every single-region endpoint (us-central1, europe-west1, europe-west4) returned 404 for all Gemini models for this project; `global` and the data-residency multi-regions `us` / `eu` (`aiplatform.us.rep.googleapis.com`, `aiplatform.eu.rep.googleapis.com`) serve the current GA models. **Region: `us`** (US data residency; JVA Safety's Firestore `nam5` and Storage `us-east1` are already in the US). `global` stays refused. **Model: `gemini-3.8-flash` (GA)**: 19/19 valid proposals, 0 dropped, conflict and gap found, three consistent runs on the synthetic Safety Plan + AHA. The `gemini-4-*` GA variants passed too, but their catalogue entries carry no description, so the documented Flash family was chosen |
+| 19:01:52 | Service account `ai-extraction-runtime@jva-safety.iam.gserviceaccount.com` created; **no user-managed keys** |
+| 19:02 | Custom roles: `jvaGeminiPredict` (`aiplatform.endpoints.predict`), `jvaExtractionFirestore` (`datastore.databases.get`, `entities.get/list/create/update`, no delete), `jvaPlanDocumentReader` (`storage.objects.get`) |
+| 19:03:58 | Bindings for the account only: project `jvaGeminiPredict`; project `roles/logging.logWriter`; project `jvaExtractionFirestore` with condition `extraction-default-db-only` (the `(default)` database); bucket `gs://jva-safety.firebasestorage.app` `jvaPlanDocumentReader` (UNCONDITIONAL: the bucket has no uniform bucket-level access, so a path condition is impossible; residual: the account can read any object in that bucket). No Owner, Editor or admin role. No impersonation grant was needed (the deploying owner already holds `actAs`) |
+| 19:1x | Budget `88cba3b9-413c-4a00-9282-b1dc8a9684e2`: USD 20 per month, Vertex AI (`services/C7E2-9256-1C43`) on this project, alerts at 50 %, 90 %, 100 % actual and 100 % forecast to the billing account's admins. **An alert, not a spending cap.** |
+| 19:1x | Log-based metrics: `ai_extraction_runs` (by outcome and errorCode), `ai_extraction_latency_ms`, `ai_extraction_prompt_tokens`, `ai_extraction_output_tokens` (from one content-free log line per run); Vertex AI's built-in serving metrics also apply |
+| (n/a) | Quotas: the US multi-region Gemini limits are shared and dynamic (no per-project limit to lower). Hard control in code: **25 runs per organization per UTC day** (`AI_EXTRACTION_DAILY_RUN_LIMIT`), one running extraction per version, documents up to 15 MB per run |
+| 19:24:40 | Firestore rules: `ai_extraction_usage` is server-only (rules test added) |
+| 19:26–19:34 | All 175 functions deployed with `functions/.env.jva-safety` (`AI_EXTRACTION_DEPLOY=enabled`, `AI_EXTRACTION_ENABLED=true`, model, `GEMINI_LOCATION=us`, `GEMINI_REGION_APPROVAL_REF=JVA-OWNER-GEMINI-2026-12-02`, account, function region `us-central1`). `runSafetyPlanAiExtraction` ACTIVE, runtime identity `ai-extraction-runtime`, 1 GiB, 540 s; every other function keeps its identity |
+| 19:3x | Vertex AI Data Access audit logs (DATA_READ) enabled (`updateMask=auditConfigs`; bindings unchanged): records the caller of every Gemini request, never its content |
+| 19:34:50–19:39:18 | **Synthetic production test (A8): PASSED** (below) |
+| 19:42–19:44 | A Vertex 400 (unreadable document) now reports `unreadableDocument` with an actionable message; the extraction functions were redeployed |
+| 19:44:46 | **Deny policy (P15 A5): NOT applied.** `iam.denypolicies.create` is not part of Owner; granting `roles/iam.denyAdmin` to the owner account was not performed (blocked in the deploying session). See section 6 |
+| 19:4x | The synthetic test Admin was suspended and its sign-in disabled (not deleted) |
+
+### Synthetic production test
+
+Through the deployed functions, signed in as the owner-approved synthetic
+test Admin `DkqMWiYyRVQQArB83rolDU1LIik1`.
+
+| Case | Result |
+|---|---|
+| Safety Plan only | completed, 48 s, 8 items and 4 findings, 0 dropped, warning `noAhaDocument`; site and project identity proposed (SYNTHETIC Harbour View Refurbishment, SYN-0042, client, scope) with a page 1 citation |
+| Safety Plan + AHA together | completed, 196 s, 18 items and 2 findings in the run: site, emergency arrangements, work packages, activities, AHAs, hazards, 7 controls typed ppe, inspection, permit, training, procedure; the planted Plan-versus-AHA **conflict** and the activity-without-AHA **gap** reported; every item cites a document and page |
+| Same request id repeated | the same run returned (`alreadyRequested`), no duplicate |
+| Corrupt PDF | the run failed cleanly (Vertex 400) with no proposals; now reported as `unreadableDocument` |
+| Identity | Vertex audit log: all three `GenerateContent` calls by `ai-extraction-runtime@jva-safety.iam.gserviceaccount.com` on `locations/us/publishers/google/models/gemini-3.8-flash` |
+| Logs | metric lines carry outcome, latency, token counts and model only: no document content, prompt or answer |
+
+Test records left in production, clearly titled: plans
+`AGTFCq8V1ZPCo1ovv1rq` ("SYNTHETIC TEST - Gemini production test (do not
+use)") and `GxXRebXR8jAOKZXBX7rm` ("SYNTHETIC TEST - unreadable PDF (do not
+use)"), with their proposals and audit entries. Nothing was adopted or
+published.
+
+Quality notes: runs are not deterministic (counts vary slightly); some
+answers are flagged `notVerbatim` or `parentUnresolved` for the Admin to
+check, as designed. A two-document run took about 3 minutes (limit 9).
+
+## 6. Remaining items
+
+1. **Deny policy (A5).** Needs `roles/iam.denyAdmin` for the owner account
+   (at project level if Google allows it there; otherwise an organization
+   is required), then the policy in section 5 of the P15 package. Until
+   then, identities holding Owner or Editor (the owner, the default Compute
+   account, the App Engine and Google APIs service agents) could also call
+   Vertex AI; the audit log shows any such call.
+2. **Real documents.** The synthetic test passed; the first real Safety
+   Plan and AHA can now be processed through the live application.
