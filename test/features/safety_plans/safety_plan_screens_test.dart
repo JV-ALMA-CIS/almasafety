@@ -104,6 +104,20 @@ class _FakeService extends SafetyPlanService {
     calls.add('summary');
     return _summaryValue;
   }
+
+  @override
+  Future<void> submitForReview(String org, String plan, String version) async =>
+      calls.add('submit');
+
+  @override
+  Future<({int verified, int skipped, String? firstReason})> verifyAll(
+    String org,
+    String plan,
+    String version,
+  ) async {
+    calls.add('verifyAll');
+    return (verified: 1, skipped: 0, firstReason: null);
+  }
 }
 
 /// Records the intake's calls.
@@ -785,6 +799,43 @@ void main() {
       expect(find.text('Upload document'), findsNothing);
       expect(find.text('Correct'), findsNothing);
       expect(find.text('Item i-2 is unverified.'), findsOneWidget);
+    });
+
+    testWidgets('a draft with items tells the Admin the next step: submit to '
+        'the Safety Officer', (tester) async {
+      final db = await _seed(versionStatus: 'draft');
+      final service = _FakeService();
+      await pump(tester, AppRole.admin, db, service);
+      expect(find.byKey(const ValueKey('next-submit')), findsOne);
+      await tester.tap(find.byKey(const ValueKey('submit-for-review')));
+      await tester.pumpAndSettle();
+      expect(service.calls, contains('submit'));
+    });
+
+    testWidgets('in review, the Safety Officer can verify all remaining '
+        'items only after confirming they were checked', (tester) async {
+      final db = await _seed(versionStatus: 'inReview');
+      final service = _FakeService();
+      await pump(tester, AppRole.safetyOfficer, db, service);
+      expect(find.byKey(const ValueKey('next-submit')), findsNothing);
+      await tester.tap(find.text('Verify all remaining items'));
+      await tester.pumpAndSettle();
+      FilledButton confirm() => tester.widget<FilledButton>(
+        find.byKey(const ValueKey('confirm-verify-all')),
+      );
+      expect(confirm().onPressed, isNull);
+      await tester.tap(find.textContaining('I checked every item'));
+      await tester.pumpAndSettle();
+      expect(confirm().onPressed, isNotNull);
+      await tester.tap(find.byKey(const ValueKey('confirm-verify-all')));
+      await tester.pumpAndSettle();
+      expect(service.calls, contains('verifyAll'));
+    });
+
+    testWidgets('the Admin is never offered Verify all', (tester) async {
+      final db = await _seed(versionStatus: 'inReview');
+      await pump(tester, AppRole.admin, db, _FakeService());
+      expect(find.text('Verify all remaining items'), findsNothing);
     });
 
     testWidgets('in review, the Admin can no longer edit content', (

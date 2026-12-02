@@ -215,26 +215,102 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
     return _library!;
   }
 
+  /// One flow: title, language and source; then the device's file picker
+  /// (or the YouTube link); the upload with its progress; then the video.
   Future<void> _uploadNew(String org) async {
-    final title = await showDialog<String>(
+    final choice = await askNewLibraryVideo(context);
+    if (choice == null || !mounted) return;
+    // Pick the content BEFORE creating anything: cancelling leaves nothing.
+    PickedVideo? file;
+    PickedLink? link;
+    if (choice.youTube) {
+      link = await pickYouTubeLink(context, choice.language);
+      if (link == null) return;
+    } else {
+      file = await pickVideoFile(context, choice.language);
+      if (file == null) return;
+    }
+    if (!mounted) return;
+    final progress = ValueNotifier<double?>(null);
+    showDialog<void>(
       context: context,
-      builder: (_) => const _NewLibraryVideoDialog(),
+      barrierDismissible: false,
+      builder: (_) => AlertDialog(
+        title: const Text('Uploading the video'),
+        content: ValueListenableBuilder<double?>(
+          valueListenable: progress,
+          builder: (_, value, _) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              LinearProgressIndicator(
+                key: const ValueKey('library-upload-progress'),
+                value: value,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                value == null
+                    ? 'Preparing…'
+                    : '${(value * 100).round()} % uploaded',
+                style: AppTextStyles.bodyMedium,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
-    if (title == null || !mounted) return;
+    String? videoId;
+    String? error;
     try {
-      final videoId = await _service.createLibraryVideo(org, title);
-      if (!mounted) return;
+      final created = await _service.createLibraryVideo(org, choice.title);
+      videoId = created.videoId;
+      if (file != null) {
+        await _service.uploadFile(
+          organizationId: org,
+          videoId: created.videoId,
+          versionId: created.versionId,
+          language: choice.language,
+          fileName: file.fileName,
+          contentType: file.contentType,
+          bytes: file.bytes,
+          durationSeconds: file.durationSeconds,
+          onProgress: (f) => progress.value = f,
+        );
+      } else if (link != null) {
+        await _service.attachLink(
+          organizationId: org,
+          videoId: created.videoId,
+          versionId: created.versionId,
+          language: choice.language,
+          url: link.url,
+          durationSeconds: link.durationSeconds,
+          usagePermitted: true,
+        );
+      }
+    } on AppException catch (e) {
+      error = e.message;
+    } finally {
+      if (mounted) Navigator.of(context, rootNavigator: true).pop();
+      progress.dispose();
+    }
+    if (!mounted) return;
+    _toast(
+      error ??
+          (file != null
+              ? 'Video uploaded. Add its description, then link it to '
+                    'activities.'
+              : 'YouTube link added. Add its description, then link it to '
+                    'activities.'),
+    );
+    if (videoId != null) {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => VideoDetailScreen(
             organizationId: org,
-            videoId: videoId,
+            videoId: videoId!,
             service: _service,
           ),
         ),
       );
-    } on AppException catch (e) {
-      _toast(e.message);
     }
     if (mounted) setState(() => _library = null);
   }
@@ -982,7 +1058,29 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
   }
 }
 
-/// Asks for a library video's title.
+/// Asks for a new library video's title, language and source (file from
+/// the device, or a YouTube link).
+Future<({String title, String language, bool youTube})?> askNewLibraryVideo(
+  BuildContext context,
+) async {
+  final v = await showDialog<_NewVideo>(
+    context: context,
+    builder: (_) => const _NewLibraryVideoDialog(),
+  );
+  return v == null
+      ? null
+      : (title: v.title, language: v.language, youTube: v.youTube);
+}
+
+/// What a new library video is: its title, language and source.
+class _NewVideo {
+  const _NewVideo(this.title, this.language, this.youTube);
+  final String title;
+  final String language;
+  final bool youTube;
+}
+
+/// Asks for a new library video's title, language and source.
 class _NewLibraryVideoDialog extends StatefulWidget {
   const _NewLibraryVideoDialog();
 
@@ -992,6 +1090,8 @@ class _NewLibraryVideoDialog extends StatefulWidget {
 
 class _NewLibraryVideoDialogState extends State<_NewLibraryVideoDialog> {
   final _title = TextEditingController();
+  String _language = 'en';
+  String _source = 'file';
 
   @override
   void dispose() {
@@ -1003,24 +1103,52 @@ class _NewLibraryVideoDialogState extends State<_NewLibraryVideoDialog> {
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('Upload a safety video'),
     content: SizedBox(
-      width: 460,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          TextField(
-            key: const ValueKey('library-video-title'),
-            controller: _title,
-            decoration: const InputDecoration(labelText: 'Video title'),
-            onChanged: (_) => setState(() {}),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          const Text(
-            'Next: upload the file (MP4/WebM, e.g. a licensed stock video) '
-            'or add a YouTube link, for English and/or Kiswahili.',
-            style: AppTextStyles.bodyMedium,
-          ),
-        ],
+      width: 480,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              key: const ValueKey('library-video-title'),
+              controller: _title,
+              decoration: const InputDecoration(labelText: 'Video title'),
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            ChoiceList<String>(
+              label: 'Language',
+              allowDeselect: false,
+              items: [
+                for (final l in videoLanguages)
+                  ChoiceItem(value: l, title: videoLanguageNames[l] ?? l),
+              ],
+              selected: _language,
+              onChanged: (v) => setState(() => _language = v ?? _language),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            ChoiceList<String>(
+              label: 'Source',
+              allowDeselect: false,
+              items: const [
+                ChoiceItem(
+                  value: 'file',
+                  title: 'A video file from this device',
+                  subtitle: 'MP4 or WebM, e.g. a licensed stock video',
+                  icon: Icons.upload_file,
+                ),
+                ChoiceItem(
+                  value: 'youtube',
+                  title: 'A YouTube link',
+                  subtitle: 'Shorts or video — stored as a link',
+                  icon: Icons.link,
+                ),
+              ],
+              selected: _source,
+              onChanged: (v) => setState(() => _source = v ?? _source),
+            ),
+          ],
+        ),
       ),
     ),
     actions: [
@@ -1032,8 +1160,14 @@ class _NewLibraryVideoDialogState extends State<_NewLibraryVideoDialog> {
         key: const ValueKey('create-library-video'),
         onPressed: _title.text.trim().isEmpty
             ? null
-            : () => Navigator.of(context).pop(_title.text.trim()),
-        child: const Text('Continue'),
+            : () => Navigator.of(context).pop(
+                _NewVideo(_title.text.trim(), _language, _source == 'youtube'),
+              ),
+        child: Text(
+          _source == 'youtube'
+              ? 'Next: the YouTube link'
+              : 'Next: choose the file',
+        ),
       ),
     ],
   );

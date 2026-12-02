@@ -372,6 +372,39 @@ void main() {
       expect(find.textContaining('not yet linked'), findsWidgets);
     });
 
+    testWidgets('Upload a safety video asks for the title, language and '
+        'source, then goes to the device file (or the YouTube link)', (
+      tester,
+    ) async {
+      ({String title, String language, bool youTube})? chosen;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () async => chosen = await askNewLibraryVideo(context),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.text('Language'), findsOneWidget);
+      expect(find.text('A video file from this device'), findsOneWidget);
+      expect(find.text('Next: choose the file'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('library-video-title')),
+        'SYNTHETIC clip',
+      );
+      await tester.tap(find.text('A YouTube link'));
+      await tester.tap(find.text('Kiswahili'));
+      await tester.pumpAndSettle();
+      expect(find.text('Next: the YouTube link'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('create-library-video')));
+      await tester.pumpAndSettle();
+      expect(chosen, (title: 'SYNTHETIC clip', language: 'sw', youTube: true));
+    });
+
     test('a library video is unlinked until it has a site', () {
       expect(
         VideoSummary.fromMap({

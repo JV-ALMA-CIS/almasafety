@@ -7,6 +7,7 @@ import '../../../core/services/session_controller.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/widgets/choice_list.dart';
 import '../../../core/widgets/accent_card.dart';
 import '../../../core/widgets/feature_header.dart';
 import '../data/safety_plan_repository.dart';
@@ -85,15 +86,16 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
   Future<void> _run(
     SafetyPlanViewer viewer,
     String done,
-    Future<void> Function() action,
-  ) async {
+    Future<void> Function() action, {
+    String Function()? message,
+  }) async {
     setState(() => _busy = true);
     try {
       await action();
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(done)));
+        ).showSnackBar(SnackBar(content: Text(message?.call() ?? done)));
       }
     } on AppException catch (e) {
       if (mounted) {
@@ -197,6 +199,13 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
           Icons.report_problem_outlined,
           'Raise an issue',
           () => _raiseIssue(viewer, items),
+        ),
+      if (officerReviews &&
+          items.any((i) => i.isActive && i.verificationStatus == 'unverified'))
+        _action(
+          Icons.done_all,
+          'Verify all remaining items',
+          () => _verifyAll(viewer),
         ),
       if (officerReviews) ...[
         _action(
@@ -384,6 +393,33 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
             spacing: AppSpacing.sm,
             runSpacing: AppSpacing.sm,
             children: actions,
+          ),
+        ],
+        if (adminEdits && items.any((i) => i.isActive)) ...[
+          const SizedBox(height: AppSpacing.sm),
+          AccentCard(
+            key: const ValueKey('next-submit'),
+            color: AppColors.primaryBright,
+            icon: Icons.send,
+            title: 'Next: send it to the Safety Officer',
+            body:
+                'When every proposal is decided, submit this version. Only '
+                'then does it appear in the Safety Officer\'s review queue, '
+                'where each item is verified or disputed.',
+            actions: [
+              FilledButton.icon(
+                key: const ValueKey('submit-for-review'),
+                onPressed: _busy
+                    ? null
+                    : () => _run(
+                        viewer,
+                        'Submitted. The Safety Officer can now review it.',
+                        () => _service.submitForReview(_org, _plan, _version),
+                      ),
+                icon: const Icon(Icons.send),
+                label: const Text('Submit for Safety Officer review'),
+              ),
+            ],
           ),
         ],
         if (_uploadProgress != null) ...[
@@ -708,6 +744,67 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
       // Each upload is extracted at once (alone or with the others).
       _extractRequests++;
     });
+  }
+
+  /// The Safety Officer verifies every remaining item at once — only after
+  /// confirming each was checked against its cited page.
+  Future<void> _verifyAll(SafetyPlanViewer viewer) async {
+    var checked = false;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocal) => AlertDialog(
+          title: const Text('Verify all remaining items'),
+          content: SizedBox(
+            width: 460,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Every remaining unverified item is marked verified by you. '
+                  'Items you entered or corrected are left for someone else; '
+                  'disputed items stay disputed.',
+                  style: AppTextStyles.bodyMedium,
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                MultiChoiceList<String>(
+                  items: const [
+                    ChoiceItem(
+                      value: 'checked',
+                      title:
+                          'I checked every item against its cited page of '
+                          'the Safety Plan or AHA',
+                    ),
+                  ],
+                  selected: {if (checked) 'checked'},
+                  onChanged: (v) => setLocal(() => checked = v.isNotEmpty),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const ValueKey('confirm-verify-all'),
+              onPressed: checked ? () => Navigator.of(context).pop(true) : null,
+              child: const Text('Verify all'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    var message = 'Verified.';
+    await _run(viewer, 'Verified.', () async {
+      final r = await _service.verifyAll(_org, _plan, _version);
+      message = r.skipped == 0
+          ? 'Verified ${r.verified}. Next: complete the review.'
+          : 'Verified ${r.verified}; ${r.skipped} left '
+                '(${r.firstReason ?? 'see the items'}).';
+    }, message: () => message);
   }
 
   /// Publishes; a plan created from its documents first confirms the

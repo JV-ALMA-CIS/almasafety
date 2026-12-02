@@ -866,6 +866,72 @@ export const verifySafetyPlanItem = onCall(async (request) => {
   return {itemId, verificationStatus: decision};
 });
 
+/**
+ * The Safety Officer VERIFIES every remaining unverified item of a version
+ * in review at once, after confirming they checked them against the cited
+ * pages (`confirmChecked: true`). Exactly the per-item rules of
+ * `verifySafetyPlanItem`: active items only; never an item the officer
+ * created or last corrected (independence); never one whose citation
+ * points to a replaced document. Disputed items are left as they are.
+ * What is skipped is reported. Each item is audited.
+ */
+export const verifyAllSafetyPlanItems = onCall({timeoutSeconds: 300},
+  async (request) => {
+    const organizationId = arg(request, "organizationId");
+    const planId = arg(request, "planId");
+    const versionId = arg(request, "versionId");
+    if ((request.data ?? {}).confirmChecked !== true) {
+      throw new HttpsError("invalid-argument",
+        "Confirm that you checked every item against its cited page.");
+    }
+    const officer = await requirePlanSafetyOfficer(request, organizationId);
+    const refs = planRefs(organizationId, planId);
+    const db = getFirestore();
+    const items = (await refs.version(versionId).collection("items")
+      .where("status", "==", "active").get()).docs
+      .filter((d) => d.data().verificationStatus === "unverified");
+    let verified = 0;
+    const skipped: Array<{itemId: string; reason: string}> = [];
+    const eligible = items.filter((d) => {
+      const it = d.data();
+      if (it.createdBy === officer.uid || it.lastCorrectedBy === officer.uid) {
+        skipped.push({itemId: d.id, reason: "You entered or corrected it: " +
+          "another person must verify it."});
+        return false;
+      }
+      if (it.citationOutdated) {
+        skipped.push({itemId: d.id, reason: "Its citation points to a " +
+          "replaced document."});
+        return false;
+      }
+      return true;
+    });
+    for (let i = 0; i < eligible.length; i += 100) {
+      const chunk = eligible.slice(i, i + 100);
+      await db.runTransaction(async (tx) => {
+        const version = await load(tx, refs.version(versionId),
+          "plan version");
+        requireStatus(version, ["inReview"], "verify items in");
+        const fresh = await tx.getAll(...chunk.map((d) => d.ref));
+        fresh.forEach((snap) => {
+          const it = snap.data();
+          if (!it || it.status !== "active" ||
+            it.verificationStatus !== "unverified") return;
+          tx.update(snap.ref, {verificationStatus: "verified",
+            verifiedBy: officer.uid,
+            verifiedAt: FieldValue.serverTimestamp(), disputeNote: null,
+            updatedAt: FieldValue.serverTimestamp()});
+          planAudit(tx, {organizationId, planId, versionId,
+            actorUid: officer.uid, action: "safetyPlan.itemReviewed",
+            metadata: {itemId: snap.id, decision: "verified", bulk: true}});
+          verified++;
+        });
+      });
+    }
+    return {verified, skipped: skipped.slice(0, 50),
+      skippedCount: skipped.length};
+  });
+
 // --------------------------------------------------------------- issues
 
 /**

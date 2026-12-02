@@ -601,6 +601,22 @@ export const adoptSafetyPlanAiProposal = onCall(async (request) => {
   const data = (request.data ?? {}) as Record<string, unknown>;
   const parentItemId = optionalArg(request, "parentItemId", 128);
   const uid = await requireAdmin(request);
+  return adoptProposal({organizationId, planId, versionId, proposalId,
+    data, parentItemId, uid});
+});
+
+/**
+ * Adopts one proposal (the single and the bulk adoption share it).
+ *
+ * @param {object} a the adoption.
+ * @return {Promise<object>} the proposal and its new item or issue.
+ */
+async function adoptProposal(a: {organizationId: string; planId: string;
+  versionId: string; proposalId: string; data: Record<string, unknown>;
+  parentItemId: string | null; uid: string}):
+  Promise<Record<string, unknown>> {
+  const {organizationId, planId, versionId, proposalId, data, parentItemId,
+    uid} = a;
   const db = getFirestore();
   const refs = aiRefs(organizationId, planId, versionId);
   const proposalRef = refs.proposals.doc(proposalId);
@@ -697,7 +713,58 @@ export const adoptSafetyPlanAiProposal = onCall(async (request) => {
       metadata: {proposalId, itemId, kind: "item", type, edited}});
     return {proposalId, itemId};
   });
-});
+}
+
+/** The order a person adopts item proposals in (parents first). */
+const ADOPT_ORDER = ["site", "emergencyInfo", "workPackage", "activity",
+  "aha", "hazard", "control"];
+
+/**
+ * ADOPTS EVERY UNDECIDED PROPOSAL of the version's completed runs, as
+ * proposed — Admin only, draft only, with exactly the rules of adopting one
+ * (parents first: site, work packages, activities, AHAs, hazards,
+ * controls; then findings, which become open review issues). Deferred
+ * proposals are left for the Admin. What cannot be adopted (no resolvable
+ * parent, a second site, …) is skipped and reported, never forced. Adopted
+ * items stay UNVERIFIED until the Safety Officer verifies them.
+ */
+export const adoptAllSafetyPlanAiProposals = onCall(
+  {timeoutSeconds: 540},
+  async (request) => {
+    const organizationId = arg(request, "organizationId");
+    const planId = arg(request, "planId");
+    const versionId = arg(request, "versionId");
+    const uid = await requireAdmin(request);
+    const refs = aiRefs(organizationId, planId, versionId);
+    const version = (await refs.version.get()).data();
+    if (!version || version.status !== "draft") {
+      throw new HttpsError("failed-precondition",
+        "Proposals can only be adopted into a draft version.");
+    }
+    const completed = new Set((await refs.runs
+      .where("status", "==", "completed").get()).docs.map((d) => d.id));
+    const open = (await refs.proposals.where("status", "==", "proposed")
+      .get()).docs.filter((d) => completed.has(d.data().runId));
+    const rank = (d: FirebaseFirestore.QueryDocumentSnapshot) =>
+      d.data().kind === "finding" ? ADOPT_ORDER.length :
+        Math.max(0, ADOPT_ORDER.indexOf(d.data().type));
+    open.sort((x, y) => rank(x) - rank(y) ||
+      (x.data().order ?? 0) - (y.data().order ?? 0));
+    let adopted = 0;
+    const skipped: Array<{proposalId: string; reason: string}> = [];
+    for (const d of open) {
+      try {
+        await adoptProposal({organizationId, planId, versionId,
+          proposalId: d.id, data: {}, parentItemId: null, uid});
+        adopted++;
+      } catch (e) {
+        skipped.push({proposalId: d.id,
+          reason: e instanceof HttpsError ? e.message : "Could not adopt."});
+      }
+    }
+    return {adopted, skipped: skipped.slice(0, 50),
+      skippedCount: skipped.length};
+  });
 
 /** REJECTS one proposal (optional reason). Admin only, draft only. */
 export const rejectSafetyPlanAiProposal = onCall(async (request) => {

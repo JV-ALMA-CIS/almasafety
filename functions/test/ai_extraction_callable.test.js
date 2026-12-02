@@ -1435,6 +1435,74 @@ describe("the whole operational structure from the Safety Plan and AHA " +
     expect((await run(v, "admin-1", "req-retry-0001")).status)
       .toBe("completed");
   });
+
+  test("Adopt all → submit → the Safety Officer sees it, verifies all " +
+    "(after confirming), and completes the review", async () => {
+    const v = await draftWithAha();
+    provider.setAiProviderForTesting(mockProvider(splitByDocument(
+      STRUCTURE)));
+    await run(v);
+    for (const uid of ["so-1", "sm-1"]) {
+      await expect(call(ai.adoptAllSafetyPlanAiProposals, uid,
+        {planId: v.planId, versionId: v.versionId})).rejects.toThrow();
+    }
+    const all = await call(ai.adoptAllSafetyPlanAiProposals, "admin-1",
+      {planId: v.planId, versionId: v.versionId});
+    expect(all.skippedCount).toBe(0);
+    const state = await view(v);
+    expect(state.proposals.every((q) => q.status === "adopted")).toBe(true);
+    const items = (await db.collection(`${vpath(v)}/items`).get()).docs
+      .map((d) => ({id: d.id, ...d.data()}));
+    const byType = (t) => items.filter((x) => x.type === t);
+    expect(byType("site")).toHaveLength(1);
+    expect(byType("workPackage")[0].parentItemId).toBe(byType("site")[0].id);
+    expect(byType("aha")[0].parentItemId).toBe(byType("activity")[0].id);
+    expect(byType("control")).toHaveLength(4);
+    expect(items.every((x) => x.verificationStatus === "unverified"))
+      .toBe(true);
+    // The finding became an open review issue.
+    expect((await db.collection(`${vpath(v)}/issues`).get()).size)
+      .toBe(1);
+
+    await call(plan.submitSafetyPlanForReview, "admin-1",
+      {planId: v.planId, versionId: v.versionId});
+    const queue = await call(plan.getSafetyPlanReviewQueue, "so-1", {});
+    expect(JSON.stringify(queue)).toContain(v.versionId);
+
+    await expect(call(plan.verifyAllSafetyPlanItems, "so-1",
+      {planId: v.planId, versionId: v.versionId}))
+      .rejects.toThrow(/Confirm/);
+    await expect(call(plan.verifyAllSafetyPlanItems, "admin-1",
+      {planId: v.planId, versionId: v.versionId, confirmChecked: true}))
+      .rejects.toThrow();
+    const done = await call(plan.verifyAllSafetyPlanItems, "so-1",
+      {planId: v.planId, versionId: v.versionId, confirmChecked: true});
+    expect(done).toMatchObject({verified: items.length, skippedCount: 0});
+    const after = (await db.collection(`${vpath(v)}/items`).get()).docs
+      .map((d) => d.data());
+    expect(after.every((x) => x.verificationStatus === "verified" &&
+      x.verifiedBy === "so-1")).toBe(true);
+    const reviewed = (await db.collection("audit_logs")
+      .where("action", "==", "safetyPlan.itemReviewed").get()).size;
+    expect(reviewed).toBe(items.length);
+  });
+
+  test("Verify all never verifies the officer's own entries", async () => {
+    const v = await draftWithAha();
+    const revs = (await db.doc(vpath(v)).get()).data().documentRevisionIds;
+    await call(plan.addSafetyPlanItem, "admin-1", {planId: v.planId,
+      versionId: v.versionId, type: "site", fields: {name: "SYNTHETIC S"},
+      citations: [{documentRevisionId: revs[0], page: 1}],
+      sourceText: "SYNTHETIC S"});
+    await call(plan.submitSafetyPlanForReview, "admin-1",
+      {planId: v.planId, versionId: v.versionId});
+    const items = await db.collection(`${vpath(v)}/items`).get();
+    await items.docs[0].ref.update({lastCorrectedBy: "so-1"});
+    const done = await call(plan.verifyAllSafetyPlanItems, "so-1",
+      {planId: v.planId, versionId: v.versionId, confirmChecked: true});
+    expect(done).toMatchObject({verified: 0, skippedCount: 1});
+    expect(done.skipped[0].reason).toMatch(/another person/);
+  });
 });
 
 describe("cost control: a hard daily run limit per organization", () => {

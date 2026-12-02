@@ -258,7 +258,10 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
                 if (entries.isEmpty) {
                   return Text(
                     viewer == SafetyPlanViewer.safetyOfficer
-                        ? 'Nothing is waiting for your review.'
+                        ? 'Nothing is waiting for your review. A plan '
+                              'version reaches you when the Admin submits it '
+                              '(plans still being prepared are listed below '
+                              'as "Version in progress").'
                         : 'No plan version is in progress.',
                     style: AppTextStyles.bodyMedium,
                   );

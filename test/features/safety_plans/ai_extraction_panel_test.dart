@@ -33,6 +33,16 @@ class _FakeService extends SafetyPlanService {
   }) async => calls.add('run:$region');
 
   @override
+  Future<({int adopted, int skipped, String? firstReason})> adoptAllAiProposals(
+    String org,
+    String plan,
+    String version,
+  ) async {
+    calls.add('adoptAll');
+    return (adopted: 2, skipped: 0, firstReason: null);
+  }
+
+  @override
   Future<void> adoptAiProposal({
     required String organizationId,
     required String planId,
@@ -174,6 +184,30 @@ Future<_FakeService> _pump(
 }
 
 void main() {
+  testWidgets('Adopt all adopts every undecided proposal after confirming', (
+    tester,
+  ) async {
+    final service = await _pump(
+      tester,
+      _state(
+        proposals: [
+          _proposal('p-wp', 'workPackage', {'name': 'SYNTHETIC Roof works'}),
+          _proposal('p-act', 'activity', {'name': 'SYNTHETIC strip sheets'}),
+        ],
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('adopt-all')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('stay UNVERIFIED'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('confirm-adopt-all')));
+    await tester.pumpAndSettle();
+    expect(service.calls, contains('adoptAll'));
+    expect(
+      find.textContaining('Next: submit for Safety Officer review'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('after an upload, extraction starts by itself — once, in the '
       'pinned region', (tester) async {
     final service = await _pump(tester, _state(), autoStart: true);

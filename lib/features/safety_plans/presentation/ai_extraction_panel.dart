@@ -122,11 +122,15 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
     });
   }
 
-  Future<void> _act(String done, Future<void> Function() action) async {
+  Future<void> _act(
+    String done,
+    Future<void> Function() action, {
+    String Function()? message,
+  }) async {
     setState(() => _busy = true);
     try {
       await action();
-      _snack(done);
+      _snack(message?.call() ?? done);
       widget.onChanged?.call();
     } on AppException catch (e) {
       _snack(e.message);
@@ -138,6 +142,45 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
         });
       }
     }
+  }
+
+  Future<void> _adoptAll() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Adopt all proposals?'),
+        content: const Text(
+          'Every undecided proposal is adopted as proposed (deferred ones '
+          'stay for you). Adopted items stay UNVERIFIED: the Safety Officer '
+          'checks each against its cited page. Findings become open review '
+          'issues.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('confirm-adopt-all'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Adopt all'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    var message = 'Adopted.';
+    await _act('Adopted.', () async {
+      final r = await widget.service.adoptAllAiProposals(
+        widget.organizationId,
+        widget.planId,
+        widget.versionId,
+      );
+      message = r.skipped == 0
+          ? 'Adopted ${r.adopted}. Next: submit for Safety Officer review.'
+          : 'Adopted ${r.adopted}; ${r.skipped} need your decision '
+                '(${r.firstReason ?? 'see below'}).';
+    }, message: () => message);
   }
 
   void _snack(String text) {
@@ -214,6 +257,13 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
           ),
       ],
       actions: [
+        if (widget.editable && state.undecided > 0)
+          OutlinedButton.icon(
+            key: const ValueKey('adopt-all'),
+            onPressed: _busy || state.running ? null : _adoptAll,
+            icon: const Icon(Icons.done_all),
+            label: Text('Adopt all ${state.undecided}'),
+          ),
         if (gate.enabled && widget.editable)
           FilledButton.icon(
             onPressed: _busy || state.running ? null : () => _start(state),

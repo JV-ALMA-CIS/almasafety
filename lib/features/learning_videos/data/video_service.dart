@@ -95,12 +95,19 @@ class VideoService {
 
   /// Adds a video to the library before any plan is published (title
   /// only); its draft takes a file or a YouTube link. Returns its id.
-  Future<String> createLibraryVideo(String org, String title) async =>
-      (await _call('createLibraryVideo', {
-            'organizationId': org,
-            'title': title,
-          }))['videoId']!
-          as String;
+  Future<({String videoId, String versionId})> createLibraryVideo(
+    String org,
+    String title,
+  ) async {
+    final m = await _call('createLibraryVideo', {
+      'organizationId': org,
+      'title': title,
+    });
+    return (
+      videoId: m['videoId']! as String,
+      versionId: m['versionId']! as String,
+    );
+  }
 
   /// The library videos not yet linked to adopted activities.
   Future<List<VideoSummary>> library(String org) async {

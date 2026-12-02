@@ -271,6 +271,28 @@ class SafetyPlanService {
     'reason': reason,
   });
 
+  /// Safety Officer: verifies every remaining unverified item after
+  /// confirming they were checked against their cited pages. Returns how
+  /// many were verified and how many were skipped (never their own).
+  Future<({int verified, int skipped, String? firstReason})> verifyAll(
+    String org,
+    String plan,
+    String version,
+  ) async {
+    final m = await _call('verifyAllSafetyPlanItems', {
+      ..._version(org, plan, version),
+      'confirmChecked': true,
+    });
+    final skipped = (m['skipped'] as List?) ?? const [];
+    return (
+      verified: (m['verified'] as num?)?.toInt() ?? 0,
+      skipped: (m['skippedCount'] as num?)?.toInt() ?? 0,
+      firstReason: skipped.isEmpty
+          ? null
+          : (skipped.first as Map)['reason'] as String?,
+    );
+  }
+
   Future<void> completeReview(String org, String plan, String version) =>
       _call('completeSafetyPlanReview', _version(org, plan, version));
 
@@ -417,6 +439,27 @@ class SafetyPlanService {
   /// Adopts a proposal as an ordinary unverified item (or, for a finding,
   /// an open issue). [fields], [sourceText] and [parentItemId] are the
   /// Admin's corrections and choices; absent means "as proposed".
+  /// Admin: adopts every undecided proposal as proposed (same rules as
+  /// one by one). Returns how many were adopted and skipped.
+  Future<({int adopted, int skipped, String? firstReason})> adoptAllAiProposals(
+    String org,
+    String plan,
+    String version,
+  ) async {
+    final m = await _call(
+      'adoptAllSafetyPlanAiProposals',
+      _version(org, plan, version),
+    );
+    final skipped = (m['skipped'] as List?) ?? const [];
+    return (
+      adopted: (m['adopted'] as num?)?.toInt() ?? 0,
+      skipped: (m['skippedCount'] as num?)?.toInt() ?? 0,
+      firstReason: skipped.isEmpty
+          ? null
+          : (skipped.first as Map)['reason'] as String?,
+    );
+  }
+
   Future<void> adoptAiProposal({
     required String organizationId,
     required String planId,

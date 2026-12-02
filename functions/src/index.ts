@@ -224,6 +224,7 @@ export {
   getSafetyPlanAiExtraction,
   runSafetyPlanAiExtraction,
   adoptSafetyPlanAiProposal,
+  adoptAllSafetyPlanAiProposals,
   rejectSafetyPlanAiProposal,
   deferSafetyPlanAiProposal,
 } from "./ai_extraction_callable";
@@ -248,6 +249,7 @@ export {
   correctSafetyPlanItem,
   withdrawSafetyPlanItem,
   verifySafetyPlanItem,
+  verifyAllSafetyPlanItems,
   raiseSafetyPlanIssue,
   resolveSafetyPlanIssue,
   completeSafetyPlanReview,
