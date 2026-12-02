@@ -1578,3 +1578,59 @@ describe("YouTube links — a distinct source, same review and briefing", () => 
     expect((await requirement("worker-1")).status).toBe("satisfied");
   });
 });
+
+describe("library videos — uploaded before a plan, linked later", () => {
+  test("an Admin uploads into the library without any site or plan; it " +
+    "cannot go to review until linked; once linked to an adopted activity " +
+    "it goes through review and publication to the crew", async () => {
+    await scheduleAct1();
+    await expect(call(vid.createLibraryVideo, "sm-1", {title: "x"}))
+      .rejects.toThrow();
+    const {videoId, versionId} = await call(vid.createLibraryVideo,
+      "admin-1", {title: "SYNTHETIC library clip"});
+    const video = (await db.doc(`${O}/learning_videos/${videoId}`).get())
+      .data();
+    expect(video).toMatchObject({siteId: null, activityItemIds: [],
+      library: true, latestStatus: "draft"});
+    await upload(videoId, versionId, "en");
+    await details(videoId, versionId);
+    await expect(call(vid.submitVideoForReview, "admin-1",
+      {videoId, versionId})).rejects.toThrow(/Link this video/);
+    const lib = await call(vid.getVideoLibrary, "admin-1", {});
+    expect(lib.videos.map((v) => v.videoId)).toEqual([videoId]);
+    expect((await call(vid.getVideoLibrary, "so-1", {})).canManage)
+      .toBe(false);
+    await expect(call(vid.getVideoLibrary, "worker-1", {})).rejects.toThrow();
+
+    await expect(call(vid.linkVideoToActivities, "so-1", {videoId,
+      siteId: "site-1", activityItemIds: ["act-1"]})).rejects.toThrow();
+    await call(vid.linkVideoToActivities, "admin-1", {videoId,
+      siteId: "site-1", activityItemIds: ["act-1"]});
+    await expect(call(vid.linkVideoToActivities, "admin-1", {videoId,
+      siteId: "site-1", activityItemIds: ["act-1"]}))
+      .rejects.toThrow(/already/);
+    const v = (await db.doc(`${O}/learning_videos/${videoId}/` +
+      `video_versions/${versionId}`).get()).data();
+    expect(v.siteId).toBe("site-1");
+    expect(v.brief.activities.map((a) => a.activityItemId ?? a.id))
+      .toHaveLength(1);
+    expect((await call(vid.getVideoLibrary, "admin-1", {})).videos)
+      .toEqual([]);
+
+    await call(vid.submitVideoForReview, "admin-1", {videoId, versionId});
+    await call(vid.recordVideoDecision, "admin-2", {videoId, versionId,
+      versionNumber: 1, decision: "approved", inPersonReview: review()});
+    await call(vid.publishVideoVersion, "admin-1", {videoId, versionId});
+    await play("worker-1", videoId, versionId, [[0, 95]]);
+    await ack("worker-1", videoId, versionId);
+    expect((await requirement("worker-1")).status).toBe("satisfied");
+  });
+
+  test("linking applies the usual activity checks", async () => {
+    const {videoId} = await call(vid.createLibraryVideo, "admin-1",
+      {title: "SYNTHETIC library clip"});
+    await expect(call(vid.linkVideoToActivities, "admin-1", {videoId,
+      siteId: "site-1", activityItemIds: ["not-an-activity"]}))
+      .rejects.toThrow(/active activity/);
+  });
+});

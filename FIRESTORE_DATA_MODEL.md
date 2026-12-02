@@ -524,6 +524,52 @@ layer, so a quote cannot be machine-checked against the page — the Admin
 checks each proposal against the cited page. DOCX is not read. Real-model
 accuracy is untested (no transmission yet).
 
+**Extraction in parts (2026-12-02, after the first real run).** The first
+real Safety Plan (sent alone) ran 225 s and failed `truncated`: one answer
+for a whole document hit the output limit, and Gemini 3's thinking shared
+that budget. Now (`ai_extraction_parts.ts`, prompt version
+`jva-plan-extract-2026-12-02d`):
+
+- one Gemini call PER DOCUMENT, concurrently — a Safety Plan alone, an AHA
+  alone or both are each fully extracted; documents longer than 4 pages
+  are split into concurrent calls of 3 pages each (at most 10 per
+  document; each call sees the whole PDF, so page citations stay exact,
+  and restates the parent of a hazard that continues from an earlier
+  page); with two or more documents a small cross-check call reports only
+  the conflicts and gaps BETWEEN them;
+- a document sent alone is "document 1" in its call; citations are mapped
+  back to the real document;
+- thinking LOW for Gemini 3 and later, `maxOutputTokens` 65536, and the
+  quoted source passage is the shortest one (about 40 words at most);
+- each part is validated on its own, then merged: a site, work package or
+  activity repeated by a later part (same name, or one name containing the
+  other, at least 12 characters) and an AHA repeated by a later page range
+  (same title under the same activity) are merged into the first; their
+  children are re-attached there;
+- a failed part does not lose the others (run warning
+  `partFailed:<part>:<code>`; each part's outcome is stored as `parts`);
+  only when every part fails does the run fail; `responseSha256` hashes
+  every part's answer;
+- the app starts extraction by itself after documents are uploaded (the
+  intake, or an upload in the version workspace) and refreshes every 5 s
+  while a run is going.
+
+Measured on Vertex AI (gemini-3.8-flash, `us`, SYNTHETIC documents): a
+2-page Safety Plan + 2-page AHA 13–15 s (was 196 s); an 8-page plan +
+14-page AHA (42 activities, 84 hazards, 126 controls) 66 s, complete, none
+dropped (one call: 172 s, and the real plan truncated).
+
+**Library videos (2026-12-02).** `createLibraryVideo` (Admin; title only)
+adds a video before any Safety Plan is published: `siteId: null`,
+`activityItemIds: []`, `library: true`; its draft version (`brief: null`)
+takes an uploaded file or a YouTube link like any other. `getVideoLibrary`
+(Admin, Safety Officer) lists the unlinked ones. `linkVideoToActivities`
+(Admin; unlinked, draft) links it to adopted activities of a site's
+published baseline with the same checks as `createVideo` (verified, not
+gap-blocked, AHA hazards, no other video) and builds the brief.
+`submitVideoForReview` refuses an unlinked version, so a library video
+reaches no worker until linked, reviewed, approved and published.
+
 ### 1C. R3 weekly scheduling *(callable-only)*
 
 `schedule_callable.ts`, `schedule_model.ts`. Fixtures in the tests are

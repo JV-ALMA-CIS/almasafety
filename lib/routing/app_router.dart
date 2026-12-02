@@ -472,6 +472,7 @@ GoRouter buildAppRouter(SessionController session) {
                 organizationId: org,
                 planId: plan,
                 versionId: version,
+                autoExtract: state.uri.queryParameters['extract'] == '1',
               );
             },
           ),

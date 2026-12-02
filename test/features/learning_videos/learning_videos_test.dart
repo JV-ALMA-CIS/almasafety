@@ -100,6 +100,13 @@ Map<String, Object?> _briefing({
 class _FakeService extends VideoService {
   _FakeService({this.mine = const [], this.crew, this.detailData});
 
+  List<Map<String, Object?>> libraryData = const [];
+
+  @override
+  Future<List<VideoSummary>> library(String org) async => [
+    for (final m in libraryData) VideoSummary.fromMap(m),
+  ];
+
   final List<Map<String, Object?>> mine;
   final Map<String, Object?>? crew;
   final Map<String, Object?>? detailData;
@@ -308,6 +315,80 @@ void main() {
       expect(
         isoWithOffset(DateTime(2026, 11, 27, 9, 30)),
         matches(RegExp(r'^2026-11-27T09:30:00[+-]\d{2}:\d{2}$')),
+      );
+    });
+  });
+
+  group('video library (uploads before a plan is published)', () {
+    testWidgets('an unlinked library video offers linking and is not sent '
+        'for review until linked', (tester) async {
+      final service = _FakeService(
+        detailData: {
+          'canManage': true,
+          'video': {
+            'videoId': 'lib-1',
+            'title': 'SYNTHETIC library clip',
+            'siteId': null,
+            'activityNames': <String>[],
+            'latestVersionNumber': 1,
+            'latestStatus': 'draft',
+          },
+          'versions': [
+            {
+              'versionId': 'ver-1',
+              'versionNumber': 1,
+              'status': 'draft',
+              'description': 'SYNTHETIC description',
+              'learningObjectives': ['SYNTHETIC objective'],
+              'languages': {
+                'en': {
+                  'fileName': 'clip.mp4',
+                  'sizeBytes': 10,
+                  'sha256': 'x',
+                  'durationSeconds': 60,
+                },
+              },
+            },
+          ],
+          'history': <Object>[],
+          'names': <String, String>{},
+        },
+      );
+      tester.view.physicalSize = const Size(1000, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await _pump(
+        tester,
+        AppRole.admin,
+        VideoDetailScreen(
+          organizationId: _org,
+          videoId: 'lib-1',
+          service: service,
+        ),
+      );
+      expect(find.byKey(const ValueKey('link-activities-card')), findsOne);
+      expect(find.byKey(const ValueKey('link-activities')), findsOne);
+      expect(find.text('Send for in-person review'), findsNothing);
+      expect(find.textContaining('not yet linked'), findsWidgets);
+    });
+
+    test('a library video is unlinked until it has a site', () {
+      expect(
+        VideoSummary.fromMap({
+          'videoId': 'v',
+          'title': 't',
+          'activityNames': <String>[],
+        }).isLinked,
+        isFalse,
+      );
+      expect(
+        VideoSummary.fromMap({
+          'videoId': 'v',
+          'title': 't',
+          'siteId': 'site-1',
+          'activityNames': <String>[],
+        }).isLinked,
+        isTrue,
       );
     });
   });
@@ -717,6 +798,7 @@ void main() {
       'video': {
         'videoId': 'vid-1',
         'title': 'SYNTHETIC video',
+        'siteId': 'site-1',
         'activityNames': ['SYNTHETIC remove roof'],
         'latestVersionNumber': 1,
         'latestStatus': 'inReview',
@@ -817,6 +899,7 @@ void main() {
       'video': {
         'videoId': 'vid-1',
         'title': 'SYNTHETIC video',
+        'siteId': 'site-1',
         'activityNames': ['SYNTHETIC remove roof'],
         'latestVersionNumber': 1,
         'latestStatus': status,

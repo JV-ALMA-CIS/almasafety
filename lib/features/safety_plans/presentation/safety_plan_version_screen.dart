@@ -40,11 +40,15 @@ class SafetyPlanVersionScreen extends StatefulWidget {
     required this.versionId,
     this.service,
     this.repository,
+    this.autoExtract = false,
   });
 
   final String organizationId;
   final String planId;
   final String versionId;
+
+  /// Arrived straight after uploading documents: start extracting.
+  final bool autoExtract;
   final SafetyPlanService? service;
   final SafetyPlanRepository? repository;
 
@@ -54,6 +58,9 @@ class SafetyPlanVersionScreen extends StatefulWidget {
 }
 
 class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
+  /// Bumped to start an extraction (after an upload or the intake).
+  late int _extractRequests = widget.autoExtract ? 1 : 0;
+
   late final SafetyPlanService _service = widget.service ?? SafetyPlanService();
   late final SafetyPlanRepository _repository =
       widget.repository ??
@@ -315,7 +322,8 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
         if (isAdmin) ...[
           const SizedBox(height: AppSpacing.md),
           AiExtractionPanel(
-            key: ValueKey('ai-$_version-${status.name}'),
+            key: ValueKey('ai-$_version-${status.name}-$_extractRequests'),
+            autoStart: _extractRequests > 0,
             organizationId: _org,
             planId: _plan,
             versionId: _version,
@@ -682,10 +690,8 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
     final picked = await pickSourceDocument(context, existing: revisions);
     if (picked == null) return;
     setState(() => _uploadProgress = 0);
-    await _run(
-      viewer,
-      'Document uploaded.',
-      () => _service.uploadDocument(
+    await _run(viewer, 'Document uploaded. Extracting it now.', () async {
+      await _service.uploadDocument(
         organizationId: _org,
         planId: _plan,
         versionId: _version,
@@ -698,8 +704,10 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
         onProgress: (f) {
           if (mounted) setState(() => _uploadProgress = f);
         },
-      ),
-    );
+      );
+      // Each upload is extracted at once (alone or with the others).
+      _extractRequests++;
+    });
   }
 
   /// Publishes; a plan created from its documents first confirms the

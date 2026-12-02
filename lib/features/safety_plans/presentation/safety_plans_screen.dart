@@ -389,8 +389,8 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
         SnackBar(
           content: Text(
             choice.aha == null
-                ? 'Safety Plan stored (no AHA yet). Next: extract and review.'
-                : 'Safety Plan and AHA stored. Next: extract and review.',
+                ? 'Safety Plan stored (no AHA yet). Extracting it now.'
+                : 'Safety Plan and AHA stored. Extracting them now.',
           ),
         ),
       );
@@ -406,6 +406,9 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
           'org': organizationId,
           'plan': planId,
           'version': ?outcome.versionId,
+          // Uploaded documents are extracted straight away.
+          if (outcome.versionId != null && outcome.error == null)
+            'extract': '1',
         },
       ).toString(),
     );

@@ -679,6 +679,141 @@ export const createVideo = onCall(async (request) => {
 });
 
 /**
+ * Admin: adds a video to the LIBRARY before any Safety Plan is published
+ * (owner direction 2026-12-02). Title only: no site, no activities, no
+ * brief. Its draft version takes an uploaded file or a YouTube link like
+ * any other. It cannot be sent for review — so never reaches a worker —
+ * until it is linked to adopted activities (`linkVideoToActivities`),
+ * which builds the brief from the published baseline with every usual
+ * check.
+ */
+export const createLibraryVideo = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  const title = arg(request, "title", 200);
+  const admin = await requireAdmin(request, organizationId);
+  const db = getFirestore();
+  const p = paths(organizationId);
+  const videoRef = db.collection(p.videos).doc();
+  const versionRef = videoRef.collection("video_versions").doc();
+  const batch = db.batch();
+  batch.create(videoRef, {
+    organizationId,
+    siteId: null,
+    planId: null,
+    title,
+    activityItemIds: [],
+    activityNames: [],
+    library: true,
+    latestVersionId: versionRef.id,
+    latestVersionNumber: 1,
+    latestStatus: "draft",
+    published: null,
+    reviewRequired: null,
+    createdBy: admin.uid,
+    createdAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  batch.create(versionRef, {
+    organizationId,
+    siteId: null,
+    videoId: videoRef.id,
+    versionNumber: 1,
+    status: "draft",
+    planId: null,
+    briefBaselineVersionId: null,
+    briefBaselineVersionNumber: null,
+    activityItemIds: [],
+    brief: null,
+    activityHashes: {},
+    languages: {},
+    coveredBaselineVersionIds: [],
+    createdBy: admin.uid,
+    createdAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  recordVideoEvent(batch, {organizationId, videoId: videoRef.id,
+    versionId: versionRef.id, actorUid: admin.uid, kind: "versionCreated",
+    action: "video.libraryVideoCreated", details: {versionNumber: 1}});
+  await batch.commit();
+  return {videoId: videoRef.id, versionId: versionRef.id, versionNumber: 1};
+});
+
+/**
+ * Admin or Safety Officer: the library videos not yet linked to any
+ * adopted activity.
+ */
+export const getVideoLibrary = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  const caller = await loadCaller(request, organizationId);
+  if (!caller.isAdmin && !isOfficer(caller)) throw denied();
+  const videos = (await getFirestore().collection(paths(organizationId).videos)
+    .where("siteId", "==", null).get()).docs;
+  return {canManage: caller.isAdmin,
+    videos: videos.map((v) => videoSummary(v.id, v.data()))};
+});
+
+/**
+ * Admin: links a library video to adopted activities of a site's
+ * published baseline (verified, not gap-blocked, with AHA hazards — the
+ * same checks as preparing a video), building its draft version's brief.
+ * Only while unlinked and its version is a draft.
+ */
+export const linkVideoToActivities = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  const videoId = arg(request, "videoId", 128);
+  const siteId = arg(request, "siteId");
+  const activityItemIds = requireActivityIds(
+    (request.data ?? {}).activityItemIds);
+  const admin = await requireAdmin(request, organizationId);
+  const {baseline, briefs, hashes} = await prepareBrief(organizationId,
+    siteId, activityItemIds);
+  const db = getFirestore();
+  const p = paths(organizationId);
+  const videoRef = db.doc(p.video(videoId));
+  const taken = (await db.collection(p.videos)
+    .where("siteId", "==", siteId).get()).docs.filter((d) =>
+    (d.data().activityItemIds ?? []).some((a: string) =>
+      activityItemIds.includes(a)));
+  if (taken.length > 0) {
+    throw new HttpsError("already-exists",
+      "A video already exists for one of these activities; add a new " +
+        "version to it instead.");
+  }
+  await db.runTransaction(async (tx) => {
+    const video = (await tx.get(videoRef)).data();
+    if (!video) {
+      throw new HttpsError("not-found", "That video does not exist.");
+    }
+    if (video.siteId) {
+      throw precondition("This video is already linked to activities.");
+    }
+    const versionRef = videoRef.collection("video_versions")
+      .doc(video.latestVersionId);
+    const version = (await tx.get(versionRef)).data();
+    if (!version || version.status !== "draft") {
+      throw precondition("Only a draft video can be linked.");
+    }
+    tx.update(videoRef, {siteId, planId: baseline.planId, activityItemIds,
+      activityNames: briefs.map((b) => b.name),
+      updatedAt: FieldValue.serverTimestamp()});
+    tx.update(versionRef, {siteId, planId: baseline.planId,
+      briefBaselineVersionId: baseline.versionId,
+      briefBaselineVersionNumber: baseline.versionNumber ?? null,
+      activityItemIds,
+      brief: {activities: briefs, preparedFrom: "approvedSafetyPlan",
+        generator: "sourceBrief", aiGenerated: false},
+      activityHashes: hashes,
+      updatedAt: FieldValue.serverTimestamp()});
+    recordVideoEvent(tx, {organizationId, videoId,
+      versionId: video.latestVersionId, actorUid: admin.uid,
+      kind: "linkedToActivities", action: "video.linkedToActivities",
+      details: {siteId, activityItemIds,
+        briefBaselineVersionId: baseline.versionId}});
+  });
+  return {videoId, siteId, activityItemIds};
+});
+
+/**
  * A new draft version document.
  *
  * @param {object} p the parts.
@@ -1059,6 +1194,10 @@ export const submitVideoForReview = onCall(async (request) => {
     }
     if (version.status !== "draft") {
       throw precondition("Only a draft version can be sent for review.");
+    }
+    if (!version.siteId || (version.activityItemIds ?? []).length === 0) {
+      throw precondition("Link this video to the adopted activities it " +
+        "briefs before sending it for review.");
     }
     const languages = Object.keys(version.languages ?? {});
     if (languages.length === 0) {

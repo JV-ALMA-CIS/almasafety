@@ -139,6 +139,8 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
                   ),
           ),
         if (org != null) ...[
+          _librarySection(org, isAdmin),
+          const SizedBox(height: AppSpacing.md),
           // R4: upcoming scheduled work without suitable published
           // learning — preparation, never a block on the work.
           if (isAdmin) _preparationQueue(org),
@@ -201,6 +203,117 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
       ],
     );
   }
+
+  Future<List<VideoSummary>>? _library;
+  String? _libraryOrg;
+
+  Future<List<VideoSummary>> _libraryFor(String org) {
+    if (_libraryOrg != org || _library == null) {
+      _libraryOrg = org;
+      _library = _service.library(org);
+    }
+    return _library!;
+  }
+
+  Future<void> _uploadNew(String org) async {
+    final title = await showDialog<String>(
+      context: context,
+      builder: (_) => const _NewLibraryVideoDialog(),
+    );
+    if (title == null || !mounted) return;
+    try {
+      final videoId = await _service.createLibraryVideo(org, title);
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => VideoDetailScreen(
+            organizationId: org,
+            videoId: videoId,
+            service: _service,
+          ),
+        ),
+      );
+    } on AppException catch (e) {
+      _toast(e.message);
+    }
+    if (mounted) setState(() => _library = null);
+  }
+
+  /// The LIBRARY: upload a video (file or YouTube link) now, link it to
+  /// adopted activities when the Safety Plan is published.
+  Widget _librarySection(String org, bool isAdmin) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (isAdmin)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: FilledButton.icon(
+            key: const ValueKey('upload-library-video'),
+            onPressed: () => _uploadNew(org),
+            icon: const Icon(Icons.video_call),
+            label: const Text('Upload a safety video'),
+          ),
+        ),
+      const SizedBox(height: AppSpacing.sm),
+      FutureBuilder<List<VideoSummary>>(
+        future: _libraryFor(org),
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return AsyncErrorView(
+              error: snapshot.error,
+              compact: true,
+              onRetry: () => setState(() => _library = null),
+            );
+          }
+          final videos = snapshot.data;
+          if (videos == null) return const LinearProgressIndicator();
+          if (videos.isEmpty) return const SizedBox.shrink();
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Library — not yet linked to activities',
+                style: AppTextStyles.label,
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              for (final v in videos)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                  child: AccentCard(
+                    key: ValueKey('library-${v.videoId}'),
+                    color: AppColors.videos,
+                    icon: Icons.video_library,
+                    title: v.title,
+                    badges: [
+                      AccentBadge(
+                        label: v.latestStatus ?? 'draft',
+                        color: AppColors.warning,
+                      ),
+                    ],
+                    body:
+                        'Link it to the adopted activities it briefs before '
+                        'review; until then it reaches no worker.',
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () async {
+                      await Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => VideoDetailScreen(
+                            organizationId: org,
+                            videoId: v.videoId,
+                            service: _service,
+                          ),
+                        ),
+                      );
+                      if (mounted) setState(() => _library = null);
+                    },
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    ],
+  );
 
   Widget _preparationQueue(String org) => FutureBuilder<List<PreparationItem>>(
     future: _queueFor(org),
@@ -500,6 +613,20 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
     );
   }
 
+  Future<void> _linkActivities() async {
+    final chosen = await showDialog<(String, List<String>)>(
+      context: context,
+      builder: (_) =>
+          _LinkActivitiesDialog(organizationId: _org, service: _service),
+    );
+    if (chosen == null) return;
+    await _run(
+      'Linked. Send it for review when it is ready.',
+      () =>
+          _service.linkToActivities(_org, widget.videoId, chosen.$1, chosen.$2),
+    );
+  }
+
   Future<void> _details(VideoVersionView v) async {
     final form = await showVersionDetailsForm(context, v);
     if (form == null) return;
@@ -584,10 +711,36 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
           children: [
             FeatureHeader(
               title: d.video.title,
-              subtitle: d.video.activityNames.join(', '),
+              subtitle: d.video.isLinked
+                  ? d.video.activityNames.join(', ')
+                  : 'Library video — not yet linked to activities',
               icon: Icons.ondemand_video,
               color: AppColors.videos,
             ),
+            if (!d.video.isLinked)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.sm),
+                child: AccentCard(
+                  key: const ValueKey('link-activities-card'),
+                  color: AppColors.warning,
+                  icon: Icons.link,
+                  title: 'Link to adopted activities',
+                  body:
+                      'Upload the file or add the YouTube link below, add the '
+                      'description, then link it to the activities of a '
+                      'published Safety Plan it briefs. It is sent for review '
+                      'only after linking.',
+                  actions: [
+                    if (d.canManage)
+                      ElevatedButton.icon(
+                        key: const ValueKey('link-activities'),
+                        onPressed: _busy ? null : _linkActivities,
+                        icon: const Icon(Icons.link),
+                        label: const Text('Link to activities'),
+                      ),
+                  ],
+                ),
+              ),
             if (d.video.reviewRequired)
               const Padding(
                 padding: EdgeInsets.only(top: AppSpacing.sm),
@@ -775,7 +928,7 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
                 ),
               ),
             ],
-            if (v.files.isNotEmpty && v.hasDetails)
+            if (v.files.isNotEmpty && v.hasDetails && d.video.isLinked)
               ElevatedButton(
                 onPressed: () => _run(
                   'Sent for in-person review.',
@@ -827,4 +980,184 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
       ),
     );
   }
+}
+
+/// Asks for a library video's title.
+class _NewLibraryVideoDialog extends StatefulWidget {
+  const _NewLibraryVideoDialog();
+
+  @override
+  State<_NewLibraryVideoDialog> createState() => _NewLibraryVideoDialogState();
+}
+
+class _NewLibraryVideoDialogState extends State<_NewLibraryVideoDialog> {
+  final _title = TextEditingController();
+
+  @override
+  void dispose() {
+    _title.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Upload a safety video'),
+    content: SizedBox(
+      width: 460,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            key: const ValueKey('library-video-title'),
+            controller: _title,
+            decoration: const InputDecoration(labelText: 'Video title'),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          const Text(
+            'Next: upload the file (MP4/WebM, e.g. a licensed stock video) '
+            'or add a YouTube link, for English and/or Kiswahili.',
+            style: AppTextStyles.bodyMedium,
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Cancel'),
+      ),
+      ElevatedButton(
+        key: const ValueKey('create-library-video'),
+        onPressed: _title.text.trim().isEmpty
+            ? null
+            : () => Navigator.of(context).pop(_title.text.trim()),
+        child: const Text('Continue'),
+      ),
+    ],
+  );
+}
+
+/// Picks a site with a published Safety Plan, then the adopted activities
+/// a library video briefs (only those a video can be prepared for).
+class _LinkActivitiesDialog extends StatefulWidget {
+  const _LinkActivitiesDialog({
+    required this.organizationId,
+    required this.service,
+  });
+
+  final String organizationId;
+  final VideoService service;
+
+  @override
+  State<_LinkActivitiesDialog> createState() => _LinkActivitiesDialogState();
+}
+
+class _LinkActivitiesDialogState extends State<_LinkActivitiesDialog> {
+  String? _siteId;
+  Future<VideoWorkspace>? _workspace;
+  final Set<String> _chosen = {};
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Link to adopted activities'),
+    content: SizedBox(
+      width: 520,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            StreamBuilder<List<Site>>(
+              stream: SiteRepository(
+                firestoreService: FirestoreService(),
+                organizationId: widget.organizationId,
+              ).watchAll(),
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return AsyncErrorView(error: snapshot.error, compact: true);
+                }
+                final sites = snapshot.data ?? const <Site>[];
+                if (snapshot.hasData && sites.isEmpty) {
+                  return const Text(
+                    'No site has a published Safety Plan yet. Link the video '
+                    'once the plan is published.',
+                    style: AppTextStyles.bodyMedium,
+                  );
+                }
+                return ChoiceList<String>(
+                  label: 'Site',
+                  items: [
+                    for (final s in sites)
+                      ChoiceItem(value: s.id, title: s.name),
+                  ],
+                  selected: _siteId,
+                  onChanged: (v) => setState(() {
+                    _siteId = v;
+                    _chosen.clear();
+                    _workspace = v == null
+                        ? null
+                        : widget.service.workspace(widget.organizationId, v);
+                  }),
+                );
+              },
+            ),
+            if (_workspace != null)
+              FutureBuilder<VideoWorkspace>(
+                future: _workspace,
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return AsyncErrorView(error: snapshot.error, compact: true);
+                  }
+                  final w = snapshot.data;
+                  if (w == null) return const LinearProgressIndicator();
+                  final eligible = w.activities
+                      .where(
+                        (a) => a.cannotPrepare == null && a.videoId == null,
+                      )
+                      .toList();
+                  if (eligible.isEmpty) {
+                    return const Text(
+                      'No adopted activity here can take a new video (each '
+                      'needs verified AHA hazards and no video yet).',
+                      style: AppTextStyles.bodyMedium,
+                    );
+                  }
+                  return MultiChoiceList<String>(
+                    label: 'Activities this video briefs',
+                    items: [
+                      for (final a in eligible)
+                        ChoiceItem(
+                          value: a.activityItemId,
+                          title: a.name,
+                          subtitle: a.workPackageName,
+                        ),
+                    ],
+                    selected: _chosen,
+                    onChanged: (v) => setState(() {
+                      _chosen
+                        ..clear()
+                        ..addAll(v);
+                    }),
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Cancel'),
+      ),
+      ElevatedButton(
+        onPressed: _siteId == null || _chosen.isEmpty
+            ? null
+            : () => Navigator.of(context).pop((_siteId!, _chosen.toList())),
+        child: const Text('Link'),
+      ),
+    ],
+  );
 }

@@ -64,15 +64,53 @@ afterAll(async () => {
   if (app) await deleteApp(app);
 });
 
+/**
+ * Extraction runs in PARTS (one call per document, plus a cross-check):
+ * turns a combined answer (documents cited 1, 2, …) into per-call answers
+ * as Gemini gives them. A document's call returns its own items as
+ * "document 1", restating the parents it names (as an AHA names its
+ * activity); the cross-check returns only the conflicts.
+ *
+ * @param {object} answer the combined answer.
+ * @param {object} roleIndex the original index of each role.
+ * @return {Function} the per-call answer.
+ */
+function splitByDocument(answer,
+  roleIndex = {safetyPlan: 1, aha: 2, appendix: 3}) {
+  return (documents, options) => {
+    if (options && options.mode === "crossCheck") {
+      return {items: [], findings: answer.findings
+        .filter((f) => f.type === "conflict")};
+    }
+    const idx = roleIndex[documents[0].role];
+    const byRef = new Map(answer.items.map((i) => [i.ref, i]));
+    const include = new Map();
+    for (const i of answer.items.filter((x) => x.documentIndex === idx)) {
+      include.set(i.ref, i);
+      let parent = i.parentRef ? byRef.get(i.parentRef) : undefined;
+      while (parent && !include.has(parent.ref)) {
+        include.set(parent.ref, parent);
+        parent = parent.parentRef ? byRef.get(parent.parentRef) : undefined;
+      }
+    }
+    return {
+      items: [...include.values()].map((i) => ({...i, documentIndex: 1})),
+      findings: answer.findings.filter((f) => f.type !== "conflict" &&
+        f.documentIndex === idx).map((f) => ({...f, documentIndex: 1})),
+    };
+  };
+}
+
 /** A local provider: records every call and answers with [answer]. */
 function mockProvider(answer) {
   const calls = [];
   return {
     calls, name: "gemini", model: "gemini-test-model", location: "test",
-    async extract(documents) {
+    async extract(documents, options) {
       calls.push(documents.map((d) => ({...d, sha: sha(d.bytes)})));
       if (answer instanceof Error) throw answer;
-      const raw = typeof answer === "function" ? answer(documents) : answer;
+      const raw = typeof answer === "function" ?
+        answer(documents, options) : answer;
       return {rawText: typeof raw === "string" ? raw : JSON.stringify(raw),
         model: "gemini-test-model-001", finishReason: "STOP",
         usage: {promptTokens: 1000, outputTokens: 500}};
@@ -812,8 +850,16 @@ describe("document scope: only safetyPlan, aha and appendix are sent", () => {
 
     const r = await run(x.v);
     expect(r.status).toBe("completed");
-    expect(p.calls).toHaveLength(1);
-    const sent = p.calls[0];
+    // One call per permitted document, plus the cross-check of all three;
+    // no call ever carries an excluded document.
+    expect(p.calls.filter((c) => c.length === 1)).toHaveLength(3);
+    expect(p.calls).toHaveLength(4);
+    for (const c of p.calls) {
+      for (const d of c) {
+        expect(["safetyPlan", "aha", "appendix"]).toContain(d.role);
+      }
+    }
+    const sent = p.calls.find((c) => c.length === 3);
     expect(sent.map((d) => d.role).sort())
       .toEqual(["aha", "appendix", "safetyPlan"]);
     expect(sent.map((d) => d.title)).not.toEqual(expect.arrayContaining(
@@ -866,7 +912,10 @@ describe("document scope: only safetyPlan, aha and appendix are sent", () => {
     ], findings: [{type: "gap", description: "SYNTHETIC",
       documentIndex: 5, page: 1}]}));
     const r = await run(x.v);
-    expect(r.counts).toMatchObject({items: 1, findings: 0, dropped: 2});
+    // Each of the 4 calls (3 documents + cross-check) drops the item and
+    // the finding that cite unknown documents; the valid work package of
+    // the three document calls merges into one.
+    expect(r.counts).toMatchObject({items: 1, findings: 0, dropped: 8});
     const state = await view(x.v);
     const cited = state.proposals.map((q) => q.citation.documentRevisionId);
     for (const id of [x.evidence.revisionId, x.drawing.revisionId,
@@ -1138,7 +1187,7 @@ describe("deferring a proposal", () => {
 
 describe("acceptance — Safety Plan and AHA, multi-page (MOCKED provider)",
   () => {
-    const AHA_ANSWER = (documents) => ({
+    const AHA_ANSWER = splitByDocument({
       items: [
         {ref: "wp", type: "workPackage", name: "Roof works",
           sourceText: "SYNTHETIC 4.1 Roof works", documentIndex: 1,
@@ -1163,7 +1212,6 @@ describe("acceptance — Safety Plan and AHA, multi-page (MOCKED provider)",
       ],
       findings: [{type: "gap", description: "No rescue plan stated.",
         documentIndex: 2, page: 3, relatedRefs: ["aha"]}],
-      sent: documents.length,
     });
 
     test("both documents are sent and cited by page; missing and " +
@@ -1192,10 +1240,12 @@ describe("acceptance — Safety Plan and AHA, multi-page (MOCKED provider)",
       const ok = await run(v, "admin-1", "req-accept-0002");
       expect(ok).toMatchObject({status: "completed",
         counts: {items: 5, findings: 1}});
-      expect(p.calls[0].map((d) => d.role)).toEqual(["safetyPlan", "aha"]);
+      // One call per document, plus the cross-check of both.
+      expect(p.calls.map((c) => c.map((d) => d.role).join("+")).sort())
+        .toEqual(["aha", "safetyPlan", "safetyPlan+aha"]);
       // A duplicate of the successful request does not call Gemini again.
       await run(v, "admin-1", "req-accept-0002");
-      expect(p.calls).toHaveLength(1);
+      expect(p.calls).toHaveLength(3);
 
       const state = await view(v);
       expect(state.runs.map((r) => r.status).sort())
@@ -1306,13 +1356,14 @@ describe("the whole operational structure from the Safety Plan and AHA " +
     "proposed with page citations; conflicts become findings", async () => {
     const v = await draftWithAha();
     const sent = [];
-    provider.setAiProviderForTesting(mockProvider((documents) => {
-      sent.push(...documents.map((d) => d.role));
-      return STRUCTURE;
+    provider.setAiProviderForTesting(mockProvider((documents, options) => {
+      sent.push(documents.map((d) => d.role).join("+"));
+      return splitByDocument(STRUCTURE)(documents, options);
     }));
     const r = await run(v);
     expect(r.status).toBe("completed");
-    expect(sent.sort()).toEqual(["aha", "safetyPlan"]);
+    // Each document alone, plus the cross-check of both.
+    expect(sent.sort()).toEqual(["aha", "safetyPlan", "safetyPlan+aha"]);
     const {proposals, runs} = await view(v);
     expect(runs[0].warnings).toEqual([]);
     const site = proposals.find((p) => p.type === "site");
@@ -1333,7 +1384,7 @@ describe("the whole operational structure from the Safety Plan and AHA " +
     "arrangements, chains automatically; a second site is refused; the " +
     "project identity is ready for publication", async () => {
     const v = await draftWithAha();
-    provider.setAiProviderForTesting(mockProvider(STRUCTURE));
+    provider.setAiProviderForTesting(mockProvider(splitByDocument(STRUCTURE)));
     await run(v);
     const {proposals} = await view(v);
     const id = (t) => proposals.find((p) => p.type === t).proposalId;
@@ -1349,7 +1400,7 @@ describe("the whole operational structure from the Safety Plan and AHA " +
       type: "site", parentItemId: null, verificationStatus: "unverified",
       origin: {kind: "aiProposal"}});
     // A second run's site cannot become a second site item.
-    provider.setAiProviderForTesting(mockProvider(STRUCTURE));
+    provider.setAiProviderForTesting(mockProvider(splitByDocument(STRUCTURE)));
     await run(v, "admin-1", "req-00000002");
     const second = (await view(v)).proposals.find((p) => p.type === "site" &&
       p.status === "proposed");
@@ -1362,7 +1413,7 @@ describe("the whole operational structure from the Safety Plan and AHA " +
 
   test("a missing AHA is reported on the run, never silently", async () => {
     const v = await draftWithAha({aha: false});
-    provider.setAiProviderForTesting(mockProvider(STRUCTURE));
+    provider.setAiProviderForTesting(mockProvider(splitByDocument(STRUCTURE)));
     await run(v);
     expect((await view(v)).runs[0].warnings).toEqual(["noAhaDocument"]);
   });
@@ -1380,7 +1431,7 @@ describe("the whole operational structure from the Safety Plan and AHA " +
       expect(await run(v, "admin-1", `req-quota-00${i++}`))
         .toMatchObject({status: "failed", errorCode: expected});
     }
-    provider.setAiProviderForTesting(mockProvider(STRUCTURE));
+    provider.setAiProviderForTesting(mockProvider(splitByDocument(STRUCTURE)));
     expect((await run(v, "admin-1", "req-retry-0001")).status)
       .toBe("completed");
   });

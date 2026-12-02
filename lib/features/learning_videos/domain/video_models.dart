@@ -100,10 +100,16 @@ class VideoSummary {
     this.publishedLanguages = const [],
     this.reviewRequiredBaselineVersion,
     this.archivedReason,
+    this.siteId,
   });
 
   final String videoId;
   final String title;
+
+  /// The site whose adopted activities it briefs; null for a LIBRARY video
+  /// not yet linked (it cannot be reviewed or reach workers until linked).
+  final String? siteId;
+  bool get isLinked => siteId != null;
   final List<String> activityNames;
   final int? latestVersionNumber;
   final String? latestStatus;
@@ -127,6 +133,7 @@ class VideoSummary {
     return VideoSummary(
       videoId: m['videoId'] as String,
       title: _s(m['title']) ?? '',
+      siteId: _s(m['siteId']),
       activityNames: _list(m['activityNames']),
       latestVersionNumber: _int(m['latestVersionNumber']),
       latestStatus: _s(m['latestStatus']),

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'safety_plan_dialogs.dart';
@@ -28,7 +30,12 @@ class AiExtractionPanel extends StatefulWidget {
     required this.items,
     required this.service,
     this.onChanged,
+    this.autoStart = false,
   });
+
+  /// Start an extraction as soon as the panel loads (after documents were
+  /// uploaded) — unless one is running or the gate is closed.
+  final bool autoStart;
 
   final String organizationId;
   final String planId;
@@ -51,12 +58,69 @@ class AiExtractionPanel extends StatefulWidget {
 class _AiExtractionPanelState extends State<AiExtractionPanel> {
   late Future<AiExtractionState> _state = _load();
   bool _busy = false;
+  bool _autoStarted = false;
+  Timer? _poll;
+  Timer? _kick;
 
-  Future<AiExtractionState> _load() => widget.service.aiExtraction(
-    widget.organizationId,
-    widget.planId,
-    widget.versionId,
-  );
+  @override
+  void dispose() {
+    _poll?.cancel();
+    _kick?.cancel();
+    super.dispose();
+  }
+
+  Future<AiExtractionState> _load() async {
+    final state = await widget.service.aiExtraction(
+      widget.organizationId,
+      widget.planId,
+      widget.versionId,
+    );
+    // While a run is going (started here or elsewhere), look again every
+    // few seconds so its proposals appear when it finishes.
+    _poll?.cancel();
+    if (state.running && mounted) {
+      _poll = Timer(const Duration(seconds: 5), () {
+        if (mounted) {
+          setState(() {
+            _state = _load();
+          });
+        }
+      });
+    }
+    if (widget.autoStart &&
+        !_autoStarted &&
+        state.gate.enabled &&
+        widget.editable &&
+        !state.running &&
+        state.runRegion != null) {
+      _autoStarted = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _start(state);
+      });
+    }
+    return state;
+  }
+
+  void _start(AiExtractionState state) {
+    _act(
+      'Extraction finished. Review the proposals below.',
+      () => widget.service.runAiExtraction(
+        widget.organizationId,
+        widget.planId,
+        widget.versionId,
+        region: state.runRegion,
+      ),
+    );
+    // Show "running" straight away.
+    _kick?.cancel();
+    _kick = Timer(const Duration(seconds: 2), () {
+      if (mounted && _busy) {
+        setState(() {
+          _state = _load();
+        });
+      }
+    });
+  }
 
   Future<void> _act(String done, Future<void> Function() action) async {
     setState(() => _busy = true);
@@ -152,17 +216,7 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
       actions: [
         if (gate.enabled && widget.editable)
           FilledButton.icon(
-            onPressed: _busy || state.running
-                ? null
-                : () => _act(
-                    'Extraction finished. Review the proposals below.',
-                    () => widget.service.runAiExtraction(
-                      widget.organizationId,
-                      widget.planId,
-                      widget.versionId,
-                      region: state.runRegion,
-                    ),
-                  ),
+            onPressed: _busy || state.running ? null : () => _start(state),
             icon: const Icon(Icons.auto_awesome),
             label: Text(state.running ? 'Extraction running…' : 'Extract'),
           ),

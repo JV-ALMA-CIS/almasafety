@@ -43,11 +43,11 @@ import {
   currentProvider,
   extractionGate,
 } from "./ai_extraction_provider";
+import {extractInParts} from "./ai_extraction_parts";
 import {
   EXTRACTED_TYPES,
   ExtractedType,
   SentDocument,
-  normalizeExtraction,
 } from "./ai_extraction_model";
 import {
   AI_EXTRACTION_FUNCTION_REGION_PARAM,
@@ -453,35 +453,31 @@ async function runExtraction(request: CallableRequest) {
     const documents: ExtractionDocument[] = sent.map((r, i) => ({
       index: i + 1, title: r.title, role: r.role, fileName: r.fileName,
       contentType: r.contentType, bytes: r.bytes}));
-    let result;
-    try {
-      // Checked again immediately before transmission.
-      assertTransmittable(documents);
-      result = await provider.extract(documents);
-    } catch (e) {
-      if (e instanceof ProviderError) {
-        return await fail(e.code, e.message);
-      }
-      logger.error("AI extraction provider failed", e);
-      return await fail("unavailable", PROVIDER_ERROR_CODES.unavailable);
-    }
-
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(result.rawText);
-    } catch {
-      return await fail("invalidResponse",
-        PROVIDER_ERROR_CODES.invalidResponse);
-    }
     const sentDocs: SentDocument[] = docsMeta.map((d) => ({index: d.index,
       documentId: d.documentId, documentRevisionId: d.documentRevisionId,
       title: d.title}));
-    let normalized;
+    // Checked again immediately before transmission.
     try {
-      normalized = normalizeExtraction(parsed, sentDocs);
-    } catch {
-      return await fail("invalidResponse",
-        PROVIDER_ERROR_CODES.invalidResponse);
+      assertTransmittable(documents);
+    } catch (e) {
+      const code = e instanceof ProviderError ? e.code : "unavailable";
+      return await fail(code, PROVIDER_ERROR_CODES[code] ??
+        PROVIDER_ERROR_CODES.unavailable);
+    }
+    // One call per document, concurrently, plus the cross-check.
+    const outcome = await extractInParts(provider, documents, sentDocs);
+    if (outcome.failure) {
+      await runRef.update({parts: outcome.parts});
+      return await fail(outcome.failure.code, outcome.failure.message);
+    }
+    const normalized = outcome.normalized;
+    const result = {model: outcome.model ?? process.env.GEMINI_MODEL ??
+      "unknown", usage: outcome.usage};
+    if (outcome.warnings.length > 0) {
+      warnings.push(...outcome.warnings);
+      await runRef.update({warnings, parts: outcome.parts});
+    } else {
+      await runRef.update({parts: outcome.parts});
     }
 
     // Write the proposals (several batches), then complete the run: a
@@ -524,8 +520,7 @@ async function runExtraction(request: CallableRequest) {
         model: result.model, counts,
         dropped: normalized.dropped.slice(0, 50),
         truncated: normalized.truncated,
-        responseSha256: createHash("sha256").update(result.rawText)
-          .digest("hex"),
+        responseSha256: outcome.responseSha256,
         usage: result.usage,
         latencyMs: Date.now() - startedMs,
       });

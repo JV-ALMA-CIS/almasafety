@@ -146,6 +146,7 @@ Future<_FakeService> _pump(
   Map<Object?, Object?> data, {
   bool editable = true,
   List<PlanItem> items = const [_aha],
+  bool autoStart = false,
 }) async {
   final service = _FakeService(data);
   tester.view.physicalSize = const Size(1200, 4000);
@@ -162,6 +163,7 @@ Future<_FakeService> _pump(
             editable: editable,
             items: items,
             service: service,
+            autoStart: autoStart,
           ),
         ),
       ),
@@ -172,6 +174,44 @@ Future<_FakeService> _pump(
 }
 
 void main() {
+  testWidgets('after an upload, extraction starts by itself — once, in the '
+      'pinned region', (tester) async {
+    final service = await _pump(tester, _state(), autoStart: true);
+    expect(service.calls, ['run:europe-west4']);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(service.calls, ['run:europe-west4']);
+  });
+
+  testWidgets('it does not start by itself when the gate is closed', (
+    tester,
+  ) async {
+    final closed = await _pump(tester, _state(enabled: false), autoStart: true);
+    expect(closed.calls, isEmpty);
+  });
+
+  testWidgets('it does not start a second run while one is going, and looks '
+      'again until it finishes', (tester) async {
+    final base = _state();
+    final runningState = <Object?, Object?>{
+      ...base,
+      'runs': [
+        {
+          ...((base['runs']! as List).first as Map<Object?, Object?>),
+          'status': 'running',
+        },
+      ],
+    };
+    final running = await _pump(tester, runningState, autoStart: true);
+    expect(running.calls, isEmpty);
+    expect(find.text('Extraction running…'), findsOneWidget);
+    // A running extraction is looked at again until it finishes.
+    running.data = _state();
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(find.text('Extract'), findsOneWidget);
+  });
+
   testWidgets('with the G6/G7 gate closed it explains why and offers no '
       'extraction', (tester) async {
     await _pump(tester, _state(enabled: false));

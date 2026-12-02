@@ -44,7 +44,7 @@ import {applicationDefault} from "firebase-admin/app";
 import {runtimeConfigProblem} from "./ai_runtime_config";
 
 /** Bumped whenever the instruction or the schema changes. */
-export const PROMPT_VERSION = "jva-plan-extract-2026-12-02b";
+export const PROMPT_VERSION = "jva-plan-extract-2026-12-02d";
 
 /** Document types Gemini reads directly. */
 export const AI_SUPPORTED_TYPES = new Set([
@@ -174,12 +174,35 @@ export const PROVIDER_ERROR_CODES: Record<string, string> = {
     "approved Vertex AI region.",
 };
 
+/** What one provider call is asked for. */
+export type ExtractionMode = "full" | "crossCheck";
+
+/** Physical pages (1-based, inclusive) one call extracts. */
+export interface PageRange {
+  from: number;
+  to: number;
+}
+
+/** Options of one provider call. */
+export interface ExtractionOptions {
+  mode?: ExtractionMode;
+  /** Only these pages of the (single) document: a long document is
+   * split into concurrent calls. */
+  pages?: PageRange;
+}
+
 /** A provider of extraction. */
 export interface AiExtractionProvider {
   readonly name: string;
   readonly model: string;
   readonly location: string | null;
-  extract(documents: ExtractionDocument[]): Promise<ExtractionResult>;
+  /**
+   * `full` (default): every proposal and finding in [documents].
+   * `crossCheck`: ONLY findings (conflicts and gaps) BETWEEN the documents,
+   * no items — the documents' own content is extracted in separate calls.
+   */
+  extract(documents: ExtractionDocument[],
+    options?: ExtractionOptions): Promise<ExtractionResult>;
 }
 
 // ---------------------------------------------------------------------------
@@ -200,7 +223,8 @@ export const SYSTEM_PROMPT = [
   "2. Copy wording VERBATIM. Every name, title, description and risk " +
     "rating must be copied word-for-word from the document text (you " +
     "may trim surrounding punctuation only). \"sourceText\" must be the " +
-    "exact passage, word for word, that contains the item.",
+    "SHORTEST exact passage, word for word, that contains the item " +
+    "(normally one sentence or table row, at most about 40 words).",
   "3. Every proposal must cite the document number it comes from and " +
     "the page number as printed or, if none is printed, the physical " +
     "page (1 = first page). Add the section or heading when one is " +
@@ -244,6 +268,14 @@ export const SYSTEM_PROMPT = [
     "requirements (\"inspection\"), permits (\"permit\"), required " +
     "competencies and training (\"training\"), procedures and " +
     "engineering controls. parentRef: its hazard.",
+  "COMPLETENESS: propose EVERY site, work package, activity, AHA, " +
+    "hazard and control the documents contain, however long the list. " +
+    "Never stop early, summarise, sample or give examples only.",
+  "AHA DOCUMENTS: an AHA table or section usually covers one or more " +
+    "activities. For EACH activity it covers, propose the activity (as " +
+    "named) and, under it, an aha item (title: the AHA's title or " +
+    "heading) whose children are that activity's hazards, each with its " +
+    "controls. Do not put several activities' hazards under one aha.",
   "The Safety Plan and its AHA are read TOGETHER: where they describe " +
     "the same activity, hazard or control differently, propose what " +
     "each states and report a conflict — never choose one.",
@@ -280,13 +312,44 @@ export const SYSTEM_PROMPT = [
  * The per-run user instruction, listing the documents.
  *
  * @param {ExtractionDocument[]} documents the documents.
+ * @param {ExtractionMode} [mode] what the call is asked for.
+ * @param {PageRange} [pages] only these pages.
  * @return {string} the instruction.
  */
-export function userPrompt(documents: ExtractionDocument[]): string {
+export function userPrompt(documents: ExtractionDocument[],
+  mode: ExtractionMode = "full", pages?: PageRange): string {
   const list = documents.map((d) =>
     `Document ${d.index}: "${d.title}" (role: ${d.role}; file: ${d.fileName})`)
     .join("\n");
-  return "Extract the site and project identity, emergency " +
+  if (mode === "crossCheck") {
+    return "Compare the following documents with each other. Return an " +
+      "EMPTY items list. Report ONLY findings BETWEEN the documents: a " +
+      "conflict where they state different things about the same site, " +
+      "activity, hazard, control or requirement, and a gap where an " +
+      "activity in one has no AHA, hazards or controls in the other. " +
+      "Cite the page of one document and name the other in the " +
+      "description. Follow the rules exactly.\n\n" +
+      documents.map((d) => `Document ${d.index}: "${d.title}" (role: ` +
+        `${d.role}; file: ${d.fileName})`).join("\n");
+  }
+  const range = pages ?
+    `\n\nPAGES: extract ONLY what appears on physical pages ${pages.from} ` +
+      `to ${pages.to} (page 1 is the first page of the file); other pages ` +
+      "are extracted separately. When a hazard or control on these pages " +
+      "belongs to an activity, AHA, work package or site that starts on " +
+      "an EARLIER page, also propose that parent (as named, citing its " +
+      "own page) so it can be attached. Report findings only for these " +
+      "pages." :
+    "";
+  return range.length > 0 ? "Extract the site and project identity, " +
+    "emergency arrangements, work packages, activities, AHAs, hazards " +
+    "(with risk ratings only where stated), controls (PPE, inspections, " +
+    "permits, competencies and other measures) and findings from the " +
+    "following document, following the rules exactly. Cite documents by " +
+    "their number.\n\n" + documents.map((d) => `Document ${d.index}: ` +
+      `"${d.title}" (role: ${d.role}; file: ${d.fileName})`).join("\n") +
+    range :
+    "Extract the site and project identity, emergency " +
     "arrangements, work packages, activities, AHAs, hazards (with risk " +
     "ratings only where stated), controls (PPE, inspections, permits, " +
     "competencies and other measures) and findings from the following " +
@@ -367,13 +430,19 @@ export const RESPONSE_SCHEMA = {
  * The Vertex AI `generateContent` request body.
  *
  * @param {ExtractionDocument[]} documents the documents.
+ * @param {ExtractionMode} [mode] what the call is asked for.
+ * @param {string} [model] the model (sets the thinking level).
+ * @param {PageRange} [pages] only these pages (a long document's part).
  * @return {object} the body.
  */
 export function buildGeminiRequest(
-  documents: ExtractionDocument[]
+  documents: ExtractionDocument[],
+  mode: ExtractionMode = "full",
+  model = "",
+  pages?: PageRange
 ): Record<string, unknown> {
   const parts: Array<Record<string, unknown>> = [
-    {text: userPrompt(documents)},
+    {text: userPrompt(documents, mode, pages)},
   ];
   for (const d of documents) {
     parts.push({text: `Document ${d.index} follows.`});
@@ -387,7 +456,13 @@ export function buildGeminiRequest(
       temperature: 0,
       responseMimeType: "application/json",
       responseSchema: RESPONSE_SCHEMA,
-      maxOutputTokens: 32768,
+      // The model's maximum: thinking and the answer share this budget.
+      maxOutputTokens: 65536,
+      // Gemini 3 and later: LOW thinking (verified 2026-12-02 on
+      // gemini-3.8-flash: no thinking tokens, about half the time). The
+      // extraction is copying, not reasoning; the server validates it.
+      ...(/^gemini-([3-9]|\d\d)/.test(model) ?
+        {thinkingConfig: {thinkingLevel: "LOW"}} : {}),
     },
   };
 }
@@ -514,7 +589,7 @@ export function createVertexGeminiProvider(
     name: "gemini",
     model: o.model,
     location: o.location,
-    async extract(documents) {
+    async extract(documents, options) {
       // Last line of defence, before any credential or network use.
       assertTransmittable(documents);
       const url = vertexEndpoint(o);
@@ -535,7 +610,8 @@ export function createVertexGeminiProvider(
             "Authorization": `Bearer ${token}`,
             "Content-Type": "application/json",
           },
-          body: JSON.stringify(buildGeminiRequest(documents)),
+          body: JSON.stringify(buildGeminiRequest(documents,
+            options?.mode ?? "full", o.model, options?.pages)),
           signal: controller.signal,
         });
       } catch (e) {
