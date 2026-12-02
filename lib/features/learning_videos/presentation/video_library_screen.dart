@@ -7,6 +7,7 @@ import '../../../core/services/session_controller.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/widgets/async_error_view.dart';
 import '../../../core/widgets/accent_card.dart';
 import '../../../core/widgets/choice_list.dart';
 import '../../../core/widgets/feature_header.dart';
@@ -109,19 +110,25 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
                           firestoreService: FirestoreService(),
                         ))
                     .watchAll(),
-            builder: (context, snapshot) => ChoiceList<String>(
-              label: 'Organization',
-              items: [
-                for (final o in snapshot.data ?? const <Organization>[])
-                  ChoiceItem(value: o.id, title: o.name),
-              ],
-              selected: _pickedOrg,
-              onChanged: (v) => setState(() {
-                _pickedOrg = v;
-                _siteId = null;
-                _workspace = null;
-              }),
-            ),
+            builder: (context, snapshot) => snapshot.hasError
+                ? AsyncErrorView(
+                    error: snapshot.error,
+                    compact: true,
+                    onRetry: () => setState(() {}),
+                  )
+                : ChoiceList<String>(
+                    label: 'Organization',
+                    items: [
+                      for (final o in snapshot.data ?? const <Organization>[])
+                        ChoiceItem(value: o.id, title: o.name),
+                    ],
+                    selected: _pickedOrg,
+                    onChanged: (v) => setState(() {
+                      _pickedOrg = v;
+                      _siteId = null;
+                      _workspace = null;
+                    }),
+                  ),
           ),
         if (org != null) ...[
           // R4: upcoming scheduled work without suitable published
@@ -135,27 +142,38 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
                           organizationId: org,
                         ))
                     .watchAll(),
-            builder: (context, snapshot) => ChoiceList<String>(
-              label: 'Site',
-              items: [
-                for (final s in snapshot.data ?? const <Site>[])
-                  ChoiceItem(value: s.id, title: s.name),
-              ],
-              selected: _siteId,
-              onChanged: (v) => setState(() {
-                _siteId = v;
-                _workspace = v == null ? null : _service.workspace(org, v);
-              }),
-            ),
+            builder: (context, snapshot) => snapshot.hasError
+                ? AsyncErrorView(
+                    error: snapshot.error,
+                    compact: true,
+                    onRetry: () => setState(() {}),
+                  )
+                : ChoiceList<String>(
+                    label: 'Site',
+                    items: [
+                      for (final s in snapshot.data ?? const <Site>[])
+                        ChoiceItem(value: s.id, title: s.name),
+                    ],
+                    selected: _siteId,
+                    onChanged: (v) => setState(() {
+                      _siteId = v;
+                      _workspace = v == null
+                          ? null
+                          : _service.workspace(org, v);
+                    }),
+                  ),
           ),
           if (_workspace != null)
             FutureBuilder<VideoWorkspace>(
               future: _workspace,
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
-                  final e = snapshot.error;
-                  return Text(
-                    e is AppException ? e.message : 'Could not load videos.',
+                  return AsyncErrorView(
+                    error: snapshot.error,
+                    compact: true,
+                    onRetry: () => setState(() {
+                      _workspace = _service.workspace(org, _siteId!);
+                    }),
                   );
                 }
                 final w = snapshot.data;
@@ -180,9 +198,10 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
     future: _queueFor(org),
     builder: (context, snapshot) {
       if (snapshot.hasError) {
-        final e = snapshot.error;
-        return Text(
-          e is AppException ? e.message : 'Could not load the queue.',
+        return AsyncErrorView(
+          error: snapshot.error,
+          compact: true,
+          onRetry: () => setState(() => _queue = null),
         );
       }
       final items = snapshot.data;

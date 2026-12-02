@@ -1,26 +1,31 @@
 /**
  * Briefing and meeting NOTIFICATIONS (owner-authorised events for the
  * Safety Plan–driven workflow, 2026-12-02). All go through the P2a
- * pipeline (`createNotification` → in-app record + FCM push, retries,
- * duplicate prevention by fixed id) and its recipient checks (active
- * account, active membership, never the Admin).
+ * pipeline (`createNotification` → in-app record + FCM push to the
+ * phone's/computer's own notification area, retries, duplicate prevention
+ * by fixed id) and its recipient checks (active account, active
+ * membership, never the Admin).
  *
  *  - A NEW BRIEFING REQUIREMENT (a worker scheduled on an activity of the
- *    adopted Safety Plan) → that worker: "watch the approved video or be
- *    briefed in person, then acknowledge it" — once per requirement.
- *  - A VIDEO VERSION PUBLISHED → every worker who still needs the briefing
- *    for an activity it covers, under the baseline it covers — once per
- *    version and worker.
- *  - Daily (with the 06:00 Nairobi reminders):
- *    · each worker with briefings still OUTSTANDING for work scheduled
- *      this or next week → one reminder per day;
- *    · each Foreman with scheduled work TODAY whose Daily Safety Meeting is
- *      not completed → one reminder per site per day.
+ *    adopted Safety Plan) → that worker, once per requirement.
+ *  - A VIDEO VERSION PUBLISHED → every worker who still needs a briefing it
+ *    covers, once per version and requirement.
+ *  - Daily (with the 06:00 Nairobi reminders), for work scheduled this or
+ *    next week on the site's current baseline:
+ *    · a briefing whose first scheduled day is TODAY or TOMORROW → "due"
+ *      reminder for that briefing, once per briefing per day;
+ *    · otherwise, outstanding briefings → one reminder per worker per day;
+ *    · each Foreman with issued work TODAY whose Daily Safety Meeting is
+ *      not completed → one reminder per site per day, with how many of
+ *      today's crew still have briefings outstanding.
  *
- * What a notification is NOT: opening or reading one never counts as
- * watching a video, acknowledging a briefing or attending a meeting —
- * those are separate records (R4 playback/acknowledgement; meeting
- * attendance). Nothing here reads or writes them.
+ * Briefing notices are about ONE requirement (`briefingRequirement`), so a
+ * tap opens that briefing (`/briefings?requirement=<id>`).
+ *
+ * What a notification is NOT: receiving, opening or reading one never
+ * counts as watching a video, acknowledging a briefing or attending a
+ * meeting — those are separate records (R4 playback/acknowledgement;
+ * meeting attendance). Nothing here reads or writes them.
  */
 
 import {getFirestore} from "firebase-admin/firestore";
@@ -30,10 +35,13 @@ import {onDocumentCreated, onDocumentUpdated} from
 import {createNotification} from "./notification_callable";
 import {eligibleRecipients} from "./notification_pipeline";
 import {
+  UpcomingEntry,
+  addDays,
   assignmentKey,
   assignmentKeys,
   upcomingEntries,
 } from "./learning_assignments";
+import {publishedVideoFor} from "./briefing_satisfaction";
 import {scheduledEntriesOn, scheduledMeetingId} from "./field_operations";
 import {todaysMeetingDate} from "./field_day_context";
 
@@ -80,24 +88,95 @@ async function send(organizationId: string, recipients: string[], m: {
   return sent;
 }
 
-/**
- * The activity's name in the plan version, or "your scheduled work".
- *
- * @param {string} organizationId the organization.
- * @param {Data} r the briefing requirement.
- * @return {Promise<string>} the name.
- */
-async function activityName(organizationId: string, r: Data):
-  Promise<string> {
-  try {
-    const item = (await getFirestore().doc(`organizations/${organizationId}/` +
-      `safety_plans/${r.planId}/versions/${r.baselineVersionId}/items/` +
-      `${r.activityItemId}`).get()).data();
-    const name = item?.fields?.name;
-    return typeof name === "string" && name ? name : "your scheduled work";
-  } catch {
-    return "your scheduled work";
+/** Per-run lookups, so a reminder run reads each thing once. */
+class Lookups {
+  private sites = new Map<string, Data | undefined>();
+  private videos = new Map<string, Data[]>();
+  private names = new Map<string, string>();
+
+  /**
+   * @param {string} organizationId the organization.
+   */
+  constructor(private readonly organizationId: string) {}
+
+  /**
+   * The site document.
+   *
+   * @param {string} siteId the site.
+   * @return {Promise<Data | undefined>} the site.
+   */
+  async site(siteId: string): Promise<Data | undefined> {
+    if (!this.sites.has(siteId)) {
+      this.sites.set(siteId, (await getFirestore().doc(
+        `organizations/${this.organizationId}/sites/${siteId}`).get()).data());
+    }
+    return this.sites.get(siteId);
   }
+
+  /**
+   * The site's name, or "your site".
+   *
+   * @param {string} siteId the site.
+   * @return {Promise<string>} the name.
+   */
+  async siteName(siteId: string): Promise<string> {
+    const name = (await this.site(siteId))?.name;
+    return typeof name === "string" && name ? name : "your site";
+  }
+
+  /**
+   * The activity's name in the plan version, or "Your scheduled work".
+   *
+   * @param {Data} r the requirement.
+   * @return {Promise<string>} the name.
+   */
+  async activityName(r: Data): Promise<string> {
+    const key = `${r.planId}/${r.baselineVersionId}/${r.activityItemId}`;
+    if (!this.names.has(key)) {
+      let name = "";
+      try {
+        const item = (await getFirestore().doc(
+          `organizations/${this.organizationId}/safety_plans/${r.planId}/` +
+          `versions/${r.baselineVersionId}/items/${r.activityItemId}`).get())
+          .data();
+        name = typeof item?.fields?.name === "string" ? item.fields.name : "";
+      } catch (e) {
+        logger.warn("Could not read an activity name", e);
+      }
+      this.names.set(key, name);
+    }
+    return this.names.get(key) || "Your scheduled work";
+  }
+
+  /**
+   * The published video covering the requirement, if any.
+   *
+   * @param {Data} r the requirement.
+   * @return {Promise<Data | undefined>} the video's published summary.
+   */
+  async video(r: Data): Promise<Data | undefined> {
+    if (!this.videos.has(r.siteId)) {
+      this.videos.set(r.siteId, (await getFirestore().collection(
+        `organizations/${this.organizationId}/learning_videos`)
+        .where("siteId", "==", r.siteId).get()).docs
+        .map((d) => ({id: d.id, ...d.data()})));
+    }
+    return publishedVideoFor(this.videos.get(r.siteId) ?? [],
+      r.baselineVersionId, r.activityItemId);
+  }
+}
+
+/**
+ * What to do, for a briefing that has (or has no) video yet.
+ *
+ * @param {boolean} hasVideo whether a published video covers it.
+ * @return {string} the instruction.
+ */
+function instruction(hasVideo: boolean): string {
+  return hasVideo ?
+    "Please watch the assigned video before your scheduled work." :
+    "Your Foreman will brief you before your scheduled work; then " +
+      "acknowledge it in JVA Safety.";
 }
 
 /**
@@ -111,20 +190,22 @@ async function activityName(organizationId: string, r: Data):
 export async function briefingRequirementCreated(organizationId: string,
   requirementId: string, r: Data): Promise<number> {
   if (r.status !== "required" || typeof r.workerUid !== "string") return 0;
-  const name = await activityName(organizationId, r);
+  const lookups = new Lookups(organizationId);
+  const [activity, site, video] = await Promise.all([
+    lookups.activityName(r), lookups.siteName(r.siteId), lookups.video(r)]);
   return send(organizationId, [r.workerUid], {
     type: "safetyLearning",
-    title: "New safety briefing",
-    message: `${name}: watch the approved safety video (or your Foreman ` +
-      "will brief you in person), then acknowledge it yourself.",
-    relatedEntityType: "briefing",
+    title: "New safety briefing assigned",
+    message: `${activity} — ${site}. ${instruction(video !== undefined)}`,
+    relatedEntityType: "briefingRequirement",
     relatedEntityId: requirementId,
     idPrefix: `brief-new-${requirementId}`,
   });
 }
 
 /**
- * A video version just PUBLISHED → workers still needing its briefing.
+ * A video version just PUBLISHED → each requirement it now covers that is
+ * still required.
  *
  * @param {string} organizationId the organization.
  * @param {string} videoId the video.
@@ -142,30 +223,48 @@ export async function videoVersionPublished(organizationId: string,
   const baselines: string[] = version.coveredBaselineVersionIds ??
     (version.briefBaselineVersionId ? [version.briefBaselineVersionId] : []);
   if (activities.length === 0 || baselines.length === 0) return 0;
-  const workers = new Set<string>();
+  const lookups = new Lookups(organizationId);
+  const title = typeof video?.title === "string" && video.title ?
+    video.title : "A safety video";
+  let sent = 0;
   for (const baseline of baselines.slice(0, 10)) {
     const reqs = await db.collection(`organizations/${organizationId}/` +
       "briefing_requirements")
       .where("baselineVersionId", "==", baseline)
       .where("status", "==", "required").get();
     for (const d of reqs.docs) {
-      if (activities.includes(d.data().activityItemId)) {
-        workers.add(String(d.data().workerUid));
-      }
+      const r = d.data();
+      if (!activities.includes(r.activityItemId)) continue;
+      if (video?.siteId && r.siteId !== video.siteId) continue;
+      sent += await send(organizationId, [String(r.workerUid)], {
+        type: "safetyLearning",
+        title: "Safety video ready to watch",
+        message: `${title} — ${await lookups.siteName(r.siteId)}. ` +
+          instruction(true),
+        relatedEntityType: "briefingRequirement",
+        relatedEntityId: d.id,
+        idPrefix: `video-${versionId}-${d.id}`,
+      });
     }
   }
-  if (workers.size === 0) return 0;
-  const title = typeof video?.title === "string" && video.title ?
-    video.title : "A safety video";
-  return send(organizationId, [...workers], {
-    type: "safetyLearning",
-    title: "Safety video ready",
-    message: `"${title}" is approved for your scheduled work. Watch it ` +
-      "and acknowledge it yourself.",
-    relatedEntityType: "briefing",
-    relatedEntityId: videoId,
-    idPrefix: `video-${versionId}`,
-  });
+  return sent;
+}
+
+/**
+ * The first scheduled day (from today on) of [uid] on the requirement's
+ * activity, or null.
+ *
+ * @param {UpcomingEntry[]} entries the site's upcoming entries.
+ * @param {Data} r the requirement.
+ * @return {string | null} the day.
+ */
+function firstDay(entries: UpcomingEntry[], r: Data): string | null {
+  const days = entries
+    .filter((e) => e.activityItemId === r.activityItemId &&
+      e.baselineVersionId === r.baselineVersionId &&
+      e.people.includes(r.workerUid))
+    .flatMap((e) => e.days).sort();
+  return days[0] ?? null;
 }
 
 /**
@@ -180,11 +279,16 @@ export async function remindBriefingsAndMeetings(organizationId: string,
   const db = getFirestore();
   const org = `organizations/${organizationId}`;
   const today = todaysMeetingDate(now);
+  const tomorrow = addDays(today, 1);
+  const lookups = new Lookups(organizationId);
   let sent = 0;
   for (const siteDoc of (await db.collection(`${org}/sites`).get()).docs) {
     const site = siteDoc.data();
+    const siteName = typeof site.name === "string" && site.name ?
+      site.name : "your site";
     const baseline = site.activeBaseline?.versionId;
-    // Outstanding briefings for work scheduled this or next week.
+    // Who still has briefings outstanding (for the Foreman's summary).
+    const outstandingWorkers = new Set<string>();
     if (baseline) {
       const {entries} = await upcomingEntries(organizationId, siteDoc.id,
         site, now);
@@ -192,38 +296,62 @@ export async function remindBriefingsAndMeetings(organizationId: string,
       const reqs = await db.collection(`${org}/briefing_requirements`)
         .where("siteId", "==", siteDoc.id)
         .where("status", "==", "required").get();
-      const outstanding = new Map<string, number>();
+      const general = new Map<string, number>();
       for (const d of reqs.docs) {
         const r = d.data();
         if (r.baselineVersionId !== baseline) continue;
         if (!assigned.has(assignmentKey(r.baselineVersionId,
           r.activityItemId, r.workerUid))) continue;
-        outstanding.set(r.workerUid, (outstanding.get(r.workerUid) ?? 0) + 1);
+        outstandingWorkers.add(r.workerUid);
+        const day = firstDay(entries, r);
+        if (day === today || day === tomorrow) {
+          const when = day === today ? "today" : "tomorrow";
+          const video = await lookups.video(r);
+          sent += await send(organizationId, [r.workerUid], {
+            type: "safetyLearning",
+            title: `Safety briefing due ${when}`,
+            message: `${await lookups.activityName(r)} — ${siteName}. ` +
+              `Your work starts ${when}. ${instruction(video !== undefined)}`,
+            relatedEntityType: "briefingRequirement",
+            relatedEntityId: d.id,
+            idPrefix: `brief-due-${d.id}-${today}`,
+          });
+        } else {
+          general.set(r.workerUid, (general.get(r.workerUid) ?? 0) + 1);
+        }
       }
-      for (const [uid, count] of outstanding) {
+      for (const [uid, count] of general) {
         sent += await send(organizationId, [uid], {
           type: "safetyLearning",
           title: "Safety briefing still to do",
-          message: `${count} safety briefing${count === 1 ? "" : "s"} for ` +
-            "your scheduled work still need your acknowledgement.",
+          message: `${count} safety briefing${count === 1 ? "" : "s"} at ` +
+            `${siteName} still need${count === 1 ? "s" : ""} your ` +
+            "acknowledgement before your scheduled work.",
           relatedEntityType: "briefing",
           relatedEntityId: siteDoc.id,
           idPrefix: `brief-remind-${siteDoc.id}-${today}`,
         });
       }
     }
-    // Today's Daily Safety Meeting, per Foreman with scheduled work.
+    // Today's Daily Safety Meeting, per Foreman with issued work today.
     const todays = await scheduledEntriesOn(organizationId, siteDoc.id, today);
-    for (const foremanUid of new Set(todays.map((e) => e.foremanUid))) {
+    const foremen = new Set(todays.map((e) => e.foremanUid).filter(Boolean));
+    for (const foremanUid of foremen) {
       const meetingId = scheduledMeetingId(siteDoc.id, today, foremanUid);
       const meeting = (await db.doc(`${org}/daily_safety_meetings/` +
         meetingId).get()).data();
       if (meeting?.status === "completed") continue;
+      const crew = new Set(todays.filter((e) => e.foremanUid === foremanUid)
+        .flatMap((e) => e.crewUids));
+      const pending = [...crew].filter((u) => outstandingWorkers.has(u)).length;
+      const status = crew.size === 0 ? "" : pending === 0 ?
+        " Every crew member's briefings are complete." :
+        ` ${pending} of ${crew.size} crew still have briefings outstanding.`;
       sent += await send(organizationId, [foremanUid], {
         type: "safetyMeeting",
         title: "Today's Daily Safety Meeting",
-        message: `Hold the meeting at ${String(site.name ?? "your site")} ` +
-          "before work starts, and record attendance.",
+        message: `${siteName}: hold the meeting before work starts and ` +
+          `record attendance.${status}`,
         relatedEntityType: "dailySafetyMeeting",
         relatedEntityId: meetingId,
         idPrefix: `meeting-remind-${siteDoc.id}-${today}`,

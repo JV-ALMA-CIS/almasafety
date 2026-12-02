@@ -15,6 +15,7 @@ import '../domain/safety_plan_models.dart';
 import 'ai_extraction_panel.dart';
 import 'safety_plan_dialogs.dart';
 import 'safety_plans_screen.dart';
+import '../../../core/widgets/async_error_view.dart';
 
 /// One plan version's workspace.
 ///
@@ -336,6 +337,9 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
           FutureBuilder<PlanVersionSummary>(
             future: _summary,
             builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return AsyncErrorView(error: snapshot.error, compact: true);
+              }
               final summary = snapshot.data;
               if (summary == null) return const LinearProgressIndicator();
               final blockers = status == PlanVersionStatus.reviewed

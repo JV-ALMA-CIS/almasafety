@@ -50,6 +50,35 @@ class _FakeService extends InspectionService {
   final FakeFirebaseFirestore firestore;
   int installs = 0;
   int submits = 0;
+  final planStarts = <String>[];
+
+  @override
+  Future<String> startFromPlan({
+    required String organizationId,
+    required String siteId,
+  }) async {
+    planStarts.add(siteId);
+    await firestore.doc('organizations/org/inspections/plan-1').set({
+      'organizationId': 'org',
+      'siteId': siteId,
+      'siteName': 'Italian Embassy',
+      'templateId': null,
+      'templateName': 'Safety Plan controls (baseline v2)',
+      'kind': 'planControls',
+      'status': 'inProgress',
+      'inspectorUid': 'foreman-1',
+      'items': [
+        {
+          'id': 'act-1_c-1',
+          'section': 'Roof sheet removal',
+          'text': 'Guardrail fitted',
+          'result': null,
+        },
+      ],
+    });
+    return 'plan-1';
+  }
+
   final signOffs = <String>[];
 
   @override
@@ -240,26 +269,65 @@ void main() {
           ),
         );
 
-    testWidgets('a Site Manager with no checklists can install the '
-        'standard ones', (tester) async {
+    testWidgets('inspections come from the adopted Safety Plan: no checklist '
+        'to install or edit, and Start asks only for the site', (tester) async {
       tall(tester);
+      await firestore.doc('organizations/org/sites/site-1').set({
+        'organizationId': 'org',
+        'projectId': 'project-1',
+        'name': 'Italian Embassy',
+        'code': 'EMB',
+        'status': 'active',
+      });
       final service = _FakeService(firestore);
-      await tester.pumpWidget(page(AppRole.siteManager, service));
+      await tester.pumpWidget(
+        ChangeNotifierProvider<SessionController>(
+          create: (_) => _Session(AppRole.foreman),
+          child: MaterialApp(
+            home: Scaffold(
+              body: InspectionsScreen(
+                repository: repository,
+                service: service,
+                siteRepository: SiteRepository(
+                  firestoreService: FirestoreService(firestore: firestore),
+                  organizationId: 'org',
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
+      expect(find.text('Install standard checklists'), findsNothing);
+      expect(find.text('Checklists'), findsNothing);
+      expect(find.textContaining('controls adopted in the site'), findsOne);
 
-      expect(find.text('No checklists yet'), findsOneWidget);
-      await tester.tap(find.text('Install standard checklists'));
+      await tester.tap(find.text('Start inspection'));
       await tester.pumpAndSettle();
-      expect(service.installs, 1);
+      expect(find.text('Checklist'), findsNothing);
+      expect(
+        find.textContaining('controls adopted in its Safety Plan'),
+        findsOne,
+      );
+      // The Foreman's one site is chosen for them.
+      await tester.tap(find.widgetWithText(FilledButton, 'Start'));
+      await tester.pumpAndSettle();
+      expect(service.planStarts, ['site-1']);
+      expect(service.installs, 0);
+      expect(find.text('Guardrail fitted'), findsOneWidget);
     });
 
-    testWidgets('a Foreman without checklists is told to ask their Site '
-        'Manager', (tester) async {
-      tall(tester);
-      await tester.pumpWidget(page(AppRole.foreman, _FakeService(firestore)));
+    testWidgets('the Site Manager is not offered a checklist editor either', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        page(AppRole.siteManager, _FakeService(firestore)),
+      );
       await tester.pumpAndSettle();
-      expect(find.textContaining('Ask your Site Manager'), findsOneWidget);
+      expect(find.text('Checklists'), findsNothing);
       expect(find.text('Install standard checklists'), findsNothing);
+      expect(find.text('Start inspection'), findsOneWidget);
+      expect(find.text('Deficiency Log'), findsOneWidget);
     });
 
     testWidgets('a Worker cannot use inspections', (tester) async {
@@ -333,64 +401,5 @@ void main() {
       expect(find.text('Deficiency Log'), findsOneWidget);
       expect(service.signOffs, isEmpty);
     });
-  });
-
-  testWidgets('a checklist used only at other sites is not offered', (
-    tester,
-  ) async {
-    tall(tester);
-    await firestore.doc('organizations/org/sites/site-1').set({
-      'organizationId': 'org',
-      'projectId': 'project-1',
-      'name': 'Italian Embassy',
-      'code': 'EMB',
-      'status': 'active',
-    });
-    Map<String, Object?> template(String name, List<String> siteIds) => {
-      'organizationId': 'org',
-      'name': name,
-      'kind': 'daily',
-      'status': 'active',
-      'siteIds': siteIds,
-      'sections': [
-        {
-          'title': 'A',
-          'items': [
-            {'id': 'a1', 'text': 'Check', 'hazardCategory': 'other'},
-          ],
-        },
-      ],
-    };
-    await firestore
-        .doc('organizations/org/inspection_templates/general')
-        .set(template('Daily site inspection', const []));
-    await firestore
-        .doc('organizations/org/inspection_templates/roof')
-        .set(template('Roof work inspection', const ['site-rosslyn']));
-
-    await tester.pumpWidget(
-      ChangeNotifierProvider<SessionController>(
-        create: (_) => _Session(AppRole.foreman),
-        child: MaterialApp(
-          home: Scaffold(
-            body: InspectionsScreen(
-              repository: repository,
-              service: _FakeService(firestore),
-              siteRepository: SiteRepository(
-                firestoreService: FirestoreService(firestore: firestore),
-                organizationId: 'org',
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Start inspection'));
-    await tester.pumpAndSettle();
-
-    // The Foreman's one site is chosen for them.
-    expect(find.text('Daily site inspection'), findsOneWidget);
-    expect(find.text('Roof work inspection'), findsNothing);
   });
 }

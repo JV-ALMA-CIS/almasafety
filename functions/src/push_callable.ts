@@ -105,6 +105,25 @@ export const ROUTES: Record<string, string> = {
   briefing: "/briefings",
 };
 
+/** A plain record id — the only thing a route may carry in its query. */
+const ROUTE_ID_RE = /^[A-Za-z0-9_-]{1,200}$/;
+
+/**
+ * The page a push opens. A briefing requirement opens THAT briefing
+ * (`/briefings?requirement=<id>`); everything else its list.
+ *
+ * @param {string | null | undefined} type the related entity type.
+ * @param {string | null | undefined} id the related entity id.
+ * @return {string} the route.
+ */
+export function pushRoute(type?: string | null, id?: string | null): string {
+  if (type === "briefingRequirement") {
+    return id && ROUTE_ID_RE.test(id) ?
+      `/briefings?requirement=${id}` : "/briefings";
+  }
+  return (type && ROUTES[type]) || "/notifications";
+}
+
 /** Error codes meaning a token will never work again. */
 export const DEAD_TOKEN_CODES = new Set([
   "messaging/registration-token-not-registered",
@@ -118,6 +137,8 @@ export interface PushContent {
   title: string;
   message: string;
   relatedEntityType?: string | null;
+  /** The record it is about (a briefing requirement opens that briefing). */
+  relatedEntityId?: string | null;
   /** Stays on a computer's screen until clicked (incidents, serious
    * alerts) instead of fading away. Never louder — same sound as any other.
    */
@@ -147,8 +168,8 @@ export interface PushAdapter {
 /** The FCM adapter — the exact message P2a inherited, per token. */
 export const fcmPushAdapter: PushAdapter = {
   async send(tokens, content) {
-    const route = (content.relatedEntityType &&
-      ROUTES[content.relatedEntityType]) || "/notifications";
+    const route = pushRoute(content.relatedEntityType,
+      content.relatedEntityId);
     const project = process.env.GCLOUD_PROJECT ?? "jva-safety";
     const link = `https://${project}.web.app/#${route}`;
     const response = await getMessaging().sendEachForMulticast({

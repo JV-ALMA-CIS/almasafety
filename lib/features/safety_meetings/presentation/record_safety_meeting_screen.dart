@@ -18,6 +18,7 @@ import '../data/safety_meeting_service.dart';
 import '../domain/safety_meeting.dart';
 import 'safety_meeting_style.dart';
 import '../../../core/widgets/mobile_title.dart';
+import '../../../core/widgets/async_error_view.dart';
 
 /// Loads the organization's people for the attendee list. Injected in
 /// tests.
@@ -321,6 +322,9 @@ class _RecordSafetyMeetingScreenState extends State<RecordSafetyMeetingScreen> {
             FutureBuilder<List<OrganizationUser>>(
               future: _people,
               builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return AsyncErrorView(error: snapshot.error);
+                }
                 if (snapshot.connectionState != ConnectionState.done) {
                   return const Padding(
                     padding: EdgeInsets.all(AppSpacing.md),

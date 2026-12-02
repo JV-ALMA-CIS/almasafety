@@ -18,6 +18,7 @@ import '../domain/aha_text.dart';
 import '../domain/risk_assessment.dart';
 import 'risk_assessment_style.dart';
 import '../../../core/widgets/mobile_title.dart';
+import '../../../core/widgets/async_error_view.dart';
 
 /// Loads one site's activities. Injected in tests.
 typedef SiteActivitiesLoader =
@@ -411,6 +412,9 @@ class _RiskAssessmentEditorScreenState
             FutureBuilder<List<Activity>>(
               future: _activitiesFor(_effectiveSiteId!),
               builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return AsyncErrorView(error: snapshot.error);
+                }
                 if (snapshot.connectionState != ConnectionState.done) {
                   return const Center(child: CircularProgressIndicator());
                 }

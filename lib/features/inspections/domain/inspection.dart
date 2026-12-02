@@ -7,6 +7,9 @@ enum InspectionKind {
   weekly,
   environmental,
   welfare,
+
+  /// Derived from the adopted Safety Plan (`startPlanInspection`).
+  planControls,
   other;
 
   String get id => name;
@@ -16,6 +19,7 @@ enum InspectionKind {
     InspectionKind.weekly => 'Weekly walk-down',
     InspectionKind.environmental => 'Environmental check',
     InspectionKind.welfare => 'Welfare check',
+    InspectionKind.planControls => 'Safety Plan controls',
     InspectionKind.other => 'Other inspection',
   };
 

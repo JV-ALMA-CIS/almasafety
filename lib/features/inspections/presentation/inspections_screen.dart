@@ -12,8 +12,6 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/widgets/accent_card.dart';
-import '../../../core/widgets/choice_list.dart';
-import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/feature_header.dart';
 import '../../../core/widgets/live_stream_builder.dart';
 import '../../../routing/app_routes.dart';
@@ -27,8 +25,8 @@ import '../domain/inspection.dart';
 import 'deficiency_log_screen.dart';
 import 'inspection_run_screen.dart';
 import 'inspection_style.dart';
-import 'inspection_templates_screen.dart';
 import '../../../core/widgets/mobile_title.dart';
+import '../../../core/widgets/async_error_view.dart';
 
 /// The "Inspections" page — the Safety Plan's daily site inspections and
 /// weekly HSE walk-downs (Section 7).
@@ -58,8 +56,8 @@ class InspectionsScreen extends StatefulWidget {
 class _InspectionsScreenState extends State<InspectionsScreen> {
   InspectionRepository? _repository;
   late final InspectionService _service = widget.service ?? InspectionService();
-  bool _isInstalling = false;
   String? _errorMessage;
+  int _attempt = 0;
 
   InspectionRepository _repositoryFor(String organizationId) {
     final existing = _repository;
@@ -74,30 +72,12 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
         );
   }
 
-  Future<void> _install(String organizationId) async {
-    setState(() {
-      _isInstalling = true;
-      _errorMessage = null;
-    });
-    try {
-      await _service.installDefaultTemplates(organizationId);
-    } on AppException catch (e) {
-      if (mounted) setState(() => _errorMessage = e.message);
-    } finally {
-      if (mounted) setState(() => _isInstalling = false);
-    }
-  }
-
-  Future<void> _start(
-    String organizationId,
-    List<InspectionTemplate> templates,
-  ) async {
+  Future<void> _start(String organizationId) async {
     final repository = _repositoryFor(organizationId);
     final id = await Navigator.of(context, rootNavigator: true).push<String>(
       MaterialPageRoute(
         builder: (_) => _StartInspectionScreen(
           organizationId: organizationId,
-          templates: templates.where((t) => t.isActive).toList(),
           service: _service,
           siteRepository: widget.siteRepository,
         ),
@@ -181,220 +161,184 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
     }
 
     final repository = _repositoryFor(organizationId);
-    return LiveStreamBuilder<List<InspectionTemplate>>(
-      streamKey: organizationId,
-      stream: () => repository.watchTemplates(),
-      builder: (context, templateSnapshot) {
-        final templates = templateSnapshot.data ?? const <InspectionTemplate>[];
-        return LiveStreamBuilder<List<Inspection>>(
-          streamKey: organizationId,
-          stream: () => repository.watchInspections(),
-          builder: (context, snapshot) {
-            final all = [
-              for (final inspection in snapshot.data ?? const <Inspection>[])
-                if (seesAll || mySiteIds.contains(inspection.siteId))
-                  inspection,
-            ];
-            final mine = all
-                .where(
-                  (i) =>
-                      i.inspectorUid == uid &&
-                      i.status == InspectionStatus.inProgress,
-                )
-                .toList();
-            final toSignOff = all
-                .where((i) => i.status == InspectionStatus.submitted)
-                .toList();
-            final recent = all
-                .where((i) => i.status != InspectionStatus.inProgress)
-                .take(20)
-                .toList();
-            final loading =
-                snapshot.connectionState == ConnectionState.waiting &&
-                snapshot.data == null;
+    return LiveStreamBuilder<List<Inspection>>(
+      streamKey: (organizationId, _attempt),
+      stream: () => repository.watchInspections(),
+      builder: (context, snapshot) {
+        final all = [
+          for (final inspection in snapshot.data ?? const <Inspection>[])
+            if (seesAll || mySiteIds.contains(inspection.siteId)) inspection,
+        ];
+        final mine = all
+            .where(
+              (i) =>
+                  i.inspectorUid == uid &&
+                  i.status == InspectionStatus.inProgress,
+            )
+            .toList();
+        final toSignOff = all
+            .where((i) => i.status == InspectionStatus.submitted)
+            .toList();
+        final recent = all
+            .where((i) => i.status != InspectionStatus.inProgress)
+            .take(20)
+            .toList();
+        final loading =
+            snapshot.connectionState == ConnectionState.waiting &&
+            snapshot.data == null;
 
-            return Scaffold(
-              body: ListView(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.md,
-                  AppSpacing.md,
-                  AppSpacing.md,
-                  96,
-                ),
-                children: [
-                  FeatureHeader(
-                    title: 'Inspections',
-                    subtitle:
-                        'Daily site inspections and weekly HSE walk-downs, '
-                        'with deficiencies tracked until fixed.',
-                    icon: Icons.fact_check,
-                    color: AppColors.inspections,
-                    chips: [
-                      FeatureChip(
-                        icon: Icons.edit_note,
-                        label: '${mine.length} in progress',
-                      ),
-                      FeatureChip(
-                        icon: Icons.hourglass_top,
-                        label: '${toSignOff.length} awaiting sign-off',
-                      ),
-                    ],
+        return Scaffold(
+          body: ListView(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.md,
+              AppSpacing.md,
+              AppSpacing.md,
+              96,
+            ),
+            children: [
+              FeatureHeader(
+                title: 'Inspections',
+                subtitle:
+                    'Daily site inspections and weekly HSE walk-downs, '
+                    'with deficiencies tracked until fixed.',
+                icon: Icons.fact_check,
+                color: AppColors.inspections,
+                chips: [
+                  FeatureChip(
+                    icon: Icons.edit_note,
+                    label: '${mine.length} in progress',
                   ),
-                  if (seesAll) ...[
-                    const SizedBox(height: AppSpacing.sm),
-                    Wrap(
-                      spacing: AppSpacing.sm,
-                      runSpacing: AppSpacing.sm,
-                      children: [
-                        // The checklist editor is configuration — never
-                        // offered read-only.
-                        if (isManager)
-                          OutlinedButton.icon(
-                            onPressed: () =>
-                                Navigator.of(context, rootNavigator: true).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => InspectionTemplatesScreen(
-                                      organizationId: organizationId,
-                                      repository: repository,
-                                      service: _service,
-                                      siteRepository: widget.siteRepository,
-                                    ),
-                                  ),
-                                ),
-                            icon: const Icon(Icons.checklist),
-                            label: const Text('Checklists'),
-                          ),
-                        OutlinedButton.icon(
-                          onPressed: () =>
-                              Navigator.of(context, rootNavigator: true).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => DeficiencyLogScreen(
-                                    organizationId: organizationId,
-                                  ),
-                                ),
-                              ),
-                          icon: const Icon(Icons.list_alt),
-                          label: const Text('Deficiency Log'),
-                        ),
-                      ],
-                    ),
-                  ],
-                  if (_errorMessage != null) ...[
-                    const SizedBox(height: AppSpacing.md),
-                    AuthErrorBanner(message: _errorMessage!),
-                  ],
-                  if (templateSnapshot.hasData &&
-                      templates.isEmpty &&
-                      !readOnly) ...[
-                    const SizedBox(height: AppSpacing.md),
-                    EmptyState(
-                      icon: Icons.checklist,
-                      title: 'No checklists yet',
-                      message: isManager
-                          ? 'Install the standard checklists from the Safety '
-                                'Plan: the daily site inspection and the '
-                                'weekly HSE walk-down. You can edit them '
-                                'afterwards.'
-                          : 'Ask your Site Manager to set up the inspection '
-                                'checklists.',
-                      action: isManager
-                          ? FilledButton.icon(
-                              onPressed: _isInstalling
-                                  ? null
-                                  : () => _install(organizationId),
-                              icon: const Icon(Icons.download),
-                              label: const Text('Install standard checklists'),
-                            )
-                          : null,
-                    ),
-                  ],
-                  if (loading)
-                    const Padding(
-                      padding: EdgeInsets.all(AppSpacing.xl),
-                      child: Center(child: CircularProgressIndicator()),
-                    ),
-                  if (mine.isNotEmpty) ...[
-                    const SizedBox(height: AppSpacing.md),
-                    FeatureSectionTitle(
-                      title: 'Your inspections in progress',
-                      icon: Icons.edit_note,
-                      color: AppColors.warning,
-                      count: mine.length,
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    for (final inspection in mine) ...[
-                      InspectionCard(
-                        inspection: inspection,
-                        action: 'Continue',
-                        onTap: () =>
-                            _openRun(organizationId, inspection.id, repository),
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                    ],
-                  ],
-                  if (toSignOff.isNotEmpty) ...[
-                    const SizedBox(height: AppSpacing.md),
-                    FeatureSectionTitle(
-                      title: 'Awaiting sign-off',
-                      icon: Icons.hourglass_top,
-                      color: AppColors.analytics,
-                      count: toSignOff.length,
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    for (final inspection in toSignOff) ...[
-                      InspectionCard(
-                        inspection: inspection,
-                        action: isManager && inspection.inspectorUid != uid
-                            ? 'Review & sign off'
-                            : null,
-                        onTap: () => _openDetail(
-                          organizationId,
-                          inspection,
-                          isManager && inspection.inspectorUid != uid,
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                    ],
-                  ],
-                  const SizedBox(height: AppSpacing.md),
-                  FeatureSectionTitle(
-                    title: 'Recent inspections',
-                    icon: Icons.history,
-                    color: AppColors.inspections,
-                    count: recent.length,
+                  FeatureChip(
+                    icon: Icons.hourglass_top,
+                    label: '${toSignOff.length} awaiting sign-off',
                   ),
-                  const SizedBox(height: AppSpacing.sm),
-                  if (!loading && recent.isEmpty)
-                    const Text(
-                      'No inspections submitted yet.',
-                      style: AppTextStyles.bodyMedium,
-                    ),
-                  for (final inspection in recent) ...[
-                    InspectionCard(
-                      inspection: inspection,
-                      onTap: () => _openDetail(
-                        organizationId,
-                        inspection,
-                        isManager && inspection.inspectorUid != uid,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                  ],
                 ],
               ),
-              floatingActionButton:
-                  !readOnly && templates.any((t) => t.isActive)
-                  ? FloatingActionButton.extended(
-                      heroTag: 'start-inspection',
-                      backgroundColor: AppColors.inspections,
-                      foregroundColor: Colors.white,
-                      onPressed: () => _start(organizationId, templates),
-                      icon: const Icon(Icons.playlist_add_check),
-                      label: const Text('Start inspection'),
-                    )
-                  : null,
-            );
-          },
+              if (seesAll) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () =>
+                          Navigator.of(context, rootNavigator: true).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => DeficiencyLogScreen(
+                                organizationId: organizationId,
+                              ),
+                            ),
+                          ),
+                      icon: const Icon(Icons.list_alt),
+                      label: const Text('Deficiency Log'),
+                    ),
+                  ],
+                ),
+              ],
+              if (_errorMessage != null) ...[
+                const SizedBox(height: AppSpacing.md),
+                AuthErrorBanner(message: _errorMessage!),
+              ],
+              if (!readOnly) ...[
+                const SizedBox(height: AppSpacing.md),
+                const Text(
+                  "Inspections check the controls adopted in the site's "
+                  'Safety Plan for the work scheduled this week — no '
+                  'separate checklist to install or tick.',
+                  style: AppTextStyles.bodyMedium,
+                ),
+              ],
+              if (snapshot.hasError) ...[
+                const SizedBox(height: AppSpacing.md),
+                AsyncErrorView(
+                  error: snapshot.error,
+                  onRetry: () => setState(() => _attempt++),
+                ),
+              ],
+              if (loading)
+                const Padding(
+                  padding: EdgeInsets.all(AppSpacing.xl),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              if (mine.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.md),
+                FeatureSectionTitle(
+                  title: 'Your inspections in progress',
+                  icon: Icons.edit_note,
+                  color: AppColors.warning,
+                  count: mine.length,
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                for (final inspection in mine) ...[
+                  InspectionCard(
+                    inspection: inspection,
+                    action: 'Continue',
+                    onTap: () =>
+                        _openRun(organizationId, inspection.id, repository),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                ],
+              ],
+              if (toSignOff.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.md),
+                FeatureSectionTitle(
+                  title: 'Awaiting sign-off',
+                  icon: Icons.hourglass_top,
+                  color: AppColors.analytics,
+                  count: toSignOff.length,
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                for (final inspection in toSignOff) ...[
+                  InspectionCard(
+                    inspection: inspection,
+                    action: isManager && inspection.inspectorUid != uid
+                        ? 'Review & sign off'
+                        : null,
+                    onTap: () => _openDetail(
+                      organizationId,
+                      inspection,
+                      isManager && inspection.inspectorUid != uid,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                ],
+              ],
+              const SizedBox(height: AppSpacing.md),
+              FeatureSectionTitle(
+                title: 'Recent inspections',
+                icon: Icons.history,
+                color: AppColors.inspections,
+                count: recent.length,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              if (!loading && recent.isEmpty)
+                const Text(
+                  'No inspections submitted yet.',
+                  style: AppTextStyles.bodyMedium,
+                ),
+              for (final inspection in recent) ...[
+                InspectionCard(
+                  inspection: inspection,
+                  onTap: () => _openDetail(
+                    organizationId,
+                    inspection,
+                    isManager && inspection.inspectorUid != uid,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+              ],
+            ],
+          ),
+          floatingActionButton: !readOnly
+              ? FloatingActionButton.extended(
+                  heroTag: 'start-inspection',
+                  backgroundColor: AppColors.inspections,
+                  foregroundColor: Colors.white,
+                  onPressed: () => _start(organizationId),
+                  icon: const Icon(Icons.playlist_add_check),
+                  label: const Text('Start inspection'),
+                )
+              : null,
         );
       },
     );
@@ -476,17 +420,16 @@ class InspectionCard extends StatelessWidget {
   }
 }
 
-/// Picks the site and checklist, then starts the inspection.
+/// Picks the site, then starts an inspection of the adopted Safety Plan
+/// controls for its scheduled work this week.
 class _StartInspectionScreen extends StatefulWidget {
   const _StartInspectionScreen({
     required this.organizationId,
-    required this.templates,
     required this.service,
     this.siteRepository,
   });
 
   final String organizationId;
-  final List<InspectionTemplate> templates;
   final InspectionService service;
   final SiteRepository? siteRepository;
 
@@ -496,23 +439,20 @@ class _StartInspectionScreen extends StatefulWidget {
 
 class _StartInspectionScreenState extends State<_StartInspectionScreen> {
   String? _siteId;
-  String? _templateId;
   bool _isStarting = false;
   String? _errorMessage;
 
   Future<void> _start() async {
     final siteId = _siteId;
-    final templateId = _templateId;
-    if (siteId == null || templateId == null) return;
+    if (siteId == null) return;
     setState(() {
       _isStarting = true;
       _errorMessage = null;
     });
     try {
-      final id = await widget.service.start(
+      final id = await widget.service.startFromPlan(
         organizationId: widget.organizationId,
         siteId: siteId,
-        templateId: templateId,
       );
       if (mounted) Navigator.of(context).pop(id);
     } on AppException catch (e) {
@@ -538,7 +478,9 @@ class _StartInspectionScreenState extends State<_StartInspectionScreen> {
         children: [
           const FeatureHeader(
             title: 'Start an inspection',
-            subtitle: 'Choose the site and the checklist.',
+            subtitle:
+                'Choose the site. The checklist is the controls adopted in '
+                'its Safety Plan for the work scheduled this week.',
             icon: Icons.playlist_add_check,
             color: AppColors.inspections,
           ),
@@ -557,38 +499,8 @@ class _StartInspectionScreenState extends State<_StartInspectionScreen> {
             organizationId: widget.organizationId,
             siteIds: siteIds,
             selectedSiteId: _siteId,
-            onChanged: (id) => setState(() {
-              _siteId = id;
-              // A checklist not used at the newly chosen site is dropped.
-              final chosen = widget.templates.where((t) => t.id == _templateId);
-              if (id != null && chosen.any((t) => !t.isUsedAt(id))) {
-                _templateId = null;
-              }
-            }),
+            onChanged: (id) => setState(() => _siteId = id),
             siteRepository: widget.siteRepository,
-          ),
-          const SizedBox(height: AppSpacing.md),
-          const FeatureSectionTitle(
-            title: 'Checklist',
-            icon: Icons.checklist,
-            color: AppColors.inspections,
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          ChoiceList<String>(
-            items: [
-              for (final template in widget.templates)
-                if (_siteId == null || template.isUsedAt(_siteId!))
-                  ChoiceItem(
-                    value: template.id,
-                    title: template.name,
-                    subtitle:
-                        '${template.kind.label} · ${template.itemCount} items',
-                    icon: template.kind.icon,
-                    color: template.kind.color,
-                  ),
-            ],
-            selected: _templateId,
-            onChanged: (id) => setState(() => _templateId = id),
           ),
           const SizedBox(height: AppSpacing.xl),
           SizedBox(
@@ -598,9 +510,7 @@ class _StartInspectionScreenState extends State<_StartInspectionScreen> {
                 backgroundColor: AppColors.inspections,
                 foregroundColor: Colors.white,
               ),
-              onPressed: _siteId == null || _templateId == null || _isStarting
-                  ? null
-                  : _start,
+              onPressed: _siteId == null || _isStarting ? null : _start,
               icon: const Icon(Icons.play_arrow),
               label: const Text('Start'),
             ),
@@ -675,6 +585,9 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen> {
         streamKey: widget.inspectionId,
         stream: () => widget.repository.watchInspection(widget.inspectionId),
         builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return AsyncErrorView(error: snapshot.error);
+          }
           final inspection = snapshot.data;
           if (inspection == null) {
             return const Center(child: CircularProgressIndicator());

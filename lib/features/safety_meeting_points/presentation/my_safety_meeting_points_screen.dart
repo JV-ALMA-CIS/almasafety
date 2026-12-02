@@ -8,6 +8,7 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../data/safety_meeting_point_repository.dart';
 import '../domain/safety_meeting_point.dart';
+import '../../../core/widgets/async_error_view.dart';
 
 /// The signed-in worker's/foreman's view of active safety meeting points for
 /// their own organization — read-only, matching [MySafetyLearningScreen]'s
@@ -71,6 +72,9 @@ class _MySafetyMeetingPointsScreenState
       streamKey: _repositoryFor(organizationId),
       stream: () => _repositoryFor(organizationId).watchActive(),
       builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return AsyncErrorView(error: snapshot.error);
+        }
         final items = snapshot.data ?? const <SafetyMeetingPoint>[];
         final isLoading = snapshot.connectionState == ConnectionState.waiting;
 

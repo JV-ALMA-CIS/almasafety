@@ -37,6 +37,8 @@ import {FieldValue, getFirestore} from "firebase-admin/firestore";
 import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
 import {requireIncidentInvestigator} from "./corrective_action_callable";
 import {DEFAULT_TEMPLATES, TemplateSection} from "./inspection_templates";
+import {toTodaysEntry} from "./field_operations";
+import {mondayOf, siteTimeZone, todayInSiteZone} from "./schedule_model";
 
 const KINDS = ["daily", "weekly", "environmental", "welfare", "other"];
 const RESULTS = ["ok", "notOk", "na"];
@@ -520,6 +522,110 @@ export const startInspection = onCall(async (request) => {
     updatedAt: now,
   });
   return {id: ref.id};
+});
+
+/**
+ * Starts an inspection of [siteId] DERIVED FROM THE ADOPTED SAFETY PLAN
+ * (owner direction 2026-12-02): one item per adopted control of every
+ * activity scheduled at the site this week (issued schedule, current
+ * baseline), grouped by activity, each carrying its hazard and AHA and the
+ * plan items it came from. No standard checklist, no manual content. A
+ * Foreman at their own site, or a Site Manager.
+ */
+export const startPlanInspection = onCall(async (request) => {
+  const organizationId = requireString(request, "organizationId");
+  const siteId = requireString(request, "siteId");
+  const inspector = await requireInspector(request, organizationId, siteId);
+
+  const db = getFirestore();
+  const site = (
+    await db.doc(`organizations/${organizationId}/sites/${siteId}`).get()
+  ).data();
+  if (!site || site.organizationId !== organizationId) {
+    throw new HttpsError("failed-precondition", "That site does not exist.");
+  }
+  const baseline = site.activeBaseline as
+    {planId?: string; versionId?: string; versionNumber?: number} | undefined;
+  if (!baseline?.versionId) {
+    throw new HttpsError("failed-precondition",
+      "This site has no published Safety Plan yet, so there is nothing to " +
+      "inspect against.");
+  }
+  const today = todayInSiteZone(new Date(), siteTimeZone(site));
+  const scheduleId = `${siteId}_${mondayOf(today)}`;
+  const week = await db
+    .doc(`organizations/${organizationId}/work_schedules/${scheduleId}`).get();
+  const entries = week.exists && week.data()?.status === "issued" ?
+    (await week.ref.collection("entries").get()).docs
+      .filter((d) => d.data().status === "scheduled" &&
+        d.data().baselineVersionId === baseline.versionId)
+      .map((d) => toTodaysEntry(scheduleId, siteId, d.id, d.data())) :
+    [];
+  const items: Array<Record<string, unknown>> = [];
+  const seen = new Set<string>();
+  for (const e of entries.sort((a, b) => a.sequence - b.sequence)) {
+    for (const c of e.controls) {
+      const id = `${e.activityItemId}_${c.id}`.replace(/[^A-Za-z0-9_-]/g, "_");
+      if (seen.has(id) || !c.description) continue;
+      seen.add(id);
+      const hazard = e.hazards.find((h) => h.id === c.hazardId);
+      const aha = e.ahas.find((a) => a.id === hazard?.ahaId);
+      items.push({
+        id,
+        section: e.activityName,
+        text: c.description.slice(0, 400),
+        hazardCategory: "other",
+        hazard: hazard?.description ?? null,
+        riskRating: hazard?.riskRating ?? null,
+        ahaTitle: aha?.title ?? null,
+        source: {activityItemId: e.activityItemId, controlItemId: c.id,
+          hazardItemId: hazard?.id ?? null, ahaItemId: aha?.id ?? null},
+        result: null,
+        note: null,
+        photoUrl: null,
+        hazardId: null,
+      });
+    }
+  }
+  if (items.length === 0) {
+    throw new HttpsError("failed-precondition", entries.length === 0 ?
+      "No work is scheduled at this site this week (issued schedule), so " +
+        "there are no adopted controls to inspect." :
+      "The work scheduled this week has no adopted controls in the Safety " +
+        "Plan (an AHA gap). Ask the Admin to complete the plan.");
+  }
+  const now = FieldValue.serverTimestamp();
+  const ref = db
+    .collection(`organizations/${organizationId}/inspections`)
+    .doc();
+  await ref.set({
+    organizationId,
+    projectId: site.projectId ?? null,
+    siteId,
+    siteName: typeof site.name === "string" ? site.name : null,
+    templateId: null,
+    templateName: "Safety Plan controls" +
+      (baseline.versionNumber ? ` (baseline v${baseline.versionNumber})` : ""),
+    kind: "planControls",
+    source: {planId: baseline.planId ?? null,
+      baselineVersionId: baseline.versionId, scheduleId},
+    items,
+    status: "inProgress",
+    inspectorUid: inspector.uid,
+    inspectorName: inspector.name,
+    okCount: 0,
+    notOkCount: 0,
+    naCount: 0,
+    startedAt: now,
+    submittedAt: null,
+    signedOffBy: null,
+    signedOffByName: null,
+    signedOffAt: null,
+    signOffNote: null,
+    createdAt: now,
+    updatedAt: now,
+  });
+  return {id: ref.id, itemCount: items.length};
 });
 
 /**

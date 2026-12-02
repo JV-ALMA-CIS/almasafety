@@ -211,6 +211,22 @@ void main() {
     // A briefing notice (new briefing, video ready, reminder) opens
     // Briefings — acknowledging happens there, never by opening the notice.
     expect(routeForNotification(about('briefing')), AppRoutes.briefings);
+    AppNotification aboutBriefing(String? id) => AppNotification.fromMap('n', {
+      'organizationId': 'org',
+      'recipientUid': 'u',
+      'type': 'safetyLearning',
+      'title': 't',
+      'message': 'm',
+      'isRead': false,
+      'relatedEntityType': 'briefingRequirement',
+      'relatedEntityId': id,
+    });
+    expect(
+      routeForNotification(aboutBriefing('v2_act-1_u')),
+      '/briefings?requirement=v2_act-1_u',
+    );
+    expect(routeForNotification(aboutBriefing('../x?y')), AppRoutes.briefings);
+    expect(routeForNotification(aboutBriefing(null)), AppRoutes.briefings);
     expect(
       routeForNotification(about('dailySafetyMeeting')),
       AppRoutes.dailySafetyMeetings,

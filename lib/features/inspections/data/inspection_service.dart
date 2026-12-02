@@ -105,6 +105,20 @@ class InspectionService {
     return result['id'] as String? ?? '';
   }
 
+  /// Starts an inspection of [siteId] whose checklist is the ADOPTED
+  /// Safety Plan controls of the site's scheduled work this week
+  /// (`startPlanInspection`). Returns the new inspection's id.
+  Future<String> startFromPlan({
+    required String organizationId,
+    required String siteId,
+  }) async {
+    final result = await _call<Map<Object?, Object?>>('startPlanInspection', {
+      'organizationId': organizationId,
+      'siteId': siteId,
+    });
+    return result['id'] as String? ?? '';
+  }
+
   /// Saves the answer to one item (null clears it). With no signal it is
   /// kept on this phone ([SavedOfflineException]) and sent later.
   Future<void> recordItem({

@@ -9,6 +9,7 @@ extension InspectionKindStyle on InspectionKind {
     InspectionKind.weekly => Icons.fact_check,
     InspectionKind.environmental => Icons.eco,
     InspectionKind.welfare => Icons.volunteer_activism,
+    InspectionKind.planControls => Icons.menu_book,
     InspectionKind.other => Icons.checklist,
   };
 
@@ -17,6 +18,7 @@ extension InspectionKindStyle on InspectionKind {
     InspectionKind.weekly => AppColors.meetings,
     InspectionKind.environmental => AppColors.people,
     InspectionKind.welfare => AppColors.learning,
+    InspectionKind.planControls => AppColors.riskAssessments,
     InspectionKind.other => AppColors.reports,
   };
 }

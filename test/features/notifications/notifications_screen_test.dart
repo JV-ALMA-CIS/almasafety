@@ -5,6 +5,8 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:jva_safety/features/notifications/domain/app_notification.dart';
+import 'package:jva_safety/core/widgets/async_error_view.dart';
 import 'package:jva_safety/core/errors/app_exception.dart';
 import 'package:jva_safety/core/services/firestore_service.dart';
 import 'package:jva_safety/core/services/session_controller.dart';
@@ -61,6 +63,27 @@ class _SlowService extends NotificationService {
   }
 }
 
+/// An inbox whose first subscription is DENIED; later ones succeed.
+class _FlakyRepository extends NotificationRepository {
+  _FlakyRepository(FakeFirebaseFirestore db)
+    : super(
+        firestoreService: FirestoreService(firestore: db),
+        organizationId: 'org',
+      );
+  int failures = 1;
+
+  @override
+  Stream<List<AppNotification>> watchForRecipient(String recipientUid) {
+    if (failures > 0) {
+      failures--;
+      return Stream.error(
+        FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied'),
+      );
+    }
+    return super.watchForRecipient(recipientUid);
+  }
+}
+
 void main() {
   late FakeFirebaseFirestore firestore;
 
@@ -96,6 +119,29 @@ void main() {
     await tester.pumpAndSettle();
     return service;
   }
+
+  testWidgets('a failed inbox shows the reason and Retry, never "no '
+      'notifications"', (tester) async {
+    await tester.pumpWidget(
+      ChangeNotifierProvider<SessionController>(
+        create: (_) => _Session(),
+        child: MaterialApp(
+          home: NotificationsScreen(
+            repository: _FlakyRepository(firestore),
+            service: _SlowService(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(AsyncErrorView), findsOneWidget);
+    expect(find.text('Welcome'), findsNothing);
+    expect(find.textContaining('No notifications'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('async-error-retry')));
+    await tester.pumpAndSettle();
+    expect(find.byType(AsyncErrorView), findsNothing);
+    expect(find.text('Welcome'), findsOneWidget);
+  });
 
   testWidgets('a tapped notification shows as read at once, without '
       'waiting for the server', (tester) async {

@@ -9,6 +9,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/dashboard_header.dart';
 import '../../../core/widgets/feature_header.dart';
 import '../../../core/widgets/mobile_title.dart';
+import '../../../core/widgets/async_error_view.dart';
 
 /// Shows one worker's name, email, role, assigned sites and assigned
 /// activities.
@@ -84,6 +85,9 @@ class WorkerDetailScreen extends StatelessWidget {
             FutureBuilder<List<Site?>>(
               future: Future.wait(worker.siteIds.map(sites.getById)),
               builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return AsyncErrorView(error: snapshot.error);
+                }
                 if (!snapshot.hasData) {
                   return const Padding(
                     padding: EdgeInsets.symmetric(vertical: AppSpacing.md),

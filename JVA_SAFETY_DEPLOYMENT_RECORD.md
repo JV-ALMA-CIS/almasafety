@@ -156,3 +156,39 @@ Not yet verified in production: the role workflows (no signed-in role
 sessions were available to the deploying agent) and push delivery to a
 worker device. Production has no Safety Plan, schedule, video, briefing
 requirement or Safety Officer membership yet.
+
+## 2026-12-02 — production defect investigation (after release 386bb3d)
+
+**Reported:** Admin Safety Plans "In progress" → "Something went wrong";
+"All plans" and the Safety Video Library loading forever.
+
+**Cause (from production request logs):** the only browser requests of
+the day came from `http://localhost:53006` and `http://localhost:52965`
+(a local `flutter run` against the production backend) at 12:23–12:35Z —
+BEFORE the new functions (12:45–12:54Z), Firestore rules (13:06Z) and
+Hosting (13:06:55Z) were live. At that time `getSafetyPlanReviewQueue`
+and the video callables did not exist in production (→ the error), and
+the 2026-10-29 rules had no `safety_plans` / `learning_videos` access (→
+denied streams). No request from https://jva-safety.web.app has reached
+the new backend since the release. Storage rules are not involved: plan
+documents and videos are uploaded and read through callables
+(`uploadSafetyPlanDocumentChunk`, `uploadVideoChunk`, `readVideoChunk`).
+
+**Code defect confirmed and fixed:** 19 screens showed a loading bar
+forever when a stream or request failed (they never checked for an
+error). All now show the reason (`AsyncErrorView`), with Retry on the
+Safety Plans, Video Library and Notifications screens.
+
+**Production data found deleted (manual console deletion, not by any
+deploy):** every subcollection of `organizations/WuRNtRXLWKSFrYVwLt4l` —
+projects, sites, incidents (including the INJURY incident under
+investigation `OahMCF3uGE9aNja0UexK`), corrective actions, notifications,
+hazards, inspections, inspection templates, risk assessments, meeting
+points, archived YouTube learning references, daily safety meetings.
+Remaining: the organization document, 5 users, 3 memberships, 27 push
+tokens, 5 audit-log entries. Storage objects (8) are intact. All deleted
+documents are in the verified export
+`gs://jva-safety-archive-585202248724/2026-12-02-pre-cleanup/firestore`
+(10:44Z, 250 documents). Not restored — needs the owner's decision.
+Orphaned references: the Foreman and Worker memberships still list the
+deleted site `Bsoyefbl9hWgBZD5iGdq`.

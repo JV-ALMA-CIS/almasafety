@@ -14,6 +14,7 @@ import '../data/safety_plan_repository.dart';
 import '../data/safety_plan_service.dart';
 import '../domain/safety_plan_models.dart';
 import 'safety_plans_screen.dart';
+import '../../../core/widgets/async_error_view.dart';
 
 /// One Safety Plan: its versions, newest first. An Admin starts the
 /// original or an amendment here. A Site Manager sees only published and
@@ -43,6 +44,9 @@ class SafetyPlanScreen extends StatelessWidget {
     return StreamBuilder<SafetyPlan?>(
       stream: repo.watchPlan(planId),
       builder: (context, planSnapshot) {
+        if (planSnapshot.hasError) {
+          return AsyncErrorView(error: planSnapshot.error);
+        }
         final plan = planSnapshot.data;
         if (plan == null) {
           return const Center(child: CircularProgressIndicator());

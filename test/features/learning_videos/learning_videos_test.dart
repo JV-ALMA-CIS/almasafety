@@ -302,6 +302,45 @@ void main() {
   });
 
   group('Briefings screen', () {
+    testWidgets('a notification tap opens and highlights THAT briefing, and '
+        'records nothing', (tester) async {
+      final service = _FakeService(
+        mine: [
+          {
+            ..._briefing(),
+            'requirementId': 'r-1',
+            'activityName': 'SYNTHETIC A',
+          },
+          {
+            ..._briefing(),
+            'requirementId': 'r-2',
+            'activityName': 'SYNTHETIC B',
+          },
+        ],
+      );
+      await _pump(
+        tester,
+        AppRole.worker,
+        BriefingsScreen(
+          service: service,
+          siteRepository: await _sites(),
+          focusRequirementId: 'r-2',
+        ),
+      );
+      final focused = find.byKey(const ValueKey('focused-briefing'));
+      expect(focused, findsOneWidget);
+      expect(
+        find.descendant(of: focused, matching: find.text('SYNTHETIC B')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: focused, matching: find.text('SYNTHETIC A')),
+        findsNothing,
+      );
+      // Opening is not acknowledging.
+      expect(service.calls, isEmpty);
+    });
+
     testWidgets('a worker sees outstanding, completed, reassigned and '
         'superseded learning apart; only outstanding is to watch now', (
       tester,

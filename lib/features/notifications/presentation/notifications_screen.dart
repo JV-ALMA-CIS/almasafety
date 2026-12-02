@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../routing/app_routes.dart';
+import '../../../core/widgets/async_error_view.dart';
 import '../../../core/widgets/live_stream_builder.dart';
 import 'package:provider/provider.dart';
 import '../../../core/errors/app_exception.dart';
@@ -145,6 +146,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   /// Only unread notifications are listed.
   bool _unreadOnly = false;
 
+  /// Bumped by Retry: a new key opens a new subscription.
+  int _attempt = 0;
+
   @override
   Widget build(BuildContext context) {
     final sessionController = context.watch<SessionController>();
@@ -167,7 +171,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     }
 
     return LiveStreamBuilder<List<AppNotification>>(
-      streamKey: (_repositoryFor(organizationId), uid),
+      streamKey: (_repositoryFor(organizationId), uid, _attempt),
       stream: () => _repositoryFor(organizationId).watchForRecipient(uid),
       builder: (context, snapshot) {
         final notifications = snapshot.data ?? const <AppNotification>[];
@@ -214,12 +218,17 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 AuthErrorBanner(message: _errorMessage!),
                 const SizedBox(height: AppSpacing.md),
               ],
-              if (isLoading && notifications.isEmpty)
+              if (snapshot.hasError)
+                AsyncErrorView(
+                  error: snapshot.error,
+                  onRetry: () => setState(() => _attempt++),
+                )
+              else if (isLoading && notifications.isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
                   child: Center(child: CircularProgressIndicator()),
                 ),
-              if (!isLoading && notifications.isEmpty)
+              if (!snapshot.hasError && !isLoading && notifications.isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
                   child: Column(
@@ -537,6 +546,14 @@ List<NotificationDay> groupNotificationsByDay(
 
 /// The page a notification is about, from what it relates to; null when
 /// it relates to nothing that has a page.
+/// One briefing's page, or the Briefings list when [requirementId] is not a
+/// plain id (the same form a push may carry).
+String briefingRoute(String? requirementId) =>
+    requirementId != null &&
+        RegExp(r'^[A-Za-z0-9_-]{1,200}$').hasMatch(requirementId)
+    ? '${AppRoutes.briefings}?requirement=$requirementId'
+    : AppRoutes.briefings;
+
 String? routeForNotification(AppNotification notification) =>
     switch (notification.relatedEntityType) {
       'correctiveAction' => AppRoutes.correctiveActions,
@@ -547,5 +564,6 @@ String? routeForNotification(AppNotification notification) =>
       'dailySafetyMeeting' => AppRoutes.dailySafetyMeetings,
       'safetyAlert' => AppRoutes.safetyAlerts,
       'briefing' => AppRoutes.briefings,
+      'briefingRequirement' => briefingRoute(notification.relatedEntityId),
       _ => null,
     };

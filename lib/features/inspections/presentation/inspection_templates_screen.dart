@@ -20,6 +20,7 @@ import '../domain/checklist_text.dart';
 import '../domain/inspection.dart';
 import 'inspection_style.dart';
 import '../../../core/widgets/mobile_title.dart';
+import '../../../core/widgets/async_error_view.dart';
 
 /// The inspection checklists (Site Manager/Admin): install the standard
 /// ones from the Safety Plan, switch any on or off, edit them, choose which
@@ -772,6 +773,9 @@ class _ChecklistLibraryScreenState extends State<ChecklistLibraryScreen> {
       body: FutureBuilder<List<StandardChecklist>>(
         future: _library,
         builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return AsyncErrorView(error: snapshot.error);
+          }
           final library = snapshot.data ?? const <StandardChecklist>[];
           return ListView(
             padding: const EdgeInsets.all(AppSpacing.md),

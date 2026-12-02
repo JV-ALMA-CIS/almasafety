@@ -86,6 +86,24 @@ void main() {
       NotificationTapHandler.routeFor({'route': '/briefings'}),
       AppRoutes.briefings,
     );
+    // ONE briefing — the only query a push may carry.
+    expect(
+      NotificationTapHandler.routeFor({
+        'route': '/briefings?requirement=v2_act-1_u',
+      }),
+      '/briefings?requirement=v2_act-1_u',
+    );
+    for (final bad in [
+      '/hazards?requirement=x',
+      '/briefings?requirement=x&y=1',
+      '/briefings?requirement=../x',
+      '/briefings?other=x',
+    ]) {
+      expect(
+        NotificationTapHandler.routeFor({'route': bad}),
+        AppRoutes.notifications,
+      );
+    }
     expect(
       NotificationTapHandler.routeFor({'route': '/incidents'}),
       AppRoutes.incidents,

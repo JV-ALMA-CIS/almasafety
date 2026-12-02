@@ -53,10 +53,17 @@ class NotificationTapHandler {
     AppRoutes.notifications,
   };
 
+  /// One briefing, opened from its notification. The ONLY query a push
+  /// may carry: a requirement id of letters, digits, `_` and `-`.
+  static final briefingRoute = RegExp(
+    r'^/briefings\?requirement=[A-Za-z0-9_-]{1,200}$',
+  );
+
   /// The page for a push's [data].
   static String routeFor(Map<String, dynamic> data) {
     final route = data['route'];
-    return route is String && allowedRoutes.contains(route)
+    if (route is! String) return AppRoutes.notifications;
+    return allowedRoutes.contains(route) || briefingRoute.hasMatch(route)
         ? route
         : AppRoutes.notifications;
   }

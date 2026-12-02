@@ -27,6 +27,7 @@ import '../../daily_safety_meetings/data/meeting_attendance_repository.dart';
 import '../../daily_safety_meetings/presentation/worker_todays_meeting_card.dart';
 import '../../hazards/data/hazard_repository.dart';
 import '../../hazards/domain/hazard.dart';
+import '../../../core/widgets/async_error_view.dart';
 
 /// A Worker's dashboard — the landing view after signing in. It leads with
 /// "Ready for Today" ([ReadyForTodayCard]): only the learning that matters
@@ -215,6 +216,9 @@ class WorkerDashboardScreen extends StatelessWidget {
             streamKey: (organizationId, workerUid),
             stream: () => correctiveActionRepo.watchForAssignee(workerUid),
             builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return AsyncErrorView(error: snapshot.error);
+              }
               final actions = snapshot.data;
               if (snapshot.connectionState == ConnectionState.waiting &&
                   actions == null) {

@@ -1,4 +1,6 @@
 import 'aha_pdf.dart';
+import 'package:go_router/go_router.dart';
+import '../../../routing/app_routes.dart';
 import '../../../core/reports/report_context.dart';
 import '../../../core/reports/pdf_report.dart';
 import 'package:flutter/material.dart';
@@ -25,6 +27,12 @@ import '../domain/standard_ahas.dart';
 import 'risk_assessment_editor_screen.dart';
 import 'risk_assessment_style.dart';
 import '../../../core/widgets/mobile_title.dart';
+import '../../../core/widgets/async_error_view.dart';
+
+/// Manual AHA preparation, editing, acceptance and revision are retired:
+/// a site's AHA comes from its adopted Safety Plan (owner direction
+/// 2026-12-02). Earlier records stay readable (G5 archive process).
+const manualAhaEnabled = false;
 
 /// The "Risk Assessments (AHA)" page — the Safety Plan's Activity Hazard
 /// Analyses (Section 10): one per phase / feature of work.
@@ -176,9 +184,8 @@ class _RiskAssessmentsScreenState extends State<RiskAssessmentsScreen> {
               FeatureHeader(
                 title: 'Risk Assessments (AHA)',
                 subtitle:
-                    'Activity Hazard Analyses: the hazards of each phase of '
-                    'work and how they are controlled. Read the one for your '
-                    'work before you start.',
+                    "Earlier risk assessments, kept for the record. A site's "
+                    'AHA now comes from its adopted Safety Plan.',
                 icon: Icons.assignment_late,
                 color: AppColors.riskAssessments,
                 chips: [
@@ -195,12 +202,19 @@ class _RiskAssessmentsScreenState extends State<RiskAssessmentsScreen> {
                     ),
                 ],
               ),
+              const SizedBox(height: AppSpacing.md),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  key: const ValueKey('open-safety-plans'),
+                  onPressed: () => context.go(AppRoutes.safetyPlans),
+                  icon: const Icon(Icons.menu_book),
+                  label: const Text('Open the Safety Plans'),
+                ),
+              ),
               if (snapshot.hasError) ...[
                 const SizedBox(height: AppSpacing.md),
-                const Text(
-                  'Could not load the risk assessments. Please try again.',
-                  style: AppTextStyles.bodyMedium,
-                ),
+                AsyncErrorView(error: snapshot.error),
               ],
               if (loading)
                 const Padding(
@@ -212,12 +226,10 @@ class _RiskAssessmentsScreenState extends State<RiskAssessmentsScreen> {
                 EmptyState(
                   icon: Icons.assignment_late,
                   title: 'No risk assessments yet',
-                  message: isManager
-                      ? 'Tap "Prepare AHA" to start one for a site\'s work — '
-                            'paste your own into a blank form, copy another '
-                            'AHA, or start from a library draft.'
-                      : 'Your Site Manager has not published a risk '
-                            'assessment for your site yet.',
+                  message:
+                      "A site's AHA comes from its Safety Plan: the Admin "
+                      'uploads it, the Safety Officer verifies it, and the '
+                      'published baseline is what crews are briefed on.',
                 ),
               ],
               if (drafts.isNotEmpty) ...[
@@ -264,7 +276,7 @@ class _RiskAssessmentsScreenState extends State<RiskAssessmentsScreen> {
               ],
             ],
           ),
-          floatingActionButton: isManager
+          floatingActionButton: manualAhaEnabled && isManager
               ? FloatingActionButton.extended(
                   heroTag: 'prepare-aha',
                   backgroundColor: AppColors.riskAssessments,
@@ -625,6 +637,9 @@ class _RiskAssessmentDetailScreenState
         streamKey: _id,
         stream: () => widget.repository.watch(_id),
         builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return AsyncErrorView(error: snapshot.error);
+          }
           final aha = snapshot.data;
           if (aha == null) {
             return Center(
@@ -728,7 +743,7 @@ class _RiskAssessmentDetailScreenState
                 const SizedBox(height: AppSpacing.md),
                 AuthErrorBanner(message: _errorMessage!),
               ],
-              if (isManager) ...[
+              if (manualAhaEnabled && isManager) ...[
                 const SizedBox(height: AppSpacing.md),
                 _Actions(
                   assessment: aha,

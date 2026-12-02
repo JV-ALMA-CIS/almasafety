@@ -14,6 +14,7 @@ import '../../organizations/domain/organization.dart';
 import '../data/daily_safety_meeting_repository.dart';
 import 'admin_daily_safety_meetings_screen.dart';
 import 'scheduled_field_day.dart';
+import '../../../core/widgets/async_error_view.dart';
 
 /// The bottom-nav "Meetings" destination ([AppRoutes.dailySafetyMeetings]) —
 /// dispatches to the right screen for the signed-in user's own role, rather
@@ -139,6 +140,9 @@ class DailySafetyMeetingsRouterScreen extends StatelessWidget {
       streamKey: (organizationId, organizationId),
       stream: () => repository.watchById(organizationId),
       builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return AsyncErrorView(error: snapshot.error);
+        }
         final organization = snapshot.data;
         final isLoading = snapshot.connectionState == ConnectionState.waiting;
 

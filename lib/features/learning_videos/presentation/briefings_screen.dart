@@ -42,9 +42,15 @@ class BriefingsScreen extends StatefulWidget {
     this.service,
     this.siteRepository,
     this.reviewService,
+    this.focusRequirementId,
   });
 
   final VideoService? service;
+
+  /// The briefing a notification was about (`/briefings?requirement=`):
+  /// highlighted and scrolled into view. Opening it records nothing — only
+  /// watching and the worker's own acknowledgement satisfy a briefing.
+  final String? focusRequirementId;
   final SiteRepository? siteRepository;
 
   /// P1 review client for raising content findings (injected in tests).
@@ -60,6 +66,23 @@ class _BriefingsScreenState extends State<BriefingsScreen> {
   _mine;
   String? _siteId;
   Future<CrewBriefings>? _crew;
+  final GlobalKey _focusKey = GlobalKey(debugLabel: 'focused-briefing');
+  bool _focusScrolled = false;
+
+  void _scrollToFocus() {
+    if (_focusScrolled) return;
+    _focusScrolled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _focusKey.currentContext;
+      if (target != null && target.mounted) {
+        Scrollable.ensureVisible(
+          target,
+          duration: const Duration(milliseconds: 300),
+          alignment: 0.1,
+        );
+      }
+    });
+  }
 
   void _reload(String org, {required bool learner}) {
     if (learner) _mine = _service.myBriefings(org);
@@ -205,61 +228,72 @@ class _BriefingsScreenState extends State<BriefingsScreen> {
         video != null &&
         (item.outstanding ||
             (item.completed && item.videoFollowUp == 'videoAvailable'));
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-      child: AccentCard(
-        color: item.outstanding
-            ? AppColors.stop
-            : item.completed
-            ? AppColors.success
-            : AppColors.textSecondary,
-        icon: item.outstanding
-            ? Icons.block
-            : item.completed
-            ? Icons.verified
-            : Icons.history,
-        title: item.activityName,
-        dimmed: !item.outstanding && item.videoFollowUp != 'videoAvailable',
-        badges: [
-          AccentBadge(
-            label: item.statusLabel,
-            color: item.outstanding
-                ? AppColors.stop
-                : item.completed
-                ? AppColors.success
-                : AppColors.textSecondary,
+    final focused = item.requirementId == widget.focusRequirementId;
+    if (focused) _scrollToFocus();
+    final card = AccentCard(
+      color: item.outstanding
+          ? AppColors.stop
+          : item.completed
+          ? AppColors.success
+          : AppColors.textSecondary,
+      icon: item.outstanding
+          ? Icons.block
+          : item.completed
+          ? Icons.verified
+          : Icons.history,
+      title: item.activityName,
+      dimmed: !item.outstanding && item.videoFollowUp != 'videoAvailable',
+      badges: [
+        AccentBadge(
+          label: item.statusLabel,
+          color: item.outstanding
+              ? AppColors.stop
+              : item.completed
+              ? AppColors.success
+              : AppColors.textSecondary,
+        ),
+      ],
+      details: [
+        AccentDetail(icon: Icons.location_city, text: item.siteName),
+        AccentDetail(icon: Icons.info_outline, text: item.reasonLabel),
+        if (item.outstanding && video == null && item.pendingBriefings.isEmpty)
+          const AccentDetail(
+            icon: Icons.hourglass_top,
+            text:
+                'The video is still being prepared. Your Foreman or the '
+                'Safety Officer can brief you in person.',
           ),
-        ],
-        details: [
-          AccentDetail(icon: Icons.location_city, text: item.siteName),
-          AccentDetail(icon: Icons.info_outline, text: item.reasonLabel),
-          if (item.outstanding &&
-              video == null &&
-              item.pendingBriefings.isEmpty)
-            const AccentDetail(
-              icon: Icons.hourglass_top,
-              text:
-                  'The video is still being prepared. Your Foreman or the '
-                  'Safety Officer can brief you in person.',
+      ],
+      actions: [
+        if (canWatch)
+          ElevatedButton.icon(
+            onPressed: () => _open(org, item),
+            icon: const Icon(Icons.play_arrow),
+            label: Text(
+              item.outstanding ? 'Watch and acknowledge' : 'Watch the video',
             ),
-        ],
-        actions: [
-          if (canWatch)
-            ElevatedButton.icon(
-              onPressed: () => _open(org, item),
-              icon: const Icon(Icons.play_arrow),
-              label: Text(
-                item.outstanding ? 'Watch and acknowledge' : 'Watch the video',
+          ),
+        for (final briefing in item.pendingBriefings)
+          ElevatedButton.icon(
+            onPressed: () => _open(org, item, briefing: briefing),
+            icon: const Icon(Icons.record_voice_over),
+            label: const Text('Acknowledge in-person briefing'),
+          ),
+      ],
+    );
+    return Padding(
+      key: focused ? _focusKey : null,
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: focused
+          ? DecoratedBox(
+              key: const ValueKey('focused-briefing'),
+              decoration: BoxDecoration(
+                border: Border.all(color: AppColors.warning, width: 3),
+                borderRadius: BorderRadius.circular(14),
               ),
-            ),
-          for (final briefing in item.pendingBriefings)
-            ElevatedButton.icon(
-              onPressed: () => _open(org, item, briefing: briefing),
-              icon: const Icon(Icons.record_voice_over),
-              label: const Text('Acknowledge in-person briefing'),
-            ),
-        ],
-      ),
+              child: card,
+            )
+          : card,
     );
   }
 

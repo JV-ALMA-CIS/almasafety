@@ -22,6 +22,7 @@ import '../../organizations/domain/site.dart';
 import '../data/safety_plan_repository.dart';
 import '../data/safety_plan_service.dart';
 import '../domain/safety_plan_models.dart';
+import '../../../core/widgets/async_error_view.dart';
 
 /// Who is looking at the Safety Plan screens. Decided from the session for
 /// DISPLAY only — the callables and rules enforce every boundary.
@@ -122,6 +123,17 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
     return FutureBuilder<String?>(
       future: _organization,
       builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return AsyncErrorView(
+            error: snapshot.error,
+            onRetry: () => setState(() {
+              _organization = resolveSafetyPlanOrganization(
+                context.read<SessionController>(),
+                widget.organizationRepository,
+              );
+            }),
+          );
+        }
         if (snapshot.connectionState != ConnectionState.done) {
           return const Center(child: CircularProgressIndicator());
         }
@@ -204,10 +216,10 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
               future: _queue,
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
-                  return Text(
-                    snapshot.error is AppException
-                        ? (snapshot.error! as AppException).message
-                        : 'The review queue could not be loaded.',
+                  return AsyncErrorView(
+                    error: snapshot.error,
+                    compact: true,
+                    onRetry: () => setState(() => _loadQueue(organizationId)),
                   );
                 }
                 final entries = snapshot.data;
@@ -246,6 +258,14 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
           StreamBuilder<List<SafetyPlan>>(
             stream: repository.watchPlans(),
             builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                // A new stream is created on rebuild (watchPlans).
+                return AsyncErrorView(
+                  error: snapshot.error,
+                  compact: true,
+                  onRetry: () => setState(() {}),
+                );
+              }
               final plans = snapshot.data;
               if (plans == null) return const LinearProgressIndicator();
               final shown = viewer == SafetyPlanViewer.siteManager

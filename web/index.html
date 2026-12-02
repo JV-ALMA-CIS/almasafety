@@ -54,7 +54,7 @@
       navigator.serviceWorker.addEventListener('message', function (event) {
         var data = event.data;
         if (data && data.type === 'almasafety-open' &&
-            /^\/[a-z-]+$/.test(data.route)) {
+            /^(\/[a-z-]+|\/briefings\?requirement=[A-Za-z0-9_-]{1,200})$/.test(data.route)) {
           window.location.hash = data.route;
         }
       });

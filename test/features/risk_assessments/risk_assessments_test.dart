@@ -223,6 +223,22 @@ void main() {
   });
 
   group('the list', () {
+    testWidgets('a site\'s AHA comes from its Safety Plan: no manual '
+        'preparation for any role, earlier records still readable', (
+      tester,
+    ) async {
+      tall(tester);
+      await seed('a1');
+      for (final role in [AppRole.siteManager, AppRole.admin]) {
+        await tester.pumpWidget(page(role));
+        await tester.pumpAndSettle();
+        expect(find.text('Removals'), findsOneWidget);
+        expect(find.text('Prepare AHA'), findsNothing);
+        expect(find.byKey(const ValueKey('open-safety-plans')), findsOneWidget);
+        expect(find.textContaining('kept for the record'), findsOneWidget);
+      }
+    });
+
     testWidgets('a Worker sees only accepted AHAs for their own sites', (
       tester,
     ) async {
@@ -239,18 +255,6 @@ void main() {
       expect(find.text('Prepare AHA'), findsNothing);
     });
 
-    testWidgets('a Site Manager sees drafts too and can prepare one', (
-      tester,
-    ) async {
-      tall(tester);
-      await seed('a2', status: 'draft', feature: 'Draft one');
-      await tester.pumpWidget(page(AppRole.siteManager));
-      await tester.pumpAndSettle();
-      expect(find.text('Drafts — waiting to be accepted'), findsOneWidget);
-      expect(find.text('Draft one'), findsOneWidget);
-      expect(find.text('Prepare AHA'), findsOneWidget);
-    });
-
     testWidgets('a Safety Officer (Phase 2) sees every AHA — drafts and '
         'other sites — but cannot prepare one', (tester) async {
       tall(tester);
@@ -261,49 +265,6 @@ void main() {
       expect(find.text('Draft one'), findsOneWidget);
       expect(find.text('Other site'), findsOneWidget);
       expect(find.text('Prepare AHA'), findsNothing);
-    });
-
-    testWidgets('preparing from the standard Removals draft', (tester) async {
-      tall(tester);
-      await tester.pumpWidget(page(AppRole.siteManager));
-      await tester.pumpAndSettle();
-      expect(find.text('No risk assessments yet'), findsOneWidget);
-
-      await tester.tap(find.text('Prepare AHA'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Removals — roofing starting draft'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-
-      // Prefilled; with one site, it is chosen automatically.
-      expect(find.widgetWithText(TextField, 'Removals'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.text('Save draft'),
-        400,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.tap(find.text('Save draft'));
-      await tester.pumpAndSettle();
-
-      expect(service.savedSiteIds, ['site-1']);
-      // Nothing chosen = the whole site.
-      expect(service.savedActivityIds, [<String>[]]);
-      final saved = service.saved.single;
-      expect(saved.featureOfWork, 'Removals');
-      expect(
-        saved.steps,
-        hasLength(
-          standardAhas
-              .firstWhere((a) => a.content.featureOfWork == 'Removals')
-              .content
-              .steps
-              .length,
-        ),
-      );
-      expect(saved.missingForAcceptance, isEmpty);
-      // Opens the new draft.
-      expect(find.text('Draft — not yet accepted'), findsWidgets);
     });
   });
 
@@ -319,6 +280,16 @@ void main() {
     FilledButton acceptButton(WidgetTester tester) =>
         tester.widget(find.widgetWithText(FilledButton, 'Accept'));
 
+    testWidgets("a Site Manager opening another manager's draft is offered "
+        'no Accept, Edit or Revise', (tester) async {
+      await seed('a1', status: 'draft', preparedBy: 'other');
+      await open(tester, AppRole.siteManager);
+      expect(find.widgetWithText(FilledButton, 'Accept'), findsNothing);
+      expect(find.text('Revise'), findsNothing);
+      expect(find.text('Edit'), findsNothing);
+      expect(() => acceptButton(tester), throwsA(isA<StateError>()));
+    });
+
     testWidgets('shows each step with its hazards and controls', (
       tester,
     ) async {
@@ -329,123 +300,9 @@ void main() {
       expect(find.text('Harness tied off'), findsOneWidget);
       expect(find.text('Start a revision'), findsNothing);
     });
-
-    testWidgets('the preparer cannot accept their own draft', (tester) async {
-      await seed('a1', status: 'draft', preparedBy: 'me');
-      await open(tester, AppRole.siteManager);
-      expect(acceptButton(tester).onPressed, isNull);
-      expect(
-        find.textContaining('another Site Manager or Admin must accept'),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('an incomplete draft says what is missing', (tester) async {
-      await seed('a1', status: 'draft', training: const []);
-      await open(tester, AppRole.siteManager);
-      expect(acceptButton(tester).onPressed, isNull);
-      expect(
-        find.textContaining('add the training requirements'),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets("another manager accepts it, noting the COR", (tester) async {
-      await seed('a1', status: 'draft');
-      await open(tester, AppRole.siteManager);
-      await tester.tap(find.widgetWithText(FilledButton, 'Accept'));
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.widgetWithText(TextField, 'Reviewed by COR (optional)'),
-        'J. Smith',
-      );
-      await tester.tap(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.widgetWithText(FilledButton, 'Accept'),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(service.accepted, ['a1|J. Smith']);
-    });
-
-    testWidgets('an accepted AHA is revised as a new draft', (tester) async {
-      await seed('a1');
-      await open(tester, AppRole.siteManager);
-      await tester.tap(find.text('Start a revision'));
-      await tester.pumpAndSettle();
-      expect(service.revised, ['a1']);
-      expect(find.text('Removals (revised)'), findsOneWidget);
-      expect(find.text('Revision 2'), findsOneWidget);
-    });
   });
 
   group('other sites and activities', () {
-    testWidgets('an AHA can be limited to some of the site\'s activities', (
-      tester,
-    ) async {
-      tall(tester);
-      await tester.pumpWidget(page(AppRole.siteManager));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Prepare AHA'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Blank form'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Whole site'), findsOneWidget);
-      await tester.tap(find.text('Painting'));
-      await tester.enterText(
-        find.widgetWithText(TextField, 'Phase / feature of work (required)'),
-        'Interior painting',
-      );
-      await tester.scrollUntilVisible(
-        find.text('Add a step'),
-        300,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.tap(find.text('Add a step'));
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.widgetWithText(TextField, 'What is done'),
-        'Paint walls',
-      );
-      await tester.scrollUntilVisible(
-        find.text('Save draft'),
-        400,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.tap(find.text('Save draft'));
-      await tester.pumpAndSettle();
-
-      expect(service.savedActivityIds, [
-        ['painting'],
-      ]);
-      expect(service.saved.single.featureOfWork, 'Interior painting');
-    });
-
-    testWidgets("another site's accepted AHA can be copied as a start", (
-      tester,
-    ) async {
-      tall(tester);
-      await seed('a1', siteId: 'site-2', feature: 'Scaffolding');
-      await tester.pumpWidget(page(AppRole.siteManager));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Prepare AHA'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Copy: Scaffolding (Rosslyn Ridge)'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-
-      expect(find.widgetWithText(TextField, 'Scaffolding'), findsOneWidget);
-      expect(
-        find.widgetWithText(TextField, 'Remove roof sheets'),
-        findsOneWidget,
-      );
-    });
-
     test('per activity: only the activities worked today need an AHA', () {
       RiskAssessment aha(String id, List<String> activities) =>
           RiskAssessment.fromMap(id, {
@@ -539,76 +396,6 @@ void main() {
         'Do the work',
         'Clean up',
       ]);
-    });
-
-    testWidgets('pasting into a blank form fills it in', (tester) async {
-      tall(tester);
-      await tester.pumpWidget(page(AppRole.siteManager));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Prepare AHA'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Blank form'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-
-      await tester.scrollUntilVisible(
-        find.text('Paste an AHA'),
-        300,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.tap(find.text('Paste an AHA'));
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.byType(TextField),
-        ),
-        'Feature of work: Interior painting\n'
-        '1. Paint walls\nHazards:\n- Fumes\nControls:\n- Ventilation\n'
-        'Equipment:\n- Rollers\n'
-        'Inspection requirements:\n- Daily check\n'
-        'Training requirements:\n- Briefing',
-      );
-      await tester.pump();
-      expect(
-        find.textContaining('1 step, 1 hazard, 1 control'),
-        findsOneWidget,
-      );
-      await tester.tap(find.text('Add to AHA'));
-      await tester.pumpAndSettle();
-
-      await tester.scrollUntilVisible(
-        find.text('Save draft'),
-        400,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.tap(find.text('Save draft'));
-      await tester.pumpAndSettle();
-
-      final saved = service.saved.single;
-      expect(saved.featureOfWork, 'Interior painting');
-      expect(saved.steps.single.step, 'Paint walls');
-      expect(saved.steps.single.hazards, ['Fumes']);
-      expect(saved.equipment, ['Rollers']);
-      expect(saved.missingForAcceptance, isEmpty);
-    });
-
-    testWidgets('a draft can be copied too', (tester) async {
-      tall(tester);
-      await seed('d1', status: 'draft', feature: 'Plumbing');
-      await tester.pumpWidget(page(AppRole.siteManager));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Prepare AHA'));
-      await tester.pumpAndSettle();
-      expect(find.text('Copy: Plumbing (Rosslyn Ridge)'), findsOneWidget);
-      // The library offers general drafts as well as the roofing ones.
-      await tester.scrollUntilVisible(
-        find.text('Scaffolding — starting draft'),
-        300,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text('Scaffolding — starting draft'), findsOneWidget);
     });
   });
 }

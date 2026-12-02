@@ -381,3 +381,99 @@ describe("the checklist library", () => {
     }
   });
 });
+
+describe("plan-derived inspections (startPlanInspection)", () => {
+  const model = () => require("../lib/schedule_model");
+  const weekId = () => {
+    const {mondayOf, todayInSiteZone, siteTimeZone} = model();
+    return `site-1_${mondayOf(todayInSiteZone(new Date(), siteTimeZone({})))}`;
+  };
+  const REQS = {
+    ahas: [{id: "aha-1", title: "AHA SYNTHETIC roofing"}],
+    hazards: [{id: "hz-1", ahaId: "aha-1", description: "Fall from edge",
+      riskRating: "high"}],
+    controls: [
+      {id: "c-1", hazardId: "hz-1", description: "Guardrail fitted"},
+      {id: "c-2", hazardId: "hz-1", description: "Harness clipped on"},
+    ],
+    ppe: ["Harness"],
+  };
+
+  async function seedPlanWork({status = "issued", baseline = "v2",
+    requirements = REQS} = {}) {
+    await db.doc(`organizations/${ORG_A}/sites/site-1`).set({
+      activeBaseline: {planId: "plan-1", versionId: "v2", versionNumber: 2},
+    }, {merge: true});
+    const week = weekId();
+    await db.doc(`organizations/${ORG_A}/work_schedules/${week}`).set({
+      organizationId: ORG_A, siteId: "site-1", status,
+    });
+    await db.doc(`organizations/${ORG_A}/work_schedules/${week}/entries/e1`)
+      .set({status: "scheduled", activityItemId: "act-1",
+        activityName: "Roof sheet removal", baselineVersionId: baseline,
+        foremanUid: "foreman-a", crewUids: ["worker-a"], days: [],
+        sequence: 1, requirements});
+  }
+
+  test("the checklist is the adopted controls of this week's work, with " +
+    "their hazard, AHA and source", async () => {
+    await seedPlanWork();
+    const {id, itemCount} = await fns.startPlanInspection.run(
+      call("foreman-a", {siteId: "site-1"}));
+    expect(itemCount).toBe(2);
+    const i = await getInspection(id);
+    expect(i.kind).toBe("planControls");
+    expect(i.templateId).toBeNull();
+    expect(i.templateName).toBe("Safety Plan controls (baseline v2)");
+    expect(i.source).toEqual({planId: "plan-1", baselineVersionId: "v2",
+      scheduleId: weekId()});
+    expect(i.items.map((x) => x.text))
+      .toEqual(["Guardrail fitted", "Harness clipped on"]);
+    expect(i.items[0]).toMatchObject({section: "Roof sheet removal",
+      hazard: "Fall from edge", riskRating: "high",
+      ahaTitle: "AHA SYNTHETIC roofing", result: null,
+      source: {activityItemId: "act-1", controlItemId: "c-1",
+        hazardItemId: "hz-1", ahaItemId: "aha-1"}});
+  });
+
+  test("it then runs through the existing answer, submit and sign-off",
+    async () => {
+      await seedPlanWork();
+      const {id} = await fns.startPlanInspection.run(
+        call("foreman-a", {siteId: "site-1"}));
+      await answerAll("foreman-a", id);
+      await fns.submitInspection.run(call("foreman-a", {inspectionId: id}));
+      await fns.signOffInspection.run(call("manager-a", {inspectionId: id}));
+      expect((await getInspection(id)).status).toBe("signedOff");
+    });
+
+  test("refused with no published plan, no issued work, work on an " +
+    "older baseline, or no adopted controls", async () => {
+    await expect(fns.startPlanInspection.run(
+      call("manager-a", {siteId: "site-1"})))
+      .rejects.toThrow(/no published Safety Plan/);
+    await seedPlanWork({status: "draft"});
+    await expect(fns.startPlanInspection.run(
+      call("manager-a", {siteId: "site-1"})))
+      .rejects.toThrow(/No work is scheduled/);
+    await seedPlanWork({baseline: "v1"});
+    await expect(fns.startPlanInspection.run(
+      call("manager-a", {siteId: "site-1"})))
+      .rejects.toThrow(/No work is scheduled/);
+    await seedPlanWork({requirements: {ahas: [], hazards: [],
+      controls: []}});
+    await expect(fns.startPlanInspection.run(
+      call("manager-a", {siteId: "site-1"})))
+      .rejects.toThrow(/AHA gap/);
+  });
+
+  test("a Worker, or a Foreman of another site, cannot start one",
+    async () => {
+      await seedPlanWork();
+      await expect(fns.startPlanInspection.run(
+        call("worker-a", {siteId: "site-1"}))).rejects.toThrow();
+      await seedPerson("foreman-b", "foreman", ["site-2"]);
+      await expect(fns.startPlanInspection.run(
+        call("foreman-b", {siteId: "site-1"}))).rejects.toThrow();
+    });
+});

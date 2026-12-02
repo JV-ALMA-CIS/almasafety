@@ -146,6 +146,7 @@ export {
   listStandardInspectionTemplates,
   saveInspectionTemplate,
   startInspection,
+  startPlanInspection,
   recordInspectionItem,
   submitInspection,
   signOffInspection,

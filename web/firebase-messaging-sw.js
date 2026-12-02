@@ -32,7 +32,10 @@ self.addEventListener("notificationclick", (event) => {
  * @return {Promise<void>} when done.
  */
 async function openPage(route) {
-  const page = /^\/[a-z-]+$/.test(route) ? route : "/notifications";
+  // A page ("/hazards"), or ONE briefing ("/briefings?requirement=<id>").
+  const allowed =
+    /^(\/[a-z-]+|\/briefings\?requirement=[A-Za-z0-9_-]{1,200})$/;
+  const page = allowed.test(route) ? route : "/notifications";
   const windows = await self.clients.matchAll({
     type: "window",
     includeUncontrolled: true,

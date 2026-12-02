@@ -417,6 +417,7 @@ export async function attemptPushDelivery(
         title: n.title,
         message: n.message,
         relatedEntityType: n.relatedEntityType ?? undefined,
+        relatedEntityId: n.relatedEntityId ?? undefined,
         urgent: e.urgent === true,
         notificationId: e.notificationId,
         organizationId: org,

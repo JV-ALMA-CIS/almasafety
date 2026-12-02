@@ -22,6 +22,7 @@ import '../domain/meeting_attendance.dart';
 import '../domain/meeting_attendance_status.dart';
 import '../domain/meeting_concern_category.dart';
 import '../domain/meeting_foreman_point.dart';
+import '../../../core/widgets/async_error_view.dart';
 
 // P5 — the Foreman's field day from the weekly schedule. Every status shown
 // is RECORD-ONLY (briefings, Pre-Start outcomes, Stop Work, open hazards):
@@ -444,6 +445,9 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
       body: StreamBuilder<DailySafetyMeeting?>(
         stream: _meeting,
         builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return AsyncErrorView(error: snapshot.error);
+          }
           final waiting = snapshot.data == null && widget.startedOffline;
           final m = snapshot.data ?? (waiting ? _localMeeting : null);
           if (m == null) {

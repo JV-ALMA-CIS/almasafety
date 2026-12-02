@@ -14,6 +14,7 @@ import '../data/project_repository.dart';
 import '../domain/organization.dart';
 import '../domain/organization_record_status.dart';
 import 'projects_screen.dart';
+import '../../../core/widgets/async_error_view.dart';
 
 /// The sidebar's "Projects" destination ([AppRoutes.projects]) and the
 /// app's single Operations landing page under the single-company model —
@@ -196,6 +197,9 @@ class _ProjectsRouterScreenState extends State<ProjectsRouterScreen> {
       streamKey: (_organizationRepository, organizationId),
       stream: () => _organizationRepository.watchById(organizationId),
       builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return AsyncErrorView(error: snapshot.error);
+        }
         final organization = snapshot.data;
         final isLoading = snapshot.connectionState == ConnectionState.waiting;
 

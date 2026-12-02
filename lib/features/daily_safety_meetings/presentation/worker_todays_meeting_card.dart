@@ -10,6 +10,7 @@ import '../data/meeting_attendance_repository.dart';
 import '../domain/daily_safety_meeting.dart';
 import '../domain/meeting_attendance.dart';
 import '../domain/meeting_attendance_status.dart';
+import '../../../core/widgets/async_error_view.dart';
 
 /// Resolves and shows a Worker's own site's Daily Safety Meeting for today,
 /// plus their own attendance status within it, once found.
@@ -65,6 +66,9 @@ class _WorkerTodaysMeetingCardState extends State<WorkerTodaysMeetingCard> {
       streamKey: today,
       stream: () => _combined(today),
       builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return AsyncErrorView(error: snapshot.error);
+        }
         if (snapshot.connectionState == ConnectionState.waiting &&
             !snapshot.hasData) {
           return const _LoadingCard();
@@ -83,6 +87,9 @@ class _WorkerTodaysMeetingCardState extends State<WorkerTodaysMeetingCard> {
               .attendanceRepositoryFor(meeting.id)
               .getByWorker(widget.workerUid),
           builder: (context, attendanceSnapshot) {
+            if (attendanceSnapshot.hasError) {
+              return AsyncErrorView(error: attendanceSnapshot.error);
+            }
             final attendance = attendanceSnapshot.data;
             return _MeetingCard(meeting: meeting, attendance: attendance);
           },

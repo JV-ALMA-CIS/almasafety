@@ -3,11 +3,13 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:jva_safety/core/services/firestore_service.dart';
 import 'package:jva_safety/core/services/session_controller.dart';
+import 'package:jva_safety/core/widgets/async_error_view.dart';
 import 'package:jva_safety/features/authentication/domain/account_status.dart';
 import 'package:jva_safety/features/authentication/domain/app_role.dart';
 import 'package:jva_safety/features/authentication/domain/membership.dart';
@@ -94,6 +96,42 @@ class _FakeService extends SafetyPlanService {
   ) async {
     calls.add('summary');
     return _summaryValue;
+  }
+}
+
+/// A queue call that fails once, then succeeds.
+class _FlakyService extends _FakeService {
+  int failures = 1;
+
+  @override
+  Future<List<PlanVersionSummary>> reviewQueue(String organizationId) async {
+    calls.add('reviewQueue');
+    if (failures > 0) {
+      failures--;
+      throw FirebaseException(plugin: 'cloud_functions', code: 'unavailable');
+    }
+    return [_summary(status: 'draft')];
+  }
+}
+
+/// A plans stream that is DENIED once, then succeeds.
+class _DeniedRepository extends SafetyPlanRepository {
+  _DeniedRepository(FakeFirebaseFirestore db)
+    : super(
+        organizationId: _org,
+        firestoreService: FirestoreService(firestore: db),
+      );
+  int failures = 1;
+
+  @override
+  Stream<List<SafetyPlan>> watchPlans() {
+    if (failures > 0) {
+      failures--;
+      return Stream.error(
+        FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied'),
+      );
+    }
+    return super.watchPlans();
   }
 }
 
@@ -192,6 +230,41 @@ void main() {
       );
       await tester.pumpAndSettle();
     }
+
+    testWidgets('a denied plans read and a failed queue show the reason and '
+        'Retry — never an endless loading bar', (tester) async {
+      final db = await _seed(versionStatus: 'draft');
+      final service = _FlakyService();
+      final repository = _DeniedRepository(db);
+      tester.view.physicalSize = const Size(900, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _wrap(
+          AppRole.admin,
+          SafetyPlansScreen(
+            service: service,
+            repository: repository,
+            organizationRepository: OrganizationRepository(
+              firestoreService: FirestoreService(firestore: db),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.byType(AsyncErrorView), findsNWidgets(2));
+      expect(find.textContaining('No connection'), findsOneWidget);
+      expect(find.textContaining('do not have access'), findsOneWidget);
+
+      // Retry reloads the queue and, rebuilding the page, re-subscribes to
+      // the plans: both now load.
+      await tester.tap(find.byKey(const ValueKey('async-error-retry')).first);
+      await tester.pumpAndSettle();
+      expect(find.byType(AsyncErrorView), findsNothing);
+      expect(service.calls.where((c) => c == 'reviewQueue'), hasLength(2));
+      expect(find.text('SYNTHETIC unpublished plan'), findsOneWidget);
+    });
 
     testWidgets('the Admin creates plans and sees work in progress', (
       tester,

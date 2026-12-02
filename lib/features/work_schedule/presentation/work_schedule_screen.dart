@@ -21,6 +21,7 @@ import '../domain/safety_review_models.dart';
 import '../domain/schedule_models.dart';
 import 'safety_review_screen.dart';
 import 'schedule_dialogs.dart';
+import '../../../core/widgets/async_error_view.dart';
 
 /// The Monday of the week containing [date] — used only to NAVIGATE
 /// between weeks. Every date rule is checked by the server in the site's
@@ -253,6 +254,12 @@ class _WorkScheduleScreenState extends State<WorkScheduleScreen> {
               FutureBuilder<List<MakeSafeRecord>>(
                 future: _makeSafe,
                 builder: (context, recordsSnapshot) {
+                  if (recordsSnapshot.hasError) {
+                    return AsyncErrorView(
+                      error: recordsSnapshot.error,
+                      compact: true,
+                    );
+                  }
                   final records = recordsSnapshot.data;
                   if (records == null) return const LinearProgressIndicator();
                   if (records.isEmpty) {

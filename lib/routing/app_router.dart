@@ -434,7 +434,9 @@ GoRouter buildAppRouter(SessionController session) {
           ),
           GoRoute(
             path: AppRoutes.briefings,
-            builder: (context, state) => const BriefingsScreen(),
+            builder: (context, state) => BriefingsScreen(
+              focusRequirementId: state.uri.queryParameters['requirement'],
+            ),
           ),
           GoRoute(
             path: AppRoutes.learningVideos,
