@@ -404,9 +404,8 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
             title: 'Being prepared by the Admin',
             body:
                 '${items.where((i) => i.isActive).length} item(s) adopted so '
-                'far. This version reaches you for verification when the '
-                'Admin submits it; then every item can be verified or '
-                'disputed here (one by one, or all at once).',
+                'far. Press "Start verifying" under Transcribed items to '
+                'verify them now, one by one or all at once.',
           ),
         ],
         if (adminEdits && items.any((i) => i.isActive)) ...[
@@ -789,10 +788,26 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
         key: const ValueKey('officer-verify-not-yet'),
         color: AppColors.warning,
         icon: Icons.hourglass_top,
-        title: 'Not sent to you yet',
+        title: 'Ready for you to verify?',
         body:
-            '$counts. The Admin must submit this version for review (Adopt '
-            'all does it automatically). Then "Verify all" appears here.',
+            '$counts. The Admin has not submitted this version yet. Start '
+            'the review to verify the items here (the Admin can then no '
+            'longer change them; you can return it to the Admin).',
+        actions: [
+          if (active.isNotEmpty)
+            FilledButton.icon(
+              key: const ValueKey('officer-start-review'),
+              onPressed: _busy
+                  ? null
+                  : () => _run(
+                      viewer,
+                      'Review started. Verify the items below.',
+                      () => _service.startReview(_org, _plan, _version),
+                    ),
+              icon: const Icon(Icons.play_arrow),
+              label: const Text('Start verifying'),
+            ),
+        ],
       );
     }
     if (status != PlanVersionStatus.inReview) {

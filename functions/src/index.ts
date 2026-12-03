@@ -259,6 +259,7 @@ export {
   publishSafetyPlanVersion,
   getPlanProjectIdentity,
   submitSafetyPlanForReview,
+  startSafetyPlanReview,
   returnSafetyPlanToAdmin,
   getSafetyPlanVersionSummary,
   getSafetyPlanReviewQueue,

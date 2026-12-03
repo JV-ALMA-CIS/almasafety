@@ -761,6 +761,37 @@ describe("adopting and rejecting proposals", () => {
       verificationStatus: "verified", verifiedBy: "so-1"});
   });
 
+  test("the Safety Officer can start the review of a draft the Admin did " +
+    "not submit (same checks), then verify all; nobody else can",
+  async () => {
+    const x = await extracted();
+    const ids = {planId: x.v.planId, versionId: x.v.versionId};
+    // Undecided proposals block the officer exactly as they block the Admin.
+    await expect(call(plan.startSafetyPlanReview, "so-1", ids))
+      .rejects.toMatchObject({code: "failed-precondition",
+        message: expect.stringMatching(/AI proposal/)});
+    const {itemId: wpItem} = await adopt(x.v, x.wp);
+    for (const p of x.proposals) {
+      if (p.proposalId !== x.wp) await reject(x.v, p.proposalId);
+    }
+    for (const uid of ["sm-1", "worker-1", "admin-1"]) {
+      await expect(call(plan.startSafetyPlanReview, uid, ids))
+        .rejects.toMatchObject({code: "permission-denied"});
+    }
+    await call(plan.startSafetyPlanReview, "so-1", ids);
+    const v = (await db.doc(vpath(x.v)).get()).data();
+    expect(v).toMatchObject({status: "inReview",
+      submittedForReviewBy: "so-1"});
+    // Already in review: cannot be started twice.
+    await expect(call(plan.startSafetyPlanReview, "so-1", ids))
+      .rejects.toMatchObject({code: "failed-precondition"});
+    const r = await call(plan.verifyAllSafetyPlanItems, "so-1",
+      {...ids, confirmChecked: true});
+    expect(r.verified).toBeGreaterThanOrEqual(1);
+    expect(await item(x.v, wpItem)).toMatchObject({
+      verificationStatus: "verified", verifiedBy: "so-1"});
+  });
+
   test("proposals of a run that did not complete are neither shown nor " +
     "adoptable", async () => {
     const x = await extracted();

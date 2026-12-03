@@ -779,8 +779,11 @@ export const getVideoLibrary = onCall(async (request) => {
   const organizationId = arg(request, "organizationId");
   const caller = await loadCaller(request, organizationId);
   if (!caller.isAdmin && !isOfficer(caller)) throw denied();
+  // EVERY uploaded video (linked or not, any status), unlinked first, so
+  // nothing uploaded ever disappears from the library.
   const videos = (await getFirestore().collection(paths(organizationId).videos)
-    .where("siteId", "==", null).get()).docs;
+    .get()).docs.sort((a, b) => Number(a.data().siteId != null) -
+      Number(b.data().siteId != null));
   return {canManage: caller.isAdmin,
     videos: videos.map((v) => videoSummary(v.id, v.data()))};
 });

@@ -261,6 +261,11 @@ class SafetyPlanService {
   Future<void> submitForReview(String org, String plan, String version) =>
       _call('submitSafetyPlanForReview', _version(org, plan, version));
 
+  /// The Safety Officer starts the review of a draft the Admin has not
+  /// submitted (same checks as the Admin's submit).
+  Future<void> startReview(String org, String plan, String version) =>
+      _call('startSafetyPlanReview', _version(org, plan, version));
+
   Future<void> returnToAdmin(
     String org,
     String plan,

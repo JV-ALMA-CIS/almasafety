@@ -1614,8 +1614,9 @@ describe("library videos — uploaded before a plan, linked later", () => {
     expect(v.siteId).toBe("site-1");
     expect(v.brief.activities.map((a) => a.activityItemId ?? a.id))
       .toHaveLength(1);
+    // Linked, it stays in the library (nothing uploaded disappears).
     expect((await call(vid.getVideoLibrary, "admin-1", {})).videos)
-      .toEqual([]);
+      .toEqual([expect.objectContaining({videoId, siteId: "site-1"})]);
 
     await call(vid.submitVideoForReview, "admin-1", {videoId, versionId});
     await call(vid.recordVideoDecision, "admin-2", {videoId, versionId,

@@ -420,8 +420,8 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
-                'Library — not yet linked to activities',
+              Text(
+                'All uploaded videos (${videos.length})',
                 style: AppTextStyles.label,
               ),
               const SizedBox(height: AppSpacing.xs),
@@ -435,13 +435,21 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
                     title: v.title,
                     badges: [
                       AccentBadge(
-                        label: v.latestStatus ?? 'draft',
-                        color: AppColors.warning,
+                        label: v.archived
+                            ? 'archived'
+                            : v.publishedVersionNumber != null
+                            ? 'published'
+                            : v.latestStatus ?? 'draft',
+                        color: v.publishedVersionNumber != null && !v.archived
+                            ? AppColors.success
+                            : AppColors.warning,
                       ),
                     ],
-                    body:
-                        'Link it to the adopted activities it briefs before '
-                        'review; until then it reaches no worker.',
+                    body: !v.isLinked
+                        ? 'Not linked yet: open it to play it and link it to '
+                              'the adopted activities it briefs.'
+                        : 'Linked to ${v.activityNames.join(', ')}. Open it '
+                              'to play it or follow its review.',
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () async {
                       await Navigator.of(context).push(

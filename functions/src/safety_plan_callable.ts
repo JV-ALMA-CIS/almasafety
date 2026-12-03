@@ -1248,6 +1248,40 @@ export const submitSafetyPlanForReview = onCall(async (request) => {
   const planId = arg(request, "planId");
   const versionId = arg(request, "versionId");
   const admin = await requirePlanAdmin(request, organizationId);
+  await moveDraftToReview(organizationId, planId, versionId, admin.uid,
+    "safetyPlan.submittedForReview");
+  return {versionId, status: "inReview"};
+});
+
+/**
+ * The SAFETY OFFICER starts the review of a draft the Admin has prepared
+ * but not yet submitted (draft → inReview), so adopted items can be
+ * verified. Exactly the same checks as the Admin's submit: documents
+ * uploaded, at least one item, and no undecided AI proposal. Once in
+ * review the Admin can no longer edit; the Safety Officer can return it.
+ */
+export const startSafetyPlanReview = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  const planId = arg(request, "planId");
+  const versionId = arg(request, "versionId");
+  const officer = await requirePlanSafetyOfficer(request, organizationId);
+  await moveDraftToReview(organizationId, planId, versionId, officer.uid,
+    "safetyPlan.reviewStartedBySafetyOfficer");
+  return {versionId, status: "inReview"};
+});
+
+/**
+ * Moves a draft version into review (shared by the Admin's submit and the
+ * Safety Officer's start), after the readiness checks.
+ *
+ * @param {string} organizationId the organization.
+ * @param {string} planId the plan.
+ * @param {string} versionId the version.
+ * @param {string} actorUid who moves it.
+ * @param {string} action the audit action.
+ */
+async function moveDraftToReview(organizationId: string, planId: string,
+  versionId: string, actorUid: string, action: string): Promise<void> {
   const refs = planRefs(organizationId, planId);
   await getFirestore().runTransaction(async (tx) => {
     const version = await load(tx, refs.version(versionId), "plan version");
@@ -1269,16 +1303,15 @@ export const submitSafetyPlanForReview = onCall(async (request) => {
     }
     tx.update(refs.version(versionId), {
       status: "inReview",
-      submittedForReviewBy: admin.uid,
+      submittedForReviewBy: actorUid,
       submittedForReviewAt: FieldValue.serverTimestamp(),
       returnedReason: null,
       updatedAt: FieldValue.serverTimestamp(),
     });
-    planAudit(tx, {organizationId, planId, versionId, actorUid: admin.uid,
-      action: "safetyPlan.submittedForReview", metadata: {}});
+    planAudit(tx, {organizationId, planId, versionId, actorUid,
+      action, metadata: {}});
   });
-  return {versionId, status: "inReview"};
-});
+}
 
 /**
  * Returns a version under review to the Admin for changes, with a reason.

@@ -106,6 +106,10 @@ class _FakeService extends SafetyPlanService {
   }
 
   @override
+  Future<void> startReview(String org, String plan, String version) async =>
+      calls.add('startReview');
+
+  @override
   Future<void> submitForReview(String org, String plan, String version) async =>
       calls.add('submit');
 
@@ -839,6 +843,18 @@ void main() {
       expect(find.byKey(const ValueKey('officer-waiting')), findsOne);
       expect(find.byKey(const ValueKey('officer-verify-not-yet')), findsOne);
       expect(find.text('Verify'), findsNothing);
+    });
+
+    testWidgets('a Safety Officer can start verifying a draft the Admin '
+        'has not submitted', (tester) async {
+      final db = await _seed(versionStatus: 'draft');
+      final service = _FakeService();
+      await pump(tester, AppRole.safetyOfficer, db, service);
+      final start = find.byKey(const ValueKey('officer-start-review'));
+      await tester.scrollUntilVisible(start, 200);
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect(service.calls, contains('startReview'));
     });
 
     testWidgets('in review, Verify all sits in the Transcribed items section '
