@@ -1241,7 +1241,7 @@ void main() {
           contentIssueService: _NoIssues(),
         ),
       );
-      await tester.tap(find.text('SYNTHETIC org'));
+      // The only organization is chosen automatically — no tap needed.
       await tester.pumpAndSettle();
       expect(
         find.text('Learning to prepare for upcoming work (2)'),

@@ -7,6 +7,7 @@ import '../../../core/services/session_controller.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/widgets/organization_scope_selector.dart';
 import '../../../core/widgets/async_error_view.dart';
 import '../../../core/widgets/accent_card.dart';
 import '../../../core/widgets/choice_list.dart';
@@ -14,7 +15,6 @@ import '../../../core/widgets/feature_header.dart';
 import '../../authentication/domain/app_role.dart';
 import '../../organizations/data/organization_repository.dart';
 import '../../organizations/data/site_repository.dart';
-import '../../organizations/domain/organization.dart';
 import '../../organizations/domain/site.dart';
 import '../../safety_plans/presentation/safety_plan_dialogs.dart';
 import '../data/video_service.dart';
@@ -122,33 +122,18 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
           style: AppTextStyles.bodyMedium,
         ),
         const SizedBox(height: AppSpacing.md),
+        // The Admin has no membership: the platform's one organization
+        // (JV ALMA CIS) is chosen automatically; a picker appears only if
+        // a second organization ever exists.
         if (session.activeOrganizationId == null)
-          StreamBuilder<List<Organization>>(
-            stream:
-                (widget.organizationRepository ??
-                        OrganizationRepository(
-                          firestoreService: FirestoreService(),
-                        ))
-                    .watchAll(),
-            builder: (context, snapshot) => snapshot.hasError
-                ? AsyncErrorView(
-                    error: snapshot.error,
-                    compact: true,
-                    onRetry: () => setState(() {}),
-                  )
-                : ChoiceList<String>(
-                    label: 'Organization',
-                    items: [
-                      for (final o in snapshot.data ?? const <Organization>[])
-                        ChoiceItem(value: o.id, title: o.name),
-                    ],
-                    selected: _pickedOrg,
-                    onChanged: (v) => setState(() {
-                      _pickedOrg = v;
-                      _siteId = null;
-                      _workspace = null;
-                    }),
-                  ),
+          OrganizationScopeSelector(
+            selectedOrganizationId: _pickedOrg,
+            repository: widget.organizationRepository,
+            onChanged: (v) => setState(() {
+              _pickedOrg = v;
+              _siteId = null;
+              _workspace = null;
+            }),
           ),
         if (org != null) ...[
           _publishedSection(org),

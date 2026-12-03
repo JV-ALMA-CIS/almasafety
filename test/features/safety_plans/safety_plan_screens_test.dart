@@ -837,13 +837,31 @@ void main() {
       final db = await _seed(versionStatus: 'draft');
       await pump(tester, AppRole.safetyOfficer, db, _FakeService());
       expect(find.byKey(const ValueKey('officer-waiting')), findsOne);
+      expect(find.byKey(const ValueKey('officer-verify-not-yet')), findsOne);
       expect(find.text('Verify'), findsNothing);
+    });
+
+    testWidgets('in review, Verify all sits in the Transcribed items section '
+        'for the Safety Officer', (tester) async {
+      final db = await _seed(versionStatus: 'inReview');
+      final service = _FakeService();
+      await pump(tester, AppRole.safetyOfficer, db, service);
+      final button = find.byKey(const ValueKey('verify-all-items'));
+      await tester.scrollUntilVisible(button, 200);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('I checked every item'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('confirm-verify-all')));
+      await tester.pumpAndSettle();
+      expect(service.calls, contains('verifyAll'));
     });
 
     testWidgets('the Admin is never offered Verify all', (tester) async {
       final db = await _seed(versionStatus: 'inReview');
       await pump(tester, AppRole.admin, db, _FakeService());
       expect(find.text('Verify all remaining items'), findsNothing);
+      expect(find.byKey(const ValueKey('verify-all-items')), findsNothing);
     });
 
     testWidgets('in review, the Admin can no longer edit content', (

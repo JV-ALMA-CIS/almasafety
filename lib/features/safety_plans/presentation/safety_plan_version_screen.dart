@@ -481,6 +481,10 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
         const SizedBox(height: AppSpacing.lg),
         const Text('Transcribed items', style: AppTextStyles.titleLarge),
         const SizedBox(height: AppSpacing.sm),
+        if (isOfficer) ...[
+          _officerVerifyCard(viewer, status, items),
+          const SizedBox(height: AppSpacing.sm),
+        ],
         if (items.isEmpty)
           const Text(
             'Nothing transcribed yet.',
@@ -758,6 +762,81 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
       // Each upload is extracted at once (alone or with the others).
       _extractRequests++;
     });
+  }
+
+  /// The Safety Officer's card at the top of the transcribed items: how many
+  /// are left to verify, and "Verify all" right there.
+  Widget _officerVerifyCard(
+    SafetyPlanViewer viewer,
+    PlanVersionStatus status,
+    List<PlanItem> items,
+  ) {
+    final active = items.where((i) => i.isActive).toList();
+    final unverified = active
+        .where((i) => i.verificationStatus == 'unverified')
+        .length;
+    final verified = active
+        .where((i) => i.verificationStatus == 'verified')
+        .length;
+    final disputed = active
+        .where((i) => i.verificationStatus == 'disputed')
+        .length;
+    final counts =
+        '$verified verified · $unverified to verify · $disputed disputed '
+        '(${active.length} items)';
+    if (status == PlanVersionStatus.draft) {
+      return AccentCard(
+        key: const ValueKey('officer-verify-not-yet'),
+        color: AppColors.warning,
+        icon: Icons.hourglass_top,
+        title: 'Not sent to you yet',
+        body:
+            '$counts. The Admin must submit this version for review (Adopt '
+            'all does it automatically). Then "Verify all" appears here.',
+      );
+    }
+    if (status != PlanVersionStatus.inReview) {
+      return AccentCard(
+        key: const ValueKey('officer-verify-done'),
+        color: AppColors.success,
+        icon: Icons.verified,
+        title: 'Review ${status.label.toLowerCase()}',
+        body: counts,
+      );
+    }
+    return AccentCard(
+      key: const ValueKey('officer-verify-card'),
+      color: unverified == 0 ? AppColors.success : AppColors.primaryBright,
+      icon: Icons.done_all,
+      title: unverified == 0
+          ? 'Every item is decided. Next: complete the review.'
+          : 'Verify the transcribed items',
+      body:
+          '$counts. Verify or dispute each item below, or verify all the '
+          'remaining ones at once.',
+      actions: [
+        if (unverified > 0)
+          FilledButton.icon(
+            key: const ValueKey('verify-all-items'),
+            onPressed: _busy ? null : () => _verifyAll(viewer),
+            icon: const Icon(Icons.done_all),
+            label: Text('Verify all $unverified'),
+          ),
+        if (unverified == 0)
+          FilledButton.icon(
+            key: const ValueKey('complete-review-items'),
+            onPressed: _busy
+                ? null
+                : () => _run(
+                    viewer,
+                    'Review completed.',
+                    () => _service.completeReview(_org, _plan, _version),
+                  ),
+            icon: const Icon(Icons.verified),
+            label: const Text('Complete the review'),
+          ),
+      ],
+    );
   }
 
   /// The Safety Officer verifies every remaining item at once — only after
