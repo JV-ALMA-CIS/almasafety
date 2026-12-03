@@ -298,3 +298,17 @@ GitHub push.
 To finish (after `firebase login --reauth` and `gcloud auth login`):
 redeploy those 6 functions by name, then Hosting from the build of
 `4094fab`, then verify the inventory and the live bundle.
+
+## 2026-12-03 — Safety Officer verification and full video library (commit `8e278ee`)
+
+| Step | Result |
+|---|---|
+| Functions | All 181 exports by explicit name with `.env.jva-safety`; **all succeeded** (some after Cloud Run read-quota 429 retries). New: `adoptAllSafetyPlanAiProposals`, `verifyAllSafetyPlanItems`, `getPublishedVideos`, `startSafetyPlanReview`. The 6 functions that failed on 2026-12-02 are now current |
+| Hosting | Clean `flutter build web --release`; live `main.dart.js` byte-identical to the build (sha256 prefix `6ee4abd5c6a2fe8f`) |
+| Not changed | Storage rules, Firestore rules, IAM, production data |
+
+What changed for users: the Safety Officer can start verifying a draft
+(same checks as the Admin's submit), then Verify all from the Transcribed
+items section; the video library lists every uploaded video and picks the
+sole organization automatically. Inventory checked with
+`firebase functions:list` (gcloud credentials expired).
