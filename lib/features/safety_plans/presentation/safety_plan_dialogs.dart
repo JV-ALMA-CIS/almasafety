@@ -40,6 +40,7 @@ class _TextPromptDialog extends StatefulWidget {
 
 class _TextPromptDialogState extends State<_TextPromptDialog> {
   final _controller = TextEditingController();
+  String? _validationError;
 
   @override
   void dispose() {
@@ -54,9 +55,13 @@ class _TextPromptDialogState extends State<_TextPromptDialog> {
       width: 480,
       child: TextField(
         controller: _controller,
+        autofocus: true,
         maxLines: 4,
-        decoration: InputDecoration(labelText: widget.label),
-        onChanged: (_) => setState(() {}),
+        decoration: InputDecoration(
+          labelText: widget.label,
+          errorText: _validationError,
+        ),
+        onChanged: (_) => setState(() => _validationError = null),
       ),
     ),
     actions: [
@@ -65,9 +70,14 @@ class _TextPromptDialogState extends State<_TextPromptDialog> {
         child: const Text('Cancel'),
       ),
       ElevatedButton(
-        onPressed: _controller.text.trim().isEmpty
-            ? null
-            : () => Navigator.of(context).pop(_controller.text.trim()),
+        onPressed: () {
+          final value = _controller.text.trim();
+          if (value.isEmpty) {
+            setState(() => _validationError = 'Enter a reason to continue.');
+            return;
+          }
+          Navigator.of(context).pop(value);
+        },
         child: Text(widget.action),
       ),
     ],
@@ -139,6 +149,14 @@ class _UploadDialogState extends State<_UploadDialog> {
   String _role = 'safetyPlan';
 
   @override
+  void initState() {
+    super.initState();
+    final hasSafetyPlan = widget.existing.any((r) => r.role == 'safetyPlan');
+    final hasAha = widget.existing.any((r) => r.role == 'aha');
+    if (hasSafetyPlan && !hasAha) _role = 'aha';
+  }
+
+  @override
   void dispose() {
     _title.dispose();
     super.dispose();
@@ -166,7 +184,7 @@ class _UploadDialogState extends State<_UploadDialog> {
         _contentTypes[extension] != null &&
         (_documentId != null || _title.text.trim().isNotEmpty);
     return AlertDialog(
-      title: const Text('Upload a source document'),
+      title: const Text('Add a document to this plan'),
       content: SizedBox(
         width: 480,
         child: SingleChildScrollView(
@@ -174,6 +192,13 @@ class _UploadDialogState extends State<_UploadDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              const Text(
+                'This adds a document to the open version of this Safety Plan; '
+                'it does not create another plan. When adding only an AHA, '
+                'choose Activity Hazard Analysis.',
+                style: AppTextStyles.bodyMedium,
+              ),
+              const SizedBox(height: AppSpacing.md),
               OutlinedButton.icon(
                 onPressed: _pick,
                 icon: const Icon(Icons.attach_file),
@@ -201,7 +226,7 @@ class _UploadDialogState extends State<_UploadDialog> {
                 ),
                 const SizedBox(height: AppSpacing.md),
                 ChoiceList<String>(
-                  label: 'Document role',
+                  label: 'Document type',
                   allowDeselect: false,
                   items: [
                     for (final e in _documentRoles.entries)
@@ -295,6 +320,7 @@ const _fieldLabels = {
   'equipment': 'Equipment',
   'description': 'Description',
   'trade': 'Trade',
+  'workTypes': 'Work types / specialties (one per line)',
   'title': 'Title (feature of work)',
   'riskRating': 'Risk rating (only if the source states one)',
   'controlType':
@@ -487,7 +513,12 @@ class _ItemFormDialogState extends State<_ItemFormDialog> {
                 const SizedBox(height: AppSpacing.sm),
                 TextField(
                   controller: _field(name),
-                  maxLines: name == 'description' || name == 'notes' ? 3 : 1,
+                  maxLines:
+                      name == 'description' ||
+                          name == 'notes' ||
+                          name == 'workTypes'
+                      ? 3
+                      : 1,
                   decoration: InputDecoration(
                     labelText: _fieldLabels[name] ?? name,
                   ),

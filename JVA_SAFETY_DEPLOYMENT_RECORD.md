@@ -312,3 +312,21 @@ What changed for users: the Safety Officer can start verifying a draft
 items section; the video library lists every uploaded video and picks the
 sole organization automatically. Inventory checked with
 `firebase functions:list` (gcloud credentials expired).
+
+## 2026-12-03 — Safety Plan scroll fix and project/site video folders
+
+Source: working tree based on `e7ddf56` (`r4-p5-completion-legacy-retirement`).
+The deployed worktree included the pending Safety Plan, hazard, schedule,
+video, and notification changes; it was not a clean-commit deployment.
+
+| Step | Result |
+|---|---|
+| Verification | Flutter: **1184 tests passed**; `flutter build web --release` succeeded; Functions lint/build succeeded (one lint warning, no errors) |
+| Functions | `firebase deploy --only functions,hosting` completed; `firebase functions:list` reports 184 deployed functions, including the schedule and hazard endpoints |
+| Hosting | Live release at 19:31:25 EAT on `https://jva-safety.web.app`; HTTP 200; live `main.dart.js` SHA-256 matches the local release bundle: `908044e54ca1275300f48524071988e50bb99d3696dd150dd8a390ea4981487f` |
+| Scope exclusions | Firestore rules, Storage rules and production data were not deployed or changed. Firebase CLI ensured required APIs and service identities during Functions deployment; no manual IAM policy edits were made. |
+
+What changed for users: each AI proposal group's expansion state is isolated
+from the Safety Plan page's saved scroll offset; Safety Video site workspaces
+are nested under their project folder. Hosting-only UI and the matching
+Functions were deployed together.

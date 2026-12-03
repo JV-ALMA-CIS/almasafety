@@ -15,6 +15,8 @@ import 'package:jva_safety/features/authentication/domain/user_profile.dart';
 import 'package:jva_safety/features/hazards/data/hazard_service.dart';
 import 'package:jva_safety/features/hazards/presentation/report_hazard_screen.dart';
 import 'package:jva_safety/features/organizations/data/site_repository.dart';
+import 'package:jva_safety/features/work_schedule/data/schedule_service.dart';
+import 'package:jva_safety/features/work_schedule/domain/schedule_models.dart';
 
 class _FakeSession extends SessionController {
   _FakeSession({required AppRole? role, List<String> siteIds = const []})
@@ -74,6 +76,7 @@ class _FakeHazardService extends HazardService {
     String? location,
     String? photoFileName,
     Uint8List? photoBytes,
+    PlanHazardSelection? safetyPlanReference,
   }) async {
     if (delay) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -87,9 +90,26 @@ class _FakeHazardService extends HazardService {
       'category': category,
       'description': description,
       'location': location,
+      'safetyPlanReference': safetyPlanReference,
     });
     return 'hazard-1';
   }
+}
+
+class _FakeScheduleService extends ScheduleService {
+  _FakeScheduleService({
+    this.response = const ScheduleCatalogue(
+      activities: [],
+      foremen: [],
+      workers: [],
+    ),
+  });
+
+  final ScheduleCatalogue response;
+
+  @override
+  Future<ScheduleCatalogue> catalogue(String organizationId, String siteId) =>
+      Future.value(response);
 }
 
 void main() {
@@ -126,6 +146,7 @@ void main() {
   Widget buildApp({
     required SessionController session,
     required HazardService hazardService,
+    ScheduleService? scheduleService,
   }) {
     return MultiProvider(
       providers: [
@@ -135,6 +156,7 @@ void main() {
         home: Scaffold(
           body: ReportHazardScreen(
             hazardService: hazardService,
+            scheduleService: scheduleService ?? _FakeScheduleService(),
             siteRepository: SiteRepository(
               firestoreService: FirestoreService(firestore: firestore),
               organizationId: 'org-alpha',
@@ -147,6 +169,11 @@ void main() {
 
   Future<void> tapSubmit(WidgetTester tester) async {
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Submit Report'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.widgetWithText(FilledButton, 'Submit Report'));
   }
 
@@ -197,6 +224,63 @@ void main() {
     await tapSubmit(tester);
     await tester.pumpAndSettle();
     expect(service.reportCalls.single['siteId'], 'site-2');
+  });
+
+  testWidgets('a report can link a verified hazard from the selected site '
+      'plan without replacing the worker description', (tester) async {
+    useTallSurface(tester);
+    final service = _FakeHazardService();
+    final schedule = _FakeScheduleService(
+      response: const ScheduleCatalogue(
+        baselinePlanId: 'plan-1',
+        baselineVersionId: 'version-3',
+        baselineVersionNumber: 3,
+        foremen: [],
+        workers: [],
+        activities: [
+          CatalogueActivity(
+            activityItemId: 'activity-1',
+            name: 'SYNTHETIC install roof sheets',
+            blockMessages: [],
+            requirements: ActivityRequirements(
+              ahaItems: [ActivityAha(id: 'aha-1', title: 'SYNTHETIC roof AHA')],
+              hazardItems: [
+                ActivityPlanHazard(
+                  id: 'hazard-1',
+                  ahaItemId: 'aha-1',
+                  description: 'SYNTHETIC fall from roof',
+                  riskRating: 'High',
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpWidget(
+      buildApp(
+        session: _FakeSession(role: AppRole.worker, siteIds: const ['site-1']),
+        hazardService: service,
+        scheduleService: schedule,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey('safety-plan-hazard-picker-site-1-version-3')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('SYNTHETIC fall from roof').last);
+    await tester.pumpAndSettle();
+    await fillAndSubmit(tester);
+
+    final reference =
+        service.reportCalls.single['safetyPlanReference']
+            as PlanHazardSelection?;
+    expect(reference?.planId, 'plan-1');
+    expect(reference?.versionId, 'version-3');
+    expect(reference?.hazardItemId, 'hazard-1');
+    expect(service.reportCalls.single['description'], 'Smoke');
   });
 
   testWidgets('a Site Manager with no assigned site can report at any site '

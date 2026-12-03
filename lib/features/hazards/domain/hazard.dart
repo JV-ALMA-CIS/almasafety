@@ -4,6 +4,71 @@ import 'hazard_category.dart';
 import 'hazard_kind.dart';
 import 'hazard_status.dart';
 
+/// Snapshot link to the verified plan hazard the worker selected.
+class SafetyPlanHazardReference {
+  const SafetyPlanHazardReference({
+    required this.planId,
+    required this.versionId,
+    required this.versionNumber,
+    required this.activityItemId,
+    required this.activityName,
+    required this.ahaItemId,
+    required this.ahaTitle,
+    required this.hazardItemId,
+    required this.hazardDescription,
+    this.riskRating,
+  });
+
+  final String planId;
+  final String versionId;
+  final int? versionNumber;
+  final String activityItemId;
+  final String activityName;
+  final String ahaItemId;
+  final String ahaTitle;
+  final String hazardItemId;
+  final String hazardDescription;
+  final String? riskRating;
+
+  static SafetyPlanHazardReference? fromMap(Object? raw) {
+    if (raw == null) return null;
+    if (raw is! Map) {
+      throw const DataException('The Safety Plan hazard reference is invalid.');
+    }
+
+    String required(String key) {
+      final value = raw[key];
+      if (value is! String || value.isEmpty) {
+        throw const DataException(
+          'The Safety Plan hazard reference is incomplete.',
+        );
+      }
+      return value;
+    }
+
+    final riskRating = raw['riskRating'];
+    if (riskRating != null && riskRating is! String) {
+      throw const DataException('The Safety Plan risk rating is invalid.');
+    }
+    final versionNumber = raw['versionNumber'];
+    if (versionNumber != null && versionNumber is! num) {
+      throw const DataException('The Safety Plan version is invalid.');
+    }
+    return SafetyPlanHazardReference(
+      planId: required('planId'),
+      versionId: required('versionId'),
+      versionNumber: (versionNumber as num?)?.toInt(),
+      activityItemId: required('activityItemId'),
+      activityName: required('activityName'),
+      ahaItemId: required('ahaItemId'),
+      ahaTitle: required('ahaTitle'),
+      hazardItemId: required('hazardItemId'),
+      hazardDescription: required('hazardDescription'),
+      riskRating: riskRating as String?,
+    );
+  }
+}
+
 /// A worker-reported hazard, stored flat at
 /// `organizations/{organizationId}/hazards/{id}` — a sibling of
 /// `corrective_actions` and `daily_safety_meetings`, matching
@@ -47,6 +112,7 @@ class Hazard {
     this.updatedAt,
     this.inspectionId,
     this.inspectionName,
+    this.safetyPlanContext,
   });
 
   /// Set when this hazard is a DEFICIENCY found by a site inspection
@@ -55,6 +121,9 @@ class Hazard {
 
   /// The checklist it came from, e.g. "Weekly HSE walk-down".
   final String? inspectionName;
+
+  /// The verified Safety Plan requirement this report relates to, if chosen.
+  final SafetyPlanHazardReference? safetyPlanContext;
 
   bool get isDeficiency => inspectionId != null;
 
@@ -173,6 +242,9 @@ class Hazard {
       updatedAt: (data['updatedAt'] as Timestamp?)?.toDate(),
       inspectionId: data['inspectionId'] as String?,
       inspectionName: data['inspectionName'] as String?,
+      safetyPlanContext: SafetyPlanHazardReference.fromMap(
+        data['safetyPlanContext'],
+      ),
     );
   }
 }

@@ -67,10 +67,11 @@ const FIELDS: Readonly<
       "notes",
     ],
   },
-  workPackage: {required: ["name"], optional: ["trade", "description"]},
+  workPackage: {required: ["name"], optional: [
+    "trade", "workTypes", "description"]},
   // Sequence, dependencies and equipment only as the documents state them.
   activity: {required: ["name"], optional: ["description", "sequence",
-    "dependencies", "equipment"]},
+    "dependencies", "equipment", "workTypes"]},
   aha: {required: ["title"], optional: ["description"]},
   // A risk rating is recorded ONLY when the source states one.
   hazard: {required: ["description"], optional: ["riskRating"]},
@@ -208,7 +209,8 @@ export function validateItemFields(
       if (isRequired) throw invalid(`fields.${key} is required.`);
       continue;
     }
-    const max = key === "description" ? 4000 : 200;
+    const max = key === "description" ? 4000 :
+      key === "workTypes" ? 1000 : 200;
     out[key] = requiredString(value, `fields.${key}`, max);
   }
   if (type === "emergencyInfo" && Object.keys(out).length === 0) {

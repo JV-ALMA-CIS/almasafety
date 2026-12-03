@@ -101,6 +101,11 @@ class VideoSummary {
     this.reviewRequiredBaselineVersion,
     this.archivedReason,
     this.siteId,
+    this.siteName,
+    this.projectId,
+    this.projectName,
+    this.workTypeKeys = const [],
+    this.sharedWorkTypeKeys = const [],
   });
 
   final String videoId;
@@ -109,7 +114,12 @@ class VideoSummary {
   /// The site whose adopted activities it briefs; null for a LIBRARY video
   /// not yet linked (it cannot be reviewed or reach workers until linked).
   final String? siteId;
+  final String? siteName;
+  final String? projectId;
+  final String? projectName;
   bool get isLinked => siteId != null;
+  final List<String> workTypeKeys;
+  final List<String> sharedWorkTypeKeys;
   final List<String> activityNames;
   final int? latestVersionNumber;
   final String? latestStatus;
@@ -134,7 +144,12 @@ class VideoSummary {
       videoId: m['videoId'] as String,
       title: _s(m['title']) ?? '',
       siteId: _s(m['siteId']),
+      siteName: _s(m['siteName']),
+      projectId: _s(m['projectId']),
+      projectName: _s(m['projectName']),
       activityNames: _list(m['activityNames']),
+      workTypeKeys: _list(m['workTypeKeys']),
+      sharedWorkTypeKeys: _list(m['sharedWorkTypeKeys']),
       latestVersionNumber: _int(m['latestVersionNumber']),
       latestStatus: _s(m['latestStatus']),
       publishedVersionNumber: _int(published?['versionNumber']),
@@ -317,6 +332,10 @@ class VideoVersionView {
     this.withdrawalReason,
     this.description,
     this.learningObjectives = const [],
+    this.workTypeKeys = const [],
+    this.sharedWorkTypeKeys = const [],
+    this.sharedWorkTypeApprovedBy,
+    this.sharedWorkTypeApprovedAt,
   });
 
   final String versionId;
@@ -327,6 +346,10 @@ class VideoVersionView {
   /// it — required before the version can be sent for review.
   final String? description;
   final List<String> learningObjectives;
+  final List<String> workTypeKeys;
+  final List<String> sharedWorkTypeKeys;
+  final String? sharedWorkTypeApprovedBy;
+  final String? sharedWorkTypeApprovedAt;
   bool get hasDetails =>
       (description ?? '').isNotEmpty && learningObjectives.isNotEmpty;
   final int? briefBaselineVersionNumber;
@@ -338,6 +361,14 @@ class VideoVersionView {
   static VideoVersionView fromMap(Map<Object?, Object?> m) {
     final decision = m['decision'] is Map ? _map(m['decision']) : null;
     final review = _map(decision?['inPersonReview']);
+    final briefActivities = [
+      for (final a in (_map(m['brief'])['activities'] as List?) ?? const [])
+        if (a is Map) a,
+    ];
+    final briefWorkTypes = {
+      for (final activity in briefActivities)
+        ..._list(activity['workTypeKeys']),
+    }.toList()..sort();
     return VideoVersionView(
       versionId: m['versionId'] as String,
       versionNumber: _int(m['versionNumber']) ?? 0,
@@ -345,6 +376,12 @@ class VideoVersionView {
       briefBaselineVersionNumber: _int(m['briefBaselineVersionNumber']),
       description: _s(m['description']),
       learningObjectives: _list(m['learningObjectives']),
+      workTypeKeys: _list(m['workTypeKeys']).isNotEmpty
+          ? _list(m['workTypeKeys'])
+          : briefWorkTypes,
+      sharedWorkTypeKeys: _list(m['sharedWorkTypeKeys']),
+      sharedWorkTypeApprovedBy: _s(m['sharedWorkTypeApprovedBy']),
+      sharedWorkTypeApprovedAt: _s(m['sharedWorkTypeApprovedAt']),
       files: {
         for (final e in _map(m['languages']).entries)
           if (e.key is String && e.value is Map)
@@ -358,10 +395,7 @@ class VideoVersionView {
               url: _s(_map(e.value)['url']),
             ),
       },
-      activities: [
-        for (final a in (_map(m['brief'])['activities'] as List?) ?? const [])
-          if (a is Map) a,
-      ],
+      activities: briefActivities,
       decision: decision == null
           ? null
           : VideoDecisionView(
@@ -384,6 +418,7 @@ class VideoDetail {
   const VideoDetail({
     required this.video,
     required this.canManage,
+    this.canApproveSharing = false,
     required this.versions,
     required this.history,
     required this.names,
@@ -391,6 +426,7 @@ class VideoDetail {
 
   final VideoSummary video;
   final bool canManage;
+  final bool canApproveSharing;
   final List<VideoVersionView> versions;
   final List<Map<Object?, Object?>> history;
   final Map<String, String> names;
@@ -400,6 +436,7 @@ class VideoDetail {
   static VideoDetail fromMap(Map<Object?, Object?> m) => VideoDetail(
     video: VideoSummary.fromMap(_map(m['video'])),
     canManage: m['canManage'] == true,
+    canApproveSharing: m['canApproveSharing'] == true,
     versions: [
       for (final v in (m['versions'] as List?) ?? const [])
         if (v is Map) VideoVersionView.fromMap(v),
@@ -854,12 +891,16 @@ class PublishedVideo {
     required this.activityNames,
     required this.languages,
     this.versionNumber,
+    this.siteName,
+    this.projectName,
   });
 
   final String videoId;
   final String title;
   final String versionId;
   final int? versionNumber;
+  final String? siteName;
+  final String? projectName;
   final List<String> activityNames;
   final List<PublishedLanguage> languages;
 
@@ -868,6 +909,8 @@ class PublishedVideo {
     title: _s(m['title']) ?? '',
     versionId: m['versionId'] as String,
     versionNumber: _int(m['versionNumber']),
+    siteName: _s(m['siteName']),
+    projectName: _s(m['projectName']),
     activityNames: _list(m['activityNames']),
     languages: [
       for (final l in videoLanguages)

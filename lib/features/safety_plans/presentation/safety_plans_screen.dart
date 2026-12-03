@@ -12,6 +12,7 @@ import '../../../core/theme/app_text_styles.dart';
 import '../../../core/widgets/accent_card.dart';
 import '../../../core/widgets/choice_list.dart';
 import '../../../core/widgets/feature_header.dart';
+import '../../../core/widgets/project_folder_card.dart';
 import '../../../routing/app_routes.dart';
 import '../../authentication/domain/app_role.dart';
 import '../../authentication/domain/membership.dart';
@@ -24,6 +25,7 @@ import '../data/safety_plan_repository.dart';
 import '../data/safety_plan_service.dart';
 import '../domain/safety_plan_models.dart';
 import 'plan_intake.dart';
+import 'plan_documents_panel.dart';
 import '../../../core/widgets/async_error_view.dart';
 
 /// Who is looking at the Safety Plan screens. Decided from the session for
@@ -96,6 +98,248 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
   late final SafetyPlanService _service = widget.service ?? SafetyPlanService();
   Future<String?>? _organization;
   Future<List<PlanVersionSummary>>? _queue;
+  final Map<String, Future<String>> _planContexts = {};
+  final Map<String, SafetyPlanRepository> _planRepositories = {};
+  final Map<String, ProjectRepository> _projectRepositories = {};
+  String? _selectedProjectFolderId;
+  String? _selectedProjectFolderOrganizationId;
+
+  static const _unassignedProjectFolderId = '__unassigned__';
+
+  SafetyPlanRepository _plansFor(String organizationId) =>
+      _planRepositories.putIfAbsent(
+        organizationId,
+        () =>
+            widget.repository ??
+            SafetyPlanRepository(organizationId: organizationId),
+      );
+
+  ProjectRepository _projectsFor(String organizationId) =>
+      _projectRepositories.putIfAbsent(
+        organizationId,
+        () =>
+            widget.projectRepository ??
+            ProjectRepository(
+              firestoreService: FirestoreService(),
+              organizationId: organizationId,
+            ),
+      );
+
+  Future<String> _planContext(String organizationId, SafetyPlan plan) {
+    final key = '${plan.id}/${plan.projectId}/${plan.siteId ?? ''}';
+    return _planContexts.putIfAbsent(key, () async {
+      final sites =
+          widget.siteRepository ??
+          SiteRepository(
+            firestoreService: FirestoreService(),
+            organizationId: organizationId,
+          );
+      final project = plan.projectId.isEmpty
+          ? null
+          : await _projectsFor(organizationId).getById(plan.projectId);
+      final site = plan.siteId == null
+          ? null
+          : await sites.getById(plan.siteId!);
+      final projectLabel = plan.projectId.isEmpty
+          ? 'Project pending confirmation'
+          : project == null
+          ? 'Project details unavailable'
+          : 'Project: ${project.name}';
+      final siteLabel = plan.siteId == null
+          ? 'Site not assigned'
+          : site == null
+          ? 'Site details unavailable'
+          : 'Site: ${site.name}';
+      return '$projectLabel · $siteLabel';
+    });
+  }
+
+  Widget _planFolderContents(
+    BuildContext context,
+    String organizationId,
+    SafetyPlan plan,
+    SafetyPlanViewer viewer,
+  ) {
+    final contextFuture = _planContext(organizationId, plan);
+    final key = '${plan.id}/${plan.projectId}/${plan.siteId ?? ''}';
+    final repository = _plansFor(organizationId);
+    return FutureBuilder<String>(
+      future: contextFuture,
+      builder: (context, snapshot) {
+        final contextLabel = snapshot.hasError
+            ? snapshot.error is AppException
+                  ? (snapshot.error! as AppException).message
+                  : 'Project/site details could not be loaded.'
+            : snapshot.data ?? 'Loading project and site…';
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.description_outlined,
+                    color: AppColors.riskAssessments,
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(plan.title, style: AppTextStyles.titleLarge),
+                        Text(contextLabel, style: AppTextStyles.bodyMedium),
+                        if (plan.hasPublishedBaseline)
+                          Text(
+                            'Current baseline v${plan.currentVersionNumber}',
+                            style: AppTextStyles.bodyMedium,
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (snapshot.hasError)
+                    IconButton(
+                      tooltip: 'Retry project/site details',
+                      onPressed: () =>
+                          setState(() => _planContexts.remove(key)),
+                      icon: const Icon(Icons.refresh),
+                    ),
+                  if (viewer == SafetyPlanViewer.admin &&
+                      plan.openVersionId == null)
+                    TextButton(
+                      onPressed: () => context.go(
+                        Uri(
+                          path: AppRoutes.safetyPlan,
+                          queryParameters: {
+                            'org': organizationId,
+                            'plan': plan.id,
+                          },
+                        ).toString(),
+                      ),
+                      child: const Text('Open workspace'),
+                    ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              StreamBuilder<List<PlanVersion>>(
+                stream: repository.watchVersions(
+                  plan.id,
+                  publishedOnly: viewer == SafetyPlanViewer.siteManager,
+                ),
+                builder: (context, versionsSnapshot) {
+                  if (versionsSnapshot.hasError) {
+                    return AsyncErrorView(
+                      error: versionsSnapshot.error,
+                      compact: true,
+                    );
+                  }
+                  final versions = versionsSnapshot.data;
+                  if (versions == null) {
+                    return const LinearProgressIndicator();
+                  }
+                  final openDraft = versions
+                      .where(
+                        (version) =>
+                            version.id == plan.openVersionId &&
+                            version.status == PlanVersionStatus.draft,
+                      )
+                      .firstOrNull;
+                  final documentRevisionCount = versions.fold<int>(
+                    0,
+                    (count, version) =>
+                        count + version.documentRevisionIds.length,
+                  );
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (versions.isNotEmpty)
+                        Wrap(
+                          spacing: AppSpacing.sm,
+                          runSpacing: AppSpacing.xs,
+                          children: [
+                            for (final version in versions)
+                              OutlinedButton.icon(
+                                key: ValueKey(
+                                  'select-plan-revision-${plan.id}-${version.id}',
+                                ),
+                                onPressed: () => context.go(
+                                  Uri(
+                                    path: AppRoutes.safetyPlanVersion,
+                                    queryParameters: {
+                                      'org': organizationId,
+                                      'plan': plan.id,
+                                      'version': version.id,
+                                    },
+                                  ).toString(),
+                                ),
+                                icon: const Icon(Icons.history),
+                                label: Text(
+                                  'v${version.versionNumber} · '
+                                  '${version.status.label}',
+                                ),
+                              ),
+                          ],
+                        )
+                      else
+                        const Text(
+                          'No revision has been started.',
+                          style: AppTextStyles.bodyMedium,
+                        ),
+                      if (viewer != SafetyPlanViewer.siteManager) ...[
+                        PlanDocumentsPanel(
+                          key: ValueKey(
+                            'folder-documents-${plan.id}-$documentRevisionCount',
+                          ),
+                          organizationId: organizationId,
+                          planId: plan.id,
+                          versions: versions,
+                          repository: repository,
+                          service: _service,
+                          compact: true,
+                          onUpload:
+                              viewer == SafetyPlanViewer.admin &&
+                                  openDraft != null
+                              ? () => context.go(
+                                  Uri(
+                                    path: AppRoutes.safetyPlanVersion,
+                                    queryParameters: {
+                                      'org': organizationId,
+                                      'plan': plan.id,
+                                      'version': openDraft.id,
+                                    },
+                                  ).toString(),
+                                )
+                              : null,
+                          uploadHint:
+                              viewer == SafetyPlanViewer.admin &&
+                                  openDraft != null
+                              ? 'Add the AHA to this existing plan version.'
+                              : viewer == SafetyPlanViewer.admin &&
+                                    plan.hasPublishedBaseline &&
+                                    plan.openVersionId == null
+                              ? 'This plan is published. Open its workspace '
+                                    'to start an amendment before adding an AHA.'
+                              : viewer == SafetyPlanViewer.admin &&
+                                    plan.openVersionId != null
+                              ? 'This version is with the Safety Officer. '
+                                    'Add the AHA if it is returned for changes.'
+                              : viewer == SafetyPlanViewer.admin
+                              ? 'Open the plan workspace to start its first '
+                                    'revision, then add the AHA here.'
+                              : null,
+                        ),
+                      ],
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 
   @override
   void didChangeDependencies() {
@@ -165,15 +409,7 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
     SafetyPlanViewer viewer,
     String organizationId,
   ) {
-    final repository =
-        widget.repository ??
-        SafetyPlanRepository(organizationId: organizationId);
-    void open(String planId) => context.go(
-      Uri(
-        path: AppRoutes.safetyPlan,
-        queryParameters: {'org': organizationId, 'plan': planId},
-      ).toString(),
-    );
+    final repository = _plansFor(organizationId);
     void openVersion(PlanVersionSummary s) => context.go(
       Uri(
         path: AppRoutes.safetyPlanVersion,
@@ -212,8 +448,17 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
                             ? null
                             : () => _intake(context, organizationId),
                         icon: const Icon(Icons.upload_file),
-                        label: const Text('Upload Safety Plan and AHA'),
+                        label: const Text('New plan from documents'),
                       ),
+                      if (viewer == SafetyPlanViewer.admin) ...[
+                        const SizedBox(height: AppSpacing.xs),
+                        const Text(
+                          'This creates a new plan. To add only an AHA to an existing '
+                          'plan, open its project folder and add the AHA to that plan’s '
+                          'draft or amendment.',
+                          style: AppTextStyles.bodyMedium,
+                        ),
+                      ],
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
                           foregroundColor: Colors.white,
@@ -284,8 +529,8 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
           const SizedBox(height: AppSpacing.lg),
           Text(
             viewer == SafetyPlanViewer.siteManager
-                ? 'Published baselines'
-                : 'All plans',
+                ? 'Published plans by contract'
+                : 'Plans by contract',
             style: AppTextStyles.titleLarge,
           ),
           const SizedBox(height: AppSpacing.sm),
@@ -305,53 +550,170 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
               final shown = viewer == SafetyPlanViewer.siteManager
                   ? plans.where((p) => p.hasPublishedBaseline).toList()
                   : plans;
-              if (shown.isEmpty) {
+              if (shown.isEmpty && viewer == SafetyPlanViewer.siteManager) {
                 return Text(
-                  viewer == SafetyPlanViewer.siteManager
-                      ? 'No baseline has been published yet.'
-                      : viewer == SafetyPlanViewer.admin
-                      ? 'No Safety Plan yet. Tap "New Safety Plan" (create '
-                            'the project first on the Projects page), then '
-                            'upload the Safety Plan and its AHA.'
-                      : 'No Safety Plan yet.',
+                  'No baseline has been published yet.',
                   style: AppTextStyles.bodyMedium,
                 );
               }
-              return Column(
-                children: [
-                  for (final plan in shown)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                      child: AccentCard(
-                        color: AppColors.riskAssessments,
-                        icon: Icons.menu_book,
-                        title: plan.title,
-                        badges: [
-                          if (plan.hasPublishedBaseline)
-                            AccentBadge(
-                              label:
-                                  'Baseline v${plan.currentVersionNumber ?? '-'}',
-                              color: AppColors.success,
-                            ),
-                          if (plan.openVersionId != null &&
-                              viewer != SafetyPlanViewer.siteManager)
-                            const AccentBadge(
-                              label: 'Version in progress',
-                              color: AppColors.warning,
-                            ),
-                        ],
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => open(plan.id),
-                      ),
-                    ),
-                ],
-              );
+              return _projectFolders(organizationId, shown, viewer);
             },
           ),
         ],
       ),
     );
   }
+
+  Widget _projectFolders(
+    String organizationId,
+    List<SafetyPlan> plans,
+    SafetyPlanViewer viewer,
+  ) => StreamBuilder<List<Project>>(
+    stream: _projectsFor(organizationId).watchAll(),
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return AsyncErrorView(error: snapshot.error, compact: true);
+      }
+      final projects = [...?snapshot.data]
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      final plansByProject = <String, List<SafetyPlan>>{};
+      for (final plan in plans) {
+        plansByProject.putIfAbsent(plan.projectId, () => []).add(plan);
+      }
+      for (final group in plansByProject.values) {
+        group.sort(
+          (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
+        );
+      }
+      final projectIds = projects.map((project) => project.id).toSet();
+      final unassigned = plans
+          .where((plan) => !projectIds.contains(plan.projectId))
+          .toList();
+      final folderIds = [
+        ...projects.map((project) => project.id),
+        if (unassigned.isNotEmpty) _unassignedProjectFolderId,
+      ];
+      final savedSelection =
+          _selectedProjectFolderOrganizationId == organizationId
+          ? _selectedProjectFolderId
+          : null;
+      final selectedFolderId = folderIds.contains(savedSelection)
+          ? savedSelection
+          : null;
+      if (folderIds.isEmpty && plans.isEmpty) {
+        return Text(
+          viewer == SafetyPlanViewer.admin
+              ? 'No Safety Plan yet; create the project first on the Projects '
+                    'page, then create its plan.'
+              : 'No Safety Plan yet.',
+          style: AppTextStyles.bodyMedium,
+        );
+      }
+      final selectedProject = projects
+          .where((project) => project.id == selectedFolderId)
+          .firstOrNull;
+      final selectedPlans = selectedFolderId == _unassignedProjectFolderId
+          ? unassigned
+          : plansByProject[selectedFolderId] ?? const <SafetyPlan>[];
+      final selectedTitle = selectedFolderId == _unassignedProjectFolderId
+          ? 'Unassigned plans'
+          : selectedProject?.name;
+      if (selectedFolderId != null) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                TextButton.icon(
+                  key: const ValueKey('back-to-contract-folders'),
+                  onPressed: () => setState(() {
+                    _selectedProjectFolderOrganizationId = organizationId;
+                    _selectedProjectFolderId = null;
+                  }),
+                  icon: const Icon(Icons.arrow_back),
+                  label: const Text('Contracts'),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Icon(
+                  Icons.folder_open_rounded,
+                  color: AppColors.riskAssessments,
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    selectedTitle ?? 'Contract folder',
+                    style: AppTextStyles.titleLarge,
+                  ),
+                ),
+              ],
+            ),
+            const Divider(),
+            if (selectedPlans.isEmpty)
+              const Text(
+                'This contract folder has no Safety Plans yet.',
+                style: AppTextStyles.bodyMedium,
+              )
+            else
+              for (var index = 0; index < selectedPlans.length; index++) ...[
+                if (index > 0) const Divider(height: AppSpacing.lg),
+                _planFolderContents(
+                  context,
+                  organizationId,
+                  selectedPlans[index],
+                  viewer,
+                ),
+              ],
+          ],
+        );
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Choose a contract folder to see its Safety Plan, AHA, and '
+            'available revisions.',
+            style: AppTextStyles.bodyMedium,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              for (final project in projects)
+                ProjectFolderCard(
+                  key: ValueKey('project-plan-folder-${project.id}'),
+                  title: project.name,
+                  subtitle:
+                      '${project.code.isEmpty ? '' : '${project.code} · '}'
+                      '${(plansByProject[project.id] ?? const []).length} '
+                      '${(plansByProject[project.id] ?? const []).length == 1 ? 'plan' : 'plans'}',
+                  color: AppColors.riskAssessments,
+                  selected: false,
+                  onTap: () => setState(() {
+                    _selectedProjectFolderOrganizationId = organizationId;
+                    _selectedProjectFolderId = project.id;
+                  }),
+                ),
+              if (unassigned.isNotEmpty)
+                ProjectFolderCard(
+                  key: const ValueKey('project-plan-folder-unassigned'),
+                  title: 'Unassigned plans',
+                  subtitle:
+                      '${unassigned.length} '
+                      '${unassigned.length == 1 ? 'plan' : 'plans'}',
+                  color: AppColors.warning,
+                  selected: false,
+                  onTap: () => setState(() {
+                    _selectedProjectFolderOrganizationId = organizationId;
+                    _selectedProjectFolderId = _unassignedProjectFolderId;
+                  }),
+                ),
+            ],
+          ),
+        ],
+      );
+    },
+  );
 
   String? _intakeStep;
   double? _intakeFraction;
@@ -421,13 +783,7 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
     final result = await showDialog<_NewPlan>(
       context: context,
       builder: (_) => _NewPlanDialog(
-        projects:
-            (widget.projectRepository ??
-                    ProjectRepository(
-                      firestoreService: FirestoreService(),
-                      organizationId: organizationId,
-                    ))
-                .watchAll(),
+        projects: _projectsFor(organizationId).watchAll(),
         sites:
             (widget.siteRepository ??
                     SiteRepository(

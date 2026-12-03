@@ -232,9 +232,9 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
               const SizedBox(height: AppSpacing.sm),
               _runCard(latest),
             ],
-            for (final p in _ordered(state.proposals)) ...[
-              const SizedBox(height: AppSpacing.sm),
-              _proposalCard(state, p),
+            if (state.proposals.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.md),
+              _proposalReview(state),
             ],
           ],
         );
@@ -282,11 +282,20 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
             icon: const Icon(Icons.done_all),
             label: Text('Adopt all ${state.undecided}'),
           ),
-        if (gate.enabled && widget.editable)
+        if (widget.editable)
           FilledButton.icon(
-            onPressed: _busy || state.running ? null : () => _start(state),
+            key: const ValueKey('run-ai-extraction'),
+            onPressed: _busy || state.running || !gate.enabled
+                ? null
+                : () => _start(state),
             icon: const Icon(Icons.auto_awesome),
-            label: Text(state.running ? 'Extraction running…' : 'Extract'),
+            label: Text(
+              state.running
+                  ? 'Extraction running…'
+                  : state.runs.isEmpty
+                  ? 'Start extraction'
+                  : 'Run extraction again',
+            ),
           ),
       ],
     );
@@ -373,6 +382,182 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
       return rank(a).compareTo(rank(b));
     });
     return list;
+  }
+
+  Widget _proposalReview(AiExtractionState state) {
+    const planTypes = ['site', 'emergencyInfo', 'workPackage', 'activity'];
+    const ahaTypes = ['aha', 'hazard', 'control'];
+    final planColumn = _proposalColumn(
+      state,
+      key: 'safety-plan-proposals-column',
+      title: 'Safety Plan',
+      subtitle:
+          'Project details, emergency information, work packages and '
+          'site activities.',
+      icon: Icons.assignment_outlined,
+      types: planTypes,
+    );
+    final ahaColumn = _proposalColumn(
+      state,
+      key: 'aha-proposals-column',
+      title: 'AHA',
+      subtitle: 'Activity hazard analyses, hazards and their controls.',
+      icon: Icons.health_and_safety_outlined,
+      types: ahaTypes,
+    );
+    final findings = _ordered(state.proposals.where((p) => !p.isItem).toList());
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth >= 900
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: planColumn),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(child: ahaColumn),
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  planColumn,
+                  const SizedBox(height: AppSpacing.md),
+                  ahaColumn,
+                ],
+              );
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            columns,
+            if (findings.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.md),
+              _proposalGroup(
+                state,
+                key: 'finding-proposals',
+                title: 'Source findings',
+                proposals: findings,
+                emptyLabel: 'No findings',
+              ),
+            ],
+            const SizedBox(height: AppSpacing.sm),
+            const AccentCard(
+              color: AppColors.info,
+              icon: Icons.info_outline,
+              title: 'When extracted information becomes active',
+              body:
+                  'Adopting an item adds a source-cited, unverified draft '
+                  'item; adopting a finding raises a review issue. The Safety '
+                  'Officer must verify the items, and an Admin must publish '
+                  'the reviewed version before activities and their AHA, '
+                  'hazards and controls can guide schedules or video '
+                  'briefings.',
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _proposalColumn(
+    AiExtractionState state, {
+    required String key,
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required List<String> types,
+  }) {
+    final proposals = state.proposals.where(
+      (p) => p.isItem && types.contains(p.type),
+    );
+    final undecided = proposals.where((p) => p.isUndecided).length;
+    final total = proposals.length;
+
+    return Column(
+      key: ValueKey(key),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, color: AppColors.learning),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(subtitle),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text('$total proposals · $undecided to decide'),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        for (final type in types) ...[
+          const SizedBox(height: AppSpacing.xs),
+          _proposalGroup(
+            state,
+            key: 'proposal-type-$type',
+            title: PlanItemType.fromId(type).label,
+            proposals: _ordered(
+              state.proposals.where((p) => p.isItem && p.type == type).toList(),
+            ),
+            emptyLabel:
+                'No ${PlanItemType.fromId(type).label.toLowerCase()} '
+                'proposals in this extraction.',
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _proposalGroup(
+    AiExtractionState state, {
+    required String key,
+    required String title,
+    required List<AiProposal> proposals,
+    required String emptyLabel,
+  }) {
+    final undecided = proposals.where((p) => p.isUndecided).length;
+    return Card(
+      key: ValueKey(key),
+      margin: EdgeInsets.zero,
+      child: ExpansionTile(
+        key: PageStorageKey<String>(key),
+        title: Text(title),
+        subtitle: Text(
+          proposals.isEmpty
+              ? '0 proposals'
+              : '${proposals.length} proposals · $undecided to decide',
+        ),
+        childrenPadding: const EdgeInsets.fromLTRB(
+          AppSpacing.sm,
+          0,
+          AppSpacing.sm,
+          AppSpacing.sm,
+        ),
+        children: proposals.isEmpty
+            ? [ListTile(dense: true, title: Text(emptyLabel))]
+            : [
+                for (final p in proposals) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  _proposalCard(state, p),
+                ],
+              ],
+      ),
+    );
   }
 
   String _typeLabel(AiProposal p) => p.isItem

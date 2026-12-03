@@ -110,6 +110,45 @@ async function seedSite(id = "site-1", overrides = {}) {
   });
 }
 
+async function seedPublishedPlanHazard(overrides = {}) {
+  const planId = overrides.planId ?? "plan-1";
+  const versionId = overrides.versionId ?? "version-3";
+  const planSiteId = overrides.planSiteId ?? "site-1";
+  const versionSiteId = overrides.versionSiteId ?? planSiteId;
+  const hazardStatus = overrides.hazardStatus ?? "active";
+  const verificationStatus = overrides.verificationStatus ?? "verified";
+  const root = `organizations/${ORG_A}/safety_plans/${planId}`;
+  await db.doc(root).set({
+    organizationId: ORG_A,
+    projectId: "project-1",
+    siteId: planSiteId,
+  });
+  await db.doc(`${root}/versions/${versionId}`).set({
+    status: "published",
+    siteId: versionSiteId,
+  });
+  const item = (type, parentItemId, fields, extra = {}) => ({
+    type,
+    parentItemId,
+    fields,
+    status: "active",
+    verificationStatus: "verified",
+    ...extra,
+  });
+  const items = db.collection(`${root}/versions/${versionId}/items`);
+  await items.doc("activity-1").set(item("activity", "package-1", {
+    name: "SYNTHETIC install roof sheets",
+  }));
+  await items.doc("aha-1").set(item("aha", "activity-1", {
+    title: "SYNTHETIC roof AHA",
+  }));
+  await items.doc("hazard-1").set(item("hazard", "aha-1", {
+    description: "SYNTHETIC fall from roof",
+    riskRating: "High",
+  }, {status: hazardStatus, verificationStatus}));
+  return {planId, versionId};
+}
+
 async function seedHazard(id, overrides = {}) {
   const now = Timestamp.now();
   await db.doc(`organizations/${ORG_A}/hazards/${id}`).set({
@@ -203,6 +242,79 @@ describe("createHazard", () => {
     expect(hazard.photoUrl).toBe(
       `organizations/${ORG_A}/hazards/hazard-1/photo.jpg`
     );
+  });
+
+  test("a selected plan hazard is stored as a verified, project-scoped link",
+    async () => {
+      const {planId, versionId} = await seedPublishedPlanHazard();
+      await createHazard.run(
+        callRequest("worker-1", {
+          organizationId: ORG_A,
+          siteId: "site-1",
+          hazardId: "hazard-1",
+          category: "workingAtHeight",
+          description: "SYNTHETIC worker observed an unsecured edge",
+          safetyPlanReference: {
+            planId,
+            versionId,
+            hazardItemId: "hazard-1",
+          },
+        })
+      );
+
+      expect((await getHazard("hazard-1")).safetyPlanContext)
+        .toEqual(expect.objectContaining({
+          planId,
+          versionId,
+          activityItemId: "activity-1",
+          activityName: "SYNTHETIC install roof sheets",
+          ahaItemId: "aha-1",
+          ahaTitle: "SYNTHETIC roof AHA",
+          hazardItemId: "hazard-1",
+          hazardDescription: "SYNTHETIC fall from roof",
+          riskRating: "High",
+        }));
+    }
+  );
+
+  test("a selected plan hazard from another site is refused", async () => {
+    const {planId, versionId} = await seedPublishedPlanHazard({
+      planSiteId: "site-2",
+    });
+    await expect(createHazard.run(
+      callRequest("worker-1", {
+        organizationId: ORG_A,
+        siteId: "site-1",
+        hazardId: "hazard-1",
+        category: "workingAtHeight",
+        description: "SYNTHETIC worker observed an unsecured edge",
+        safetyPlanReference: {
+          planId,
+          versionId,
+          hazardItemId: "hazard-1",
+        },
+      })
+    )).rejects.toThrow(/this site's published plan/);
+  });
+
+  test("an unverified plan hazard cannot be linked", async () => {
+    const {planId, versionId} = await seedPublishedPlanHazard({
+      verificationStatus: "unverified",
+    });
+    await expect(createHazard.run(
+      callRequest("worker-1", {
+        organizationId: ORG_A,
+        siteId: "site-1",
+        hazardId: "hazard-1",
+        category: "workingAtHeight",
+        description: "SYNTHETIC worker observed an unsecured edge",
+        safetyPlanReference: {
+          planId,
+          versionId,
+          hazardItemId: "hazard-1",
+        },
+      })
+    )).rejects.toThrow(/not active and verified/);
   });
 
   test("kind defaults to hazard when not given", async () => {

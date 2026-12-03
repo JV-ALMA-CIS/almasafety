@@ -18,6 +18,8 @@ import 'package:jva_safety/features/risk_assessments/domain/risk_assessment.dart
 import 'package:jva_safety/features/risk_assessments/domain/standard_ahas.dart';
 import 'package:jva_safety/features/risk_assessments/presentation/risk_assessment_editor_screen.dart';
 import 'package:jva_safety/features/risk_assessments/presentation/risk_assessments_screen.dart';
+import 'package:jva_safety/features/work_schedule/data/schedule_service.dart';
+import 'package:jva_safety/features/work_schedule/domain/schedule_models.dart';
 
 class _Session extends SessionController {
   _Session(this.role);
@@ -112,6 +114,15 @@ class _FakeService extends RiskAssessmentService {
   }
 }
 
+class _FakeScheduleService extends ScheduleService {
+  List<ProjectPlanCatalogue> response = const [];
+
+  @override
+  Future<List<ProjectPlanCatalogue>> projectPlanCatalogues(
+    String organizationId,
+  ) async => response;
+}
+
 Activity _activity(String id, String name) => Activity(
   id: id,
   organizationId: 'org',
@@ -132,6 +143,7 @@ void main() {
   late RiskAssessmentRepository repository;
   late SiteRepository siteRepository;
   late _FakeService service;
+  late _FakeScheduleService scheduleService;
 
   setUp(() async {
     firestore = FakeFirebaseFirestore();
@@ -145,6 +157,7 @@ void main() {
       organizationId: 'org',
     );
     service = _FakeService(firestore);
+    scheduleService = _FakeScheduleService();
     await firestore.doc('organizations/org/sites/site-1').set({
       'organizationId': 'org',
       'projectId': 'project-1',
@@ -198,6 +211,7 @@ void main() {
         body: RiskAssessmentsScreen(
           repository: repository,
           service: service,
+          scheduleService: scheduleService,
           siteRepository: siteRepository,
           loadActivities: _loadActivities,
         ),
@@ -223,6 +237,61 @@ void main() {
   });
 
   group('the list', () {
+    test('parses the nested current-plan catalogue by project and site', () {
+      final project = ProjectPlanCatalogue.fromMap({
+        'projectId': 'project-1',
+        'projectName': 'SYNTHETIC Contract',
+        'siteId': 'site-1',
+        'siteName': 'SYNTHETIC Site',
+        'baseline': {
+          'planId': 'plan-1',
+          'versionId': 'version-3',
+          'versionNumber': 3,
+        },
+        'activities': [
+          {
+            'activityItemId': 'activity-1',
+            'name': 'SYNTHETIC roof work',
+            'blockMessages': [],
+            'requirements': {
+              'ahas': [
+                {'id': 'aha-1', 'title': 'SYNTHETIC roof AHA'},
+              ],
+              'hazards': [
+                {
+                  'id': 'hazard-1',
+                  'ahaId': 'aha-1',
+                  'description': 'SYNTHETIC fall',
+                },
+              ],
+              'controls': [
+                {
+                  'id': 'control-1',
+                  'hazardId': 'hazard-1',
+                  'description': 'SYNTHETIC harness',
+                },
+              ],
+            },
+          },
+        ],
+      });
+
+      expect(project.hasPublishedBaseline, isTrue);
+      expect(project.versionNumber, 3);
+      expect(
+        project.activities.single.requirements.ahaItems.single.title,
+        'SYNTHETIC roof AHA',
+      );
+      expect(
+        project.activities.single.requirements.hazardItems.single.ahaItemId,
+        'aha-1',
+      );
+      expect(
+        project.activities.single.requirements.controlItems.single.hazardItemId,
+        'hazard-1',
+      );
+    });
+
     testWidgets('a site\'s AHA comes from its Safety Plan: no manual '
         'preparation for any role, earlier records still readable', (
       tester,
@@ -253,6 +322,76 @@ void main() {
       expect(find.text('Draft one'), findsNothing);
       expect(find.text('Other site'), findsNothing);
       expect(find.text('Prepare AHA'), findsNothing);
+    });
+
+    testWidgets('current Safety Plan AHAs, hazards and controls are shown '
+        'under separate project folders', (tester) async {
+      tall(tester);
+      scheduleService.response = [
+        ProjectPlanCatalogue(
+          projectId: 'project-1',
+          projectName: 'SYNTHETIC Roof Contract',
+          siteId: 'site-1',
+          siteName: 'SYNTHETIC Roof Site',
+          planId: 'plan-1',
+          versionId: 'version-3',
+          versionNumber: 3,
+          activities: const [
+            CatalogueActivity(
+              activityItemId: 'activity-1',
+              name: 'SYNTHETIC install roof sheets',
+              blockMessages: [],
+              requirements: ActivityRequirements(
+                workPackageName: 'SYNTHETIC roofing',
+                ahaItems: [
+                  ActivityAha(id: 'aha-1', title: 'SYNTHETIC roof AHA'),
+                ],
+                hazardItems: [
+                  ActivityPlanHazard(
+                    id: 'hazard-1',
+                    ahaItemId: 'aha-1',
+                    description: 'SYNTHETIC fall from roof',
+                    riskRating: 'High',
+                  ),
+                ],
+                controlItems: [
+                  ActivityPlanControl(
+                    id: 'control-1',
+                    hazardItemId: 'hazard-1',
+                    description: 'SYNTHETIC harness tied off',
+                    controlType: 'ppe',
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const ProjectPlanCatalogue(
+          projectId: 'project-2',
+          projectName: 'SYNTHETIC Concrete Contract',
+          siteId: 'site-2',
+          siteName: 'SYNTHETIC Concrete Site',
+          planId: 'plan-2',
+          versionId: 'version-1',
+          versionNumber: 1,
+        ),
+      ];
+
+      await tester.pumpWidget(page(AppRole.worker));
+      await tester.pumpAndSettle();
+
+      expect(find.text('SYNTHETIC Roof Contract'), findsOneWidget);
+      expect(find.text('SYNTHETIC Concrete Contract'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('plan-project-project-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('plan-site-site-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('plan-activity-activity-1')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('AHA: SYNTHETIC roof AHA'), findsOneWidget);
+      expect(find.text('Hazard: SYNTHETIC fall from roof'), findsOneWidget);
+      expect(find.text('Control: SYNTHETIC harness tied off'), findsOneWidget);
     });
 
     testWidgets('a Safety Officer (Phase 2) sees every AHA — drafts and '

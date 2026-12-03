@@ -78,6 +78,12 @@ import {
 import {requiredString} from "./safety_plan_model";
 import {BaselineItem} from "./schedule_model";
 import {
+  activityWorkTypeKeys,
+  sharesWorkType,
+  workTypeKeysFromBrief,
+} from "./activity_work_types";
+import {videoVersionPublished} from "./briefing_notifications";
+import {
   assignmentKey,
   assignmentKeys,
   learningState,
@@ -323,6 +329,94 @@ function paths(organizationId: string) {
 }
 
 /**
+ * Returns shared categories only when they belong to the current published
+ * version and have an approving Safety Officer.
+ *
+ * @param {Data} video the video record.
+ * @return {string[]} approved work-type keys.
+ */
+function sharedWorkTypesApprovedForCurrentVersion(video: Data): string[] {
+  const published = video.published;
+  if (!published ||
+    published.versionId !== video.sharedWorkTypeApprovalVersionId ||
+    typeof video.sharedWorkTypeApprovedBy !== "string") {
+    return [];
+  }
+  const keys = Array.isArray(video.sharedWorkTypeKeys) ?
+    video.sharedWorkTypeKeys.filter((key: unknown) =>
+      typeof key === "string") : [];
+  return keys;
+}
+
+/**
+ * Reads stored work types or derives them for a legacy requirement.
+ *
+ * @param {string} organizationId the organization.
+ * @param {Data} requirement the briefing requirement.
+ * @return {Promise<string[]>} normalized work-type keys.
+ */
+async function requirementWorkTypeKeys(organizationId: string,
+  requirement: Data): Promise<string[]> {
+  if (Array.isArray(requirement.workTypeKeys) &&
+    requirement.workTypeKeys.length > 0) {
+    return requirement.workTypeKeys.filter((key: unknown) =>
+      typeof key === "string");
+  }
+  const base = `organizations/${organizationId}/safety_plans/` +
+    `${requirement.planId}/versions/${requirement.baselineVersionId}/items`;
+  const activity = (await getFirestore().doc(
+    `${base}/${requirement.activityItemId}`).get()).data();
+  if (!activity) return [];
+  const packageItem = activity.parentItemId ?
+    (await getFirestore().doc(`${base}/${activity.parentItemId}`).get())
+      .data() : undefined;
+  return activityWorkTypeKeys(activity.fields ?? {}, packageItem?.fields);
+}
+
+/**
+ * Checks whether a learner has an active matching assignment at any site.
+ *
+ * @param {string} organizationId the organization.
+ * @param {Caller} learner the caller.
+ * @param {Data} video the video record.
+ * @return {Promise<boolean>} whether access is currently required.
+ */
+async function learnerHasSharedRequirement(
+  organizationId: string,
+  learner: Caller,
+  video: Data
+): Promise<boolean> {
+  const approvedKeys = sharedWorkTypesApprovedForCurrentVersion(video);
+  if (approvedKeys.length === 0 || !isLearner(learner)) return false;
+  const siteIds: string[] = learner.membership?.siteIds ?? [];
+  const requirements = await getFirestore()
+    .collection(paths(organizationId).requirements)
+    .where("workerUid", "==", learner.uid).get();
+  const assignmentsBySite = new Map<string, Set<string>>();
+  for (const requirement of requirements.docs) {
+    const data = requirement.data();
+    if (data.status !== "required" || !siteIds.includes(data.siteId)) continue;
+    if (!assignmentsBySite.has(data.siteId)) {
+      const site = (await getFirestore().doc(
+        `organizations/${organizationId}/sites/${data.siteId}`).get())
+        .data();
+      if (!site || site.activeBaseline?.versionId !== data.baselineVersionId) {
+        assignmentsBySite.set(data.siteId, new Set());
+        continue;
+      }
+      const {entries} = await upcomingEntries(
+        organizationId, data.siteId, site);
+      assignmentsBySite.set(data.siteId, assignmentKeys(entries));
+    }
+    if (!assignmentsBySite.get(data.siteId)?.has(assignmentKey(
+      data.baselineVersionId, data.activityItemId, learner.uid))) continue;
+    if (sharesWorkType(approvedKeys,
+      await requirementWorkTypeKeys(organizationId, data))) return true;
+  }
+  return false;
+}
+
+/**
  * The staging object for one upload chunk (server-only).
  *
  * @param {string} organizationId the organization.
@@ -495,9 +589,8 @@ export const getVideoWorkspace = onCall(async (request) => {
   const {site, baseline, items} = await loadCitedBaseline(organizationId,
     siteId);
   if (!site) throw new HttpsError("not-found", "That site does not exist.");
-  const videos = (await getFirestore().collection(paths(organizationId).videos)
-    .where("siteId", "==", siteId).get()).docs;
-  const blocked: string[] = baseline?.blockedActivityItemIds ?? [];
+  const allVideos = (await getFirestore()
+    .collection(paths(organizationId).videos).get()).docs;
   const activities = items
     .filter((i) => i.type === "activity" && i.status === "active")
     .map((a) => {
@@ -506,13 +599,32 @@ export const getVideoWorkspace = onCall(async (request) => {
         activityItemId: a.id,
         name: a.fields.name ?? "",
         workPackageName: brief.workPackageName,
+        workTypeKeys: brief.workTypeKeys,
         verified: a.verificationStatus === "verified",
-        gapBlocked: blocked.includes(a.id),
+        gapBlocked: (baseline?.blockedActivityItemIds ?? []).includes(a.id),
         hasHazards: brief.ahas.some((x) => x.hazards.length > 0),
-        videoId: videos.find((v) =>
-          (v.data().activityItemIds ?? []).includes(a.id))?.id ?? null,
+        videoId: null as string | null,
       };
     });
+  const targetWorkTypes = Array.from(new Set(activities
+    .flatMap((a) => a.workTypeKeys)));
+  const videos = allVideos.filter((doc) => {
+    const video = doc.data();
+    if (video.siteId === siteId) return true;
+    return sharesWorkType(sharedWorkTypesApprovedForCurrentVersion(video),
+      targetWorkTypes);
+  });
+  for (const activity of activities) {
+    const direct = videos.find((video) => {
+      const data = video.data();
+      return data.siteId === siteId &&
+        (data.activityItemIds ?? []).includes(activity.activityItemId);
+    });
+    const shared = direct ? undefined : videos.find((video) =>
+      sharesWorkType(sharedWorkTypesApprovedForCurrentVersion(
+        video.data()), activity.workTypeKeys));
+    activity.videoId = direct?.id ?? shared?.id ?? null;
+  }
   return {
     siteId,
     siteName: site.name ?? "",
@@ -521,7 +633,8 @@ export const getVideoWorkspace = onCall(async (request) => {
       versionNumber: baseline.versionNumber ?? null} : null,
     canManage: caller.isAdmin,
     activities,
-    videos: videos.map((v) => videoSummary(v.id, v.data())),
+    videos: await Promise.all(videos.map(async (v) =>
+      contextualVideoSummary(organizationId, v.id, v.data()))),
   };
 });
 
@@ -539,6 +652,10 @@ function videoSummary(id: string, v: Data) {
     siteId: v.siteId,
     activityItemIds: v.activityItemIds ?? [],
     activityNames: v.activityNames ?? [],
+    workTypeKeys: v.workTypeKeys ?? [],
+    sharedWorkTypeKeys: sharedWorkTypesApprovedForCurrentVersion(v),
+    sharedWorkTypeApprovalVersionId:
+      v.sharedWorkTypeApprovalVersionId ?? null,
     latestVersionId: v.latestVersionId ?? null,
     latestVersionNumber: v.latestVersionNumber ?? null,
     latestStatus: v.latestStatus ?? null,
@@ -547,6 +664,9 @@ function videoSummary(id: string, v: Data) {
       versionNumber: v.published.versionNumber,
       languages: Object.keys(v.published.languages ?? {}),
       coveredBaselineVersionIds: v.published.coveredBaselineVersionIds ?? [],
+      sharedWorkTypeKeys: v.published.sharedWorkTypeKeys ?? [],
+      sharedWorkTypeApprovedBy:
+        v.published.sharedWorkTypeApprovedBy ?? null,
     } : null,
     archived: v.archived ? {reason: v.archived.reason ?? null,
       by: v.archived.by ?? null} : null,
@@ -556,6 +676,49 @@ function videoSummary(id: string, v: Data) {
       versionId: v.reviewRequired.versionId,
       changedActivityItemIds: v.reviewRequired.changedActivityItemIds ?? [],
     } : null,
+  };
+}
+
+/**
+ * Adds project and site names to a video summary.
+ *
+ * @param {string} organizationId the organization.
+ * @param {string} id the video id.
+ * @param {Data} video the video record.
+ * @return {Promise<Data>} the contextual summary.
+ */
+async function contextualVideoSummary(organizationId: string, id: string,
+  video: Data): Promise<Data> {
+  const context = await videoProjectContext(organizationId, video);
+  return {...videoSummary(id, video), ...context};
+}
+
+/**
+ * Loads the project and site names associated with a video's site.
+ *
+ * @param {string} organizationId the organization.
+ * @param {Data} video the video record.
+ * @return {Promise<object>} the project and site identity.
+ */
+async function videoProjectContext(organizationId: string,
+  video: Data): Promise<{projectId: string | null; projectName: string | null;
+    siteName: string | null}> {
+  if (typeof video.siteId !== "string") {
+    return {projectId: null, projectName: null, siteName: null};
+  }
+  const site = (await getFirestore().doc(
+    `organizations/${organizationId}/sites/${video.siteId}`).get()).data();
+  if (!site) {
+    return {projectId: null, projectName: null, siteName: null};
+  }
+  const projectId = typeof site.projectId === "string" ? site.projectId : null;
+  const project = projectId ? (await getFirestore().doc(
+    `organizations/${organizationId}/projects/${projectId}`).get()).data() :
+    undefined;
+  return {
+    projectId,
+    projectName: typeof project?.name === "string" ? project.name : null,
+    siteName: typeof site.name === "string" ? site.name : null,
   };
 }
 
@@ -582,8 +745,9 @@ export const getVideoDetail = onCall(async (request) => {
   history.docs.forEach((d) => d.data().actorUid &&
     people.add(d.data().actorUid));
   return {
-    video: videoSummary(videoId, video),
+    video: await contextualVideoSummary(organizationId, videoId, video),
     canManage: caller.isAdmin,
+    canApproveSharing: isOfficer(caller),
     names: await namesOf(people),
     versions: versions.docs.map((d) => {
       const v = d.data();
@@ -594,6 +758,10 @@ export const getVideoDetail = onCall(async (request) => {
         briefBaselineVersionId: v.briefBaselineVersionId,
         briefBaselineVersionNumber: v.briefBaselineVersionNumber ?? null,
         coveredBaselineVersionIds: v.coveredBaselineVersionIds ?? [],
+        workTypeKeys: v.workTypeKeys ?? [],
+        sharedWorkTypeKeys: v.sharedWorkTypeKeys ?? [],
+        sharedWorkTypeApprovedBy: v.sharedWorkTypeApprovedBy ?? null,
+        sharedWorkTypeApprovedAt: iso(v.sharedWorkTypeApprovedAt),
         brief: v.brief,
         description: v.description ?? null,
         learningObjectives: v.learningObjectives ?? [],
@@ -658,6 +826,11 @@ export const createVideo = onCall(async (request) => {
     title,
     activityItemIds,
     activityNames: briefs.map((b) => b.name),
+    workTypeKeys: workTypeKeysFromBrief(briefs),
+    sharedWorkTypeKeys: [],
+    sharedWorkTypeApprovalVersionId: null,
+    sharedWorkTypeApprovedBy: null,
+    sharedWorkTypeApprovedAt: null,
     latestVersionId: versionRef.id,
     latestVersionNumber: 1,
     latestStatus: "draft",
@@ -703,6 +876,11 @@ export const createLibraryVideo = onCall(async (request) => {
     title,
     activityItemIds: [],
     activityNames: [],
+    workTypeKeys: [],
+    sharedWorkTypeKeys: [],
+    sharedWorkTypeApprovalVersionId: null,
+    sharedWorkTypeApprovedBy: null,
+    sharedWorkTypeApprovedAt: null,
     library: true,
     latestVersionId: versionRef.id,
     latestVersionNumber: 1,
@@ -750,16 +928,23 @@ export const getPublishedVideos = onCall(async (request) => {
   const caller = await loadCaller(request, organizationId);
   const everything = caller.isAdmin || isOfficer(caller) || isManager(caller);
   if (!everything && !isLearner(caller)) throw denied();
-  const docs = (await getFirestore().collection(paths(organizationId).videos)
-    .get()).docs.filter((d) => {
+  const allVideos = (await getFirestore()
+    .collection(paths(organizationId).videos).get()).docs;
+  const videos: FirebaseFirestore.QueryDocumentSnapshot[] = [];
+  for (const d of allVideos) {
     const v = d.data();
-    if (!v.published?.versionId || v.archived) return false;
-    return everything || (typeof v.siteId === "string" &&
-      isCrewAt(caller, v.siteId));
-  });
-  return {videos: docs.map((d) => {
+    if (!v.published?.versionId || v.archived) continue;
+    if (everything || (typeof v.siteId === "string" &&
+      isCrewAt(caller, v.siteId)) ||
+      await learnerHasSharedRequirement(organizationId, caller, v)) {
+      videos.push(d);
+    }
+  }
+  const listed = await Promise.all(videos.map(async (d) => {
     const v = d.data();
+    const context = await videoProjectContext(organizationId, v);
     return {videoId: d.id, title: v.title ?? "", siteId: v.siteId ?? null,
+      ...context,
       activityNames: v.activityNames ?? [],
       versionId: v.published.versionId,
       versionNumber: v.published.versionNumber ?? null,
@@ -768,7 +953,9 @@ export const getPublishedVideos = onCall(async (request) => {
         durationSeconds: (f as Data).durationSeconds ?? 0,
         sourceType: (f as Data).sourceType ?? "upload",
         url: (f as Data).url ?? null}]))};
-  }).sort((a, b) => String(a.title).localeCompare(String(b.title)))};
+  }));
+  return {videos: listed.sort((a, b) =>
+    String(a.title).localeCompare(String(b.title)))};
 });
 
 /**
@@ -785,7 +972,8 @@ export const getVideoLibrary = onCall(async (request) => {
     .get()).docs.sort((a, b) => Number(a.data().siteId != null) -
       Number(b.data().siteId != null));
   return {canManage: caller.isAdmin,
-    videos: videos.map((v) => videoSummary(v.id, v.data()))};
+    videos: await Promise.all(videos.map(async (v) =>
+      contextualVideoSummary(organizationId, v.id, v.data())))};
 });
 
 /**
@@ -831,11 +1019,13 @@ export const linkVideoToActivities = onCall(async (request) => {
     }
     tx.update(videoRef, {siteId, planId: baseline.planId, activityItemIds,
       activityNames: briefs.map((b) => b.name),
+      workTypeKeys: workTypeKeysFromBrief(briefs),
       updatedAt: FieldValue.serverTimestamp()});
     tx.update(versionRef, {siteId, planId: baseline.planId,
       briefBaselineVersionId: baseline.versionId,
       briefBaselineVersionNumber: baseline.versionNumber ?? null,
       activityItemIds,
+      workTypeKeys: workTypeKeysFromBrief(briefs),
       brief: {activities: briefs, preparedFrom: "approvedSafetyPlan",
         generator: "sourceBrief", aiGenerated: false},
       activityHashes: hashes,
@@ -876,6 +1066,7 @@ function newVersion(p: {
     briefBaselineVersionId: p.baseline.versionId,
     briefBaselineVersionNumber: p.baseline.versionNumber ?? null,
     activityItemIds: p.activityItemIds,
+    workTypeKeys: workTypeKeysFromBrief(p.briefs),
     brief: {activities: p.briefs, preparedFrom: "approvedSafetyPlan",
       generator: "sourceBrief", aiGenerated: false},
     activityHashes: p.hashes,
@@ -1378,9 +1569,16 @@ export const publishVideoVersion = onCall(async (request) => {
       throw precondition("Only an approved version can be published.");
     }
     const previousId = video.published?.versionId ?? null;
+    const previousRef = previousId ?
+      db.doc(p.version(videoId, previousId)) : null;
+    const previousVersion = previousRef ?
+      (await tx.get(previousRef)).data() : null;
     if (previousId) {
-      tx.update(db.doc(p.version(videoId, previousId)), {
+      tx.update(previousRef!, {
         status: "superseded", supersededBy: versionId,
+        sharedWorkTypeKeys: [],
+        sharedWorkTypeApprovedBy: null,
+        sharedWorkTypeApprovedAt: null,
         supersededAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp()});
     }
@@ -1389,6 +1587,8 @@ export const publishVideoVersion = onCall(async (request) => {
       versionNumber: version.versionNumber,
       activityItemIds: version.activityItemIds,
       coveredBaselineVersionIds: covered,
+      sharedWorkTypeKeys: [],
+      sharedWorkTypeApprovedBy: null,
       languages: Object.fromEntries(Object.entries(version.languages ?? {})
         .map(([lang, f]) => [lang, {
           durationSeconds: (f as Data).durationSeconds,
@@ -1398,11 +1598,18 @@ export const publishVideoVersion = onCall(async (request) => {
     };
     tx.update(versionRef, {status: "published",
       coveredBaselineVersionIds: covered,
+      sharedWorkTypeKeys: [],
+      sharedWorkTypeApprovedBy: null,
+      sharedWorkTypeApprovedAt: null,
       publishedBy: admin.uid, publishedAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp()});
     const reviewCleared = video.reviewRequired &&
       covered.includes(video.reviewRequired.baselineVersionId);
     tx.update(videoRef, {published: summary, latestStatus: "published",
+      sharedWorkTypeKeys: [],
+      sharedWorkTypeApprovalVersionId: null,
+      sharedWorkTypeApprovedBy: null,
+      sharedWorkTypeApprovedAt: null,
       ...(reviewCleared ? {reviewRequired: null} : {}),
       updatedAt: FieldValue.serverTimestamp()});
     recordVideoEvent(tx, {organizationId, videoId, versionId,
@@ -1410,11 +1617,19 @@ export const publishVideoVersion = onCall(async (request) => {
       details: {versionNumber: version.versionNumber,
         supersededVersionId: previousId,
         coveredBaselineVersionIds: covered}});
-    return {...version, coveredBaselineVersionIds: covered, previousId};
+    return {...version, coveredBaselineVersionIds: covered, previousId,
+      previousVersion};
   });
   await reconcileQuietly(() => reconcileForVideoVersion(organizationId,
     published, versionId, {cause: "videoPublished", actorUid: admin.uid}),
   {organizationId, videoId, versionId});
+  if (published.previousId && published.previousVersion) {
+    await reconcileQuietly(() => reconcileForVideoVersion(organizationId,
+      {...published.previousVersion, sharedWorkTypeKeys: [],
+        sharedWorkTypeApprovedBy: null}, published.previousId,
+      {cause: "videoReplaced", actorUid: admin.uid}),
+    {organizationId, videoId, versionId: published.previousId});
+  }
   if (published.previousId) {
     // P1 (D2): Safety Officer confirmations of the superseded version go
     // stale and return to the review queue (never a clearance block).
@@ -1424,6 +1639,84 @@ export const publishVideoVersion = onCall(async (request) => {
   }
   return {videoId, versionId, status: "published",
     coveredBaselineVersionIds: covered};
+});
+
+/**
+ * Safety Officer: approve the CURRENT published version for reuse wherever
+ * its source-grounded work types match a required briefing. Approval is
+ * version-specific and its categories are derived from the video brief.
+ */
+export const approveVideoSharedWorkTypes = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  const videoId = arg(request, "videoId", 128);
+  const versionId = arg(request, "versionId", 128);
+  const caller = await loadCaller(request, organizationId);
+  if (!isOfficer(caller)) throw denied();
+  const db = getFirestore();
+  const p = paths(organizationId);
+  const videoRef = db.doc(p.video(videoId));
+  const versionRef = db.doc(p.version(videoId, versionId));
+  const result = await db.runTransaction(async (tx) => {
+    const [videoSnapshot, versionSnapshot] = await Promise.all([
+      tx.get(videoRef),
+      tx.get(versionRef),
+    ]);
+    const video = videoSnapshot.data();
+    const version = versionSnapshot.data();
+    if (!video || !version) {
+      throw new HttpsError("not-found", "That video version does not exist.");
+    }
+    if (version.status !== "published" ||
+      video.published?.versionId !== versionId) {
+      throw precondition("Only the current published version can be approved " +
+        "for shared work-type coverage.");
+    }
+    const workTypeKeys = workTypeKeysFromBrief(version.brief?.activities);
+    if (workTypeKeys.length === 0) {
+      throw precondition("This video has no classifiable work types in its " +
+        "approved Safety Plan brief.");
+    }
+    if (video.sharedWorkTypeApprovalVersionId === versionId) {
+      if (JSON.stringify(video.sharedWorkTypeKeys ?? []) ===
+        JSON.stringify(workTypeKeys)) {
+        return {workTypeKeys, alreadyApproved: true, version};
+      }
+      throw precondition("This video version already has a different shared " +
+        "work-type approval.");
+    }
+    tx.update(versionRef, {
+      sharedWorkTypeKeys: workTypeKeys,
+      sharedWorkTypeApprovedBy: caller.uid,
+      sharedWorkTypeApprovedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    tx.update(videoRef, {
+      "sharedWorkTypeKeys": workTypeKeys,
+      "sharedWorkTypeApprovalVersionId": versionId,
+      "sharedWorkTypeApprovedBy": caller.uid,
+      "sharedWorkTypeApprovedAt": FieldValue.serverTimestamp(),
+      "published.sharedWorkTypeKeys": workTypeKeys,
+      "published.sharedWorkTypeApprovedBy": caller.uid,
+      "updatedAt": FieldValue.serverTimestamp(),
+    });
+    recordVideoEvent(tx, {organizationId, videoId, versionId,
+      actorUid: caller.uid, kind: "sharedWorkTypesApproved",
+      action: "video.sharedWorkTypesApproved",
+      details: {workTypeKeys}});
+    return {workTypeKeys, alreadyApproved: false, version};
+  });
+  const approvedVersion = {...result.version,
+    sharedWorkTypeKeys: result.workTypeKeys,
+    sharedWorkTypeApprovedBy: caller.uid};
+  await reconcileQuietly(() => reconcileForVideoVersion(organizationId,
+    approvedVersion, versionId, {
+      cause: "sharedWorkTypesApproved",
+      actorUid: caller.uid,
+    }), {organizationId, videoId, versionId});
+  await videoVersionPublished(organizationId, videoId, versionId,
+    approvedVersion);
+  return {videoId, versionId, workTypeKeys: result.workTypeKeys,
+    alreadyApproved: result.alreadyApproved};
 });
 
 /**
@@ -1458,9 +1751,12 @@ export const withdrawVideoVersion = onCall(async (request) => {
         previousStatus: version.status},
       updatedAt: FieldValue.serverTimestamp()});
     if (video.published?.versionId === versionId) {
-      tx.update(videoRef, {published: null, latestStatus:
+      tx.update(videoRef, {published: null, sharedWorkTypeKeys: [],
+        sharedWorkTypeApprovalVersionId: null,
+        sharedWorkTypeApprovedBy: null,
+        sharedWorkTypeApprovedAt: null, latestStatus:
         video.latestVersionId === versionId ? "withdrawn" : video.latestStatus,
-      updatedAt: FieldValue.serverTimestamp()});
+        updatedAt: FieldValue.serverTimestamp()});
     }
     recordVideoEvent(tx, {organizationId, videoId, versionId,
       actorUid: admin.uid, kind: "withdrawn", action: "video.withdrawn",
@@ -1502,11 +1798,16 @@ export const readVideoChunk = onCall(async (request) => {
   const video = videoSnap.data();
   const version = versionSnap.data();
   if (!video || !version) throw denied();
+  const isCurrentPublished = version.status === "published" &&
+    video.published?.versionId === versionId;
+  const learnerMayWatch = isCurrentPublished && isLearner(caller) &&
+    ((typeof video.siteId === "string" &&
+      isCrewAt(caller, video.siteId)) ||
+      await learnerHasSharedRequirement(organizationId, caller, video));
   const allowed = caller.isAdmin || isOfficer(caller) ||
     (isManager(caller) && ["published", "superseded"]
       .includes(version.status)) ||
-    (isCrewAt(caller, video.siteId) && version.status === "published" &&
-      video.published?.versionId === versionId);
+    learnerMayWatch;
   if (!allowed) throw denied();
   const file = version.languages?.[language];
   if (!file) {
@@ -1547,8 +1848,8 @@ function playbackRef(organizationId: string, versionId: string,
 
 /**
  * Loads a video and version a learner may watch and acknowledge: the
- * version is the video's CURRENT published one, at a site the person is
- * assigned to.
+ * version is current and published, and is at a site the person is assigned
+ * to or has approved matching work-type coverage for their requirements.
  *
  * @param {string} organizationId the organization.
  * @param {Caller | null} learner the learner (null: checked elsewhere).
@@ -1571,10 +1872,14 @@ async function loadWatchable(organizationId: string, learner: Caller | null,
   if (!video || !version) {
     throw new HttpsError("not-found", "That video does not exist.");
   }
-  if (learner && !isCrewAt(learner, video.siteId)) throw denied();
   if (version.status !== "published" ||
     video.published?.versionId !== versionId) {
     throw precondition("That video version is not the current approved one.");
+  }
+  if (learner && !((typeof video.siteId === "string" &&
+    isCrewAt(learner, video.siteId)) ||
+    await learnerHasSharedRequirement(organizationId, learner, video))) {
+    throw denied();
   }
   const file = version.languages?.[language];
   if (!file) {
@@ -1798,6 +2103,8 @@ async function writeVideoAcknowledgement(p: {
     versionNumber: loaded.version.versionNumber,
     language: p.subject.language,
     activityItemIds: loaded.version.activityItemIds,
+    sharedWorkTypeKeys: sharedWorkTypesApprovedForCurrentVersion(
+      loaded.video),
     fileSha256: loaded.file.sha256 ?? null,
     sourceType: loaded.file.sourceType ?? "upload",
     url: loaded.file.url ?? null};
@@ -1906,11 +2213,8 @@ export const recordAssistedLearning = onCall(async (request) => {
     60 * 60 * 1000);
   const {foreman, worker, confirmedAt} =
     await requireWorkerConfirmation(request, organizationId);
-  const {video, file} = await loadWatchable(organizationId, worker,
+  const {file} = await loadWatchable(organizationId, worker,
     subject.videoId, subject.versionId, subject.language);
-  if (!(foreman.membership?.siteIds ?? []).includes(video.siteId)) {
-    throw denied();
-  }
   return writeVideoAcknowledgement({organizationId, worker, subject, answers,
     question, method: "assisted", enteredBy: foreman.uid,
     credentialConfirmedAt: confirmedAt, capturedAt, clientRequestId: null,
@@ -1973,9 +2277,10 @@ export const recordAlternativeBriefing = onCall(async (request) => {
       "briefing outstanding under the current baseline.");
   }
   const videos = (await db.collection(paths(organizationId).videos)
-    .where("siteId", "==", siteId).get()).docs
+    .get()).docs
     .map((d) => ({id: d.id, ...d.data()}));
-  const video = publishedVideoFor(videos, baseline.versionId, activityItemId);
+  const video = publishedVideoFor(videos, baseline.versionId, activityItemId,
+    brief.workTypeKeys, siteId);
   const ref = db.collection(paths(organizationId).briefings).doc();
   const batch = db.batch();
   batch.create(ref, {
@@ -2201,6 +2506,9 @@ export async function describeRequirements(
   const sites = new Map<string, Data | undefined>();
   const videosBySite = new Map<string, Data[]>();
   const activityNames = new Map<string, string>();
+  const workTypesByRequirement = new Map<string, string[]>();
+  const organizationVideos = (await db.collection(paths(organizationId)
+    .videos).get()).docs.map((d) => ({id: d.id, ...d.data()}));
   // R4 completion: who is still assigned (R3 schedule, current and next
   // week) — to tell outstanding learning from reassigned learning.
   const assigned = new Set<string>();
@@ -2210,9 +2518,7 @@ export async function describeRequirements(
       const site = (await db.doc(
         `organizations/${organizationId}/sites/${siteId}`).get()).data();
       sites.set(siteId, site);
-      videosBySite.set(siteId, (await db.collection(paths(organizationId)
-        .videos).where("siteId", "==", siteId).get()).docs
-        .map((d) => ({id: d.id, ...d.data()})));
+      videosBySite.set(siteId, organizationVideos);
       const {entries} = await upcomingEntries(organizationId, siteId, site);
       assignmentKeys(entries).forEach((k) => assigned.add(k));
     }
@@ -2225,12 +2531,15 @@ export async function describeRequirements(
         .get()).data();
       activityNames.set(key, item?.fields?.name ?? "");
     }
+    workTypesByRequirement.set(r.id,
+      await requirementWorkTypeKeys(organizationId, r.data()));
   }
   return requirements.map((d) => {
     const r = d.data();
     const site = sites.get(r.siteId);
     const video = publishedVideoFor(videosBySite.get(r.siteId) ?? [],
-      r.baselineVersionId, r.activityItemId);
+      r.baselineVersionId, r.activityItemId,
+      workTypesByRequirement.get(d.id) ?? [], r.siteId);
     const videoDoc = video ? (videosBySite.get(r.siteId) ?? [])
       .find((v) => v.id === video.videoId) : undefined;
     const watched = video ? Object.fromEntries(playback
@@ -2262,6 +2571,7 @@ export async function describeRequirements(
       activityItemId: r.activityItemId,
       activityName: activityNames.get(`${r.planId}/${r.baselineVersionId}/` +
         r.activityItemId) ?? "",
+      workTypeKeys: workTypesByRequirement.get(d.id) ?? [],
       reason: r.reason,
       status: r.status,
       satisfiedBy: r.satisfiedBy ?? null,

@@ -24,6 +24,8 @@ import '../data/risk_assessment_repository.dart';
 import '../data/risk_assessment_service.dart';
 import '../domain/risk_assessment.dart';
 import '../domain/standard_ahas.dart';
+import '../../work_schedule/data/schedule_service.dart';
+import '../../work_schedule/domain/schedule_models.dart';
 import 'risk_assessment_editor_screen.dart';
 import 'risk_assessment_style.dart';
 import '../../../core/widgets/mobile_title.dart';
@@ -46,6 +48,7 @@ class RiskAssessmentsScreen extends StatefulWidget {
     super.key,
     this.repository,
     this.service,
+    this.scheduleService,
     this.siteRepository,
     this.loadActivities,
   });
@@ -53,6 +56,7 @@ class RiskAssessmentsScreen extends StatefulWidget {
   /// Injected in tests.
   final RiskAssessmentRepository? repository;
   final RiskAssessmentService? service;
+  final ScheduleService? scheduleService;
   final SiteRepository? siteRepository;
   final SiteActivitiesLoader? loadActivities;
 
@@ -62,6 +66,10 @@ class RiskAssessmentsScreen extends StatefulWidget {
 
 class _RiskAssessmentsScreenState extends State<RiskAssessmentsScreen> {
   RiskAssessmentRepository? _repository;
+  late final ScheduleService _scheduleService =
+      widget.scheduleService ?? ScheduleService();
+  String? _catalogueOrganizationId;
+  Future<List<ProjectPlanCatalogue>>? _catalogues;
   bool _showEarlier = false;
 
   RiskAssessmentRepository _repositoryFor(String organizationId) {
@@ -75,6 +83,166 @@ class _RiskAssessmentsScreenState extends State<RiskAssessmentsScreen> {
           firestoreService: FirestoreService(),
           organizationId: organizationId,
         );
+  }
+
+  Future<List<ProjectPlanCatalogue>> _projectCataloguesFor(
+    String organizationId,
+  ) {
+    if (_catalogueOrganizationId != organizationId) {
+      _catalogueOrganizationId = organizationId;
+      _catalogues = _scheduleService.projectPlanCatalogues(organizationId);
+    }
+    return _catalogues!;
+  }
+
+  Widget _publishedPlanRequirements(String organizationId) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const FeatureSectionTitle(
+          title: 'Current Safety Plan requirements by project',
+          icon: Icons.menu_book,
+          color: AppColors.learning,
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        FutureBuilder<List<ProjectPlanCatalogue>>(
+          future: _projectCataloguesFor(organizationId),
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return AsyncErrorView(error: snapshot.error);
+            }
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const LinearProgressIndicator();
+            }
+            final projects = <String, List<ProjectPlanCatalogue>>{};
+            for (final site in snapshot.data ?? const []) {
+              projects.putIfAbsent(site.projectId, () => []).add(site);
+            }
+            if (projects.isEmpty) {
+              return const AccentCard(
+                color: AppColors.info,
+                icon: Icons.info_outline,
+                title: 'No published plan requirements',
+                body:
+                    'Published AHAs, hazards and controls appear here '
+                    'separately for each project.',
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final entry in projects.entries) ...[
+                  _projectRequirementsCard(entry.value),
+                  const SizedBox(height: AppSpacing.sm),
+                ],
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _projectRequirementsCard(List<ProjectPlanCatalogue> sites) {
+    final first = sites.first;
+    final activities = sites.fold<int>(
+      0,
+      (count, site) => count + site.activities.length,
+    );
+    return Card(
+      margin: EdgeInsets.zero,
+      child: ExpansionTile(
+        key: ValueKey('plan-project-${first.projectId}'),
+        leading: const Icon(Icons.folder_outlined),
+        title: Text(first.projectName),
+        subtitle: Text(
+          '${sites.length} site${sites.length == 1 ? '' : 's'} · '
+          '$activities activities',
+        ),
+        children: [for (final site in sites) _siteRequirementsTile(site)],
+      ),
+    );
+  }
+
+  Widget _siteRequirementsTile(ProjectPlanCatalogue site) {
+    return ExpansionTile(
+      key: ValueKey('plan-site-${site.siteId}'),
+      leading: const Icon(Icons.location_city),
+      title: Text(site.siteName),
+      subtitle: site.hasPublishedBaseline
+          ? Text(
+              'Safety Plan v${site.versionNumber ?? '?'} · '
+              '${site.activities.length} activities',
+            )
+          : const Text('No published Safety Plan baseline'),
+      children: site.activities.isEmpty
+          ? [
+              const ListTile(
+                dense: true,
+                title: Text('No published activities for this site.'),
+              ),
+            ]
+          : [
+              for (final activity in site.activities)
+                _activityRequirementsTile(activity),
+            ],
+    );
+  }
+
+  Widget _activityRequirementsTile(CatalogueActivity activity) {
+    final requirements = activity.requirements;
+    return ExpansionTile(
+      key: ValueKey('plan-activity-${activity.activityItemId}'),
+      title: Text(activity.name),
+      subtitle: Text(requirements.workPackageName ?? 'Activity requirements'),
+      children: requirements.ahaItems.isEmpty
+          ? [
+              const ListTile(
+                dense: true,
+                title: Text('No AHA recorded for this activity.'),
+              ),
+            ]
+          : [
+              for (final aha in requirements.ahaItems) ...[
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.assignment_outlined),
+                  title: Text('AHA: ${aha.title}'),
+                  subtitle: aha.description == null
+                      ? null
+                      : Text(aha.description!),
+                ),
+                for (final hazard in requirements.hazardItems.where(
+                  (item) => item.ahaItemId == aha.id,
+                )) ...[
+                  ListTile(
+                    dense: true,
+                    contentPadding: const EdgeInsets.only(left: 48, right: 16),
+                    leading: const Icon(Icons.warning_amber),
+                    title: Text('Hazard: ${hazard.description}'),
+                    subtitle: hazard.riskRating == null
+                        ? null
+                        : Text('Risk rating: ${hazard.riskRating}'),
+                  ),
+                  for (final control in requirements.controlItems.where(
+                    (item) => item.hazardItemId == hazard.id,
+                  ))
+                    ListTile(
+                      dense: true,
+                      contentPadding: const EdgeInsets.only(
+                        left: 80,
+                        right: 16,
+                      ),
+                      leading: const Icon(Icons.verified_user_outlined),
+                      title: Text('Control: ${control.description}'),
+                      subtitle: control.controlType == null
+                          ? null
+                          : Text('Type: ${control.controlType}'),
+                    ),
+                ],
+              ],
+            ],
+    );
   }
 
   Future<void> _prepare(
@@ -212,6 +380,8 @@ class _RiskAssessmentsScreenState extends State<RiskAssessmentsScreen> {
                   label: const Text('Open the Safety Plans'),
                 ),
               ),
+              const SizedBox(height: AppSpacing.md),
+              _publishedPlanRequirements(organizationId),
               if (snapshot.hasError) ...[
                 const SizedBox(height: AppSpacing.md),
                 AsyncErrorView(error: snapshot.error),

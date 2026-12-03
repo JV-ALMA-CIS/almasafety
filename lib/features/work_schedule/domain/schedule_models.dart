@@ -8,6 +8,10 @@ String? _s(Object? v) => v is String ? v : null;
 List<String> _list(Object? v) =>
     (v as List?)?.whereType<String>().toList() ?? const [];
 Map<Object?, Object?> _map(Object? v) => v is Map ? v : const {};
+List<Map<Object?, Object?>> _maps(Object? v) => [
+  for (final item in (v as List?) ?? const [])
+    if (item is Map) item,
+];
 
 /// A person on the site, for the planner's pickers.
 class SchedulePerson {
@@ -31,6 +35,9 @@ class ActivityRequirements {
     this.hazards = const [],
     this.controls = const [],
     this.ppe = const [],
+    this.ahaItems = const [],
+    this.hazardItems = const [],
+    this.controlItems = const [],
   });
 
   final String? workPackageName;
@@ -39,6 +46,9 @@ class ActivityRequirements {
   final List<String> hazards;
   final List<String> controls;
   final List<String> ppe;
+  final List<ActivityAha> ahaItems;
+  final List<ActivityPlanHazard> hazardItems;
+  final List<ActivityPlanControl> controlItems;
 
   static ActivityRequirements fromMap(Object? raw) {
     final m = _map(raw);
@@ -53,8 +63,96 @@ class ActivityRequirements {
       hazards: texts('hazards', 'description'),
       controls: texts('controls', 'description'),
       ppe: _list(m['ppe']),
+      ahaItems: [
+        for (final item in _maps(m['ahas']))
+          ActivityAha(
+            id: _s(item['id']) ?? '',
+            title: _s(item['title']) ?? '',
+            description: _s(item['description']),
+          ),
+      ],
+      hazardItems: [
+        for (final item in _maps(m['hazards']))
+          ActivityPlanHazard(
+            id: _s(item['id']) ?? '',
+            ahaItemId: _s(item['ahaId']) ?? '',
+            description: _s(item['description']) ?? '',
+            riskRating: _s(item['riskRating']),
+          ),
+      ],
+      controlItems: [
+        for (final item in _maps(m['controls']))
+          ActivityPlanControl(
+            id: _s(item['id']) ?? '',
+            hazardItemId: _s(item['hazardId']) ?? '',
+            description: _s(item['description']) ?? '',
+            controlType: _s(item['controlType']),
+          ),
+      ],
     );
   }
+}
+
+class ActivityAha {
+  const ActivityAha({required this.id, required this.title, this.description});
+
+  final String id;
+  final String title;
+  final String? description;
+}
+
+class ActivityPlanHazard {
+  const ActivityPlanHazard({
+    required this.id,
+    required this.ahaItemId,
+    required this.description,
+    this.riskRating,
+  });
+
+  final String id;
+  final String ahaItemId;
+  final String description;
+  final String? riskRating;
+}
+
+class ActivityPlanControl {
+  const ActivityPlanControl({
+    required this.id,
+    required this.hazardItemId,
+    required this.description,
+    this.controlType,
+  });
+
+  final String id;
+  final String hazardItemId;
+  final String description;
+  final String? controlType;
+}
+
+class PlanHazardSelection {
+  const PlanHazardSelection({
+    required this.planId,
+    required this.versionId,
+    required this.versionNumber,
+    required this.activityItemId,
+    required this.activityName,
+    required this.ahaItemId,
+    required this.ahaTitle,
+    required this.hazardItemId,
+    required this.hazardDescription,
+    this.riskRating,
+  });
+
+  final String planId;
+  final String versionId;
+  final int? versionNumber;
+  final String activityItemId;
+  final String activityName;
+  final String ahaItemId;
+  final String ahaTitle;
+  final String hazardItemId;
+  final String hazardDescription;
+  final String? riskRating;
 }
 
 /// One schedulable baseline activity (`getSiteScheduleCatalogue`).
@@ -80,19 +178,25 @@ class ScheduleCatalogue {
     required this.activities,
     required this.foremen,
     required this.workers,
+    this.baselinePlanId,
+    this.baselineVersionId,
     this.baselineVersionNumber,
   });
 
   final List<CatalogueActivity> activities;
   final List<SchedulePerson> foremen;
   final List<SchedulePerson> workers;
+  final String? baselinePlanId;
+  final String? baselineVersionId;
   final int? baselineVersionNumber;
 
   static ScheduleCatalogue fromMap(Map<Object?, Object?> m) {
     final people = _map(m['people']);
+    final baseline = _map(m['baseline']);
     return ScheduleCatalogue(
-      baselineVersionNumber: (_map(m['baseline'])['versionNumber'] as num?)
-          ?.toInt(),
+      baselinePlanId: _s(baseline['planId']),
+      baselineVersionId: _s(baseline['versionId']),
+      baselineVersionNumber: (baseline['versionNumber'] as num?)?.toInt(),
       foremen: SchedulePerson.listFrom(people['foremen']),
       workers: SchedulePerson.listFrom(people['workers']),
       activities: [
@@ -104,6 +208,53 @@ class ScheduleCatalogue {
               blockMessages: _list(a['blockMessages']),
               requirements: ActivityRequirements.fromMap(a['requirements']),
             ),
+      ],
+    );
+  }
+}
+
+/// One active project's published Safety Plan as viewed by the crew.
+class ProjectPlanCatalogue {
+  const ProjectPlanCatalogue({
+    required this.projectId,
+    required this.projectName,
+    required this.siteId,
+    required this.siteName,
+    this.planId,
+    this.versionId,
+    this.versionNumber,
+    this.activities = const [],
+  });
+
+  final String projectId;
+  final String projectName;
+  final String siteId;
+  final String siteName;
+  final String? planId;
+  final String? versionId;
+  final int? versionNumber;
+  final List<CatalogueActivity> activities;
+
+  bool get hasPublishedBaseline => planId != null && versionId != null;
+
+  static ProjectPlanCatalogue fromMap(Map<Object?, Object?> m) {
+    final baseline = _map(m['baseline']);
+    return ProjectPlanCatalogue(
+      projectId: _s(m['projectId']) ?? '',
+      projectName: _s(m['projectName']) ?? '',
+      siteId: _s(m['siteId']) ?? '',
+      siteName: _s(m['siteName']) ?? '',
+      planId: _s(baseline['planId']),
+      versionId: _s(baseline['versionId']),
+      versionNumber: (baseline['versionNumber'] as num?)?.toInt(),
+      activities: [
+        for (final a in _maps(m['activities']))
+          CatalogueActivity(
+            activityItemId: _s(a['activityItemId']) ?? '',
+            name: _s(a['name']) ?? '',
+            blockMessages: _list(a['blockMessages']),
+            requirements: ActivityRequirements.fromMap(a['requirements']),
+          ),
       ],
     );
   }

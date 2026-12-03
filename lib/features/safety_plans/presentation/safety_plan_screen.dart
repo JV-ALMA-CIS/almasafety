@@ -20,7 +20,7 @@ import '../../../core/widgets/async_error_view.dart';
 /// One Safety Plan: its versions, newest first. An Admin starts the
 /// original or an amendment here. A Site Manager sees only published and
 /// superseded baselines (the query is filtered, as the rules require).
-class SafetyPlanScreen extends StatelessWidget {
+class SafetyPlanScreen extends StatefulWidget {
   const SafetyPlanScreen({
     super.key,
     required this.organizationId,
@@ -35,15 +35,29 @@ class SafetyPlanScreen extends StatelessWidget {
   final SafetyPlanRepository? repository;
 
   @override
+  State<SafetyPlanScreen> createState() => _SafetyPlanScreenState();
+}
+
+class _SafetyPlanScreenState extends State<SafetyPlanScreen> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final viewer = safetyPlanViewerOf(context.watch<SessionController>());
     final repo =
-        repository ?? SafetyPlanRepository(organizationId: organizationId);
-    final svc = service ?? SafetyPlanService();
+        widget.repository ??
+        SafetyPlanRepository(organizationId: widget.organizationId);
+    final svc = widget.service ?? SafetyPlanService();
     final publishedOnly = viewer == SafetyPlanViewer.siteManager;
 
     return StreamBuilder<SafetyPlan?>(
-      stream: repo.watchPlan(planId),
+      stream: repo.watchPlan(widget.planId),
       builder: (context, planSnapshot) {
         if (planSnapshot.hasError) {
           return AsyncErrorView(error: planSnapshot.error);
@@ -53,7 +67,10 @@ class SafetyPlanScreen extends StatelessWidget {
           return const Center(child: CircularProgressIndicator());
         }
         return StreamBuilder<List<PlanVersion>>(
-          stream: repo.watchVersions(planId, publishedOnly: publishedOnly),
+          stream: repo.watchVersions(
+            widget.planId,
+            publishedOnly: publishedOnly,
+          ),
           builder: (context, snapshot) {
             final versions = snapshot.data ?? const <PlanVersion>[];
             final canStartOriginal =
@@ -68,6 +85,10 @@ class SafetyPlanScreen extends StatelessWidget {
                 plan.hasPublishedBaseline &&
                 plan.openVersionId == null;
             return ListView(
+              key: PageStorageKey<String>('safety-plan-${widget.planId}'),
+              controller: _scrollController,
+              primary: false,
+              physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.all(AppSpacing.md),
               children: [
                 FeatureHeader(
@@ -78,19 +99,34 @@ class SafetyPlanScreen extends StatelessWidget {
                       : 'No published baseline yet',
                   icon: Icons.menu_book,
                   color: AppColors.riskAssessments,
-                  footer: canStartOriginal || canStartAmendment
-                      ? ElevatedButton.icon(
-                          onPressed: () => _start(
-                            context,
-                            svc,
-                            amendment: canStartAmendment,
-                          ),
-                          icon: const Icon(Icons.add),
-                          label: Text(
-                            canStartAmendment
-                                ? 'Start an amendment'
-                                : 'Start the original version',
-                          ),
+                  footer: viewer == SafetyPlanViewer.admin
+                      ? Wrap(
+                          spacing: AppSpacing.sm,
+                          runSpacing: AppSpacing.sm,
+                          children: [
+                            if (openDraft != null)
+                              ElevatedButton.icon(
+                                key: const ValueKey('add-aha-from-plan'),
+                                onPressed: () =>
+                                    _openVersion(context, openDraft.id),
+                                icon: const Icon(Icons.upload_file),
+                                label: const Text('Add AHA document'),
+                              ),
+                            if (canStartOriginal || canStartAmendment)
+                              OutlinedButton.icon(
+                                onPressed: () => _start(
+                                  context,
+                                  svc,
+                                  amendment: canStartAmendment,
+                                ),
+                                icon: const Icon(Icons.add),
+                                label: Text(
+                                  canStartAmendment
+                                      ? 'Start amendment to add AHA'
+                                      : 'Start the original version',
+                                ),
+                              ),
+                          ],
                         )
                       : null,
                 ),
@@ -132,8 +168,8 @@ class SafetyPlanScreen extends StatelessWidget {
                         Uri(
                           path: AppRoutes.safetyPlanVersion,
                           queryParameters: {
-                            'org': organizationId,
-                            'plan': planId,
+                            'org': widget.organizationId,
+                            'plan': widget.planId,
                             'version': version.id,
                           },
                         ).toString(),
@@ -144,9 +180,11 @@ class SafetyPlanScreen extends StatelessWidget {
                     viewer != SafetyPlanViewer.siteManager) ...[
                   const SizedBox(height: AppSpacing.lg),
                   PlanDocumentsPanel(
-                    key: ValueKey('documents-$planId-${versions.length}'),
-                    organizationId: organizationId,
-                    planId: planId,
+                    key: ValueKey(
+                      'documents-${widget.planId}-${versions.length}',
+                    ),
+                    organizationId: widget.organizationId,
+                    planId: widget.planId,
                     versions: versions,
                     repository: repo,
                     service: svc,
@@ -157,18 +195,17 @@ class SafetyPlanScreen extends StatelessWidget {
                     uploadHint: viewer != SafetyPlanViewer.admin
                         ? null
                         : openDraft != null
-                        ? 'Opens draft v${openDraft.versionNumber}, where '
-                              'documents and new revisions are uploaded.'
+                        ? 'Add the AHA to draft v${openDraft.versionNumber}; '
+                              'it stays in this plan.'
                         : canStartAmendment
-                        ? 'To upload a revised Safety Plan or AHA, start an '
-                              'amendment above. Earlier revisions stay '
-                              'available.'
+                        ? 'This plan is published. Start an amendment above, '
+                              'then add only the AHA to that version.'
                         : canStartOriginal
-                        ? 'Start the original version above, then upload '
-                              'the Safety Plan and its AHA.'
+                        ? 'Start the original version above, then add the '
+                              'Safety Plan and AHA to this plan.'
                         : 'The open version is with the Safety Officer. '
-                              'Documents can be added again if it is returned '
-                              'for correction.',
+                              'If it is returned for correction, add the AHA '
+                              'to that version.',
                   ),
                 ],
               ],
@@ -183,8 +220,8 @@ class SafetyPlanScreen extends StatelessWidget {
     Uri(
       path: AppRoutes.safetyPlanVersion,
       queryParameters: {
-        'org': organizationId,
-        'plan': planId,
+        'org': widget.organizationId,
+        'plan': widget.planId,
         'version': versionId,
       },
     ).toString(),
@@ -197,8 +234,8 @@ class SafetyPlanScreen extends StatelessWidget {
   }) async {
     try {
       final versionId = await svc.startVersion(
-        organizationId: organizationId,
-        planId: planId,
+        organizationId: widget.organizationId,
+        planId: widget.planId,
         amendment: amendment,
       );
       if (!context.mounted) return;
@@ -206,8 +243,8 @@ class SafetyPlanScreen extends StatelessWidget {
         Uri(
           path: AppRoutes.safetyPlanVersion,
           queryParameters: {
-            'org': organizationId,
-            'plan': planId,
+            'org': widget.organizationId,
+            'plan': widget.planId,
             'version': versionId,
           },
         ).toString(),

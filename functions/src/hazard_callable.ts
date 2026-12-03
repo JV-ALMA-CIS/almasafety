@@ -134,6 +134,110 @@ function optionalString(
   return value.trim();
 }
 
+/**
+ * Validates a required non-empty string from a nested request value.
+ *
+ * @param {unknown} value the value.
+ * @param {string} label the field label.
+ * @return {string} the trimmed value.
+ */
+function requireText(value: unknown, label: string): string {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new HttpsError("invalid-argument", `${label} is required.`);
+  }
+  return value.trim();
+}
+
+/**
+ * Loads and verifies the selected hazard in a published Safety Plan for
+ * this exact site and project.
+ *
+ * @param {string} organizationId the organization.
+ * @param {string} projectId the server-resolved project.
+ * @param {string} siteId the report's site.
+ * @param {unknown} raw the optional client reference.
+ * @return {Promise<FirebaseFirestore.DocumentData | null>} an immutable
+ * reference snapshot, or null when no plan hazard was selected.
+ */
+async function loadSafetyPlanContext(
+  organizationId: string,
+  projectId: string,
+  siteId: string,
+  raw: unknown
+): Promise<FirebaseFirestore.DocumentData | null> {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    throw new HttpsError("invalid-argument",
+      "safetyPlanReference must be an object.");
+  }
+  const reference = raw as Record<string, unknown>;
+  const planId = requireText(reference.planId, "safetyPlanReference.planId");
+  const versionId = requireText(
+    reference.versionId, "safetyPlanReference.versionId"
+  );
+  const hazardItemId = requireText(
+    reference.hazardItemId, "safetyPlanReference.hazardItemId"
+  );
+  const db = getFirestore();
+  const planRef = db.doc(
+    `organizations/${organizationId}/safety_plans/${planId}`
+  );
+  const versionRef = planRef.collection("versions").doc(versionId);
+  const [planSnapshot, versionSnapshot] = await Promise.all([
+    planRef.get(),
+    versionRef.get(),
+  ]);
+  const plan = planSnapshot.data();
+  const version = versionSnapshot.data();
+  if (!plan || !version || plan.siteId !== siteId ||
+      plan.projectId !== projectId || version.siteId !== siteId ||
+      !["published", "superseded"].includes(version.status)) {
+    throw new HttpsError("failed-precondition",
+      "That Safety Plan hazard is not part of this site's published plan.");
+  }
+
+  const hazardRef = versionRef.collection("items").doc(hazardItemId);
+  const hazardSnapshot = await hazardRef.get();
+  const hazard = hazardSnapshot.data();
+  if (!hazard || hazard.type !== "hazard" || hazard.status !== "active" ||
+      hazard.verificationStatus !== "verified" ||
+      typeof hazard.parentItemId !== "string") {
+    throw new HttpsError("failed-precondition",
+      "That Safety Plan hazard is not active and verified.");
+  }
+  const ahaSnapshot = await versionRef.collection("items")
+    .doc(hazard.parentItemId).get();
+  const aha = ahaSnapshot.data();
+  if (!aha || aha.type !== "aha" || aha.status !== "active" ||
+      aha.verificationStatus !== "verified" ||
+      typeof aha.parentItemId !== "string") {
+    throw new HttpsError("failed-precondition",
+      "That Safety Plan hazard has no active, verified AHA.");
+  }
+  const activitySnapshot = await versionRef.collection("items")
+    .doc(aha.parentItemId).get();
+  const activity = activitySnapshot.data();
+  if (!activity || activity.type !== "activity" ||
+      activity.status !== "active" ||
+      activity.verificationStatus !== "verified") {
+    throw new HttpsError("failed-precondition",
+      "That Safety Plan hazard has no active, verified activity.");
+  }
+
+  return {
+    planId,
+    versionId,
+    versionNumber: version.versionNumber ?? null,
+    activityItemId: aha.parentItemId,
+    activityName: activity.fields?.name ?? "",
+    ahaItemId: hazard.parentItemId,
+    ahaTitle: aha.fields?.title ?? "",
+    hazardItemId: hazardItemId,
+    hazardDescription: hazard.fields?.description ?? "",
+    riskRating: hazard.fields?.riskRating ?? null,
+  };
+}
+
 const HAZARD_CATEGORIES = [
   "workingAtHeight",
   "electrical",
@@ -337,6 +441,12 @@ export const createHazard = onCall(async (request) => {
     siteId
   );
   const projectId = await requireSiteProjectId(organizationId, siteId);
+  const safetyPlanContext = await loadSafetyPlanContext(
+    organizationId,
+    projectId,
+    siteId,
+    (request.data ?? {}).safetyPlanReference
+  );
 
   const ref = getFirestore().doc(
     `organizations/${organizationId}/hazards/${hazardId}`
@@ -360,6 +470,7 @@ export const createHazard = onCall(async (request) => {
     description,
     location,
     photoUrl,
+    ...(safetyPlanContext ? {safetyPlanContext} : {}),
     status: "reported",
     correctiveActionId: null,
     acknowledgedBy: null,

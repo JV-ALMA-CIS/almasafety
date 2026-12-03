@@ -62,6 +62,19 @@ class ScheduleService {
     }),
   );
 
+  Future<List<ProjectPlanCatalogue>> projectPlanCatalogues(
+    String organizationId,
+  ) async {
+    final result = await _call('getOrganizationPublishedPlanCatalogues', {
+      'organizationId': organizationId,
+    });
+    return [
+      for (final project in (result['projects'] as List?) ?? const [])
+        if (project is Map)
+          ProjectPlanCatalogue.fromMap(Map<Object?, Object?>.from(project)),
+    ];
+  }
+
   Future<void> openWeek(String org, String siteId, String weekStart) => _call(
     'createScheduleWeek',
     {'organizationId': org, 'siteId': siteId, 'weekStart': weekStart},

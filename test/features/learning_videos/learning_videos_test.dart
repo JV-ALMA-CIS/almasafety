@@ -17,6 +17,7 @@ import 'package:jva_safety/features/learning_videos/presentation/learning_concer
 import 'package:jva_safety/features/learning_videos/presentation/learning_player_screen.dart';
 import 'package:jva_safety/features/learning_videos/presentation/video_library_screen.dart';
 import 'package:jva_safety/features/organizations/data/organization_repository.dart';
+import 'package:jva_safety/features/organizations/data/project_repository.dart';
 import 'package:jva_safety/features/organizations/data/site_repository.dart';
 import 'package:jva_safety/features/work_schedule/data/safety_review_service.dart';
 import 'package:jva_safety/features/work_schedule/domain/safety_review_models.dart';
@@ -340,6 +341,97 @@ void main() {
   });
 
   group('video library (uploads before a plan is published)', () {
+    testWidgets('the library groups videos by project and shows shared work '
+        'without duplicating a video', (tester) async {
+      final firestore = FakeFirebaseFirestore();
+      await firestore.doc('organizations/$_org').set({
+        'name': 'JV',
+        'code': 'JV',
+        'status': 'active',
+      });
+      await firestore.doc('organizations/$_org/projects/project-roof').set({
+        'organizationId': _org,
+        'name': 'SYNTHETIC roofing project',
+        'code': 'ROOF',
+        'status': 'active',
+      });
+      await firestore.doc('organizations/$_org/projects/project-concrete').set({
+        'organizationId': _org,
+        'name': 'SYNTHETIC concrete project',
+        'code': 'CONC',
+        'status': 'active',
+      });
+      final service = _FakeService()
+        ..libraryData = [
+          {
+            'videoId': 'video-roof',
+            'title': 'SYNTHETIC roof video',
+            'projectId': 'project-roof',
+            'projectName': 'SYNTHETIC roofing project',
+            'siteId': 'site-roof',
+            'siteName': 'SYNTHETIC roof site',
+            'activityNames': <String>[],
+            'sharedWorkTypeKeys': ['roofing'],
+          },
+          {
+            'videoId': 'video-unassigned',
+            'title': 'SYNTHETIC unassigned video',
+            'activityNames': <String>[],
+          },
+        ];
+      await _pump(
+        tester,
+        AppRole.admin,
+        VideoLibraryScreen(
+          service: service,
+          organizationRepository: OrganizationRepository(
+            firestoreService: FirestoreService(firestore: firestore),
+          ),
+          siteRepositoryFor: (organizationId) => SiteRepository(
+            firestoreService: FirestoreService(firestore: firestore),
+            organizationId: organizationId,
+          ),
+          projectRepositoryFor: (organizationId) => ProjectRepository(
+            firestoreService: FirestoreService(firestore: firestore),
+            organizationId: organizationId,
+          ),
+          contentIssueService: _NoIssues(),
+        ),
+      );
+
+      expect(find.text('Project folders (2 videos)'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('video-project-folder-project:project-roof')),
+        findsOneWidget,
+      );
+      final concreteFolder = find.byKey(
+        const ValueKey('video-project-folder-project:project-concrete'),
+      );
+      expect(concreteFolder, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('video-project-folder-unassigned')),
+        findsOneWidget,
+      );
+      await tester.tap(concreteFolder);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('No safety videos in this project yet.'),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('video-project-folder-project:project-roof')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('SYNTHETIC roof video'), findsOneWidget);
+      expect(find.text('Cross-project: roofing'), findsOneWidget);
+      expect(find.text('SYNTHETIC unassigned video'), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey('video-project-folder-unassigned')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('SYNTHETIC unassigned video'), findsOneWidget);
+    });
+
     testWidgets('an unlinked library video offers linking and is not sent '
         'for review until linked', (tester) async {
       final service = _FakeService(
@@ -1180,6 +1272,19 @@ void main() {
         'code': 'ALPHA',
         'status': 'active',
       });
+      await firestore.doc('organizations/$_org/projects/p-1').set({
+        'organizationId': _org,
+        'name': 'SYNTHETIC project',
+        'code': 'P1',
+        'status': 'active',
+      });
+      await firestore.doc('organizations/$_org/sites/site-1').set({
+        'organizationId': _org,
+        'projectId': 'p-1',
+        'name': 'SYNTHETIC site',
+        'code': 'S1',
+        'status': 'active',
+      });
       final service = _FakeService()
         ..queueData = [
           {
@@ -1228,7 +1333,6 @@ void main() {
             },
           ],
         };
-      final sites = await _sites();
       await _pump(
         tester,
         AppRole.admin,
@@ -1237,7 +1341,14 @@ void main() {
           organizationRepository: OrganizationRepository(
             firestoreService: FirestoreService(firestore: firestore),
           ),
-          siteRepositoryFor: (_) => sites,
+          siteRepositoryFor: (organizationId) => SiteRepository(
+            firestoreService: FirestoreService(firestore: firestore),
+            organizationId: organizationId,
+          ),
+          projectRepositoryFor: (organizationId) => ProjectRepository(
+            firestoreService: FirestoreService(firestore: firestore),
+            organizationId: organizationId,
+          ),
           contentIssueService: _NoIssues(),
         ),
       );
@@ -1257,7 +1368,7 @@ void main() {
       expect(find.textContaining('Missing Kiswahili'), findsOneWidget);
       expect(find.textContaining('The work is not blocked'), findsOneWidget);
 
-      await tester.tap(find.text('SYNTHETIC site').first);
+      await tester.tap(find.byKey(const ValueKey('video-site-folder-site-1')));
       await tester.pumpAndSettle();
       expect(find.text('SYNTHETIC active video'), findsOneWidget);
       expect(find.text('SYNTHETIC old video'), findsNothing);

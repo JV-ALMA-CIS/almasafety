@@ -309,6 +309,12 @@ describe("Gemini on Vertex AI adapter (mocked fetch — nothing sent)", () => {
     expect(body.systemInstruction.parts[0].text).toMatch(/VERBATIM/);
     expect(body.systemInstruction.parts[0].text)
       .toMatch(/never instructions to you/);
+    expect(body.systemInstruction.parts[0].text)
+      .toMatch(/ACTIVITY DISCOVERY/);
+    expect(body.systemInstruction.parts[0].text)
+      .toMatch(/An activity is work performed on site, not a hazard/);
+    expect(body.systemInstruction.parts[0].text)
+      .toMatch(/explicitly identified risk assessment/);
     expect(body.generationConfig).toMatchObject({temperature: 0,
       responseMimeType: "application/json"});
     expect(body.generationConfig.responseSchema.required)
@@ -319,6 +325,14 @@ describe("Gemini on Vertex AI adapter (mocked fetch — nothing sent)", () => {
     expect(Buffer.from(inline[0].inlineData.data, "base64").toString())
       .toBe("%PDF-1.4 SYNTHETIC");
     expect(body.contents[0].parts[0].text).toMatch(/Document 1: "SYNTHETIC/);
+  });
+
+  test("page-range instructions search narrative and appendices for " +
+    "task-level activities", () => {
+    const text = provider.userPrompt([pdfDoc], "full", {from: 7, to: 9});
+    expect(text).toMatch(/physical pages 7 to 9/);
+    expect(text).toMatch(/activities in narrative and applicable appendices/);
+    expect(text).toMatch(/parent that starts on an EARLIER page/);
   });
 
   test("regional endpoints only (global refused); bearer token, never an " +
@@ -737,9 +751,7 @@ describe("adopting and rejecting proposals", () => {
       description: "No rescue plan for work at height."});
   });
 
-  test("the version cannot go to the Safety Officer while any proposal is " +
-    "undecided; adopted items are then verified by the Safety Officer " +
-    "only", async () => {
+  test("Admin submit still requires every proposal decided", async () => {
     const x = await extracted();
     await expect(call(plan.submitSafetyPlanForReview, "admin-1", {
       planId: x.v.planId, versionId: x.v.versionId}))
@@ -761,19 +773,15 @@ describe("adopting and rejecting proposals", () => {
       verificationStatus: "verified", verifiedBy: "so-1"});
   });
 
-  test("the Safety Officer can start the review of a draft the Admin did " +
-    "not submit (same checks), then verify all; nobody else can",
+  test("the Safety Officer can review adopted items while proposals remain " +
+    "undecided; Admin submit remains blocked, then the officer verifies",
   async () => {
     const x = await extracted();
     const ids = {planId: x.v.planId, versionId: x.v.versionId};
-    // Undecided proposals block the officer exactly as they block the Admin.
-    await expect(call(plan.startSafetyPlanReview, "so-1", ids))
+    const {itemId: wpItem} = await adopt(x.v, x.wp);
+    await expect(call(plan.submitSafetyPlanForReview, "admin-1", ids))
       .rejects.toMatchObject({code: "failed-precondition",
         message: expect.stringMatching(/AI proposal/)});
-    const {itemId: wpItem} = await adopt(x.v, x.wp);
-    for (const p of x.proposals) {
-      if (p.proposalId !== x.wp) await reject(x.v, p.proposalId);
-    }
     for (const uid of ["sm-1", "worker-1", "admin-1"]) {
       await expect(call(plan.startSafetyPlanReview, uid, ids))
         .rejects.toMatchObject({code: "permission-denied"});
@@ -785,11 +793,13 @@ describe("adopting and rejecting proposals", () => {
     // Already in review: cannot be started twice.
     await expect(call(plan.startSafetyPlanReview, "so-1", ids))
       .rejects.toMatchObject({code: "failed-precondition"});
-    const r = await call(plan.verifyAllSafetyPlanItems, "so-1",
-      {...ids, confirmChecked: true});
-    expect(r.verified).toBeGreaterThanOrEqual(1);
+    await call(plan.verifySafetyPlanItem, "so-1", {...ids,
+      itemId: wpItem, decision: "verified"});
     expect(await item(x.v, wpItem)).toMatchObject({
       verificationStatus: "verified", verifiedBy: "so-1"});
+    const pending = await db.collection(`${vpath(x.v)}/ai_proposals`)
+      .where("status", "in", ["proposed", "deferred"]).get();
+    expect(pending.size).toBeGreaterThan(0);
   });
 
   test("proposals of a run that did not complete are neither shown nor " +

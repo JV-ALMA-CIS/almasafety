@@ -12,9 +12,12 @@ import '../../../core/widgets/async_error_view.dart';
 import '../../../core/widgets/accent_card.dart';
 import '../../../core/widgets/choice_list.dart';
 import '../../../core/widgets/feature_header.dart';
+import '../../../core/widgets/project_folder_card.dart';
 import '../../authentication/domain/app_role.dart';
 import '../../organizations/data/organization_repository.dart';
+import '../../organizations/data/project_repository.dart';
 import '../../organizations/data/site_repository.dart';
+import '../../organizations/domain/project.dart';
 import '../../organizations/domain/site.dart';
 import '../../safety_plans/presentation/safety_plan_dialogs.dart';
 import '../data/video_service.dart';
@@ -29,6 +32,46 @@ import '../../work_schedule/data/safety_review_service.dart';
 String? _videoOrganization(SessionController s, String? picked) =>
     s.activeOrganizationId ?? picked;
 
+String _videoLocation({String? projectName, String? siteName}) {
+  final labels = [
+    projectName,
+    siteName,
+  ].whereType<String>().where((value) => value.trim().isNotEmpty).toList();
+  return labels.isEmpty ? 'Project/site not linked' : labels.join(' · ');
+}
+
+String _videoLibraryDescription(VideoSummary video) {
+  final location = _videoLocation(
+    projectName: video.projectName,
+    siteName: video.siteName,
+  );
+  final relationship = video.isLinked
+      ? 'Linked to ${video.activityNames.join(', ')}. Open it to play it or '
+            'follow its review.'
+      : 'Not linked yet: open it to play it and link it to the adopted '
+            'activities it briefs.';
+  return '$location. $relationship';
+}
+
+String _videoFolderKey(VideoSummary video) {
+  final projectId = video.projectId?.trim();
+  if (projectId != null && projectId.isNotEmpty) return 'project:$projectId';
+  final projectName = video.projectName?.trim();
+  if (projectName != null && projectName.isNotEmpty) {
+    return 'name:${projectName.toLowerCase()}';
+  }
+  return 'unassigned';
+}
+
+String _videoFolderTitle(List<VideoSummary> videos) {
+  final video = videos.first;
+  final name = video.projectName?.trim();
+  if (name != null && name.isNotEmpty) return name;
+  final id = video.projectId?.trim();
+  if (id != null && id.isNotEmpty) return 'Project $id';
+  return 'Unassigned videos';
+}
+
 /// R4 — the safety video library, by site.
 ///
 ///  - Admin (content governance): prepares a video for baseline
@@ -41,6 +84,7 @@ class VideoLibraryScreen extends StatefulWidget {
     super.key,
     this.service,
     this.siteRepositoryFor,
+    this.projectRepositoryFor,
     this.organizationRepository,
     this.contentIssueService,
   });
@@ -50,6 +94,7 @@ class VideoLibraryScreen extends StatefulWidget {
   /// P1 learning-content issues client (injected in tests).
   final SafetyReviewService? contentIssueService;
   final SiteRepository Function(String organizationId)? siteRepositoryFor;
+  final ProjectRepository Function(String organizationId)? projectRepositoryFor;
   final OrganizationRepository? organizationRepository;
 
   @override
@@ -64,6 +109,32 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
   bool _showArchived = false;
   String? _queueOrg;
   Future<List<PreparationItem>>? _queue;
+  final Map<String, ProjectRepository> _projectRepositories = {};
+  final Map<String, SiteRepository> _siteRepositories = {};
+  String? _selectedLibraryFolderKey;
+  String? _selectedLibraryFolderOrg;
+
+  ProjectRepository _projectsFor(String organizationId) =>
+      _projectRepositories.putIfAbsent(
+        organizationId,
+        () =>
+            widget.projectRepositoryFor?.call(organizationId) ??
+            ProjectRepository(
+              firestoreService: FirestoreService(),
+              organizationId: organizationId,
+            ),
+      );
+
+  SiteRepository _sitesFor(String organizationId) =>
+      _siteRepositories.putIfAbsent(
+        organizationId,
+        () =>
+            widget.siteRepositoryFor?.call(organizationId) ??
+            SiteRepository(
+              firestoreService: FirestoreService(),
+              organizationId: organizationId,
+            ),
+      );
 
   Future<List<PreparationItem>> _queueFor(String org) {
     if (_queueOrg != org || _queue == null) {
@@ -143,53 +214,6 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
           // R4: upcoming scheduled work without suitable published
           // learning — preparation, never a block on the work.
           if (isAdmin) _preparationQueue(org),
-          StreamBuilder<List<Site>>(
-            stream:
-                (widget.siteRepositoryFor?.call(org) ??
-                        SiteRepository(
-                          firestoreService: FirestoreService(),
-                          organizationId: org,
-                        ))
-                    .watchAll(),
-            builder: (context, snapshot) => snapshot.hasError
-                ? AsyncErrorView(
-                    error: snapshot.error,
-                    compact: true,
-                    onRetry: () => setState(() {}),
-                  )
-                : ChoiceList<String>(
-                    label: 'Site',
-                    items: [
-                      for (final s in snapshot.data ?? const <Site>[])
-                        ChoiceItem(value: s.id, title: s.name),
-                    ],
-                    selected: _siteId,
-                    onChanged: (v) => setState(() {
-                      _siteId = v;
-                      _workspace = v == null
-                          ? null
-                          : _service.workspace(org, v);
-                    }),
-                  ),
-          ),
-          if (_workspace != null)
-            FutureBuilder<VideoWorkspace>(
-              future: _workspace,
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return AsyncErrorView(
-                    error: snapshot.error,
-                    compact: true,
-                    onRetry: () => setState(() {
-                      _workspace = _service.workspace(org, _siteId!);
-                    }),
-                  );
-                }
-                final w = snapshot.data;
-                if (w == null) return const LinearProgressIndicator();
-                return _workspaceView(org, w);
-              },
-            ),
           // P1: content issues raised in the weekly safety review —
           // content only; the Admin responds, a Safety Officer closes.
           const SizedBox(height: AppSpacing.lg),
@@ -246,7 +270,9 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
                 color: AppColors.videos,
                 icon: Icons.play_circle,
                 title: v.title,
-                body: v.activityNames.join(', '),
+                body:
+                    '${_videoLocation(projectName: v.projectName, siteName: v.siteName)} · '
+                    '${v.activityNames.join(', ')}',
                 actions: [
                   for (final l in v.languages)
                     ElevatedButton.icon(
@@ -416,60 +442,415 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
           }
           final videos = snapshot.data;
           if (videos == null) return const LinearProgressIndicator();
-          if (videos.isEmpty) return const SizedBox.shrink();
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'All uploaded videos (${videos.length})',
-                style: AppTextStyles.label,
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              for (final v in videos)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                  child: AccentCard(
-                    key: ValueKey('library-${v.videoId}'),
-                    color: AppColors.videos,
-                    icon: Icons.video_library,
-                    title: v.title,
-                    badges: [
-                      AccentBadge(
-                        label: v.archived
-                            ? 'archived'
-                            : v.publishedVersionNumber != null
-                            ? 'published'
-                            : v.latestStatus ?? 'draft',
-                        color: v.publishedVersionNumber != null && !v.archived
-                            ? AppColors.success
-                            : AppColors.warning,
-                      ),
-                    ],
-                    body: !v.isLinked
-                        ? 'Not linked yet: open it to play it and link it to '
-                              'the adopted activities it briefs.'
-                        : 'Linked to ${v.activityNames.join(', ')}. Open it '
-                              'to play it or follow its review.',
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () async {
-                      await Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => VideoDetailScreen(
-                            organizationId: org,
-                            videoId: v.videoId,
-                            service: _service,
-                          ),
-                        ),
-                      );
-                      if (mounted) setState(() => _library = null);
-                    },
-                  ),
-                ),
-            ],
+          return StreamBuilder<List<Project>>(
+            stream: _projectsFor(org).watchAll(),
+            builder: (context, projectsSnapshot) {
+              if (projectsSnapshot.hasError) {
+                return AsyncErrorView(
+                  error: projectsSnapshot.error,
+                  compact: true,
+                );
+              }
+              final projects = projectsSnapshot.data;
+              if (projects == null) return const LinearProgressIndicator();
+              return StreamBuilder<List<Site>>(
+                stream: _sitesFor(org).watchAll(),
+                builder: (context, sitesSnapshot) {
+                  if (sitesSnapshot.hasError) {
+                    return AsyncErrorView(
+                      error: sitesSnapshot.error,
+                      compact: true,
+                      onRetry: () => setState(() {}),
+                    );
+                  }
+                  final sites = sitesSnapshot.data;
+                  if (sites == null) {
+                    return const LinearProgressIndicator();
+                  }
+                  return _projectVideoFolders(org, videos, projects, sites);
+                },
+              );
+            },
           );
         },
       ),
     ],
+  );
+
+  Widget _projectVideoFolders(
+    String org,
+    List<VideoSummary> videos,
+    List<Project> projects,
+    List<Site> sites,
+  ) {
+    final sortedProjects = [...projects]
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    final projectVideos = {
+      for (final project in sortedProjects) project.id: <VideoSummary>[],
+    };
+    final projectsById = {
+      for (final project in sortedProjects) project.id: project,
+    };
+    final projectsByName = {
+      for (final project in sortedProjects)
+        project.name.trim().toLowerCase(): project,
+    };
+    final extraVideos = <String, List<VideoSummary>>{};
+    final unassignedVideos = <VideoSummary>[];
+    for (final video in videos) {
+      final projectId = video.projectId?.trim();
+      final projectById = projectId == null ? null : projectsById[projectId];
+      final projectByLabel = video.projectName == null
+          ? null
+          : projectsByName[video.projectName!.trim().toLowerCase()];
+      final project = projectId == null || projectId.isEmpty
+          ? projectByLabel
+          : projectById;
+      if (project != null) {
+        projectVideos[project.id]!.add(video);
+      } else {
+        final key = _videoFolderKey(video);
+        if (key == 'unassigned') {
+          unassignedVideos.add(video);
+        } else {
+          extraVideos.putIfAbsent(key, () => []).add(video);
+        }
+      }
+    }
+    final extraFolders = extraVideos.entries.toList()
+      ..sort(
+        (a, b) => _videoFolderTitle(
+          a.value,
+        ).toLowerCase().compareTo(_videoFolderTitle(b.value).toLowerCase()),
+      );
+    final folderKeys = [
+      ...sortedProjects.map((project) => 'project:${project.id}'),
+      ...extraFolders.map((folder) => folder.key),
+      if (unassignedVideos.isNotEmpty) 'unassigned',
+    ];
+    final savedSelection = _selectedLibraryFolderOrg == org
+        ? _selectedLibraryFolderKey
+        : null;
+    final selectedFolderKey = folderKeys.contains(savedSelection)
+        ? savedSelection
+        : folderKeys.length == 1
+        ? folderKeys.single
+        : null;
+    final selectedProjectId = selectedFolderKey?.startsWith('project:') == true
+        ? selectedFolderKey!.substring('project:'.length)
+        : null;
+    final selectedProject = selectedProjectId == null
+        ? null
+        : sortedProjects
+              .where((project) => project.id == selectedProjectId)
+              .firstOrNull;
+    final selectedExtraFolder = extraFolders
+        .where((folder) => folder.key == selectedFolderKey)
+        .firstOrNull;
+    final selectedVideos = selectedProject != null
+        ? projectVideos[selectedProject.id]!
+        : selectedFolderKey == 'unassigned'
+        ? unassignedVideos
+        : selectedExtraFolder?.value ?? const <VideoSummary>[];
+    final projectSites = selectedProject == null
+        ? const <Site>[]
+        : (sites.where((site) => site.projectId == selectedProject.id).toList()
+            ..sort(
+              (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+            ));
+    final selectedSite = projectSites
+        .where((site) => site.id == _siteId)
+        .firstOrNull;
+    final selectedTitle =
+        selectedProject?.name ??
+        (selectedFolderKey == 'unassigned'
+            ? 'Unassigned videos'
+            : selectedExtraFolder == null
+            ? null
+            : _videoFolderTitle(selectedExtraFolder.value));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Project folders (${videos.length} videos)',
+          style: AppTextStyles.label,
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        const Padding(
+          padding: EdgeInsets.only(bottom: AppSpacing.sm),
+          child: Text(
+            'Folders follow your Projects. Videos stay stored once under '
+            'their source project; approved cross-project videos can match '
+            'eligible activities elsewhere without duplicate uploads.',
+            style: AppTextStyles.bodyMedium,
+          ),
+        ),
+        if (folderKeys.isEmpty)
+          const Text(
+            'No project folders yet. Create a project to organize its safety '
+            'videos here.',
+            style: AppTextStyles.bodyMedium,
+          )
+        else ...[
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              for (final project in sortedProjects)
+                ProjectFolderCard(
+                  key: ValueKey('video-project-folder-project:${project.id}'),
+                  title: project.name,
+                  subtitle:
+                      '${project.code.isEmpty ? '' : '${project.code} · '}'
+                      '${projectVideos[project.id]!.length} '
+                      '${projectVideos[project.id]!.length == 1 ? 'video' : 'videos'}',
+                  color: AppColors.videos,
+                  selected: selectedFolderKey == 'project:${project.id}',
+                  onTap: () => _selectLibraryFolder(
+                    org,
+                    'project:${project.id}',
+                    selectedFolderKey,
+                  ),
+                ),
+              for (final folder in extraFolders)
+                ProjectFolderCard(
+                  key: ValueKey('video-project-folder-${folder.key}'),
+                  title: _videoFolderTitle(folder.value),
+                  subtitle:
+                      '${folder.value.length} '
+                      '${folder.value.length == 1 ? 'video' : 'videos'}',
+                  color: AppColors.videos,
+                  selected: selectedFolderKey == folder.key,
+                  onTap: () =>
+                      _selectLibraryFolder(org, folder.key, selectedFolderKey),
+                ),
+              if (unassignedVideos.isNotEmpty)
+                ProjectFolderCard(
+                  key: const ValueKey('video-project-folder-unassigned'),
+                  title: 'Unassigned videos',
+                  subtitle:
+                      '${unassignedVideos.length} '
+                      '${unassignedVideos.length == 1 ? 'video' : 'videos'}',
+                  color: AppColors.warning,
+                  selected: selectedFolderKey == 'unassigned',
+                  onTap: () => _selectLibraryFolder(
+                    org,
+                    'unassigned',
+                    selectedFolderKey,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          if (selectedFolderKey == null)
+            const Text(
+              'Choose a project folder to view its videos.',
+              style: AppTextStyles.bodyMedium,
+            )
+          else
+            Card(
+              key: ValueKey('video-project-folder-content-$selectedFolderKey'),
+              color: AppColors.videos.withValues(alpha: 0.05),
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.folder_open_rounded,
+                          color: AppColors.videos,
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: Text(
+                            selectedTitle ?? 'Project videos',
+                            style: AppTextStyles.titleLarge,
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => _selectLibraryFolder(
+                            org,
+                            null,
+                            selectedFolderKey,
+                          ),
+                          icon: const Icon(Icons.arrow_back),
+                          label: const Text('Folders'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    if (selectedVideos.isEmpty)
+                      const Text(
+                        'No safety videos in this project yet. Upload one '
+                        'video here; approved cross-project use can share it '
+                        'with matching activities elsewhere.',
+                        style: AppTextStyles.bodyMedium,
+                      )
+                    else
+                      for (final video in selectedVideos)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                          child: _libraryVideoCard(org, video),
+                        ),
+                    if (selectedProject != null) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      const Text(
+                        'Site workspaces',
+                        style: AppTextStyles.titleLarge,
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      const Text(
+                        'Choose a site folder to review its published '
+                        'activities and prepare learning.',
+                        style: AppTextStyles.bodyMedium,
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      if (projectSites.isEmpty)
+                        const Text(
+                          'No sites are linked to this project yet.',
+                          style: AppTextStyles.bodyMedium,
+                        )
+                      else
+                        Wrap(
+                          spacing: AppSpacing.sm,
+                          runSpacing: AppSpacing.sm,
+                          children: [
+                            for (final site in projectSites)
+                              ProjectFolderCard(
+                                key: ValueKey('video-site-folder-${site.id}'),
+                                title: site.name,
+                                subtitle: site.code.isEmpty
+                                    ? 'Open site workspace'
+                                    : '${site.code} · Open workspace',
+                                color: AppColors.learning,
+                                selected: _siteId == site.id,
+                                onTap: () => _selectLibrarySite(org, site.id),
+                              ),
+                          ],
+                        ),
+                      if (selectedSite != null) ...[
+                        const SizedBox(height: AppSpacing.md),
+                        _siteWorkspace(org, selectedSite),
+                      ],
+                    ],
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+
+  void _selectLibraryFolder(String org, String? folderKey, String? currentKey) {
+    setState(() {
+      final nextFolderKey = folderKey == currentKey ? null : folderKey;
+      if (_selectedLibraryFolderOrg != org ||
+          _selectedLibraryFolderKey != nextFolderKey) {
+        _siteId = null;
+        _workspace = null;
+        _showArchived = false;
+      }
+      _selectedLibraryFolderOrg = org;
+      _selectedLibraryFolderKey = nextFolderKey;
+    });
+  }
+
+  void _selectLibrarySite(String org, String siteId) {
+    setState(() {
+      _siteId = siteId;
+      _workspace = _service.workspace(org, siteId);
+      _showArchived = false;
+    });
+  }
+
+  Widget _siteWorkspace(String org, Site site) => FutureBuilder<VideoWorkspace>(
+    key: ValueKey('video-site-workspace-${site.id}'),
+    future: _workspace,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return AsyncErrorView(
+          error: snapshot.error,
+          compact: true,
+          onRetry: () => setState(() {
+            _workspace = _service.workspace(org, site.id);
+          }),
+        );
+      }
+      final workspace = snapshot.data;
+      if (workspace == null) return const LinearProgressIndicator();
+      return Card(
+        color: AppColors.learning.withValues(alpha: 0.05),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.folder_open_rounded),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(site.name, style: AppTextStyles.titleLarge),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => setState(() {
+                      _siteId = null;
+                      _workspace = null;
+                    }),
+                    icon: const Icon(Icons.arrow_back),
+                    label: const Text('Sites'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              _workspaceView(org, workspace),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+
+  Widget _libraryVideoCard(String org, VideoSummary video) => AccentCard(
+    key: ValueKey('library-${video.videoId}'),
+    color: AppColors.videos,
+    icon: Icons.video_library,
+    title: video.title,
+    badges: [
+      AccentBadge(
+        label: video.archived
+            ? 'archived'
+            : video.publishedVersionNumber != null
+            ? 'published'
+            : video.latestStatus ?? 'draft',
+        color: video.publishedVersionNumber != null && !video.archived
+            ? AppColors.success
+            : AppColors.warning,
+      ),
+      if (video.sharedWorkTypeKeys.isNotEmpty)
+        AccentBadge(
+          label: 'Cross-project: ${video.sharedWorkTypeKeys.join(', ')}',
+          color: AppColors.primaryBright,
+        ),
+    ],
+    body: _videoLibraryDescription(video),
+    trailing: const Icon(Icons.chevron_right),
+    onTap: () async {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => VideoDetailScreen(
+            organizationId: org,
+            videoId: video.videoId,
+            service: _service,
+          ),
+        ),
+      );
+      if (mounted) setState(() => _library = null);
+    },
   );
 
   Widget _preparationQueue(String org) => FutureBuilder<List<PreparationItem>>(
@@ -838,6 +1219,37 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
     );
   }
 
+  Future<void> _approveSharedWorkTypes(VideoVersionView v) async {
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Approve shared work-type coverage?'),
+        content: Text(
+          'This Safety Officer approval lets this current video version '
+          'satisfy matching briefing requirements at other project sites. '
+          'It applies only to these categories derived from the approved '
+          'Safety Plan brief:\n\n${v.workTypeKeys.join(', ')}\n\n'
+          'A replacement version will need a new approval.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Approve sharing'),
+          ),
+        ],
+      ),
+    );
+    if (approved != true) return;
+    await _run(
+      'Shared work-type coverage approved.',
+      () => _service.approveSharedWorkTypes(_org, widget.videoId, v.versionId),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Safety video')),
@@ -869,7 +1281,8 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
             FeatureHeader(
               title: d.video.title,
               subtitle: d.video.isLinked
-                  ? d.video.activityNames.join(', ')
+                  ? '${_videoLocation(projectName: d.video.projectName, siteName: d.video.siteName)} · '
+                        '${d.video.activityNames.join(', ')}'
                   : 'Library video — not yet linked to activities',
               icon: Icons.ondemand_video,
               color: AppColors.videos,
@@ -1052,6 +1465,13 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
                   '${decision.reviewedAt}'
                   '${decision.rejectionReason == null ? '' : ' — ${decision.rejectionReason}'}',
             ),
+          if (v.sharedWorkTypeKeys.isNotEmpty)
+            AccentDetail(
+              icon: Icons.share,
+              text:
+                  'Safety Officer approved cross-project coverage: '
+                  '${v.sharedWorkTypeKeys.join(', ')}',
+            ),
           if (v.withdrawalReason != null)
             AccentDetail(
               icon: Icons.block,
@@ -1133,6 +1553,16 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
                 () => _service.publish(_org, widget.videoId, v.versionId),
               ),
               child: const Text('Publish'),
+            ),
+          if (d.canApproveSharing &&
+              v.status == 'published' &&
+              d.video.publishedVersionNumber == v.versionNumber &&
+              v.sharedWorkTypeKeys.isEmpty &&
+              v.workTypeKeys.isNotEmpty)
+            ElevatedButton.icon(
+              onPressed: _busy ? null : () => _approveSharedWorkTypes(v),
+              icon: const Icon(Icons.share),
+              label: const Text('Approve cross-project reuse'),
             ),
           if (manage && (v.status == 'published' || v.status == 'superseded'))
             TextButton(

@@ -87,6 +87,7 @@ void main() {
     String siteId = 'site-1',
     String? correctiveActionId,
     String? photoUrl,
+    Map<String, Object?>? safetyPlanContext,
   }) async {
     await firestore.doc('organizations/$orgId/hazards/$id').set({
       'organizationId': orgId,
@@ -100,6 +101,7 @@ void main() {
       'correctiveActionId': correctiveActionId,
       'createdAt': Timestamp.now(),
       'updatedAt': Timestamp.now(),
+      'safetyPlanContext': ?safetyPlanContext,
     });
   }
 
@@ -295,6 +297,46 @@ void main() {
 
       expect(find.text('Blocked fire exit'), findsOneWidget);
       expect(find.text('Reported by'), findsOneWidget);
+    });
+
+    testWidgets('linked plan context is shown in the hazard detail view', (
+      tester,
+    ) async {
+      await seedOrg('alpha');
+      await seedHazard(
+        'alpha',
+        'h1',
+        description: 'SYNTHETIC worker observed an unsecured edge',
+        safetyPlanContext: {
+          'planId': 'plan-1',
+          'versionId': 'version-3',
+          'versionNumber': 3,
+          'activityItemId': 'activity-1',
+          'activityName': 'SYNTHETIC roof work',
+          'ahaItemId': 'aha-1',
+          'ahaTitle': 'SYNTHETIC roof AHA',
+          'hazardItemId': 'hazard-1',
+          'hazardDescription': 'SYNTHETIC fall from roof',
+          'riskRating': 'High',
+        },
+      );
+
+      await tester.pumpWidget(
+        wrap(role: AppRole.siteManager, organizationId: 'alpha'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.text('SYNTHETIC worker observed an unsecured edge'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining(
+          'Version 3 · SYNTHETIC roof work · SYNTHETIC roof AHA · '
+          'SYNTHETIC fall from roof',
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('detail view shows the linked corrective action reference', (

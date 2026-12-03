@@ -32,6 +32,7 @@ let stopWork;
 let rev;
 const model = require("../lib/schedule_model");
 const videoModel = require("../lib/video_model");
+const workTypes = require("../lib/activity_work_types");
 
 beforeAll(() => {
   process.env.GCLOUD_PROJECT = PROJECT_ID;
@@ -245,6 +246,16 @@ async function signInToken(uid) {
 // ------------------------------------------------------------------ model
 
 describe("model", () => {
+  test("normalizes broad work types and preserves new specialties", () => {
+    expect(workTypes.activityWorkTypeKeys({}, {trade: "Roof works"}))
+      .toEqual(["roofing"]);
+    expect(workTypes.parseWorkTypeKeys(
+      "Concreting\nsolar panel installation"))
+      .toEqual(["concrete", "solar-panel-installation"]);
+    expect(workTypes.sharesWorkType(["roofing"], ["electrical"]))
+      .toBe(false);
+  });
+
   test("segments merge, coverage is computed, statements must all be true",
     () => {
       const merged = videoModel.mergeSegments([[50, 80], [0, 30], [29, 52]],
@@ -1656,5 +1667,88 @@ describe("published videos — watchable by every account", () => {
       .toEqual([]);
     await expect(call(vid.readVideoChunk, "foreman-x", {videoId, versionId,
       language: "en", offset: 0})).rejects.toThrow();
+  });
+});
+
+describe("Safety Officer-approved shared work-type coverage", () => {
+  async function seedOtherProjectRequirement() {
+    await db.doc(`${O}/sites/site-2`).update({
+      activeBaseline: {planId: "plan-2", versionId: "v-2",
+        versionNumber: 1, blockedActivityItemIds: []},
+    });
+    await db.doc(`${O}/safety_plans/plan-2/versions/v-2/items/wp-2`).set({
+      type: "workPackage", parentItemId: "site",
+      fields: {name: "SYNTHETIC roofing", trade: "Roof works"},
+      status: "active", verificationStatus: "verified",
+    });
+    await db.doc(`${O}/safety_plans/plan-2/versions/v-2/items/act-roof`)
+      .set({type: "activity", parentItemId: "wp-2",
+        fields: {name: "SYNTHETIC roof installation"},
+        status: "active", verificationStatus: "verified"});
+    const today = model.todayInSiteZone();
+    const scheduleId = `site-2_${monday(0)}`;
+    await db.doc(`${O}/work_schedules/${scheduleId}`).set({
+      organizationId: ORG, siteId: "site-2", weekStart: monday(0),
+      status: "issued",
+    });
+    await db.doc(`${O}/work_schedules/${scheduleId}/entries/entry-2`).set({
+      status: "scheduled", activityItemId: "act-roof",
+      activityName: "SYNTHETIC roof installation",
+      baselineVersionId: "v-2", foremanUid: "foreman-x",
+      crewUids: ["worker-x"], days: [today],
+    });
+    const requirementRef = db.doc(
+      `${O}/briefing_requirements/v-2_act-roof_worker-x`);
+    await requirementRef.set({organizationId: ORG, siteId: "site-2",
+      planId: "plan-2", baselineVersionId: "v-2",
+      activityItemId: "act-roof", workerUid: "worker-x",
+      status: "required", reason: "scheduled"});
+    return requirementRef;
+  }
+
+  test("requires Safety Officer approval and confines reuse to matching, " +
+    "assigned work; replacement removes shared coverage", async () => {
+    const {videoId, versionId} = await publishedVideo();
+    const requirementRef = await seedOtherProjectRequirement();
+    expect((await call(vid.getPublishedVideos, "worker-x", {})).videos)
+      .toEqual([]);
+    await expect(call(vid.readVideoChunk, "worker-x", {videoId, versionId,
+      language: "en"})).rejects.toThrow();
+    await expect(call(vid.approveVideoSharedWorkTypes, "admin-1", {
+      videoId, versionId,
+    })).rejects.toThrow(/permission/);
+
+    const approval = await call(vid.approveVideoSharedWorkTypes, "so-1", {
+      videoId, versionId, workTypeKeys: ["untrusted-client-value"],
+    });
+    expect(approval).toMatchObject({alreadyApproved: false,
+      workTypeKeys: ["roofing"]});
+    expect((await call(vid.getPublishedVideos, "worker-x", {})).videos)
+      .toEqual([expect.objectContaining({videoId})]);
+    await call(vid.readVideoChunk, "worker-x", {videoId, versionId,
+      language: "en"});
+    await play("worker-x", videoId, versionId);
+    await ack("worker-x", videoId, versionId);
+    expect((await requirementRef.get()).data().status).toBe("satisfied");
+
+    const replacement = await call(vid.createVideoVersion, "admin-1",
+      {videoId});
+    await upload(videoId, replacement.versionId, "en");
+    await details(videoId, replacement.versionId);
+    await call(vid.submitVideoForReview, "admin-1", {
+      videoId, versionId: replacement.versionId,
+    });
+    await call(vid.recordVideoDecision, "admin-2", {
+      videoId, versionId: replacement.versionId, versionNumber: 2,
+      decision: "approved", inPersonReview: review(),
+    });
+    await call(vid.publishVideoVersion, "admin-1", {
+      videoId, versionId: replacement.versionId,
+    });
+    expect((await requirementRef.get()).data().status).toBe("required");
+    expect((await call(vid.getPublishedVideos, "worker-x", {})).videos)
+      .toEqual([]);
+    await expect(call(vid.readVideoChunk, "worker-x", {videoId,
+      versionId: replacement.versionId, language: "en"})).rejects.toThrow();
   });
 });

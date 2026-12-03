@@ -42,6 +42,7 @@ import {
   upcomingEntries,
 } from "./learning_assignments";
 import {publishedVideoFor} from "./briefing_satisfaction";
+import {activityWorkTypeKeys, sharesWorkType} from "./activity_work_types";
 import {scheduledEntriesOn, scheduledMeetingId} from "./field_operations";
 import {todaysMeetingDate} from "./field_day_context";
 
@@ -91,8 +92,10 @@ async function send(organizationId: string, recipients: string[], m: {
 /** Per-run lookups, so a reminder run reads each thing once. */
 class Lookups {
   private sites = new Map<string, Data | undefined>();
+  private projectNames = new Map<string, string>();
   private videos = new Map<string, Data[]>();
   private names = new Map<string, string>();
+  private workTypes = new Map<string, string[]>();
 
   /**
    * @param {string} organizationId the organization.
@@ -120,8 +123,22 @@ class Lookups {
    * @return {Promise<string>} the name.
    */
   async siteName(siteId: string): Promise<string> {
-    const name = (await this.site(siteId))?.name;
-    return typeof name === "string" && name ? name : "your site";
+    const site = await this.site(siteId);
+    const name = typeof site?.name === "string" && site.name ?
+      site.name : "your site";
+    const projectId = typeof site?.projectId === "string" ?
+      site.projectId : null;
+    if (!projectId) return name;
+    if (!this.projectNames.has(projectId)) {
+      const project = (await getFirestore().doc(
+        `organizations/${this.organizationId}/projects/${projectId}`).get())
+        .data();
+      this.projectNames.set(projectId,
+        typeof project?.name === "string" && project.name ?
+          project.name : "");
+    }
+    const projectName = this.projectNames.get(projectId);
+    return projectName ? `${projectName} · ${name}` : name;
   }
 
   /**
@@ -149,6 +166,31 @@ class Lookups {
   }
 
   /**
+   * The normalized activity work types, including legacy plan fields.
+   *
+   * @param {Data} r the requirement.
+   * @return {Promise<string[]>} the keys.
+   */
+  async activityWorkTypes(r: Data): Promise<string[]> {
+    if (Array.isArray(r.workTypeKeys) && r.workTypeKeys.length > 0) {
+      return r.workTypeKeys;
+    }
+    const key = `${r.planId}/${r.baselineVersionId}/${r.activityItemId}`;
+    if (!this.workTypes.has(key)) {
+      const base = `organizations/${this.organizationId}/safety_plans/` +
+        `${r.planId}/versions/${r.baselineVersionId}/items`;
+      const activity = (await getFirestore().doc(
+        `${base}/${r.activityItemId}`).get()).data();
+      const packageItem = activity?.parentItemId ?
+        (await getFirestore().doc(
+          `${base}/${activity.parentItemId}`).get()).data() : undefined;
+      this.workTypes.set(key, activity ?
+        activityWorkTypeKeys(activity.fields ?? {}, packageItem?.fields) : []);
+    }
+    return this.workTypes.get(key) ?? [];
+  }
+
+  /**
    * The published video covering the requirement, if any.
    *
    * @param {Data} r the requirement.
@@ -158,11 +200,12 @@ class Lookups {
     if (!this.videos.has(r.siteId)) {
       this.videos.set(r.siteId, (await getFirestore().collection(
         `organizations/${this.organizationId}/learning_videos`)
-        .where("siteId", "==", r.siteId).get()).docs
+        .get()).docs
         .map((d) => ({id: d.id, ...d.data()})));
     }
+    const workTypes = await this.activityWorkTypes(r);
     return publishedVideoFor(this.videos.get(r.siteId) ?? [],
-      r.baselineVersionId, r.activityItemId);
+      r.baselineVersionId, r.activityItemId, workTypes, r.siteId);
   }
 }
 
@@ -218,34 +261,35 @@ export async function videoVersionPublished(organizationId: string,
   const db = getFirestore();
   const video = (await db.doc(`organizations/${organizationId}/` +
     `learning_videos/${videoId}`).get()).data();
+  if (!video || video.published?.versionId !== versionId) return 0;
   const activities: string[] = version.activityItemIds ??
     video?.activityItemIds ?? [];
   const baselines: string[] = version.coveredBaselineVersionIds ??
     (version.briefBaselineVersionId ? [version.briefBaselineVersionId] : []);
-  if (activities.length === 0 || baselines.length === 0) return 0;
   const lookups = new Lookups(organizationId);
   const title = typeof video?.title === "string" && video.title ?
     video.title : "A safety video";
   let sent = 0;
-  for (const baseline of baselines.slice(0, 10)) {
-    const reqs = await db.collection(`organizations/${organizationId}/` +
-      "briefing_requirements")
-      .where("baselineVersionId", "==", baseline)
-      .where("status", "==", "required").get();
-    for (const d of reqs.docs) {
-      const r = d.data();
-      if (!activities.includes(r.activityItemId)) continue;
-      if (video?.siteId && r.siteId !== video.siteId) continue;
-      sent += await send(organizationId, [String(r.workerUid)], {
-        type: "safetyLearning",
-        title: "Safety video ready to watch",
-        message: `${title} — ${await lookups.siteName(r.siteId)}. ` +
-          instruction(true),
-        relatedEntityType: "briefingRequirement",
-        relatedEntityId: d.id,
-        idPrefix: `video-${versionId}-${d.id}`,
-      });
-    }
+  const requirements = await db.collection(`organizations/${organizationId}/` +
+    "briefing_requirements").where("status", "==", "required").get();
+  for (const d of requirements.docs) {
+    const r = d.data();
+    const direct = activities.includes(r.activityItemId) &&
+      baselines.includes(r.baselineVersionId) &&
+      r.siteId === video.siteId;
+    const shared = typeof version.sharedWorkTypeApprovedBy === "string" &&
+      sharesWorkType(version.sharedWorkTypeKeys ?? [],
+        await lookups.activityWorkTypes(r));
+    if (!direct && !shared) continue;
+    sent += await send(organizationId, [String(r.workerUid)], {
+      type: "safetyLearning",
+      title: "Safety video ready to watch",
+      message: `${title} — ${await lookups.siteName(r.siteId)}. ` +
+        instruction(true),
+      relatedEntityType: "briefingRequirement",
+      relatedEntityId: d.id,
+      idPrefix: `video-${versionId}-${d.id}`,
+    });
   }
   return sent;
 }

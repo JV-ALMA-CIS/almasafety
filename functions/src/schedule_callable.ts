@@ -57,6 +57,7 @@ import {
   operationalScope,
 } from "./permissions";
 import {requiredString} from "./safety_plan_model";
+import {activityWorkTypeKeys} from "./activity_work_types";
 import {
   reconcileForActivity,
   reconcileQuietly,
@@ -394,6 +395,25 @@ interface BriefingNeed {
 }
 
 /**
+ * Resolves the activity's explicit work types or its parent's classification.
+ *
+ * @param {BaselineItem[]} items the baseline items.
+ * @param {string} activityItemId the activity item id.
+ * @return {string[]} normalized work-type keys.
+ */
+function workTypesForActivity(
+  items: readonly BaselineItem[],
+  activityItemId: string
+): string[] {
+  const activity = items.find((item) =>
+    item.id === activityItemId && item.type === "activity");
+  if (!activity) return [];
+  const workPackage = items.find((item) =>
+    item.id === activity.parentItemId && item.type === "workPackage");
+  return activityWorkTypeKeys(activity.fields, workPackage?.fields);
+}
+
+/**
  * Reads, then writes, briefing requirements for [needs] inside [tx]:
  * created when missing, otherwise linked to [entryId]. Reads first, as
  * transactions require.
@@ -416,6 +436,7 @@ async function prepareBriefings(tx: Transaction, scope: {
   versionId: string;
   activityItemId: string;
   entryId: string;
+  workTypeKeys: string[];
 }, needs: readonly BriefingNeed[]): Promise<() => void> {
   const db = getFirestore();
   const refs = needs.map((n) => db.doc(
@@ -427,6 +448,7 @@ async function prepareBriefings(tx: Transaction, scope: {
       if (existing[i].exists) {
         tx.update(refs[i], {
           entryIds: FieldValue.arrayUnion(scope.entryId),
+          workTypeKeys: scope.workTypeKeys,
           updatedAt: FieldValue.serverTimestamp(),
         });
       } else {
@@ -436,6 +458,7 @@ async function prepareBriefings(tx: Transaction, scope: {
           planId: scope.planId,
           baselineVersionId: scope.versionId,
           activityItemId: scope.activityItemId,
+          workTypeKeys: scope.workTypeKeys,
           workerUid: need.uid,
           reason: need.reason,
           status: "required",
@@ -534,6 +557,97 @@ export const getSiteScheduleCatalogue = onCall(async (request) => {
       }),
   };
 });
+
+/**
+ * The current Safety Plan requirements, grouped by each project and its
+ * site. Admins, Site Managers and Safety Officers can see every project;
+ * Foremen and Workers see only their assigned sites.
+ */
+export const getOrganizationPublishedPlanCatalogues = onCall(
+  async (request) => {
+    const organizationId = arg(request, "organizationId");
+    const uid = request.auth?.uid;
+    if (!uid) throw denied();
+    const db = getFirestore();
+    const [profileSnapshot, membershipSnapshot] = await Promise.all([
+      db.doc(`users/${uid}`).get(),
+      db.doc(`users/${uid}/memberships/${organizationId}`).get(),
+    ]);
+    const profile = profileSnapshot.data();
+    const membership = membershipSnapshot.data();
+    if (profile?.accountStatus !== "active") throw denied();
+
+    let siteSnapshots: FirebaseFirestore.DocumentSnapshot[] = [];
+    if (profile.platformRole === "admin" ||
+        (membership?.status === "active" &&
+          (membership.role === "admin" ||
+            membership.role === "siteManager" ||
+            hasRoleCapability(membership, "verification.siteSafety")))) {
+      const sites = await db.collection(`organizations/${organizationId}/sites`)
+        .where("status", "==", "active").get();
+      siteSnapshots = sites.docs;
+    } else if (membership?.status === "active" &&
+        ["foreman", "worker"].includes(membership.role) &&
+        Array.isArray(membership.siteIds)) {
+      const siteIds = Array.from(new Set(membership.siteIds.filter(
+        (siteId: unknown): siteId is string =>
+          typeof siteId === "string" && siteId.length > 0
+      )));
+      for (const siteId of siteIds) {
+        await requireReader(request, organizationId, siteId);
+      }
+      const snapshots = await Promise.all(siteIds.map((siteId) =>
+        db.doc(`organizations/${organizationId}/sites/${siteId}`).get()
+      ));
+      siteSnapshots = snapshots.filter((site) =>
+        site.exists && site.data()?.status === "active");
+    } else {
+      throw denied();
+    }
+
+    const projects = await Promise.all(
+      siteSnapshots.map(async (siteSnapshot) => {
+        const site = siteSnapshot.data() ?? {};
+        const projectId = requiredString(site.projectId, "site.projectId", 128);
+        const projectSnapshot = await db.doc(
+          `organizations/${organizationId}/projects/${projectId}`
+        ).get();
+        const project = projectSnapshot.data();
+        if (!projectSnapshot.exists || !project) {
+          throw precondition("A site's project could not be loaded.");
+        }
+        const siteId = siteSnapshot.id;
+        const {baseline, items} = await loadBaseline(
+          null, organizationId, siteId
+        );
+        return {
+          projectId,
+          projectName: requiredString(project.name, "project.name", 200),
+          siteId,
+          siteName: requiredString(site.name, "site.name", 200),
+          baseline: baseline ? {
+            planId: baseline.planId,
+            versionId: baseline.versionId,
+            versionNumber: baseline.versionNumber,
+          } : null,
+          activities: baseline ? items
+            .filter((item) => item.type === "activity" &&
+              item.status === "active")
+            .map((activity) => ({
+              activityItemId: activity.id,
+              name: activity.fields.name ?? "",
+              blockMessages: [],
+              requirements: activityRequirements(items, activity.id),
+            })) : [],
+        };
+      })
+    );
+
+    projects.sort((a, b) => a.projectName.localeCompare(b.projectName) ||
+      a.siteName.localeCompare(b.siteName));
+    return {projects};
+  }
+);
 
 /**
  * The active Foremen and Workers assigned to [siteId], with names.
@@ -715,6 +829,7 @@ export const scheduleActivity = onCall(async (request) => {
       organizationId, siteId: week.siteId, planId: baseline?.planId,
       versionId: baseline?.versionId, activityItemId,
       entryId: entryRef.id,
+      workTypeKeys: workTypesForActivity(items, activityItemId),
     }, [foremanUid, ...crewUids].map((u) => ({uid: u,
       reason: "initial" as const})));
 
@@ -825,6 +940,7 @@ export const updateScheduledActivity = onCall(async (request) => {
       organizationId, siteId: week.siteId, planId: baseline?.planId,
       versionId: entry.baselineVersionId,
       activityItemId: entry.activityItemId, entryId,
+      workTypeKeys: workTypesForActivity(items, entry.activityItemId),
     }, added.map((u) => ({uid: u, reason: "initial" as const})));
     tx.update(entryRef, {days, foremanUid, crewUids,
       updatedAt: FieldValue.serverTimestamp()});
@@ -1077,6 +1193,7 @@ export async function rebaseSchedulesForBaseline(params: {
           organizationId, siteId, planId: baseline.planId,
           versionId: baseline.versionId,
           activityItemId: entry.activityItemId, entryId: entryDoc.id,
+          workTypeKeys: workTypesForActivity(items, entry.activityItemId),
         }, people.map((u) => ({uid: u, reason})));
         // P1 (D2): re-open or carry forward the Safety Officer's review in
         // the same transaction as the re-base.

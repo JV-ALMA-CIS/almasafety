@@ -179,7 +179,8 @@ source document exists in the repository, and none is invented.
 
 ```
 organizations/{orgId}/safety_plans/{planId}
-  organizationId, projectId, siteId?      // set at first publication
+  organizationId, projectId?, siteId?     // confirmed at first publication;
+                                           // intake without identity is pending
   title, currentVersionId?, currentVersionNumber?, openVersionId?
   versionCount, createdBy, createdAt, updatedAt
 
@@ -209,6 +210,10 @@ organizations/{orgId}/safety_plans/{planId}
                                            //   → aha → hazard → control;
                                            //   emergencyInfo → site (≤ 1)
       fields: {...}                        // per-type allow-list
+        workPackage: trade?, workTypes?
+        activity: workTypes?
+                                             // open-vocabulary classifications;
+                                             // activity labels override package labels
       sourceText                           // VERBATIM; never changes
       citations: [{documentRevisionId, page, section?}]   // 1–10
       citedRevisionIds[], citationOutdated
@@ -602,6 +607,7 @@ organizations/{orgId}/work_schedules/{siteId}_{weekStart}   // weekStart: Monday
 
 organizations/{orgId}/briefing_requirements/{versionId}_{activityId}_{uid}
   siteId, planId, baselineVersionId, activityItemId, workerUid
+  workTypeKeys[]                           // normalized activity/package classification
   reason: "initial" | "changedActivity" | "carriedForward"
   status: "required"                     // R4/R5 will satisfy these
   entryIds[], createdAt, updatedAt
@@ -775,9 +781,13 @@ Fixtures in the tests are synthetic.
 organizations/{orgId}/learning_videos/{videoId}
   organizationId, siteId, planId, title
   activityItemIds[], activityNames[]          // baseline activities; one video per activity
+  workTypeKeys[]                              // derived from the source brief
+  sharedWorkTypeApprovalVersionId?, sharedWorkTypeKeys[],
+  sharedWorkTypeApprovedBy?, sharedWorkTypeApprovedAt?
   latestVersionId, latestVersionNumber, latestStatus
   published: {versionId, versionNumber, activityItemIds,
-              coveredBaselineVersionIds[], languages{en|sw: {durationSeconds, sizeBytes}}} | null
+              coveredBaselineVersionIds[], sharedWorkTypeKeys[],
+              sharedWorkTypeApprovedBy?, languages{en|sw: {durationSeconds, sizeBytes}}} | null
   reviewRequired: {baselineVersionId, baselineVersionNumber, versionId,
                    changedActivityItemIds[], at} | null
   createdBy, createdAt, updatedAt
@@ -786,8 +796,10 @@ organizations/{orgId}/learning_videos/{videoId}
     versionNumber, status   // draft → inReview → approved → published → superseded
                             // inReview → rejected; published|superseded → withdrawn
     planId, briefBaselineVersionId, briefBaselineVersionNumber
-    activityItemIds[]
+    activityItemIds[], workTypeKeys[]
+    sharedWorkTypeKeys[], sharedWorkTypeApprovedBy?, sharedWorkTypeApprovedAt?
     brief: {activities: [{activityItemId, name, description, workPackageName, trade,
+              workTypeKeys[],
               ahas[{id, title, description, hazards[{id, description, riskRating,
                 controls[{id, description, controlType}]}]}], ppe[],
               citations[{itemId, documentRevisionId, page, section}]}],
@@ -815,7 +827,7 @@ organizations/{orgId}/learning_acknowledgements/{video_{versionId}_{uid} | brief
   workerUid, declaredBy (= workerUid), enteredBy, method: ownDevice | sharedDevice | assisted
   credentialConfirmedAt?    // assisted: the worker's own fresh sign-in, server-verified
   subject: {kind: "video", videoId, versionId, versionNumber, language,
-            activityItemIds, fileSha256}
+            activityItemIds, sharedWorkTypeKeys, fileSha256}
          | {kind: "alternativeBriefing", briefingId, baselineVersionId, activityItemId}
   coverage?, statementVersion, statements, answers (all four true), question?
   capturedAt (device), clientRequestId?, receivedAt (server)     // immutable
@@ -841,6 +853,16 @@ briefing_requirements/{id}   // R3, now settled by R4:
   videoWatched, videoFollowUp: null | "awaitingVideo" | "videoAvailable", settledAt
   history/{id}: {from, to, cause, actorUid, at}
 ```
+
+Work-type keys are open vocabulary: labels are normalized and common aliases
+are folded together, while new specialties remain usable without schema
+changes. A published video remains site-specific by default. A Safety Officer
+may explicitly approve its current version for the work types in its
+source-grounded brief; only then can it satisfy matching requirements at
+other project sites. Approval is audited and version-bound. Publishing a
+replacement or withdrawing the current version removes its shared coverage;
+new versions require their own approval. Scheduling creates the existing
+briefing requirement and notification flow; no parallel push system is used.
 
 **Video sources (2026-12-02).** A language of a version is EITHER an
 uploaded file (`sourceType` absent or `"upload"`: `storagePath`, `sha256`,
@@ -2188,6 +2210,15 @@ closedBy: string?
 closedAt: Timestamp?
 createdAt, createdBy, updatedAt, updatedBy
 ```
+
+When a worker chooses a verified requirement while reporting, the immutable
+`safetyPlanContext` snapshot records its `planId`, `versionId`,
+`versionNumber`, `activityItemId`/`activityName`, `ahaItemId`/`ahaTitle`,
+`hazardItemId`/`hazardDescription`, and optional `riskRating`. The callable
+revalidates the hazard and its active, verified AHA/activity against the
+same site's project before storing this snapshot. It is an optional link on
+the worker's report, not a copied plan hazard or a change to the published
+Safety Plan.
 
 Lifecycle: `reported → acknowledged → correctiveActionCreated → closed`.
 `acknowledged` mirrors `safety_alerts`' own acknowledge/resolve split — a

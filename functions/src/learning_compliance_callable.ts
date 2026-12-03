@@ -112,14 +112,14 @@ export const getLearningCompliance = onCall(async (request) => {
     [], []) as Data[];
 
   const siteIds = Array.from(new Set(described.map((r) => r.siteId)));
+  const organizationVideos = (await db.collection(`${org}/learning_videos`)
+    .get()).docs.map((d) => ({...d.data(), id: d.id} as Data));
   const sites = new Map<string, {site: Data | undefined; videos: Data[];
     concerns: Data[]; issues: Data[];
     entries: Awaited<ReturnType<typeof upcomingEntries>>["entries"]}>();
   for (const siteId of siteIds) {
     const site = (await db.doc(`${org}/sites/${siteId}`).get()).data();
-    const [videos, concerns, issues, upcoming] = await Promise.all([
-      db.collection(`${org}/learning_videos`).where("siteId", "==", siteId)
-        .get(),
+    const [concerns, issues, upcoming] = await Promise.all([
       db.collection(`${org}/learning_concerns`).where("siteId", "==", siteId)
         .get(),
       db.collection(`${org}/learning_content_issues`)
@@ -127,7 +127,7 @@ export const getLearningCompliance = onCall(async (request) => {
       upcomingEntries(organizationId, siteId, site),
     ]);
     sites.set(siteId, {site,
-      videos: videos.docs.map((d) => ({...d.data(), id: d.id} as Data)),
+      videos: organizationVideos,
       concerns: concerns.docs.map((d) => ({...d.data(), id: d.id} as Data))
         .filter((c) => c.status === "open"),
       issues: issues.docs.map((d) => ({...d.data(), id: d.id} as Data))
@@ -168,7 +168,7 @@ export const getLearningCompliance = onCall(async (request) => {
     const s = sites.get(r.siteId);
     const current = s?.site?.activeBaseline?.versionId === r.baselineVersionId;
     const covering = publishedVideoFor(s?.videos ?? [], r.baselineVersionId,
-      r.activityItemId);
+      r.activityItemId, r.workTypeKeys ?? [], r.siteId);
     const videoDoc = covering ?
       (s?.videos ?? []).find((v) => v.id === covering.videoId) : undefined;
     const languages = covering ? Object.keys(covering.languages ?? {}) : [];

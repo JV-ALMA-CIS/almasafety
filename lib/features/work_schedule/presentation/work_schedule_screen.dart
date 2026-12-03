@@ -74,12 +74,18 @@ class _WorkScheduleScreenState extends State<WorkScheduleScreen> {
   late String _weekStart = widget.initialWeekStart ?? mondayOf(DateTime.now());
   String? _siteId;
   Future<ScheduleWeekView>? _view;
+  Future<ScheduleCatalogue>? _catalogue;
   Future<List<MakeSafeRecord>>? _makeSafe;
   bool _busy = false;
 
   void _load(String org) {
     final site = _siteId;
     _view = site == null ? null : _service.weekView(org, site, _weekStart);
+  }
+
+  void _loadCatalogue(String org) {
+    final site = _siteId;
+    _catalogue = site == null ? null : _service.catalogue(org, site);
   }
 
   void _shiftWeek(String org, int weeks) {
@@ -117,6 +123,7 @@ class _WorkScheduleScreenState extends State<WorkScheduleScreen> {
         setState(() {
           _busy = false;
           _load(org);
+          if (_catalogue != null) _loadCatalogue(org);
           if (_makeSafe != null) _makeSafe = _service.makeSafeRecords(org);
         });
       }
@@ -146,6 +153,7 @@ class _WorkScheduleScreenState extends State<WorkScheduleScreen> {
       );
     }
     final isOfficer = membership.role == AppRole.safetyOfficer;
+    final isSiteManager = membership.role == AppRole.siteManager;
     final crewOnly =
         membership.role == AppRole.foreman || membership.role == AppRole.worker;
     if (isOfficer && _makeSafe == null) {
@@ -168,6 +176,7 @@ class _WorkScheduleScreenState extends State<WorkScheduleScreen> {
         if (_siteId == null && list.length == 1) {
           _siteId = list.single.id;
           _load(org);
+          if (isSiteManager) _loadCatalogue(org);
         }
         return ListView(
           padding: const EdgeInsets.all(AppSpacing.md),
@@ -192,9 +201,27 @@ class _WorkScheduleScreenState extends State<WorkScheduleScreen> {
               onChanged: (v) => setState(() {
                 _siteId = v;
                 _load(org);
+                if (isSiteManager) _loadCatalogue(org);
               }),
             ),
             const SizedBox(height: AppSpacing.sm),
+            if (isSiteManager && _catalogue != null)
+              FutureBuilder<ScheduleCatalogue>(
+                future: _catalogue,
+                builder: (context, catalogueSnapshot) {
+                  if (catalogueSnapshot.hasError) {
+                    return AsyncErrorView(
+                      error: catalogueSnapshot.error,
+                      compact: true,
+                    );
+                  }
+                  final catalogue = catalogueSnapshot.data;
+                  if (catalogue == null) {
+                    return const LinearProgressIndicator();
+                  }
+                  return _catalogueSection(catalogue);
+                },
+              ),
             Row(
               children: [
                 IconButton(
@@ -386,6 +413,66 @@ class _WorkScheduleScreenState extends State<WorkScheduleScreen> {
           for (var i = 0; i < view.entries.length; i++)
             _entryCard(context, org, view, i, manage && !stale),
         ],
+      ],
+    );
+  }
+
+  Widget _catalogueSection(ScheduleCatalogue catalogue) {
+    final version = catalogue.baselineVersionNumber;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Activities available to schedule',
+          style: AppTextStyles.titleLarge,
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        if (version == null)
+          const Text('No published Safety Plan baseline for this site.')
+        else ...[
+          Text(
+            'From published baseline v$version. Select activities for a '
+            'week using “Schedule an activity”.',
+            style: AppTextStyles.bodyMedium,
+          ),
+          if (catalogue.activities.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(top: AppSpacing.sm),
+              child: Text(
+                'No active activities are in this baseline. Check that the '
+                'Safety Officer-verified activities were published.',
+                style: AppTextStyles.bodyMedium,
+              ),
+            ),
+          for (final activity in catalogue.activities)
+            ListTile(
+              key: ValueKey('catalogue-${activity.activityItemId}'),
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(
+                activity.blocked ? Icons.block : Icons.construction_outlined,
+                color: activity.blocked ? AppColors.stop : AppColors.success,
+              ),
+              title: Text(
+                activity.name.isEmpty ? 'Untitled activity' : activity.name,
+              ),
+              subtitle: Text(
+                [
+                  if (activity.requirements.workPackageName?.isNotEmpty == true)
+                    activity.requirements.workPackageName!,
+                  if (activity.requirements.trade?.isNotEmpty == true)
+                    'Trade: ${activity.requirements.trade}',
+                  if (activity.blocked)
+                    ...activity.blockMessages
+                  else
+                    'Available to schedule',
+                ].join(' · '),
+              ),
+              trailing: Chip(
+                label: Text(activity.blocked ? 'Blocked' : 'Available'),
+              ),
+            ),
+        ],
+        const SizedBox(height: AppSpacing.md),
       ],
     );
   }

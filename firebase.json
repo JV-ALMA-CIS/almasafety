@@ -25,6 +25,7 @@
     "rules": "storage.rules"
   },
   "hosting": {
+    "site": "jva-safety",
     "public": "build/web",
     "ignore": [
       "firebase.json",

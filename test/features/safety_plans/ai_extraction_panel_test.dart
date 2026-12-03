@@ -161,10 +161,12 @@ Future<_FakeService> _pump(
   bool editable = true,
   List<PlanItem> items = const [_aha],
   bool autoStart = false,
+  Size size = const Size(1200, 4000),
+  double devicePixelRatio = 1,
 }) async {
   final service = _FakeService(data);
-  tester.view.physicalSize = const Size(1200, 4000);
-  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = devicePixelRatio;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
     MaterialApp(
@@ -187,7 +189,117 @@ Future<_FakeService> _pump(
   return service;
 }
 
+Future<void> _expandType(WidgetTester tester, String type) async {
+  final group = find.byKey(ValueKey('proposal-type-$type'));
+  await tester.ensureVisible(group);
+  await tester.tap(group);
+  await tester.pumpAndSettle();
+}
+
 void main() {
+  testWidgets('proposal columns render without type errors at phone width', (
+    tester,
+  ) async {
+    final service = await _pump(
+      tester,
+      _state(
+        proposals: [
+          _proposal('p-activity', 'activity', {'name': 'SYNTHETIC roof work'}),
+          _proposal('p-aha', 'aha', {
+            'title': 'SYNTHETIC roof AHA',
+          }, parent: 'p-activity'),
+        ],
+      ),
+      size: const Size(562, 1200),
+      devicePixelRatio: 1.5,
+    );
+
+    expect(find.text('Safety Plan'), findsOneWidget);
+    expect(find.byKey(const ValueKey('aha-proposals-column')), findsOneWidget);
+    await _expandType(tester, 'activity');
+    await _expandType(tester, 'aha');
+    expect(find.text('Activity: SYNTHETIC roof work'), findsOneWidget);
+    expect(find.text('AHA: SYNTHETIC roof AHA'), findsOneWidget);
+    await tester.drag(
+      find.byType(SingleChildScrollView),
+      const Offset(0, -1800),
+    );
+    await tester.pumpAndSettle();
+    await tester.drag(
+      find.byType(SingleChildScrollView),
+      const Offset(0, 1800),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(service.calls, isEmpty);
+  });
+
+  testWidgets('proposal expansion state is isolated from a scrolled version '
+      'list at phone width', (tester) async {
+    final service = _FakeService(
+      _state(
+        proposals: [
+          _proposal('p-site', 'site', {'name': 'SYNTHETIC site'}),
+          _proposal('p-hazard', 'hazard', {
+            'description': 'SYNTHETIC fall hazard',
+          }),
+        ],
+      ),
+    );
+    tester.view.physicalSize = const Size(562, 1200);
+    tester.view.devicePixelRatio = 1.5;
+    addTearDown(tester.view.reset);
+    final bucket = PageStorageBucket();
+    const versionStorageKey = PageStorageKey<String>('plan-version-test');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PageStorage(
+          bucket: bucket,
+          child: Builder(
+            builder: (context) {
+              bucket.writeState(
+                context,
+                374.66666666666663,
+                identifier: versionStorageKey,
+              );
+              return Scaffold(
+                body: SingleChildScrollView(
+                  key: versionStorageKey,
+                  child: Column(
+                    children: [
+                      const SizedBox(height: 1000),
+                      AiExtractionPanel(
+                        organizationId: 'org',
+                        planId: 'plan',
+                        versionId: 'v',
+                        editable: true,
+                        items: const [_aha],
+                        service: service,
+                      ),
+                      const SizedBox(height: 1000),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('proposal-type-site')), findsOneWidget);
+    expect(find.byKey(const ValueKey('proposal-type-hazard')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    final scrollView = find.byType(SingleChildScrollView);
+    await tester.drag(scrollView, const Offset(0, -1100));
+    await tester.pumpAndSettle();
+    await tester.drag(scrollView, const Offset(0, 1100));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Adopt all adopts every undecided proposal after confirming', (
     tester,
   ) async {
@@ -248,20 +360,24 @@ void main() {
     running.data = _state();
     await tester.pump(const Duration(seconds: 6));
     await tester.pumpAndSettle();
-    expect(find.text('Extract'), findsOneWidget);
+    expect(find.text('Run extraction again'), findsOneWidget);
   });
 
-  testWidgets('with the G6/G7 gate closed it explains why and offers no '
-      'extraction', (tester) async {
+  testWidgets('with the G6/G7 gate closed it explains why and keeps the '
+      'extraction action visibly disabled', (tester) async {
     await _pump(tester, _state(enabled: false));
     expect(find.textContaining('(G6)'), findsOneWidget);
-    expect(find.text('Extract'), findsNothing);
+    final extract = tester.widget<FilledButton>(
+      find.byKey(const ValueKey('run-ai-extraction')),
+    );
+    expect(extract.onPressed, isNull);
     expect(find.text('switched off'), findsOneWidget);
   });
 
   testWidgets('with the gate open, a draft can be extracted', (tester) async {
     final service = await _pump(tester, _state());
-    await tester.tap(find.text('Extract'));
+    expect(find.byKey(const ValueKey('run-ai-extraction')), findsOneWidget);
+    await tester.tap(find.text('Run extraction again'));
     await tester.pumpAndSettle();
     // P15: called in the pinned region the server reported.
     expect(service.calls, ['run:europe-west4']);
@@ -300,6 +416,12 @@ void main() {
         ],
       ),
     );
+    expect(
+      find.byKey(const ValueKey('safety-plan-proposals-column')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('aha-proposals-column')), findsOneWidget);
+    await _expandType(tester, 'workPackage');
     expect(find.text('Work package: SYNTHETIC Roof works'), findsOneWidget);
     expect(find.text('Proposed by Gemini'), findsOneWidget);
     expect(
@@ -320,6 +442,47 @@ void main() {
     ]);
   });
 
+  testWidgets('separates activities from their AHA, hazard and control '
+      'proposals', (tester) async {
+    await _pump(
+      tester,
+      _state(
+        proposals: [
+          _proposal('p-activity', 'activity', {
+            'name': 'SYNTHETIC install roof sheets',
+          }),
+          _proposal('p-aha', 'aha', {'title': 'SYNTHETIC roof AHA'}),
+          _proposal('p-hazard', 'hazard', {
+            'description': 'SYNTHETIC fall from roof',
+          }),
+          _proposal('p-control', 'control', {
+            'description': 'SYNTHETIC harness',
+          }),
+        ],
+      ),
+    );
+
+    expect(
+      find.byKey(const ValueKey('proposal-type-activity')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('proposal-type-aha')), findsOneWidget);
+    expect(find.byKey(const ValueKey('proposal-type-hazard')), findsOneWidget);
+    expect(find.byKey(const ValueKey('proposal-type-control')), findsOneWidget);
+
+    await _expandType(tester, 'activity');
+    expect(
+      find.text('Activity: SYNTHETIC install roof sheets'),
+      findsOneWidget,
+    );
+    await _expandType(tester, 'aha');
+    expect(find.text('AHA: SYNTHETIC roof AHA'), findsOneWidget);
+    await _expandType(tester, 'hazard');
+    expect(find.text('Hazard: SYNTHETIC fall from roof'), findsOneWidget);
+    await _expandType(tester, 'control');
+    expect(find.text('Control: SYNTHETIC harness'), findsOneWidget);
+  });
+
   testWidgets('a hazard whose parent was not adopted asks for its AHA', (
     tester,
   ) async {
@@ -333,6 +496,7 @@ void main() {
         ],
       ),
     );
+    await _expandType(tester, 'hazard');
     await tester.tap(find.text('Adopt'));
     await tester.pumpAndSettle();
     expect(find.text('Adopt: choose the aha'), findsOneWidget);
@@ -362,6 +526,8 @@ void main() {
         ],
       ),
     );
+    await _expandType(tester, 'control');
+    await _expandType(tester, 'hazard');
     await tester.tap(find.text('Correct & adopt').first);
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Adopt'));
@@ -393,6 +559,7 @@ void main() {
         ],
       ),
     );
+    await _expandType(tester, 'activity');
     await tester.tap(find.text('Reject'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'SYNTHETIC not in source');
@@ -412,6 +579,7 @@ void main() {
         ],
       ),
     );
+    await _expandType(tester, 'activity');
     await tester.tap(find.text('Defer'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'SYNTHETIC check page 4');
@@ -429,6 +597,7 @@ void main() {
       'name': 'SYNTHETIC later',
     }, status: 'deferred')..['deferReason'] = 'SYNTHETIC check page 4';
     await _pump(tester, _state(proposals: [deferred]));
+    await _expandType(tester, 'activity');
     expect(find.text('Deferred: SYNTHETIC check page 4'), findsOneWidget);
     expect(find.text('Adopt'), findsOneWidget);
     expect(find.text('Reject'), findsOneWidget);
@@ -448,6 +617,7 @@ void main() {
       ),
       editable: false,
     );
+    await _expandType(tester, 'activity');
     expect(find.text('Extract'), findsNothing);
     expect(find.text('Adopt'), findsNothing);
     expect(find.text('Reject'), findsNothing);

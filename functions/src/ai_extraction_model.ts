@@ -48,9 +48,9 @@ const FIELD_KEYS: Record<ExtractedType, string[]> = {
   emergencyInfo: ["clinicName", "clinicAddress", "clinicPhones",
     "ambulancePhone", "otherNumbers", "assemblyPoint",
     "firstAidKitLocation", "firstAiders", "notes"],
-  workPackage: ["name", "trade", "description"],
+  workPackage: ["name", "trade", "workTypes", "description"],
   activity: ["name", "description", "sequence", "dependencies",
-    "equipment"],
+    "equipment", "workTypes"],
   aha: ["title", "description"],
   hazard: ["description", "riskRating"],
   control: ["description", "controlType"],
@@ -61,7 +61,7 @@ export const ALL_FIELD_KEYS: readonly string[] = Array.from(new Set(
   Object.values(FIELD_KEYS).flat()));
 
 /** Fields that are classifications, not quoted text. */
-const CLASSIFICATIONS = new Set(["controlType"]);
+const CLASSIFICATIONS = new Set(["controlType", "workTypes"]);
 
 export const MAX_ITEM_PROPOSALS = 400;
 export const MAX_FINDING_PROPOSALS = 100;

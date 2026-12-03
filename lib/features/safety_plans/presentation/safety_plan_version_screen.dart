@@ -22,8 +22,8 @@ import '../../../core/widgets/async_error_view.dart';
 /// One plan version's workspace.
 ///
 ///  - Admin, `draft`: upload documents, transcribe/correct/withdraw items,
-///    raise issues, submit for the Safety Officer's verification; any
-///    open state: record the external approval evidence, withdraw;
+///    raise issues, submit for the Safety Officer's verification; for a
+///    substantive amendment, record external approval evidence; withdraw;
 ///    `reviewed`: publish or reopen.
 ///  - Safety Officer, `inReview`: verify or dispute items, raise and
 ///    resolve issues, determine an amendment's impact, complete the review
@@ -61,6 +61,7 @@ class SafetyPlanVersionScreen extends StatefulWidget {
 class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
   /// Bumped to start an extraction (after an upload or the intake).
   late int _extractRequests = widget.autoExtract ? 1 : 0;
+  final ScrollController _scrollController = ScrollController();
 
   late final SafetyPlanService _service = widget.service ?? SafetyPlanService();
   late final SafetyPlanRepository _repository =
@@ -74,6 +75,12 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
   String get _org => widget.organizationId;
   String get _plan => widget.planId;
   String get _version => widget.versionId;
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
 
   void _reload(SafetyPlanViewer viewer) {
     _revisions = _repository.loadRevisions(_plan);
@@ -175,11 +182,6 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
     final actions = <Widget>[
       if (adminEdits) ...[
         _action(
-          Icons.upload_file,
-          'Upload document',
-          () => _upload(viewer, revisions),
-        ),
-        _action(
           Icons.post_add,
           'Transcribe an item',
           () => _addItem(viewer, items, revisions),
@@ -249,7 +251,7 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
             ),
           );
         }),
-      if (isAdmin && open)
+      if (isAdmin && open && version.isAmendment)
         _action(Icons.how_to_reg, 'Record external approval', () async {
           final evidence = await showApprovalEvidenceForm(
             context,
@@ -268,7 +270,6 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
           );
         }),
       if (isAdmin && status == PlanVersionStatus.reviewed) ...[
-        _action(Icons.publish, 'Publish baseline', () => _publish(viewer)),
         _action(
           Icons.lock_open,
           'Reopen for changes',
@@ -281,21 +282,13 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
           ),
         ),
       ],
-      if (isAdmin && open)
-        _action(
-          Icons.block,
-          'Withdraw this version',
-          () => _withReason(
-            viewer,
-            'Withdraw this version',
-            'Reason',
-            'Version withdrawn.',
-            (r) => _service.withdrawVersion(_org, _plan, _version, r),
-          ),
-        ),
     ];
 
     return ListView(
+      key: PageStorageKey<String>('plan-version-$_plan-$_version'),
+      controller: _scrollController,
+      primary: false,
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
         FeatureHeader(
@@ -304,6 +297,81 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
           icon: Icons.description,
           color: AppColors.riskAssessments,
         ),
+        if (isAdmin && open) ...[
+          const SizedBox(height: AppSpacing.md),
+          AccentCard(
+            key: const ValueKey('withdraw-version-priority'),
+            color: AppColors.warning,
+            icon: Icons.archive_outlined,
+            title: 'Mistaken or unwanted version?',
+            body:
+                'Withdraw this version instead of deleting it. Its source '
+                'documents and review history are preserved for the audit '
+                'trail.',
+            actions: [
+              OutlinedButton.icon(
+                key: const ValueKey('withdraw-plan-version'),
+                onPressed: _busy
+                    ? null
+                    : () => _withReason(
+                        viewer,
+                        'Withdraw version ${version.versionNumber}',
+                        'Reason for withdrawal (required)',
+                        'Version withdrawn.',
+                        (reason) => _service.withdrawVersion(
+                          _org,
+                          _plan,
+                          _version,
+                          reason,
+                        ),
+                        actionLabel: 'Withdraw version',
+                      ),
+                icon: const Icon(Icons.archive_outlined),
+                label: Text('Withdraw version ${version.versionNumber}'),
+              ),
+            ],
+          ),
+        ],
+        if (adminEdits) ...[
+          const SizedBox(height: AppSpacing.md),
+          AccentCard(
+            key: const ValueKey('plan-document-actions'),
+            color: AppColors.riskAssessments,
+            icon: Icons.upload_file,
+            title: 'Add a source document',
+            body:
+                'Add the AHA to this plan version. It stays with this plan '
+                'and will not create a second Safety Plan.',
+            actions: [
+              FilledButton.icon(
+                key: const ValueKey('add-aha-document'),
+                onPressed: _busy ? null : () => _upload(viewer, revisions),
+                icon: const Icon(Icons.health_and_safety),
+                label: const Text('Add AHA document'),
+              ),
+            ],
+          ),
+        ],
+        if (isAdmin && status == PlanVersionStatus.reviewed) ...[
+          const SizedBox(height: AppSpacing.md),
+          AccentCard(
+            key: const ValueKey('publish-priority'),
+            color: AppColors.success,
+            icon: Icons.publish,
+            title: 'Safety Officer review complete',
+            body:
+                'Publish this reviewed baseline. The platform will check '
+                'any remaining publication requirements.',
+            actions: [
+              FilledButton.icon(
+                key: const ValueKey('publish-baseline'),
+                onPressed: _busy ? null : () => _publish(viewer),
+                icon: const Icon(Icons.publish),
+                label: const Text('Publish baseline'),
+              ),
+            ],
+          ),
+        ],
         if (version.returnedReason != null &&
             status == PlanVersionStatus.draft) ...[
           const SizedBox(height: AppSpacing.md),
@@ -374,12 +442,13 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
                     icon: Icons.report_problem_outlined,
                     text: '${summary.openIssues} open issue(s)',
                   ),
-                  AccentDetail(
-                    icon: Icons.how_to_reg,
-                    text: summary.approvalEvidenceRecorded
-                        ? 'External approval recorded'
-                        : 'External approval not recorded',
-                  ),
+                  if (version.isAmendment)
+                    AccentDetail(
+                      icon: Icons.how_to_reg,
+                      text: summary.approvalEvidenceRecorded
+                          ? 'External approval recorded'
+                          : 'External approval not recorded',
+                    ),
                   for (final b in blockers.take(6))
                     AccentDetail(icon: Icons.chevron_right, text: b),
                 ],
@@ -729,9 +798,15 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
     String title,
     String label,
     String done,
-    Future<void> Function(String reason) action,
-  ) async {
-    final reason = await promptForText(context, title: title, label: label);
+    Future<void> Function(String reason) action, {
+    String actionLabel = 'Save',
+  }) async {
+    final reason = await promptForText(
+      context,
+      title: title,
+      label: label,
+      action: actionLabel,
+    );
     if (reason == null) return;
     await _run(viewer, done, () => action(reason));
   }
@@ -743,24 +818,28 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
     final picked = await pickSourceDocument(context, existing: revisions);
     if (picked == null) return;
     setState(() => _uploadProgress = 0);
-    await _run(viewer, 'Document uploaded. Extracting it now.', () async {
-      await _service.uploadDocument(
-        organizationId: _org,
-        planId: _plan,
-        versionId: _version,
-        bytes: picked.bytes,
-        fileName: picked.fileName,
-        contentType: picked.contentType,
-        documentId: picked.documentId,
-        title: picked.title,
-        role: picked.role,
-        onProgress: (f) {
-          if (mounted) setState(() => _uploadProgress = f);
-        },
-      );
-      // Each upload is extracted at once (alone or with the others).
-      _extractRequests++;
-    });
+    await _run(
+      viewer,
+      'Document added to this plan version. Extracting it now.',
+      () async {
+        await _service.uploadDocument(
+          organizationId: _org,
+          planId: _plan,
+          versionId: _version,
+          bytes: picked.bytes,
+          fileName: picked.fileName,
+          contentType: picked.contentType,
+          documentId: picked.documentId,
+          title: picked.title,
+          role: picked.role,
+          onProgress: (f) {
+            if (mounted) setState(() => _uploadProgress = f);
+          },
+        );
+        // Each upload is extracted at once (alone or with the others).
+        _extractRequests++;
+      },
+    );
   }
 
   /// The Safety Officer's card at the top of the transcribed items: how many

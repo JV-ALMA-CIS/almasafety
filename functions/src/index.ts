@@ -274,6 +274,7 @@ export {
 
 export {
   getSiteScheduleCatalogue,
+  getOrganizationPublishedPlanCatalogues,
   createScheduleWeek,
   issueScheduleWeek,
   scheduleActivity,
@@ -304,6 +305,7 @@ export {
   submitVideoForReview,
   recordVideoDecision,
   publishVideoVersion,
+  approveVideoSharedWorkTypes,
   withdrawVideoVersion,
   readVideoChunk,
   recordVideoPlayback,

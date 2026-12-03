@@ -25,6 +25,7 @@
 import {FieldValue, getFirestore} from "firebase-admin/firestore";
 import {logger} from "firebase-functions";
 import {BaselineItem} from "./schedule_model";
+import {activityWorkTypeKeys, sharesWorkType} from "./activity_work_types";
 import {
   CitedItem,
   RequirementOutcome,
@@ -92,6 +93,7 @@ class EvidenceCache {
   private alternative = new Map<string, Promise<Data[]>>();
   private versions = new Map<string, Promise<Data | undefined>>();
   private videos = new Map<string, Promise<Data[]>>();
+  private workTypes = new Map<string, Promise<string[]>>();
 
   /**
    * @param {string} organizationId the organization.
@@ -166,9 +168,42 @@ class EvidenceCache {
     if (!found) {
       found = getFirestore()
         .collection(`organizations/${this.organizationId}/learning_videos`)
-        .where("siteId", "==", siteId).get()
+        .get()
         .then((s) => s.docs.map((d) => ({id: d.id, ...d.data()})));
       this.videos.set(siteId, found);
+    }
+    return found;
+  }
+
+  /**
+   * The normalized work types of a requirement, including legacy plans.
+   *
+   * @param {Data} requirement the requirement.
+   * @return {Promise<string[]>} the work-type keys.
+   */
+  requirementWorkTypes(requirement: Data): Promise<string[]> {
+    if (Array.isArray(requirement.workTypeKeys) &&
+      requirement.workTypeKeys.length > 0) {
+      return Promise.resolve(requirement.workTypeKeys);
+    }
+    const key = `${requirement.planId}/${requirement.baselineVersionId}/` +
+      requirement.activityItemId;
+    let found = this.workTypes.get(key);
+    if (!found) {
+      found = (async () => {
+        const base = `organizations/${this.organizationId}/safety_plans/` +
+          `${requirement.planId}/versions/${requirement.baselineVersionId}` +
+          "/items";
+        const activity = (await getFirestore().doc(
+          `${base}/${requirement.activityItemId}`).get()).data();
+        if (!activity) return [];
+        const packageItem = activity.parentItemId ?
+          (await getFirestore().doc(
+            `${base}/${activity.parentItemId}`).get()).data() : undefined;
+        return activityWorkTypeKeys(activity.fields ?? {},
+          packageItem?.fields);
+      })();
+      this.workTypes.set(key, found);
     }
     return found;
   }
@@ -181,23 +216,39 @@ class EvidenceCache {
  * @param {Data[]} videos the site's videos.
  * @param {string} baselineVersionId the baseline.
  * @param {string} activityId the activity.
+ * @param {string[]} workTypeKeys the activity's normalized work types.
+ * @param {string} siteId the activity's site.
  * @return {Data | undefined} the video's `published` summary, with its id.
  */
 export function publishedVideoFor(
   videos: readonly Data[],
   baselineVersionId: string,
-  activityId: string
+  activityId: string,
+  workTypeKeys: readonly string[] = [],
+  siteId?: string
 ): (Data & {videoId: string}) | undefined {
+  let sharedMatch: (Data & {videoId: string}) | undefined;
   for (const video of videos) {
     const published = video.published;
-    if (published && versionCovers({status: "published",
-      activityItemIds: published.activityItemIds ?? [],
-      coveredBaselineVersionIds: published.coveredBaselineVersionIds ?? []},
-    baselineVersionId, activityId)) {
+    const shared = published &&
+      published.versionId === video.sharedWorkTypeApprovalVersionId &&
+      Array.isArray(published.sharedWorkTypeKeys) &&
+      typeof published.sharedWorkTypeApprovedBy === "string";
+    const direct = published && (!siteId || video.siteId === siteId) &&
+      versionCovers({status: "published",
+        activityItemIds: published.activityItemIds ?? [],
+        coveredBaselineVersionIds: published.coveredBaselineVersionIds ?? []},
+      baselineVersionId, activityId);
+    const crossProject = published && shared && sharesWorkType(
+      published.sharedWorkTypeKeys, workTypeKeys);
+    if (published && direct) {
       return {...published, videoId: video.id};
     }
+    if (published && crossProject && !sharedMatch) {
+      sharedMatch = {...published, videoId: video.id};
+    }
   }
-  return undefined;
+  return sharedMatch;
 }
 
 /**
@@ -212,17 +263,22 @@ async function evaluate(
   requirement: Data
 ): Promise<RequirementOutcome> {
   const {workerUid, baselineVersionId, activityItemId, siteId} = requirement;
+  const workTypeKeys = await cache.requirementWorkTypes(requirement);
   const acks = await cache.acknowledgements(workerUid);
   let video: {acknowledgementId: string; videoId: string;
     versionId: string} | null = null;
   let briefing: {acknowledgementId: string; briefingId: string} | null = null;
   for (const ack of acks) {
     const subject = ack.subject ?? {};
+    const matchesDirectly =
+      (subject.activityItemIds ?? []).includes(activityItemId);
+    const matchesShared = sharesWorkType(
+      subject.sharedWorkTypeKeys ?? [], workTypeKeys);
     if (subject.kind === "video" && !video &&
-      (subject.activityItemIds ?? []).includes(activityItemId)) {
+      (matchesDirectly || matchesShared)) {
       const version = await cache.version(subject.videoId, subject.versionId);
       if (versionCovers(version as never, baselineVersionId,
-        activityItemId)) {
+        activityItemId, workTypeKeys)) {
         video = {acknowledgementId: ack.id, videoId: subject.videoId,
           versionId: subject.versionId};
       }
@@ -240,7 +296,8 @@ async function evaluate(
     }
   }
   const videoAvailable = !!publishedVideoFor(
-    await cache.siteVideos(siteId), baselineVersionId, activityItemId);
+    await cache.siteVideos(siteId), baselineVersionId, activityItemId,
+    workTypeKeys, siteId);
   return requirementOutcome({video, briefing, videoAvailable});
 }
 
@@ -399,6 +456,18 @@ export async function reconcileForVideoVersion(
   const satisfiedByIt = await base
     .where("satisfiedBy.versionId", "==", versionId).get();
   satisfiedByIt.docs.forEach((d) => seen.set(d.id, d));
+  if (typeof version.sharedWorkTypeApprovedBy === "string" &&
+    Array.isArray(version.sharedWorkTypeKeys) &&
+    version.sharedWorkTypeKeys.length > 0) {
+    const required = await base.where("status", "==", "required").get();
+    const cache = new EvidenceCache(organizationId);
+    for (const requirement of required.docs) {
+      if (sharesWorkType(version.sharedWorkTypeKeys,
+        await cache.requirementWorkTypes(requirement.data()))) {
+        seen.set(requirement.id, requirement);
+      }
+    }
+  }
   return reconcileRequirements(organizationId, Array.from(seen.values()),
     context);
 }

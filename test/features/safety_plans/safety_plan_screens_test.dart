@@ -12,6 +12,7 @@ import 'package:jva_safety/core/errors/app_exception.dart';
 import 'package:jva_safety/core/services/firestore_service.dart';
 import 'package:jva_safety/core/services/session_controller.dart';
 import 'package:jva_safety/core/widgets/async_error_view.dart';
+import 'package:jva_safety/core/widgets/choice_list.dart';
 import 'package:jva_safety/features/authentication/domain/account_status.dart';
 import 'package:jva_safety/features/authentication/domain/app_role.dart';
 import 'package:jva_safety/features/authentication/domain/membership.dart';
@@ -23,6 +24,7 @@ import 'package:jva_safety/features/safety_plans/data/safety_plan_repository.dar
 import 'package:jva_safety/features/safety_plans/data/safety_plan_service.dart';
 import 'package:jva_safety/features/safety_plans/domain/safety_plan_models.dart';
 import 'package:jva_safety/features/safety_plans/presentation/plan_documents_panel.dart';
+import 'package:jva_safety/features/safety_plans/presentation/safety_plan_dialogs.dart';
 import 'package:jva_safety/features/safety_plans/presentation/plan_intake.dart';
 import 'package:jva_safety/features/safety_plans/presentation/safety_plan_screen.dart';
 import 'package:jva_safety/features/safety_plans/presentation/safety_plan_version_screen.dart';
@@ -112,6 +114,14 @@ class _FakeService extends SafetyPlanService {
   @override
   Future<void> submitForReview(String org, String plan, String version) async =>
       calls.add('submit');
+
+  @override
+  Future<void> withdrawVersion(
+    String org,
+    String plan,
+    String version,
+    String reason,
+  ) async => calls.add('withdraw:$reason');
 
   @override
   Future<({int verified, int skipped, String? firstReason})> verifyAll(
@@ -214,6 +224,12 @@ Future<FakeFirebaseFirestore> _seed({required String versionStatus}) async {
     'code': 'JV',
     'status': 'active',
   });
+  await db.doc('organizations/$_org/projects/project-1').set({
+    'organizationId': _org,
+    'name': 'SYNTHETIC project',
+    'code': 'SYN',
+    'status': 'active',
+  });
   const plans = 'organizations/$_org/safety_plans';
   await db.doc('$plans/plan-1').set({
     'title': 'SYNTHETIC plan',
@@ -243,7 +259,10 @@ Future<FakeFirebaseFirestore> _seed({required String versionStatus}) async {
     'status': 'active',
     'verificationStatus': 'unverified',
   });
-  await db.doc('$plans/plan-1/documents/d-1').set({'title': 'SYNTHETIC doc'});
+  await db.doc('$plans/plan-1/documents/d-1').set({
+    'title': 'SYNTHETIC doc',
+    'role': 'safetyPlan',
+  });
   await db.doc('$plans/plan-1/documents/d-1/revisions/r-1').set({
     'fileName': 'synthetic.pdf',
     'revisionNumber': 1,
@@ -273,6 +292,43 @@ void main() {
       expect(sha256Hex(bytes), sha256.convert(bytes).toString());
       expect(sha256Hex(bytes), hasLength(64));
     });
+
+    testWidgets('adding a document to a plan with no AHA defaults to AHA', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () => pickSourceDocument(
+                context,
+                existing: const [
+                  PlanDocumentRevision(
+                    documentId: 'plan-doc',
+                    revisionId: 'plan-rev',
+                    title: 'SYNTHETIC Safety Plan',
+                    fileName: 'plan.pdf',
+                    revisionNumber: 1,
+                    sizeBytes: 10,
+                    contentType: 'application/pdf',
+                    role: 'safetyPlan',
+                  ),
+                ],
+              ),
+              child: const Text('Add document'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Add document'));
+      await tester.pumpAndSettle();
+
+      final ahaOption = find.ancestor(
+        of: find.text('Activity Hazard Analysis'),
+        matching: find.byType(ChoiceTile),
+      );
+      expect(tester.widget<ChoiceTile>(ahaOption).selected, isTrue);
+    });
   });
 
   group('landing page', () {
@@ -297,6 +353,10 @@ void main() {
             organizationRepository: OrganizationRepository(
               firestoreService: FirestoreService(firestore: db),
             ),
+            projectRepository: ProjectRepository(
+              firestoreService: FirestoreService(firestore: db),
+              organizationId: _org,
+            ),
           ),
         ),
       );
@@ -320,6 +380,10 @@ void main() {
             organizationRepository: OrganizationRepository(
               firestoreService: FirestoreService(firestore: db),
             ),
+            projectRepository: ProjectRepository(
+              firestoreService: FirestoreService(firestore: db),
+              organizationId: _org,
+            ),
           ),
         ),
       );
@@ -335,6 +399,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(AsyncErrorView), findsNothing);
       expect(service.calls.where((c) => c == 'reviewQueue'), hasLength(2));
+      await tester.tap(
+        find.byKey(const ValueKey('project-plan-folder-project-1')),
+      );
+      await tester.pumpAndSettle();
       expect(find.text('SYNTHETIC unpublished plan'), findsOneWidget);
     });
 
@@ -342,11 +410,47 @@ void main() {
       tester,
     ) async {
       final db = await _seed(versionStatus: 'draft');
+      await db
+          .doc('organizations/$_org/safety_plans/plan-1/documents/d-aha')
+          .set({'title': 'SYNTHETIC AHA', 'role': 'aha'});
+      await db
+          .doc(
+            'organizations/$_org/safety_plans/plan-1/documents/d-aha/revisions/a-1',
+          )
+          .set({
+            'fileName': 'synthetic-aha.pdf',
+            'revisionNumber': 1,
+            'sizeBytes': 1024,
+            'contentType': 'application/pdf',
+            'planVersionId': 'v-1',
+          });
+      await db
+          .doc('organizations/$_org/safety_plans/plan-1/versions/v-1')
+          .update({
+            'documentRevisionIds': ['r-1', 'a-1'],
+          });
       final service = _FakeService(queue: [_summary(status: 'draft')]);
       await pump(tester, AppRole.admin, db, service);
       expect(find.text('New Safety Plan'), findsOneWidget);
       expect(find.text('In progress'), findsOneWidget);
+      final contractFolder = find.byKey(
+        const ValueKey('project-plan-folder-project-1'),
+      );
+      expect(contractFolder, findsOneWidget);
+      await tester.tap(contractFolder);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('back-to-contract-folders')), findsOne);
+      expect(
+        find.byKey(const ValueKey('project-plan-folder-project-1')),
+        findsNothing,
+      );
       expect(find.text('SYNTHETIC unpublished plan'), findsOneWidget);
+      expect(find.text('SYNTHETIC doc'), findsOneWidget);
+      expect(find.text('SYNTHETIC AHA'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('select-plan-revision-plan-1-v-1')),
+        findsOne,
+      );
       expect(service.calls, contains('reviewQueue'));
     });
 
@@ -366,7 +470,11 @@ void main() {
       final db = await _seed(versionStatus: 'published');
       final service = _FakeService();
       await pump(tester, AppRole.siteManager, db, service);
-      expect(find.text('Published baselines'), findsOneWidget);
+      expect(find.text('Published plans by contract'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('project-plan-folder-project-1')),
+      );
+      await tester.pumpAndSettle();
       expect(find.text('SYNTHETIC plan'), findsOneWidget);
       expect(find.text('SYNTHETIC unpublished plan'), findsNothing);
       expect(find.text('New Safety Plan'), findsNothing);
@@ -431,9 +539,10 @@ void main() {
     Future<void> pumpPlan(
       WidgetTester tester,
       AppRole role,
-      FakeFirebaseFirestore db,
-    ) async {
-      tester.view.physicalSize = const Size(900, 3000);
+      FakeFirebaseFirestore db, {
+      double height = 3000,
+    }) async {
+      tester.view.physicalSize = Size(900, height);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
@@ -480,7 +589,39 @@ void main() {
       expect(find.byKey(const ValueKey('download-a-2')), findsOne);
       // Uploading new documents or revisions happens in the open draft.
       expect(find.byKey(const ValueKey('upload-documents')), findsOne);
-      expect(find.textContaining('Opens draft v2'), findsOne);
+      expect(find.byKey(const ValueKey('add-aha-from-plan')), findsOne);
+      expect(find.textContaining('Add the AHA to draft v2'), findsOne);
+    });
+
+    testWidgets('the plan page keeps the add-AHA action at the top and '
+        'exposes scrolling', (tester) async {
+      await pumpPlan(tester, AppRole.admin, await seedDocs(), height: 700);
+      final button = find.byKey(const ValueKey('add-aha-from-plan'));
+      expect(button, findsOne);
+      expect(
+        tester.getRect(button).bottom,
+        lessThan(tester.view.physicalSize.height),
+      );
+      expect(find.byType(Scrollbar), findsNothing);
+      final planList = tester.widget<ListView>(
+        find.byKey(const PageStorageKey<String>('safety-plan-plan-9')),
+      );
+      expect(planList.primary, isFalse);
+      expect(planList.controller, isNotNull);
+      final scrollable = find
+          .descendant(
+            of: find.byKey(const PageStorageKey<String>('safety-plan-plan-9')),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      final scrollState = tester.state<ScrollableState>(scrollable);
+      expect(scrollState.position.maxScrollExtent, greaterThan(0));
+      await tester.drag(
+        find.byKey(const PageStorageKey<String>('safety-plan-plan-9')),
+        const Offset(0, -300),
+      );
+      await tester.pumpAndSettle();
+      expect(scrollState.position.pixels, greaterThan(0));
     });
 
     testWidgets('the Safety Officer sees the documents but cannot upload', (
@@ -739,13 +880,41 @@ void main() {
   });
 
   group('version workspace', () {
+    testWidgets('renders the version workspace at a 374.67 logical-pixel '
+        'mobile width without type errors', (tester) async {
+      final db = await _seed(versionStatus: 'draft');
+      tester.view.physicalSize = const Size(562, 1200);
+      tester.view.devicePixelRatio = 1.5;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _wrap(
+          AppRole.admin,
+          SafetyPlanVersionScreen(
+            organizationId: _org,
+            planId: 'plan-1',
+            versionId: 'v-1',
+            service: _FakeService(),
+            repository: SafetyPlanRepository(
+              organizationId: _org,
+              firestoreService: FirestoreService(firestore: db),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('add-aha-document')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     Future<void> pump(
       WidgetTester tester,
       AppRole role,
       FakeFirebaseFirestore db,
-      _FakeService service,
-    ) async {
-      tester.view.physicalSize = const Size(900, 3000);
+      _FakeService service, {
+      double height = 3000,
+    }) async {
+      tester.view.physicalSize = Size(900, height);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
@@ -769,22 +938,70 @@ void main() {
     testWidgets('a draft offers the Admin upload, transcription and '
         'submission — not verification', (tester) async {
       final db = await _seed(versionStatus: 'draft');
-      await pump(tester, AppRole.admin, db, _FakeService());
+      final service = _FakeService();
+      await pump(tester, AppRole.admin, db, service);
       for (final label in [
-        'Upload document',
+        'Add AHA document',
         'Transcribe an item',
         'Submit for Safety Officer review',
-        'Record external approval',
         'Correct',
       ]) {
         expect(find.text(label), findsWidgets, reason: label);
       }
+      expect(find.text('Record external approval'), findsNothing);
       expect(find.text('Verify'), findsNothing);
       expect(find.text('Complete the review'), findsNothing);
       expect(find.text('Publish baseline'), findsNothing);
       expect(find.text('SYNTHETIC verbatim text'), findsOneWidget);
       expect(find.text('synthetic.pdf', skipOffstage: false), findsNothing);
       expect(find.textContaining('synthetic.pdf'), findsOneWidget);
+      expect(find.byKey(const ValueKey('add-aha-document')), findsOne);
+      expect(find.byKey(const ValueKey('withdraw-plan-version')), findsOne);
+      expect(find.text('Withdraw version 1'), findsOne);
+      expect(
+        find.textContaining('documents and review history are preserved'),
+        findsOne,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('withdraw-plan-version')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Withdraw version'));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter a reason to continue.'), findsOneWidget);
+      await tester.enterText(
+        find.byType(TextField),
+        'SYNTHETIC duplicate amendment',
+      );
+      await tester.pump();
+      await tester.tap(find.text('Withdraw version'));
+      await tester.pumpAndSettle();
+      expect(service.calls, contains('withdraw:SYNTHETIC duplicate amendment'));
+      expect(find.text('Version withdrawn.'), findsOneWidget);
+    });
+
+    testWidgets('a long version remains scrollable and keeps AHA upload at '
+        'the top', (tester) async {
+      final db = await _seed(versionStatus: 'draft');
+      await pump(tester, AppRole.admin, db, _FakeService(), height: 700);
+      final listKey = const PageStorageKey<String>('plan-version-plan-1-v-1');
+      final list = find.byKey(listKey);
+      final versionList = tester.widget<ListView>(list);
+      expect(versionList.primary, isFalse);
+      expect(versionList.controller, isNotNull);
+      final scrollable = find
+          .descendant(of: list, matching: find.byType(Scrollable))
+          .first;
+      final state = tester.state<ScrollableState>(scrollable);
+      expect(state.position.maxScrollExtent, greaterThan(0));
+      expect(find.byKey(const ValueKey('add-aha-document')), findsOne);
+      expect(
+        tester.getRect(find.byKey(const ValueKey('add-aha-document'))).bottom,
+        lessThan(tester.view.physicalSize.height),
+      );
+
+      await tester.drag(list, const Offset(0, -500));
+      await tester.pumpAndSettle();
+      expect(state.position.pixels, greaterThan(0));
     });
 
     testWidgets('in review, the Safety Officer verifies and completes; the '
@@ -891,31 +1108,38 @@ void main() {
       expect(find.text('Verify'), findsNothing);
     });
 
-    testWidgets('a reviewed version offers the Admin publication', (
-      tester,
-    ) async {
-      final db = await _seed(versionStatus: 'reviewed');
-      await pump(
-        tester,
-        AppRole.admin,
-        db,
-        _FakeService(
-          summary: _summary(
-            status: 'reviewed',
-            reviewBlockers: const [],
-            publishBlockers: const [
-              'The external joint approval is not recorded.',
-            ],
+    testWidgets(
+      'a reviewed version puts Admin publishing in reach before AI proposals',
+      (tester) async {
+        final db = await _seed(versionStatus: 'reviewed');
+        await pump(
+          tester,
+          AppRole.admin,
+          db,
+          _FakeService(
+            summary: _summary(
+              status: 'reviewed',
+              reviewBlockers: const [],
+              publishBlockers: const [],
+            ),
           ),
-        ),
-      );
-      expect(find.text('Publish baseline'), findsOneWidget);
-      expect(find.text('Reopen for changes'), findsOneWidget);
-      expect(
-        find.text('The external joint approval is not recorded.'),
-        findsOneWidget,
-      );
-    });
+          height: 800,
+        );
+        final publishButton = find.byKey(const ValueKey('publish-baseline'));
+        expect(find.byKey(const ValueKey('publish-priority')), findsOneWidget);
+        final publishRect = tester.getRect(publishButton);
+        expect(publishRect.top, greaterThanOrEqualTo(0));
+        expect(publishRect.bottom, lessThan(tester.view.physicalSize.height));
+        expect(find.text('Publish baseline'), findsOneWidget);
+        await tester.drag(
+          find.byKey(const PageStorageKey<String>('plan-version-plan-1-v-1')),
+          const Offset(0, -600),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Reopen for changes'), findsOneWidget);
+        expect(find.text('External approval not recorded'), findsNothing);
+      },
+    );
 
     testWidgets('a Site Manager reads a published baseline with no actions '
         'and no issues or summary', (tester) async {

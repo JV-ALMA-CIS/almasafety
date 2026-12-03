@@ -92,13 +92,21 @@ beforeEach(async () => {
   await clearFirestore();
   await db.doc(`${org}/sites/${SITE}`).set({organizationId: ORG,
     name: "House 514", activeBaseline: {planId: PLAN, versionId: BASE}});
+  await db.doc(`${org}/sites/site-2`).set({organizationId: ORG,
+    name: "House 620", activeBaseline: {planId: "plan-2", versionId: "v2"}});
   await db.doc(`${org}/safety_plans/${PLAN}/versions/${BASE}/items/act-1`)
     .set({type: "activity", fields: {name: "Roof sheet removal"}});
+  await db.doc(`${org}/safety_plans/plan-2/versions/v2/items/wp-2`)
+    .set({type: "workPackage", fields: {trade: "Roof works"}});
+  await db.doc(`${org}/safety_plans/plan-2/versions/v2/items/act-roof`)
+    .set({type: "activity", parentItemId: "wp-2",
+      fields: {name: "Roof installation"}});
   await seedMember("admin-1", "admin", []);
   await seedMember("eston", "siteManager", []);
   await seedMember("fred", "foreman");
   await seedMember("wanjiru", "worker");
   await seedMember("otieno", "worker");
+  await seedMember("worker-x", "worker", ["site-2"]);
   await seedMember("gone", "worker", [SITE], {status: "removed"});
 });
 
@@ -177,7 +185,8 @@ describe("new briefing requirement", () => {
 describe("video version published", () => {
   beforeEach(async () => {
     await db.doc(`${org}/learning_videos/vid-1`).set({
-      title: "Working at height", activityItemIds: ["act-1"],
+      title: "Working at height", siteId: SITE, activityItemIds: ["act-1"],
+      published: {versionId: "ver-1"},
     });
   });
 
@@ -212,6 +221,21 @@ describe("video version published", () => {
     await seedRequirement("admin-1");
     expect(await fns.videoVersionPublished(ORG, "vid-1", "ver-1", version))
       .toBe(0);
+  });
+
+  test("notifies an assigned other-site worker after approved work-type " +
+    "sharing", async () => {
+    const id = await seedRequirement("worker-x", "act-roof", {
+      siteId: "site-2", planId: "plan-2", baselineVersionId: "v2",
+    });
+    const sharedVersion = {...version, sharedWorkTypeKeys: ["roofing"],
+      sharedWorkTypeApprovedBy: "so-1"};
+    expect(await fns.videoVersionPublished(ORG, "vid-1", "ver-1",
+      sharedVersion)).toBe(1);
+    const [notice] = await inbox("worker-x");
+    expect(notice.relatedEntityId).toBe(id);
+    expect(notice.message).toBe("Working at height — House 620. Please " +
+      "watch the assigned video before your scheduled work.");
   });
 });
 

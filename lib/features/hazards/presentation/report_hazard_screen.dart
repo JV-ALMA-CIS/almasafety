@@ -16,6 +16,8 @@ import '../domain/hazard_kind.dart';
 import '../../incidents/presentation/report_incident_screen.dart';
 import '../../organizations/data/site_repository.dart';
 import '../../organizations/presentation/report_site_picker.dart';
+import '../../work_schedule/data/schedule_service.dart';
+import '../../work_schedule/domain/schedule_models.dart';
 import '../../../core/widgets/color_choice_chips.dart';
 import '../../../core/widgets/feature_header.dart';
 import 'hazard_style.dart';
@@ -48,6 +50,7 @@ class ReportHazardScreen extends StatefulWidget {
   const ReportHazardScreen({
     super.key,
     this.hazardService,
+    this.scheduleService,
     this.imagePicker,
     this.siteRepository,
     this.initialKind = HazardKind.hazard,
@@ -68,6 +71,9 @@ class ReportHazardScreen extends StatefulWidget {
   /// constructs the real dependency.
   final HazardService? hazardService;
 
+  /// Injected in tests.
+  final ScheduleService? scheduleService;
+
   /// Injected in tests to avoid touching the platform camera/gallery.
   final ImagePicker? imagePicker;
 
@@ -78,6 +84,8 @@ class ReportHazardScreen extends StatefulWidget {
 class _ReportHazardScreenState extends State<ReportHazardScreen> {
   late final HazardService _hazardService =
       widget.hazardService ?? HazardService();
+  late final ScheduleService _scheduleService =
+      widget.scheduleService ?? ScheduleService();
   late final ImagePicker _imagePicker = widget.imagePicker ?? ImagePicker();
 
   final _formKey = GlobalKey<FormState>();
@@ -97,6 +105,9 @@ class _ReportHazardScreenState extends State<ReportHazardScreen> {
 
   /// No signal: the report is saved on this phone and sent later.
   bool _savedOffline = false;
+  PlanHazardSelection? _selectedPlanHazard;
+  String? _catalogueKey;
+  Future<ScheduleCatalogue>? _catalogueFuture;
 
   @override
   void dispose() {
@@ -159,6 +170,7 @@ class _ReportHazardScreenState extends State<ReportHazardScreen> {
         kind: _kind.id,
         category: category.id,
         description: _descriptionController.text.trim(),
+        safetyPlanReference: _selectedPlanHazard,
         location: _locationController.text.trim().isEmpty
             ? null
             : _locationController.text.trim(),
@@ -188,12 +200,131 @@ class _ReportHazardScreenState extends State<ReportHazardScreen> {
     setState(() {
       _kind = HazardKind.hazard;
       _category = null;
+      _selectedPlanHazard = null;
       _photo = null;
       _photoBytes = null;
       _submitted = false;
       _savedOffline = false;
       _errorMessage = null;
     });
+  }
+
+  Future<ScheduleCatalogue> _catalogueFor(
+    String organizationId,
+    String siteId,
+  ) {
+    final key = '$organizationId/$siteId';
+    if (_catalogueKey != key) {
+      _catalogueKey = key;
+      _catalogueFuture = _scheduleService.catalogue(organizationId, siteId);
+    }
+    return _catalogueFuture!;
+  }
+
+  Widget _planHazardSection(String organizationId) {
+    final siteId = _siteId;
+    if (siteId == null) {
+      return const Text('Choose a site to load its published plan hazards.');
+    }
+    return FutureBuilder<ScheduleCatalogue>(
+      future: _catalogueFor(organizationId, siteId),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          final message = snapshot.error is AppException
+              ? (snapshot.error as AppException).message
+              : 'Could not load this site’s plan hazards.';
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '$message You can still report without linking a plan '
+                'hazard.',
+              ),
+              TextButton.icon(
+                onPressed: () => setState(() {
+                  _catalogueKey = null;
+                  _catalogueFuture = null;
+                }),
+                icon: const Icon(Icons.refresh),
+                label: const Text('Retry'),
+              ),
+            ],
+          );
+        }
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const LinearProgressIndicator();
+        }
+        final catalogue = snapshot.data!;
+        final planId = catalogue.baselinePlanId;
+        final versionId = catalogue.baselineVersionId;
+        if (planId == null || versionId == null) {
+          return const Text(
+            'This site has no published Safety Plan baseline yet.',
+          );
+        }
+        final choices = [
+          for (final activity in catalogue.activities)
+            for (final hazard in activity.requirements.hazardItems)
+              for (final aha in activity.requirements.ahaItems)
+                if (hazard.ahaItemId == aha.id)
+                  PlanHazardSelection(
+                    planId: planId,
+                    versionId: versionId,
+                    versionNumber: catalogue.baselineVersionNumber,
+                    activityItemId: activity.activityItemId,
+                    activityName: activity.name,
+                    ahaItemId: aha.id,
+                    ahaTitle: aha.title,
+                    hazardItemId: hazard.id,
+                    hazardDescription: hazard.description,
+                    riskRating: hazard.riskRating,
+                  ),
+        ];
+        if (choices.isEmpty) {
+          return const Text(
+            'No verified hazards are available in this site’s published '
+            'plan.',
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            DropdownButtonFormField<String>(
+              key: ValueKey('safety-plan-hazard-picker-$siteId-$versionId'),
+              initialValue: _selectedPlanHazard?.hazardItemId,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Related Safety Plan hazard (optional)',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                for (final choice in choices)
+                  DropdownMenuItem(
+                    value: choice.hazardItemId,
+                    child: Text(
+                      '${choice.activityName} · ${choice.ahaTitle} · '
+                      '${choice.hazardDescription}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: (id) => setState(() {
+                _selectedPlanHazard = id == null
+                    ? null
+                    : choices.firstWhere((choice) => choice.hazardItemId == id);
+              }),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            const Text(
+              'This links the report to this project’s verified requirement. '
+              'Describe what you observed below; the plan item itself is not '
+              'changed.',
+            ),
+          ],
+        );
+      },
+    );
   }
 
   @override
@@ -261,9 +392,15 @@ class _ReportHazardScreenState extends State<ReportHazardScreen> {
           organizationId: organizationId,
           siteIds: siteIds,
           selectedSiteId: _siteId,
-          onChanged: (id) => setState(() => _siteId = id),
+          onChanged: (id) => setState(() {
+            _siteId = id;
+            _selectedPlanHazard = null;
+            _catalogueKey = null;
+            _catalogueFuture = null;
+          }),
           siteRepository: widget.siteRepository,
         ),
+        planHazardSection: _planHazardSection(organizationId),
         formKey: _formKey,
         descriptionController: _descriptionController,
         locationController: _locationController,
@@ -286,6 +423,7 @@ class _ReportHazardScreenState extends State<ReportHazardScreen> {
 class _ReportForm extends StatelessWidget {
   const _ReportForm({
     required this.siteSection,
+    required this.planHazardSection,
     required this.formKey,
     required this.descriptionController,
     required this.locationController,
@@ -304,6 +442,7 @@ class _ReportForm extends StatelessWidget {
 
   /// The "Site" choice — see [ReportSitePicker].
   final Widget siteSection;
+  final Widget planHazardSection;
   final GlobalKey<FormState> formKey;
   final TextEditingController descriptionController;
   final TextEditingController locationController;
@@ -348,6 +487,13 @@ class _ReportForm extends StatelessWidget {
                 icon: Icons.location_city,
                 color: AppColors.projects,
                 child: siteSection,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              FormSection(
+                title: 'Safety Plan requirements',
+                icon: Icons.menu_book,
+                color: AppColors.learning,
+                child: planHazardSection,
               ),
               const SizedBox(height: AppSpacing.md),
               FormSection(

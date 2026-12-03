@@ -81,7 +81,7 @@ class _IntakeDialogState extends State<_IntakeDialog> {
   Widget build(BuildContext context) {
     final plan = _plan;
     return AlertDialog(
-      title: const Text('Upload a Safety Plan and its AHA'),
+      title: const Text('Create a new Safety Plan from documents'),
       content: SizedBox(
         width: 500,
         child: SingleChildScrollView(
@@ -90,10 +90,12 @@ class _IntakeDialogState extends State<_IntakeDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Upload the externally approved documents. The project, '
-                'site, activities, hazards, controls, PPE and inspections '
-                'are taken from them and proposed for review — uploading '
-                'does not approve anything.',
+                'This creates a separate Safety Plan record. If the plan '
+                'already exists, cancel and open it from its project folder '
+                'to add only the AHA to its draft or amendment. For a new '
+                'plan, upload the approved documents here. Project, site, '
+                'activities, hazards and controls are proposed for review; '
+                'uploading does not approve anything.',
                 style: AppTextStyles.bodyMedium,
               ),
               const SizedBox(height: AppSpacing.md),

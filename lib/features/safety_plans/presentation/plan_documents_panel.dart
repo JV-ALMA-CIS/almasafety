@@ -78,6 +78,7 @@ class PlanDocumentsPanel extends StatefulWidget {
     required this.versions,
     required this.repository,
     required this.service,
+    this.compact = false,
     this.uploadHint,
     this.onUpload,
   });
@@ -87,6 +88,7 @@ class PlanDocumentsPanel extends StatefulWidget {
   final List<PlanVersion> versions;
   final SafetyPlanRepository repository;
   final SafetyPlanService service;
+  final bool compact;
 
   /// How a new document or revision is added now (Admin only).
   final String? uploadHint;
@@ -125,14 +127,15 @@ class _PlanDocumentsPanelState extends State<PlanDocumentsPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text('Documents', style: AppTextStyles.titleLarge),
-        const SizedBox(height: AppSpacing.xs),
-        const Text(
-          'AI extraction is switched off until it is approved (G6/G7). '
-          'Plan content is transcribed by the Admin with page references '
-          'and verified by the Safety Officer before it can be published.',
-          style: AppTextStyles.bodyMedium,
-        ),
+        if (!widget.compact) ...[
+          const Text('Documents', style: AppTextStyles.titleLarge),
+          const SizedBox(height: AppSpacing.xs),
+          const Text(
+            'Documents are grouped by type within this plan. Add an AHA to the '
+            'existing plan version; do not upload it as a new Safety Plan.',
+            style: AppTextStyles.bodyMedium,
+          ),
+        ],
         if (widget.uploadHint != null || widget.onUpload != null) ...[
           const SizedBox(height: AppSpacing.sm),
           Wrap(
@@ -145,7 +148,7 @@ class _PlanDocumentsPanelState extends State<PlanDocumentsPanel> {
                   key: const ValueKey('upload-documents'),
                   onPressed: widget.onUpload,
                   icon: const Icon(Icons.upload_file),
-                  label: const Text('Upload a document or revision'),
+                  label: const Text('Add AHA document'),
                 ),
               if (widget.uploadHint != null)
                 Text(widget.uploadHint!, style: AppTextStyles.bodyMedium),

@@ -44,7 +44,7 @@ import {applicationDefault} from "firebase-admin/app";
 import {runtimeConfigProblem} from "./ai_runtime_config";
 
 /** Bumped whenever the instruction or the schema changes. */
-export const PROMPT_VERSION = "jva-plan-extract-2026-12-02d";
+export const PROMPT_VERSION = "jva-plan-extract-2026-12-03b";
 
 /** Document types Gemini reads directly. */
 export const AI_SUPPORTED_TYPES = new Set([
@@ -271,6 +271,22 @@ export const SYSTEM_PROMPT = [
   "COMPLETENESS: propose EVERY site, work package, activity, AHA, " +
     "hazard and control the documents contain, however long the list. " +
     "Never stop early, summarise, sample or give examples only.",
+  "ACTIVITY DISCOVERY (required): on every page in scope, look beyond " +
+    "the AHA or definable-work-phase list. Find distinct construction " +
+    "tasks stated in the project scope, work descriptions, sequences, " +
+    "methods, procedures and applicable appendices. Include supported " +
+    "task-level activities even when the document gives no AHA for them; " +
+    "cite the page where each task is stated. Keep separate tasks separate " +
+    "when the source names or describes them separately, and do not " +
+    "duplicate the same task merely because it appears in several sections.",
+  "An activity is work performed on site, not a hazard, PPE item, control, " +
+    "training topic or safety program by itself. Do not turn a mention of " +
+    "harnesses or fall protection into a construction activity unless the " +
+    "source explicitly describes that as work. Do not invent missing " +
+    "activities, work steps, AHAs, hazards or controls. Create an aha item " +
+    "only when the source contains an AHA or an explicitly identified risk " +
+    "assessment; if a task has no such analysis in the supplied documents, " +
+    "propose the task alone and report the missing analysis as a gap.",
   "AHA DOCUMENTS: an AHA table or section usually covers one or more " +
     "activities. For EACH activity it covers, propose the activity (as " +
     "named) and, under it, an aha item (title: the AHA's title or " +
@@ -291,9 +307,13 @@ export const SYSTEM_PROMPT = [
   "- emergencyInfo: at least one of clinicName, clinicAddress, " +
     "clinicPhones, ambulancePhone, otherNumbers, assemblyPoint, " +
     "firstAidKitLocation, firstAiders, notes",
-  "- workPackage: name (REQUIRED), trade, description",
+  "- workPackage: name (REQUIRED), trade, workTypes, description. " +
+    "workTypes are concise construction specialties, one per line; use " +
+    "only when the source identifies them.",
   "- activity: name (REQUIRED), description, sequence, dependencies, " +
-    "equipment",
+    "equipment, workTypes. workTypes are concise construction specialties, " +
+    "one per line; classify only from the stated scope and leave absent " +
+    "when uncertain. They are classification labels, not added controls.",
   "- aha: title (REQUIRED), description",
   "- hazard: description (REQUIRED), riskRating",
   "- control: description (REQUIRED), controlType",
@@ -335,10 +355,11 @@ export function userPrompt(documents: ExtractionDocument[],
   const range = pages ?
     `\n\nPAGES: extract ONLY what appears on physical pages ${pages.from} ` +
       `to ${pages.to} (page 1 is the first page of the file); other pages ` +
-      "are extracted separately. When a hazard or control on these pages " +
-      "belongs to an activity, AHA, work package or site that starts on " +
-      "an EARLIER page, also propose that parent (as named, citing its " +
-      "own page) so it can be attached. Report findings only for these " +
+      "are extracted separately. Search these pages for task-level " +
+      "activities in narrative and applicable appendices as well as in " +
+      "AHA tables. When an item on these pages belongs to a parent that " +
+      "starts on an EARLIER page, also propose the parent (as named, citing " +
+      "its own page) so it can be attached. Report findings only for these " +
       "pages." :
     "";
   return range.length > 0 ? "Extract the site and project identity, " +

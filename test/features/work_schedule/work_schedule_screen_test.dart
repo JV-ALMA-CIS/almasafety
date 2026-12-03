@@ -117,14 +117,36 @@ Map<String, Object?> _view({
 };
 
 class _FakeService extends ScheduleService {
-  _FakeService(this.view, {this.records = const []});
+  _FakeService(
+    this.view, {
+    this.records = const [],
+    this.catalogueData = const {
+      'baseline': {'versionNumber': 1},
+      'activities': [
+        {
+          'activityItemId': 'a-1',
+          'name': 'SYNTHETIC formwork',
+          'blockMessages': [],
+          'requirements': {
+            'workPackageName': 'SYNTHETIC structure',
+            'trade': 'Carpentry',
+          },
+        },
+      ],
+    },
+  });
   final Map<String, Object?> view;
   final List<Map<String, Object?>> records;
+  final Map<String, Object?> catalogueData;
   final calls = <String>[];
 
   @override
   Future<ScheduleWeekView> weekView(String o, String s, String w) async =>
       ScheduleWeekView.fromMap(view);
+
+  @override
+  Future<ScheduleCatalogue> catalogue(String o, String s) async =>
+      ScheduleCatalogue.fromMap(catalogueData);
 
   @override
   Future<List<MakeSafeRecord>> makeSafeRecords(String org) async => [
@@ -194,6 +216,19 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets(
+    'the Site Manager sees published baseline activities before opening a week',
+    (tester) async {
+      final service = _FakeService(_view(canSchedule: true, hasWeek: false));
+      await _pump(tester, AppRole.siteManager, service);
+      expect(find.text('Activities available to schedule'), findsOneWidget);
+      expect(find.byKey(const ValueKey('catalogue-a-1')), findsOneWidget);
+      expect(find.text('SYNTHETIC formwork'), findsOneWidget);
+      expect(find.textContaining('published baseline v1'), findsOneWidget);
+      expect(find.text('Open this week'), findsOneWidget);
+    },
+  );
 
   testWidgets('the Site Manager can open an empty week', (tester) async {
     final service = _FakeService(_view(canSchedule: true, hasWeek: false));

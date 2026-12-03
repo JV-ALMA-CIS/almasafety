@@ -616,6 +616,14 @@ class _HazardManagementRow extends StatelessWidget {
             icon: Icons.fact_check_outlined,
             text: 'Found in: ${hazard.inspectionName}',
           ),
+        if (hazard.safetyPlanContext case final plan?)
+          AccentDetail(
+            icon: Icons.menu_book,
+            text:
+                'Safety Plan v${plan.versionNumber ?? '?'}: '
+                '${plan.activityName} · ${plan.ahaTitle} · '
+                '${plan.hazardDescription}',
+          ),
         if (hazard.photoUrl != null)
           const AccentDetail(icon: Icons.photo_camera, text: 'Photo attached'),
       ],
@@ -744,6 +752,14 @@ class _HazardDetailScreen extends StatelessWidget {
           const SizedBox(height: AppSpacing.sm),
           _DetailRow(label: 'Type', value: hazard.kind.label),
           _DetailRow(label: 'Site', value: siteName),
+          if (hazard.safetyPlanContext case final plan?)
+            _DetailRow(
+              label: 'Safety Plan',
+              value:
+                  'Version ${plan.versionNumber ?? 'unknown'} · '
+                  '${plan.activityName} · ${plan.ahaTitle} · '
+                  '${plan.hazardDescription}',
+            ),
           if (hazard.location != null)
             _DetailRow(label: 'Location', value: hazard.location!),
           _DetailRow(

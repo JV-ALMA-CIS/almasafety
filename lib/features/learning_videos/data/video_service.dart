@@ -270,6 +270,16 @@ class VideoService {
     {'organizationId': org, 'videoId': videoId, 'versionId': versionId},
   );
 
+  Future<void> approveSharedWorkTypes(
+    String org,
+    String videoId,
+    String versionId,
+  ) => _call('approveVideoSharedWorkTypes', {
+    'organizationId': org,
+    'videoId': videoId,
+    'versionId': versionId,
+  });
+
   Future<void> withdraw(
     String org,
     String videoId,

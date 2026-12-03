@@ -9,6 +9,7 @@ import '../../../core/errors/app_exception.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/storage_service.dart';
 import '../../organizations/data/organization_admin_service.dart';
+import '../../work_schedule/domain/schedule_models.dart';
 
 /// Client for the hazard callables in `functions/src/hazard_callable.ts`
 /// (`createHazard`/`acknowledgeHazard`/`linkHazardCorrectiveAction`/
@@ -115,6 +116,7 @@ class HazardService {
     String? location,
     String? photoFileName,
     Uint8List? photoBytes,
+    PlanHazardSelection? safetyPlanReference,
   }) async {
     final hazardId = allocateHazardId(organizationId);
 
@@ -130,6 +132,12 @@ class HazardService {
         'category': category,
         'description': description,
         'location': ?location,
+        if (safetyPlanReference != null)
+          'safetyPlanReference': {
+            'planId': safetyPlanReference.planId,
+            'versionId': safetyPlanReference.versionId,
+            'hazardItemId': safetyPlanReference.hazardItemId,
+          },
       },
       label: kind == 'nearMiss' ? 'Near-miss report' : 'Hazard report',
       photo: photoBytes != null && photoFileName != null
@@ -158,6 +166,7 @@ class HazardService {
     String kind = 'hazard',
     String? location,
     String? photoUrl,
+    PlanHazardSelection? safetyPlanReference,
   }) async {
     final result = await _call<Map<Object?, Object?>>('createHazard', {
       'organizationId': organizationId,
@@ -168,6 +177,12 @@ class HazardService {
       'description': description,
       'location': ?location,
       'photoUrl': ?photoUrl,
+      if (safetyPlanReference != null)
+        'safetyPlanReference': {
+          'planId': safetyPlanReference.planId,
+          'versionId': safetyPlanReference.versionId,
+          'hazardItemId': safetyPlanReference.hazardItemId,
+        },
     });
     return result['id'] as String? ?? hazardId;
   }

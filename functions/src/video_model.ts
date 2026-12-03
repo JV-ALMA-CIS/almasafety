@@ -7,6 +7,7 @@
 import {createHash} from "crypto";
 import {HttpsError} from "firebase-functions/v2/https";
 import {BaselineItem} from "./schedule_model";
+import {activityWorkTypeKeys, sharesWorkType} from "./activity_work_types";
 
 /** The languages a video version may carry: English and Kiswahili. */
 export const VIDEO_LANGUAGES = ["en", "sw"] as const;
@@ -234,6 +235,7 @@ export interface ActivityBrief {
   description: string | null;
   workPackageName: string | null;
   trade: string | null;
+  workTypeKeys: string[];
   ahas: Array<{
     id: string;
     title: string;
@@ -309,6 +311,7 @@ export function buildActivityBrief(
     description: activity?.fields.description ?? null,
     workPackageName: workPackage?.fields.name ?? null,
     trade: workPackage?.fields.trade ?? null,
+    workTypeKeys: activityWorkTypeKeys(activity?.fields, workPackage?.fields),
     ahas,
     ppe,
     citations: cited.flatMap((item) => (item.citations ?? []).map((c) => ({
@@ -372,6 +375,8 @@ export interface VersionEvidenceView {
   status: string;
   activityItemIds: readonly string[];
   coveredBaselineVersionIds: readonly string[];
+  sharedWorkTypeKeys?: readonly string[];
+  sharedWorkTypeApprovedBy?: string | null;
 }
 
 /**
@@ -383,17 +388,22 @@ export interface VersionEvidenceView {
  * @param {VersionEvidenceView | undefined} version the video version.
  * @param {string} baselineVersionId the requirement's baseline.
  * @param {string} activityId the requirement's activity.
+ * @param {string[]} [workTypeKeys] the requirement's normalized work types.
  * @return {boolean} true when it counts.
  */
 export function versionCovers(
   version: VersionEvidenceView | undefined,
   baselineVersionId: string,
-  activityId: string
+  activityId: string,
+  workTypeKeys: readonly string[] = []
 ): boolean {
-  return !!version &&
-    EVIDENCE_STATUSES.includes(version.status) &&
-    version.activityItemIds.includes(activityId) &&
-    version.coveredBaselineVersionIds.includes(baselineVersionId);
+  if (!version || !EVIDENCE_STATUSES.includes(version.status)) return false;
+  if (version.activityItemIds.includes(activityId) &&
+    version.coveredBaselineVersionIds.includes(baselineVersionId)) {
+    return true;
+  }
+  return typeof version.sharedWorkTypeApprovedBy === "string" &&
+    sharesWorkType(version.sharedWorkTypeKeys ?? [], workTypeKeys);
 }
 
 /** What a briefing requirement's evidence amounts to. */

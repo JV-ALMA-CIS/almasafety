@@ -49,7 +49,12 @@ import {
   siteTimeZone,
   todayInSiteZone,
 } from "./schedule_model";
-import {activityContentHash, versionCovers, VIDEO_LANGUAGES} from
+import {
+  activityContentHash,
+  buildActivityBrief,
+  versionCovers,
+  VIDEO_LANGUAGES,
+} from
   "./video_model";
 import {loadCitedBaseline, publishedVideoFor} from "./briefing_satisfaction";
 import {createHash} from "crypto";
@@ -722,16 +727,19 @@ export const getEntrySafetyReview = onCall(async (request) => {
     throw new HttpsError("not-found", "That scheduled entry does not exist.");
   }
   const review = reviewSnap.data();
-  const {site, baseline} = await loadCitedBaseline(organizationId,
+  const {site, baseline, items} = await loadCitedBaseline(organizationId,
     week.siteId);
   const applies = reviewApplies({kind: entry.kind, status: entry.status,
     weekStart: week.weekStart, currentMonday: currentSiteMonday(site)});
   const videos = (await getFirestore()
     .collection(`organizations/${organizationId}/learning_videos`)
-    .where("siteId", "==", week.siteId).get()).docs
+    .get()).docs
     .map((d) => ({id: d.id, ...d.data()} as Data));
+  const workTypeKeys = buildActivityBrief(items, entry.activityItemId)
+    .workTypeKeys;
   const covering = baseline ?
-    publishedVideoFor(videos, baseline.versionId, entry.activityItemId) :
+    publishedVideoFor(videos, baseline.versionId, entry.activityItemId,
+      workTypeKeys, week.siteId) :
     undefined;
   const coveringDoc = covering ?
     videos.find((v) => v.id === covering.videoId) : undefined;

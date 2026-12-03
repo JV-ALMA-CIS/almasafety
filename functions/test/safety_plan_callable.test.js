@@ -176,9 +176,6 @@ async function reviewedOriginal(extra = {}, siteFields = {}) {
 
 async function publishedOriginal(extra = {}) {
   const ctx = await reviewedOriginal(extra);
-  await call(plan.recordSafetyPlanApprovalEvidence, "admin-1",
-    {planId: ctx.planId, versionId: ctx.versionId,
-      evidence: evidence("original")});
   const result = await call(plan.publishSafetyPlanVersion, "admin-1",
     {planId: ctx.planId, versionId: ctx.versionId});
   return {...ctx, siteId: result.siteId};
@@ -304,9 +301,6 @@ describe("immutable, server-mediated source documents (D2)", () => {
     for (const uid of ["sm-1", "foreman-1", "worker-1"]) {
       await expect(read(uid)).rejects.toThrow(/permission/);
     }
-    await call(plan.recordSafetyPlanApprovalEvidence, "admin-1",
-      {planId: ctx.planId, versionId: ctx.versionId,
-        evidence: evidence("original")});
     await call(plan.publishSafetyPlanVersion, "admin-1",
       {planId: ctx.planId, versionId: ctx.versionId});
     await read("sm-1");
@@ -448,11 +442,7 @@ describe("project established from the documents", () => {
     scopeOfWork: "SYNTHETIC roof replacement"};
 
   async function reviewedWithoutProject(siteFields = IDENTITY) {
-    const ctx = await reviewedOriginal({projectId: undefined}, siteFields);
-    await call(plan.recordSafetyPlanApprovalEvidence, "admin-1",
-      {planId: ctx.planId, versionId: ctx.versionId,
-        evidence: evidence("original")});
-    return ctx;
+    return reviewedOriginal({projectId: undefined}, siteFields);
   }
   const publish = (ctx, projectDecision) => call(
     plan.publishSafetyPlanVersion, "admin-1", {planId: ctx.planId,
@@ -639,26 +629,24 @@ describe("Safety Officer independent review", () => {
   });
 });
 
-describe("original publication — external joint approval, one baseline",
+describe("original publication — Safety Officer review, one baseline",
   () => {
-    test("cannot publish without the original's external approval",
+    test("Admin publishes after Safety Officer review without CEO/QA evidence",
       async () => {
         const {planId, versionId} = await reviewedOriginal();
         const publish = (uid) => call(plan.publishSafetyPlanVersion, uid,
           {planId, versionId});
-        await expect(publish("admin-1")).rejects.toThrow(/external joint/);
         await expect(call(plan.recordSafetyPlanApprovalEvidence, "admin-1",
           {planId, versionId, evidence: evidence("substantiveAmendment")}))
           .rejects.toThrow(/kind original/);
         await expect(call(plan.recordSafetyPlanApprovalEvidence, "so-1",
           {planId, versionId, evidence: evidence("original")}))
           .rejects.toThrow(/permission/);
-        await call(plan.recordSafetyPlanApprovalEvidence, "admin-1",
-          {planId, versionId, evidence: evidence("original")});
         for (const uid of ["so-1", "sm-1"]) {
           await expect(publish(uid)).rejects.toThrow(/permission/);
         }
         await publish("admin-1");
+        expect((await version(planId, versionId)).status).toBe("published");
       });
 
     test("publishing derives the site, records outstanding gaps and the " +
@@ -799,8 +787,6 @@ describe("amendments — Safety Officer materiality, activation rules", () => {
       await call(plan.resolveSafetyPlanIssue, "so-1", {planId, versionId,
         issueId, resolution: "deferredToAmendment", note: "Needs amendment"});
       await call(plan.completeSafetyPlanReview, "so-1", {planId, versionId});
-      await call(plan.recordSafetyPlanApprovalEvidence, "admin-1",
-        {planId, versionId, evidence: evidence("original")});
       const {siteId} = await call(plan.publishSafetyPlanVersion, "admin-1",
         {planId, versionId});
       expect((await version(planId, versionId)).outstandingGaps)
@@ -941,8 +927,7 @@ describe("R2 governance completion", () => {
       expect(summary).toEqual(expect.objectContaining({status: "reviewed",
         documents: 1, openIssues: 0, reviewBlockers: [],
         approvalEvidenceRecorded: false}));
-      expect(summary.publishBlockers.join(" "))
-        .toMatch(/external joint approval/);
+      expect(summary.publishBlockers).toEqual([]);
       for (const uid of ["sm-1", "foreman-1"]) {
         await expect(call(plan.getSafetyPlanVersionSummary, uid,
           {planId: ctx.planId, versionId: ctx.versionId}))
@@ -1028,8 +1013,6 @@ describe("R2 governance completion", () => {
     await submit(planId, versionId);
     await verifyAll(planId, versionId);
     await call(plan.completeSafetyPlanReview, "so-1", {planId, versionId});
-    await call(plan.recordSafetyPlanApprovalEvidence, "admin-1",
-      {planId, versionId, evidence: evidence("original")});
     await call(plan.publishSafetyPlanVersion, "admin-1", {planId, versionId});
     const site = (await db.doc(`${O}/sites/site-old`).get()).data();
     expect(site.emergency).toEqual(expect.objectContaining({

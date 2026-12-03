@@ -23,12 +23,12 @@
 
 import {FieldValue, getFirestore} from "firebase-admin/firestore";
 import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
-import {publishedVideoFor} from "./briefing_satisfaction";
+import {loadCitedBaseline, publishedVideoFor} from "./briefing_satisfaction";
 import {isContentGovernanceAdmin} from "./permissions";
 import {upcomingEntries} from "./learning_assignments";
 import {parseDay} from "./schedule_model";
 import {recordVideoEvent} from "./video_callable";
-import {VIDEO_LANGUAGES} from "./video_model";
+import {buildActivityBrief, VIDEO_LANGUAGES} from "./video_model";
 
 type Data = FirebaseFirestore.DocumentData;
 const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
@@ -216,10 +216,21 @@ export const getVideoPreparationQueue = onCall(async (request) => {
   const items: PreparationItem[] = [];
   for (const siteDoc of sites.docs) {
     const site = siteDoc.data();
+    const project = typeof site.projectId === "string" ?
+      (await db.doc(`${org}/projects/${site.projectId}`).get()).data() :
+      undefined;
+    const projectName = typeof project?.name === "string" ?
+      project.name : "";
+    const rawSiteName = String(site.name ?? "");
+    const siteName = projectName ?
+      `${projectName} · ${rawSiteName}` : rawSiteName;
     const {today, entries} = await upcomingEntries(organizationId,
       siteDoc.id, site);
-    const videos = (await db.collection(`${org}/learning_videos`)
-      .where("siteId", "==", siteDoc.id).get()).docs
+    const [{items: baselineItems}, videoSnapshot] = await Promise.all([
+      loadCitedBaseline(organizationId, siteDoc.id),
+      db.collection(`${org}/learning_videos`).get(),
+    ]);
+    const videos = videoSnapshot.docs
       .map((d) => ({...d.data(), id: d.id} as Data));
     const groups = new Map<string, {activityItemId: string;
       activityName: string; baselineVersionId: string | null;
@@ -235,8 +246,12 @@ export const getVideoPreparationQueue = onCall(async (request) => {
       groups.set(key, g);
     }
     for (const g of groups.values()) {
+      const workTypeKeys = buildActivityBrief(baselineItems,
+        g.activityItemId)
+        .workTypeKeys;
       const covering = g.baselineVersionId ?
-        publishedVideoFor(videos, g.baselineVersionId, g.activityItemId) :
+        publishedVideoFor(videos, g.baselineVersionId, g.activityItemId,
+          workTypeKeys, siteDoc.id) :
         undefined;
       const video = videos.find((v) =>
         (v.activityItemIds ?? []).includes(g.activityItemId));
@@ -258,7 +273,7 @@ export const getVideoPreparationQueue = onCall(async (request) => {
       }
       const daysUntil = Math.round(((parseDay(g.firstDay) as Date).getTime() -
         (parseDay(today) as Date).getTime()) / 86400000);
-      items.push({siteId: siteDoc.id, siteName: String(site.name ?? ""),
+      items.push({siteId: siteDoc.id, siteName,
         activityItemId: g.activityItemId, activityName: g.activityName,
         baselineVersionId: g.baselineVersionId, firstScheduledDay: g.firstDay,
         daysUntil, peopleCount: g.people.size, state,

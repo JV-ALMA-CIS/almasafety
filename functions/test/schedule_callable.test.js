@@ -102,12 +102,18 @@ beforeEach(async () => {
   await person("sm-1", "siteManager");
   await person("so-1", "safetyOfficer");
   await person("admin-1", "admin");
+  await person("org-admin-1", "siteManager");
+  await db.doc(`users/org-admin-1/memberships/${ORG}`).update({
+    role: "admin",
+  });
   await person("foreman-1", "foreman", ["site-1"]);
   await person("foreman-2", "foreman", ["site-2"]);
   await person("worker-1", "worker", ["site-1"]);
   await person("worker-2", "worker", ["site-1"]);
   await person("worker-3", "worker", ["site-2"]);
   await db.doc(O).set({name: "JV"});
+  await db.doc(`${O}/projects/p-1`).set({organizationId: ORG,
+    name: "SYNTHETIC project", status: "active"});
   await db.doc(`${O}/sites/site-1`).set({organizationId: ORG,
     projectId: "p-1", name: "SYNTHETIC site", status: "active",
     activeBaseline: {planId: "plan-1", versionId: "v-1", versionNumber: 1,
@@ -166,6 +172,83 @@ describe("what can be scheduled — the published baseline only", () => {
         {siteId: "site-1"})).rejects.toThrow(/permission/);
     }
   });
+});
+
+describe("published Safety Plan requirements by project", () => {
+  test("groups the verified activity hierarchy under its project and site",
+    async () => {
+      const result = await call(
+        sch.getOrganizationPublishedPlanCatalogues,
+        "sm-1",
+        {}
+      );
+      const project = result.projects.find((item) => item.siteId === "site-1");
+      expect(project).toEqual(expect.objectContaining({
+        projectId: "p-1",
+        projectName: "SYNTHETIC project",
+        siteName: "SYNTHETIC site",
+        baseline: expect.objectContaining({
+          planId: "plan-1",
+          versionId: "v-1",
+          versionNumber: 1,
+        }),
+      }));
+      const activity = project.activities.find((item) =>
+        item.activityItemId === "act-1");
+      expect(activity.requirements.ahas).toEqual([
+        {id: "aha-1", title: "SYNTHETIC AHA"},
+      ]);
+      expect(activity.requirements.hazards).toContainEqual(
+        expect.objectContaining({
+          id: "hz-1",
+          ahaId: "aha-1",
+          description: "SYNTHETIC fall",
+        })
+      );
+      expect(activity.requirements.controls).toContainEqual(
+        expect.objectContaining({
+          id: "ctl-1",
+          hazardId: "hz-1",
+          description: "SYNTHETIC harness",
+        })
+      );
+    }
+  );
+
+  test("crew see only assigned projects while the Safety Officer sees all",
+    async () => {
+      const worker = await call(
+        sch.getOrganizationPublishedPlanCatalogues,
+        "worker-1",
+        {}
+      );
+      expect(worker.projects.map((project) => project.siteId)).toEqual([
+        "site-1",
+      ]);
+
+      const officer = await call(
+        sch.getOrganizationPublishedPlanCatalogues,
+        "so-1",
+        {}
+      );
+      expect(officer.projects.map((project) => project.siteId).sort())
+        .toEqual(["site-1", "site-2"]);
+
+      const admin = await call(
+        sch.getOrganizationPublishedPlanCatalogues,
+        "org-admin-1",
+        {}
+      );
+      expect(admin.projects.map((project) => project.siteId).sort())
+        .toEqual(["site-1", "site-2"]);
+
+      await expect(call(
+        sch.getOrganizationPublishedPlanCatalogues,
+        "unknown-user",
+        {}
+      )).rejects.toThrow(/permission/);
+    }
+  );
 });
 
 describe("weeks", () => {

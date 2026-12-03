@@ -8,9 +8,9 @@
  *
  * WHO DOES WHAT (the five R1 roles; no new role or permission):
  *  - Admin — creates the plan record, starts versions, uploads source
- *    documents, TRANSCRIBES items and corrects them, records the external
- *    joint CEO/Project Manager + Quality Analyst approval evidence, and
- *    publishes. Admin gains no operational safety access.
+ *    documents, TRANSCRIBES items and corrects them, records external joint
+ *    approval evidence for substantive amendments, and publishes. Admin
+ *    gains no operational safety access.
  *  - Safety Officer — the INDEPENDENT review: verifies or disputes every
  *    item, raises and resolves gaps/ambiguities/conflicts, signs off the
  *    review, and alone determines whether an amendment is material.
@@ -44,9 +44,9 @@
  * PUBLICATION: one active baseline per site. Publishing marks the previous
  * baseline `superseded` and derives the site record (creating it on the
  * first baseline, updating it from the transcribed site afterwards) in
- * ONE transaction. An original needs external approval evidence of kind
- * `original`; an amendment must pass [amendmentActivation] (Safety Officer
- * determination; material ⇒ `substantiveAmendment` evidence).
+ * ONE transaction. An original may be published after review; an amendment
+ * must pass [amendmentActivation] (Safety Officer determination; material
+ * ⇒ `substantiveAmendment` evidence).
  *
  * Every write appends an `audit_logs` entry in the same transaction.
  */
@@ -1254,11 +1254,10 @@ export const submitSafetyPlanForReview = onCall(async (request) => {
 });
 
 /**
- * The SAFETY OFFICER starts the review of a draft the Admin has prepared
- * but not yet submitted (draft → inReview), so adopted items can be
- * verified. Exactly the same checks as the Admin's submit: documents
- * uploaded, at least one item, and no undecided AI proposal. Once in
- * review the Admin can no longer edit; the Safety Officer can return it.
+ * The SAFETY OFFICER starts review of a draft (draft → inReview), so adopted
+ * items can be verified. Undecided AI proposals remain outside the
+ * transcribed items being reviewed. Once in review the Admin can no longer
+ * edit; the Safety Officer can return it.
  */
 export const startSafetyPlanReview = onCall(async (request) => {
   const organizationId = arg(request, "organizationId");
@@ -1266,22 +1265,27 @@ export const startSafetyPlanReview = onCall(async (request) => {
   const versionId = arg(request, "versionId");
   const officer = await requirePlanSafetyOfficer(request, organizationId);
   await moveDraftToReview(organizationId, planId, versionId, officer.uid,
-    "safetyPlan.reviewStartedBySafetyOfficer");
+    "safetyPlan.reviewStartedBySafetyOfficer", true);
   return {versionId, status: "inReview"};
 });
 
 /**
  * Moves a draft version into review (shared by the Admin's submit and the
- * Safety Officer's start), after the readiness checks.
+ * Safety Officer's start), after the readiness checks. The Admin's submit
+ * requires all AI proposals to be decided; the Safety Officer can review
+ * adopted items while undecided proposals remain outside the item list.
  *
  * @param {string} organizationId the organization.
  * @param {string} planId the plan.
  * @param {string} versionId the version.
  * @param {string} actorUid who moves it.
  * @param {string} action the audit action.
+ * @param {boolean} allowUnresolvedAiProposals whether only adopted items
+ * can enter the Safety Officer's review.
  */
 async function moveDraftToReview(organizationId: string, planId: string,
-  versionId: string, actorUid: string, action: string): Promise<void> {
+  versionId: string, actorUid: string, action: string,
+  allowUnresolvedAiProposals = false): Promise<void> {
   const refs = planRefs(organizationId, planId);
   await getFirestore().runTransaction(async (tx) => {
     const version = await load(tx, refs.version(versionId), "plan version");
@@ -1292,14 +1296,14 @@ async function moveDraftToReview(organizationId: string, planId: string,
     const items = await tx.get(refs.version(versionId).collection("items")
       .where("status", "==", "active").limit(1));
     if (items.empty) throw precondition("Transcribe the plan first.");
-    // Every AI proposal must be explicitly adopted or rejected first: AI
-    // output never reaches the Safety Officer undecided.
-    const undecided = await tx.get(refs.version(versionId)
-      .collection("ai_proposals")
-      .where("status", "in", ["proposed", "deferred"]).limit(1));
-    if (!undecided.empty) {
-      throw precondition(
-        "Adopt or reject every AI proposal first (deferred ones too).");
+    if (!allowUnresolvedAiProposals) {
+      const undecided = await tx.get(refs.version(versionId)
+        .collection("ai_proposals")
+        .where("status", "in", ["proposed", "deferred"]).limit(1));
+      if (!undecided.empty) {
+        throw precondition(
+          "Adopt or reject every AI proposal first (deferred ones too).");
+      }
     }
     tx.update(refs.version(versionId), {
       status: "inReview",
@@ -1419,10 +1423,10 @@ export const determineSafetyPlanAmendmentImpact = onCall(async (request) => {
 });
 
 /**
- * Records the evidence of the EXTERNAL joint CEO/Project Manager + Quality
- * Analyst approval. Admin only; draft or reviewed. The kind must match the
- * version: `original` for the original, `substantiveAmendment` for an
- * amendment. Optionally links an uploaded `approvalEvidence` document.
+ * Records optional historical approval evidence for an original, or the
+ * required external joint approval evidence for a substantive amendment.
+ * Admin only; draft, in review or reviewed. Optionally links an uploaded
+ * `approvalEvidence` document.
  */
 export const recordSafetyPlanApprovalEvidence = onCall(async (request) => {
   const organizationId = arg(request, "organizationId");
@@ -1563,9 +1567,9 @@ export const getPlanProjectIdentity = onCall(async (request) => {
 
 /**
  * Publishes a reviewed version as the site's ONE active baseline. Admin
- * only. In one transaction: checks the approval rules, marks the previous
- * baseline superseded, and derives the site record from the transcribed
- * site item (creating it on the first baseline).
+ * only. In one transaction: checks amendment activation requirements,
+ * marks the previous baseline superseded, and derives the site record from
+ * the transcribed site item (creating it on the first baseline).
  */
 export const publishSafetyPlanVersion = onCall(async (request) => {
   const organizationId = arg(request, "organizationId");
@@ -1584,12 +1588,7 @@ export const publishSafetyPlanVersion = onCall(async (request) => {
     const version = await load(tx, versionRef, "plan version");
     requireStatus(version, ["reviewed"], "publish");
 
-    if (version.kind === "original") {
-      if (version.approvalEvidence?.kind !== "original") {
-        throw precondition("Record the CEO/Project Manager and Quality " +
-          "Analyst's external joint approval before publishing.");
-      }
-    } else {
+    if (version.kind === "amendment") {
       const impact = amendmentImpactStatus({
         aiFlaggedAreas: version.impact?.aiFlaggedAreas ?? [],
         determination: version.impact?.determination ?? null,
@@ -1848,9 +1847,6 @@ async function versionSummary(
   const publishBlockers: string[] = [];
   if (v.status !== "reviewed") {
     publishBlockers.push("The Safety Officer has not completed the review.");
-  }
-  if (v.kind === "original" && v.approvalEvidence?.kind !== "original") {
-    publishBlockers.push("The external joint approval is not recorded.");
   }
   if (v.kind === "amendment") {
     const activation = amendmentActivation({

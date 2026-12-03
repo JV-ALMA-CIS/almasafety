@@ -10,6 +10,7 @@ import 'core/services/notification_tap_handler.dart';
 import 'core/services/session_controller.dart';
 import 'core/services/theme_controller.dart';
 import 'core/theme/app_theme.dart';
+import 'core/widgets/app_scroll_behavior.dart';
 import 'features/notifications/data/notification_service.dart';
 import 'routing/app_router.dart';
 
@@ -109,6 +110,7 @@ class _RoutedAppState extends State<_RoutedApp> {
       darkTheme: AppTheme.dark,
       themeMode: controller.mode,
       routerConfig: _router,
+      scrollBehavior: const AppScrollBehavior(),
       scaffoldMessengerKey: _messengerKey,
       // Settings → Text size, on top of the device's own setting. Always
       // wrapped (even at 1x) so changing it never rebuilds open screens.

@@ -22,10 +22,10 @@
  *    inspection or other site action). Its content-governance duties, held
  *    by EVERY active Admin through the role itself (no extra permission,
  *    no narrower variant):
- *      - uploads each site's Safety Plan (and substantive amendments) once
- *        the CEO/Project Manager and Quality Analyst have jointly approved
- *        it OUTSIDE the platform, recording that external evidence
- *        ([validateExternalApprovalEvidence]);
+ *      - publishes an original Safety Plan after the Safety Officer has
+ *        completed review; substantive amendments also need external joint
+ *        CEO/Project Manager and Quality Analyst approval evidence
+ *        ([amendmentActivation]);
  *      - formally approves and publishes (or rejects) a video version,
  *        after its MANDATORY in-person review by the CEO/Project Manager
  *        or Quality Analyst ([validateVideoApprovalDecision]) — even if
@@ -38,8 +38,8 @@
  *    ([amendmentActivation]).
  *
  * There is NO other approval role or permission: the CEO/Project Manager
- * and Quality Analyst approve outside the platform and are recorded as
- * evidence, not as platform approvers.
+ * and Quality Analyst are not platform approvers. Their external approval
+ * evidence is required only for substantive Safety Plan amendments.
  *
  * CONFLICT OF INTEREST: nobody verifies their own work
  * ([assertIndependentVerifier]).
@@ -362,11 +362,11 @@ function pastOrTodayDate(raw: unknown, field: string, now: Date): string {
 }
 
 /**
- * Validates and normalises the EVIDENCE of a Safety Plan's (or substantive
- * amendment's) EXTERNAL JOINT approval by the CEO/Project Manager AND the
- * Quality Analyst, recorded by the Admin who uploads the plan. It is a
- * record of an approval given outside the platform — no platform user
- * approves the plan.
+ * Validates and normalises evidence of an EXTERNAL JOINT approval by the
+ * CEO/Project Manager AND the Quality Analyst. Evidence for an original
+ * plan is optional historical context; evidence for a substantive
+ * amendment is required before activation. No platform user approves the
+ * plan.
  *
  * Requires: `kind` (`original` | `substantiveAmendment`, identical rules);
  * exactly two approvers — one `ceoOrProjectManager` and one
