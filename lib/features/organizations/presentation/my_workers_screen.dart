@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/theme/app_colors.dart';
@@ -75,10 +77,8 @@ class _MyWorkersScreenState extends State<MyWorkersScreen> {
       // so a Foreman seeing this for the first time knows this is a setup
       // step to ask their Site Manager for, not a broken screen.
       final message = isForeman
-          ? "You have not been assigned to a site yet. Ask your Site "
-                "Manager to assign you one from Operations → your "
-                "project → your site → Workforce."
-          : 'My Workers is available to a Foreman assigned to a site.';
+          ? context.l10n.mwNoSite
+          : context.l10n.mwForemanOnly;
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.lg),
@@ -141,7 +141,7 @@ class _MyWorkersScreenState extends State<MyWorkersScreen> {
       });
     } on AppException catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      setState(() => _errorMessage = localizedError(context.l10n, e));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -157,18 +157,14 @@ class _MyWorkersScreenState extends State<MyWorkersScreen> {
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
         FeatureHeader(
-          title: 'My Workers',
-          subtitle:
-              'Workers with access to your site(s). Each day\'s crew '
-              'comes from the Site Manager\'s schedule.',
+          title: context.l10n.navMyWorkers,
+          subtitle: context.l10n.mwSubtitle,
           icon: Icons.groups,
           color: AppColors.people,
           chips: [
             FeatureChip(
               icon: Icons.person,
-              label:
-                  '${_workers.length} '
-                  '${_workers.length == 1 ? 'worker' : 'workers'}',
+              label: context.l10n.orgWorkerCount(_workers.length),
             ),
           ],
         ),
@@ -178,7 +174,7 @@ class _MyWorkersScreenState extends State<MyWorkersScreen> {
         ],
         const SizedBox(height: AppSpacing.lg),
         FeatureSectionTitle(
-          title: 'All Workers',
+          title: context.l10n.mwAll,
           icon: Icons.groups,
           color: AppColors.people,
           count: _workers.length,
@@ -186,17 +182,16 @@ class _MyWorkersScreenState extends State<MyWorkersScreen> {
         const SizedBox(height: AppSpacing.sm),
         Text(
           siteIds.length > 1
-              ? 'Every worker with access to your sites.'
-              : 'Every worker with access to your site.',
+              ? context.l10n.mwEverySites
+              : context.l10n.mwEverySite,
           style: AppTextStyles.bodyMedium,
         ),
         const SizedBox(height: AppSpacing.sm),
         if (!_isLoading && _workers.isEmpty && _errorMessage == null)
-          const Padding(
+          Padding(
             padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
             child: Text(
-              'No workers are assigned to your site(s) yet. Approve one '
-              'from Pending Approvals.',
+              context.l10n.mwEmpty,
               style: AppTextStyles.bodyMedium,
               textAlign: TextAlign.center,
             ),
@@ -235,7 +230,8 @@ class _WorkerCard extends StatelessWidget {
         subtitle: Text(
           [
             if (worker.trade != null) worker.trade!,
-            if (worker.workerType != null) worker.workerType!.label,
+            if (worker.workerType != null)
+              localizedWorkerType(context.l10n, worker.workerType!),
             if (siteLabel.isNotEmpty) siteLabel,
           ].join(' · '),
         ),

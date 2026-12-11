@@ -54,6 +54,7 @@
 
 import {FieldValue, getFirestore} from "firebase-admin/firestore";
 import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
+import {isDemoAccount} from "./demo_isolation";
 import {legacyManagedByGrants} from "./legacy_managed_by";
 import {isValidTimeZone} from "./schedule_model";
 
@@ -429,6 +430,25 @@ function optionalDate(request: CallableRequest, field: string): Date | null {
  * `code` is not enforced unique server-side at this stage — cross-
  * organization uniqueness checking is deferred rather than half-built.
  */
+/**
+ * Records a change to the organization structure (PHASE 2 SECURITY): who
+ * created or changed an organization, project or site — and, for an
+ * organization, who was given or lost management authority (`managedBy`).
+ *
+ * @param {object} entry the change.
+ * @return {Promise<void>} resolves once recorded.
+ */
+async function structureAudit(entry: {
+  organizationId: string; actorUid: string; action: string;
+  targetCollection: string; targetDocId: string;
+  metadata?: Record<string, unknown>;
+}): Promise<void> {
+  await getFirestore().collection("audit_logs").add({
+    ...entry, metadata: entry.metadata ?? {},
+    createdAt: FieldValue.serverTimestamp(),
+  });
+}
+
 /** R2: see [createSite]; kept so its legacy body stays readable. */
 const SITES_FROM_SAFETY_PLAN = true;
 
@@ -436,6 +456,13 @@ export const createOrganization = onCall(async (request) => {
   const caller = await requireActiveCaller(request);
   if (caller.role !== "admin" && caller.role !== "siteManager") {
     throw denied();
+  }
+  // Demo boundary: a demo account never creates (and so never joins) a
+  // real organization. Demo organizations are provisioned by the Admin.
+  if (caller.role === "siteManager" && isDemoAccount((await getFirestore()
+    .doc(`users/${caller.uid}`).get()).data())) {
+    throw new HttpsError("failed-precondition",
+      "A demo account cannot create a real organization.");
   }
   const name = requireString(request, "name");
   const code = requireString(request, "code");
@@ -481,6 +508,10 @@ export const createOrganization = onCall(async (request) => {
     });
   }
 
+  await structureAudit({organizationId: ref.id, actorUid: caller.uid,
+    action: "organization.created", targetCollection: "organizations",
+    targetDocId: ref.id, metadata: {name, code, status,
+      creatorMembership: caller.role === "siteManager"}});
   return {id: ref.id};
 });
 
@@ -541,6 +572,11 @@ export const updateOrganization = onCall(async (request) => {
     updatedBy: actorUid,
   });
 
+  await structureAudit({organizationId: id, actorUid,
+    action: managedBy !== null ? "organization.managersChanged" :
+      "organization.updated",
+    targetCollection: "organizations", targetDocId: id,
+    metadata: {name, code, status, managedBy}});
   return {id};
 });
 
@@ -588,6 +624,9 @@ export const createProject = onCall(async (request) => {
     updatedBy: actorUid,
   });
 
+  await structureAudit({organizationId, actorUid, action: "project.created",
+    targetCollection: "projects", targetDocId: ref.id,
+    metadata: {name, code, status}});
   return {id: ref.id, organizationId};
 });
 
@@ -655,6 +694,9 @@ export const updateProject = onCall(async (request) => {
     if (!sites.empty) await batch.commit();
   }
 
+  await structureAudit({organizationId, actorUid, action: "project.updated",
+    targetCollection: "projects", targetDocId: id,
+    metadata: {name, code, status}});
   return {id, organizationId};
 });
 
@@ -727,6 +769,9 @@ export const createSite = onCall(async (request) => {
     updatedBy: actorUid,
   });
 
+  await structureAudit({organizationId, actorUid, action: "site.created",
+    targetCollection: "sites", targetDocId: ref.id,
+    metadata: {projectId, name, code, status}});
   return {id: ref.id, organizationId, projectId};
 });
 

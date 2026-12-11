@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/live_stream_builder.dart';
 import '../../../core/widgets/choice_list.dart';
@@ -151,7 +153,7 @@ class _SitesScreenState extends State<SitesScreen> {
       await action();
     } on AppException catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      setState(() => _errorMessage = localizedError(context.l10n, e));
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -187,11 +189,11 @@ class _SitesScreenState extends State<SitesScreen> {
     // Admin links an existing site from the Safety Plans screen instead.
 
     if (!canManage && !readOnly) {
-      return const Center(
+      return Center(
         child: Padding(
           padding: EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'You do not have permission to manage sites.',
+            context.l10n.sitNoPermission,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -206,7 +208,7 @@ class _SitesScreenState extends State<SitesScreen> {
         final sites = snapshot.data ?? const [];
         final isLoading = snapshot.connectionState == ConnectionState.waiting;
         final streamError = snapshot.hasError
-            ? 'Could not load sites. Please try again.'
+            ? context.l10n.sitLoadFailed
             : null;
 
         return ListView(
@@ -214,17 +216,25 @@ class _SitesScreenState extends State<SitesScreen> {
           padding: const EdgeInsets.all(AppSpacing.md),
           children: [
             FeatureHeader(
-              title: 'Sites',
+              title: context.l10n.navSites,
               subtitle: '${widget.organization.name} · ${widget.project.name}',
               icon: Icons.location_city,
               color: AppColors.analytics,
               chips: [
                 FeatureChip(
                   icon: Icons.check_circle,
-                  label:
-                      '${sites.where((s) => s.status == OrganizationRecordStatus.active).length} active',
+                  label: context.l10n.orgActiveCount(
+                    sites
+                        .where(
+                          (s) => s.status == OrganizationRecordStatus.active,
+                        )
+                        .length,
+                  ),
                 ),
-                FeatureChip(icon: Icons.place, label: '${sites.length} total'),
+                FeatureChip(
+                  icon: Icons.place,
+                  label: context.l10n.orgTotalCount(sites.length),
+                ),
               ],
               // R2: no Add Site — sites come from published Safety Plans.
             ),
@@ -241,10 +251,8 @@ class _SitesScreenState extends State<SitesScreen> {
             if (!isLoading && sites.isEmpty && streamError == null)
               EmptyState(
                 icon: Icons.location_city_outlined,
-                title: 'No sites yet',
-                message:
-                    'A site appears here when its approved Safety Plan '
-                    'baseline is published.',
+                title: context.l10n.sitEmpty,
+                message: context.l10n.sitEmptyHint,
               ),
             for (final site in sites) ...[
               _SiteCard(
@@ -316,7 +324,7 @@ class _SiteCard extends StatelessWidget {
       dimmed: !active,
       badges: [
         AccentBadge(
-          label: site.status.label,
+          label: localizedOrganizationRecordStatus(context.l10n, site.status),
           color: active ? AppColors.success : AppColors.textSecondary,
         ),
       ],
@@ -328,15 +336,15 @@ class _SiteCard extends StatelessWidget {
           AccentDetail(icon: Icons.description, text: site.description!),
         AccentDetail(
           icon: Icons.schedule,
-          text:
-              'Time zone: ${site.effectiveTimeZone}'
-              '${site.timeZone == null ? ' (default)' : ''}',
+          text: site.timeZone == null
+              ? context.l10n.sitTimeZoneDefaultLine(site.effectiveTimeZone)
+              : context.l10n.sitTimeZoneLine(site.effectiveTimeZone),
         ),
         AccentDetail(
           icon: Icons.emergency,
           text: site.emergency == null
-              ? 'No emergency contacts yet'
-              : 'Emergency contacts set',
+              ? context.l10n.sitNoEmergency
+              : context.l10n.sitEmergencySet,
         ),
       ],
       actions: [
@@ -350,7 +358,7 @@ class _SiteCard extends StatelessWidget {
           ),
         if (onTimeZone != null)
           AccentButton(
-            label: 'Time zone',
+            label: context.l10n.sitTimeZone,
             icon: Icons.schedule,
             color: AppColors.analytics,
             outlined: true,
@@ -366,7 +374,7 @@ class _SiteCard extends StatelessWidget {
           ),
         if (onViewWorkers != null)
           AccentButton(
-            label: 'Workers',
+            label: context.l10n.sitWorkers,
             icon: Icons.groups,
             color: AppColors.people,
             onPressed: onViewWorkers,
@@ -624,7 +632,7 @@ class _SiteTimeZoneDialogState extends State<SiteTimeZoneDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Site time zone'),
+    title: Text(context.l10n.sitTzTitle),
     content: SizedBox(
       width: 480,
       child: SingleChildScrollView(
@@ -632,21 +640,21 @@ class _SiteTimeZoneDialogState extends State<SiteTimeZoneDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Scheduling uses this time zone for "today", the start of '
-              'the week and every date check at this site. The default is '
-              '$defaultSiteTimeZone.',
+            Text(
+              context.l10n.sitTzBody(defaultSiteTimeZone),
               style: AppTextStyles.bodyMedium,
             ),
             const SizedBox(height: AppSpacing.md),
             ChoiceList<String>(
-              label: 'Time zone',
+              label: context.l10n.sitTimeZone,
               items: [
                 for (final z in SiteTimeZoneDialog.commonZones)
                   ChoiceItem(
                     value: z,
                     title: z,
-                    subtitle: z == defaultSiteTimeZone ? 'Default' : null,
+                    subtitle: z == defaultSiteTimeZone
+                        ? context.l10n.sitTzDefault
+                        : null,
                   ),
               ],
               selected: _selected,
@@ -658,9 +666,7 @@ class _SiteTimeZoneDialogState extends State<SiteTimeZoneDialog> {
             const SizedBox(height: AppSpacing.sm),
             TextField(
               controller: _other,
-              decoration: const InputDecoration(
-                labelText: 'Other (IANA name, e.g. Africa/Kinshasa)',
-              ),
+              decoration: InputDecoration(labelText: context.l10n.sitTzOther),
               onChanged: (_) => setState(() {
                 if (_other.text.trim().isNotEmpty) _selected = null;
               }),
@@ -672,13 +678,13 @@ class _SiteTimeZoneDialogState extends State<SiteTimeZoneDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
+        child: Text(context.l10n.commonCancel),
       ),
       ElevatedButton(
         onPressed: _value == null
             ? null
             : () => Navigator.of(context).pop(_value),
-        child: const Text('Save'),
+        child: Text(context.l10n.orgSave),
       ),
     ],
   );

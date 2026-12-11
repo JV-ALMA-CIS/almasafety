@@ -74,6 +74,7 @@ import {FieldValue, Timestamp, getFirestore} from "firebase-admin/firestore";
 import * as logger from "firebase-functions/logger";
 import {HttpsError, onCall} from "firebase-functions/v2/https";
 import {onSchedule} from "firebase-functions/v2/scheduler";
+import {demoBoundaryViolation} from "./demo_isolation";
 import {PushAttempt, pushToRecipient} from "./push_callable";
 
 // ---------------------------------------------------------------------------
@@ -209,8 +210,34 @@ export interface PublishParams {
   message: string;
   relatedEntityType?: string;
   relatedEntityId?: string;
+  route?: string;
   id?: string;
   urgent?: boolean;
+}
+
+/**
+ * Why [recipientUid] must not receive a notification of [org], or null.
+ *
+ * @param {string} org the organization.
+ * @param {string} recipientUid the recipient.
+ * @return {Promise<string | null>} the reason, or null when allowed.
+ */
+export async function recipientBlockReason(
+  org: string, recipientUid: string
+): Promise<string | null> {
+  const db = getFirestore();
+  const [profileSnap, membershipSnap, orgSnap] = await db.getAll(
+    db.doc(`users/${recipientUid}`),
+    db.doc(`users/${recipientUid}/memberships/${org}`),
+    db.doc(`organizations/${org}`));
+  const profile = profileSnap.data();
+  if (profile?.accountStatus !== "active") return "inactiveAccount";
+  const isAdmin = profile.platformRole === "admin";
+  if (!isAdmin && membershipSnap.data()?.status !== "active") {
+    return "notAMember";
+  }
+  return demoBoundaryViolation(profile, orgSnap.data()) ?
+    "demoBoundary" : null;
 }
 
 /**
@@ -219,9 +246,10 @@ export interface PublishParams {
  * already exists writes nothing and sends nothing (the pre-P2a once-only
  * semantics), even under concurrent calls.
  *
- * Validation is deliberately structural only (identifier shape); it does
- * not require the organisation document to exist, because existing
- * callers and tests never needed one (P2a: no behaviour change).
+ * Validation is structural (identifier shape), then the recipient must
+ * pass [recipientBlockReason]: active account, active membership (or the
+ * platform Admin) and the demo boundary. A missing organisation document
+ * counts as a real (non-demo) organisation.
  *
  * @param {PublishParams} params what createNotification received.
  * @return {Promise<string>} the inbox notification id.
@@ -239,6 +267,26 @@ export async function publishNotification(
   const org = params.organizationId;
   const collection = db.collection(`organizations/${org}/notifications`);
   const ref = params.id ? collection.doc(params.id) : collection.doc();
+
+  // Last line of defence for EVERY notification, whoever selected the
+  // recipient: an active account that belongs to this organization (or the
+  // platform Admin, who governs plans without a membership), on the same
+  // side of the demo boundary. Anything else is suppressed — not sent, not
+  // stored — and the suppression is audited.
+  const blocked = await recipientBlockReason(org, params.recipientUid);
+  if (blocked) {
+    await db.collection("audit_logs").add({
+      organizationId: org, actorUid: null,
+      action: "notification.suppressed",
+      targetCollection: "notifications", targetDocId: ref.id,
+      metadata: {recipientUid: params.recipientUid, type: params.type,
+        reason: blocked},
+      createdAt: FieldValue.serverTimestamp(),
+    });
+    logger.warn("Notification suppressed", {organizationId: org,
+      recipientUid: params.recipientUid, type: params.type, reason: blocked});
+    return ref.id;
+  }
   const dedupeKey = notificationDedupeKey(ref.id);
   const eventId = notificationEventId(org, dedupeKey);
   const eventRef = db.doc(`${eventsPath(org)}/${eventId}`);
@@ -259,6 +307,7 @@ export async function publishNotification(
       message: params.message,
       relatedEntityType: params.relatedEntityType ?? null,
       relatedEntityId: params.relatedEntityId ?? null,
+      ...(params.route ? {route: params.route} : {}),
       isRead: false,
       createdAt: now,
       readAt: null,
@@ -308,7 +357,8 @@ export async function publishNotification(
   if (!created) return ref.id;
 
   // Also to the recipient's phones/browsers — best effort, never throws.
-  await attemptPushDelivery(org, eventId);
+  // The recipient was checked above, moments ago.
+  await attemptPushDelivery(org, eventId, Date.now(), false);
   return ref.id;
 }
 
@@ -389,11 +439,15 @@ export function classifyPushAttempt(r: PushAttempt): {
  * @param {string} org the organisation.
  * @param {string} eventId the event.
  * @param {number} [nowMs] the current time (tests).
+ * @param {boolean} [recheckRecipient] re-check that the recipient may still
+ * be notified (a retry can run hours later, after a suspension); skipped
+ * only by [publishNotification], which has just checked.
  * @return {Promise<string | null>} the resulting status, or null when no
  * attempt was made.
  */
 export async function attemptPushDelivery(
-  org: string, eventId: string, nowMs: number = Date.now()
+  org: string, eventId: string, nowMs: number = Date.now(),
+  recheckRecipient = true
 ): Promise<string | null> {
   try {
     const leaseId = await claimPush(org, eventId, nowMs);
@@ -411,6 +465,13 @@ export async function attemptPushDelivery(
       // The content is gone: nothing can be sent.
       result = {noDevices: false, deviceCount: 0, accepted: 0,
         messageIds: [], errorCodes: ["content-missing"], sendError: null};
+    } else if (recheckRecipient &&
+      await recipientBlockReason(org, e.recipientUid)) {
+      // No longer eligible (suspended, removed, demo boundary): a
+      // permanent failure, never sent.
+      result = {noDevices: false, deviceCount: 0, accepted: 0,
+        messageIds: [], errorCodes: ["recipient-ineligible"],
+        sendError: null};
     } else {
       result = await pushToRecipient({
         recipientUid: e.recipientUid,
@@ -418,6 +479,7 @@ export async function attemptPushDelivery(
         message: n.message,
         relatedEntityType: n.relatedEntityType ?? undefined,
         relatedEntityId: n.relatedEntityId ?? undefined,
+        route: n.route ?? undefined,
         urgent: e.urgent === true,
         notificationId: e.notificationId,
         organizationId: org,

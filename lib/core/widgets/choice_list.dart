@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../l10n/l10n.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
 import '../theme/app_text_styles.dart';
@@ -12,10 +13,15 @@ class ChoiceItem<T> {
     this.badge,
     this.icon,
     this.color,
+    this.showBadge = true,
   });
 
   final T value;
   final String title;
+
+  /// False for a plain text option with no badge box at all — e.g. the
+  /// language choice, where any symbol would only be decoration.
+  final bool showBadge;
 
   /// A second line that tells similar options apart — a site's code and
   /// location, a role's description, a meeting point's category.
@@ -76,7 +82,7 @@ class ChoiceList<T> extends StatelessWidget {
     this.allowDeselect = true,
     this.singleLabel,
     this.searchThreshold = 6,
-    this.searchHint = 'Search',
+    this.searchHint,
     this.validator,
     this.enabled = true,
     this.noneLabel,
@@ -95,7 +101,9 @@ class ChoiceList<T> extends StatelessWidget {
   final bool allowDeselect;
   final String? singleLabel;
   final int searchThreshold;
-  final String searchHint;
+
+  /// The search box hint; defaults to "Search" in the user's language.
+  final String? searchHint;
   final FormFieldValidator<T>? validator;
   final bool enabled;
 
@@ -115,6 +123,7 @@ class ChoiceList<T> extends StatelessWidget {
         badge: item.badge,
         icon: item.icon,
         color: item.color,
+        showBadge: item.showBadge,
       ),
   ];
 
@@ -134,7 +143,7 @@ class ChoiceList<T> extends StatelessWidget {
         searchHint: searchHint,
         enabled: enabled,
         hint: canDeselect && selected != null && items.length > 1
-            ? 'Tap the chosen one again to unselect it.'
+            ? context.l10n.choiceTapAgain
             : null,
       );
     }
@@ -182,7 +191,7 @@ class MultiChoiceList<T> extends StatelessWidget {
     required this.onChanged,
     this.label,
     this.searchThreshold = 6,
-    this.searchHint = 'Search',
+    this.searchHint,
     this.enabled = true,
   });
 
@@ -193,7 +202,9 @@ class MultiChoiceList<T> extends StatelessWidget {
   final ValueChanged<Set<T>> onChanged;
   final String? label;
   final int searchThreshold;
-  final String searchHint;
+
+  /// The search box hint; defaults to "Search" in the user's language.
+  final String? searchHint;
   final bool enabled;
 
   @override
@@ -236,7 +247,7 @@ class _ChoiceRows<T> extends StatefulWidget {
   final String? label;
   final bool multi;
   final int searchThreshold;
-  final String searchHint;
+  final String? searchHint;
   final bool enabled;
   final String? singleLabel;
   final String? hint;
@@ -282,7 +293,7 @@ class _ChoiceRowsState<T> extends State<_ChoiceRows<T>> {
           TextField(
             decoration: InputDecoration(
               prefixIcon: const Icon(Icons.search),
-              hintText: widget.searchHint,
+              hintText: widget.searchHint ?? context.l10n.choiceSearch,
               border: const OutlineInputBorder(),
               isDense: true,
             ),
@@ -296,6 +307,7 @@ class _ChoiceRowsState<T> extends State<_ChoiceRows<T>> {
             subtitle: item.subtitle,
             badge: item.badge,
             icon: item.icon,
+            showBadge: item.showBadge,
             color: color,
             selected: onlyOne || widget.isSelected(item.value),
             multi: widget.multi,
@@ -307,10 +319,10 @@ class _ChoiceRowsState<T> extends State<_ChoiceRows<T>> {
           const SizedBox(height: AppSpacing.xs + 2),
         ],
         if (visible.isEmpty && items.isNotEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: AppSpacing.sm),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
             child: Text(
-              'Nothing matches your search.',
+              context.l10n.choiceNoMatch,
               style: AppTextStyles.bodyMedium,
             ),
           ),
@@ -347,12 +359,16 @@ class ChoiceTile extends StatelessWidget {
     this.icon,
     this.multi = false,
     this.trailingLabel,
+    this.showBadge = true,
   });
 
   final String title;
   final String? subtitle;
   final String? badge;
   final IconData? icon;
+
+  /// False hides the leading badge box entirely (see [ChoiceItem.showBadge]).
+  final bool showBadge;
   final Color color;
   final bool selected;
   final bool multi;
@@ -438,18 +454,22 @@ class ChoiceTile extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  Container(
-                    constraints: const BoxConstraints(minWidth: 40),
-                    height: 40,
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: selected ? onFill.withValues(alpha: 0.2) : color,
-                      borderRadius: BorderRadius.circular(10),
+                  if (showBadge) ...[
+                    Container(
+                      constraints: const BoxConstraints(minWidth: 40),
+                      height: 40,
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: selected ? onFill.withValues(alpha: 0.2) : color,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: badgeChild,
                     ),
-                    child: badgeChild,
-                  ),
-                  const SizedBox(width: AppSpacing.sm + 2),
+                    const SizedBox(width: AppSpacing.sm + 2),
+                  ] else
+                    // Keeps a plain row as tall as a badged one.
+                    const SizedBox(height: 40, width: AppSpacing.xs),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,

@@ -1,3 +1,4 @@
+import '../../../l10n/safety_labels.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -17,7 +18,10 @@ import '../../../core/widgets/choice_list.dart';
 import '../../../core/widgets/desktop_alerts_help.dart';
 import '../../../core/widgets/feature_header.dart';
 import '../../../core/widgets/live_stream_builder.dart';
+import '../../../core/services/language_controller.dart';
+import '../../../l10n/l10n.dart';
 import '../../authentication/domain/app_role.dart';
+import '../../authentication/domain/user_profile.dart';
 import '../../organizations/data/site_repository.dart';
 import '../../organizations/domain/site.dart';
 
@@ -65,17 +69,18 @@ class SettingsScreen extends StatelessWidget {
     final organizationId = session.activeOrganizationId;
     final siteIds = membership?.siteIds ?? const <String>[];
     final email = profile?.email ?? '';
+    final l10n = context.l10n;
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
         FeatureHeader(
-          title: 'Settings',
-          subtitle: 'Your account, how the app looks, and this device.',
+          title: l10n.navSettings,
+          subtitle: l10n.settingsSubtitle,
           icon: Icons.settings,
           color: AppColors.primaryBright,
         ),
         const SizedBox(height: AppSpacing.lg),
-        const _SectionTitle('Account'),
+        _SectionTitle(l10n.settingsAccount),
         _Group(
           children: [
             ListTile(
@@ -83,7 +88,7 @@ class SettingsScreen extends StatelessWidget {
               title: Text(
                 (profile?.name.trim().isNotEmpty ?? false)
                     ? profile!.name
-                    : 'Unnamed account',
+                    : l10n.settingsUnnamedAccount,
               ),
               subtitle: Text(email),
             ),
@@ -95,10 +100,11 @@ class SettingsScreen extends StatelessWidget {
             if (role != null)
               ListTile(
                 leading: const Icon(Icons.badge_outlined),
-                title: Text(role.label),
+                title: Text(localizedRole(l10n, role)),
                 subtitle: Text(
                   [
-                    ?membership?.workerType?.label,
+                    if (membership?.workerType != null)
+                      localizedWorkerType(l10n, membership!.workerType!),
                     if (membership?.trade?.trim().isNotEmpty ?? false)
                       membership!.trade!,
                     'JV ALMA CIS',
@@ -123,14 +129,18 @@ class SettingsScreen extends StatelessWidget {
           ],
         ),
         const SizedBox(height: AppSpacing.lg),
-        const _SectionTitle('Appearance'),
+        // PHASE 3b: the person's app language, saved on their profile.
+        _SectionTitle(l10n.settingsLanguage),
+        const LanguageChoice(),
+        const SizedBox(height: AppSpacing.lg),
+        _SectionTitle(l10n.settingsAppearance),
         const _AppearanceChoice(),
         const SizedBox(height: AppSpacing.md),
-        Text('Text size', style: AppTextStyles.label),
+        Text(l10n.settingsTextSize, style: AppTextStyles.label),
         const SizedBox(height: AppSpacing.xs),
         const _TextSizeChoice(),
         const SizedBox(height: AppSpacing.lg),
-        const _SectionTitle('Notifications'),
+        _SectionTitle(l10n.settingsNotifications),
         _NotificationsTile(
           service: pushService ?? PushNotificationService(),
           isIosBrowser:
@@ -139,24 +149,21 @@ class SettingsScreen extends StatelessWidget {
           isDesktop: isDesktop ?? isDesktopBrowser,
         ),
         const SizedBox(height: AppSpacing.lg),
-        const _SectionTitle('Saved on this phone'),
+        _SectionTitle(l10n.settingsSavedOnPhone),
         _OutboxTile(outbox: outbox ?? Outbox.instance),
         const SizedBox(height: AppSpacing.lg),
-        const _SectionTitle('Help & about'),
-        const _Group(
+        _SectionTitle(l10n.settingsHelpAbout),
+        _Group(
           children: [
             ListTile(
               leading: Icon(Icons.help_outline),
-              title: Text('Need help with your account or access?'),
-              subtitle: Text(
-                'Ask your Site Manager or Foreman — they can approve '
-                'accounts, assign sites and reset what you can see.',
-              ),
+              title: Text(l10n.setHelpTitle),
+              subtitle: Text(l10n.setHelpBody),
             ),
             ListTile(
               leading: Icon(Icons.health_and_safety_outlined),
               title: Text(AppConstants.appName),
-              subtitle: Text('Safety management for JV ALMA CIS'),
+              subtitle: Text(l10n.setAbout),
             ),
           ],
         ),
@@ -169,7 +176,7 @@ class SettingsScreen extends StatelessWidget {
           ),
           onPressed: () => _confirmSignOut(context, session),
           icon: const Icon(Icons.logout_outlined),
-          label: const Text('Sign Out'),
+          label: Text(l10n.actionSignOut),
         ),
         const SizedBox(height: AppSpacing.lg),
       ],
@@ -183,19 +190,16 @@ class SettingsScreen extends StatelessWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Sign out?'),
-        content: const Text(
-          'You will need your email and password to sign in again. Entries '
-          'saved on this phone and not yet sent stay on this phone.',
-        ),
+        title: Text(dialogContext.l10n.signOutConfirmTitle),
+        content: Text(dialogContext.l10n.signOutConfirmBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
+            child: Text(dialogContext.l10n.actionCancel),
           ),
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Sign Out'),
+            child: Text(dialogContext.l10n.actionSignOut),
           ),
         ],
       ),
@@ -256,16 +260,20 @@ class _SitesTile extends StatelessWidget {
         final String text;
         if (sites != null) {
           text = sites.isEmpty
-              ? 'No sites'
+              ? context.l10n.setNoSites
               : sites.map((site) => site.name).join(', ');
         } else if (snapshot.hasError) {
-          text = 'Couldn\'t load your sites.';
+          text = context.l10n.setSitesLoadFailed;
         } else {
-          text = 'Loading…';
+          text = context.l10n.setLoading;
         }
         return ListTile(
           leading: const Icon(Icons.location_on_outlined),
-          title: Text(siteIds.length == 1 ? 'Your site' : 'Your sites'),
+          title: Text(
+            siteIds.length == 1
+                ? context.l10n.setYourSite
+                : context.l10n.setYourSites,
+          ),
           subtitle: Text(text),
         );
       },
@@ -293,19 +301,16 @@ class _ChangePasswordTileState extends State<_ChangePasswordTile> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Change password?'),
-        content: Text(
-          'We\'ll email a link to ${widget.email}. Open it to choose a new '
-          'password — your current one keeps working until you do.',
-        ),
+        title: Text(dialogContext.l10n.setChangePasswordTitle),
+        content: Text(dialogContext.l10n.setChangePasswordBody(widget.email)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
+            child: Text(dialogContext.l10n.commonCancel),
           ),
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Send link'),
+            child: Text(dialogContext.l10n.setSendLink),
           ),
         ],
       ),
@@ -320,11 +325,13 @@ class _ChangePasswordTileState extends State<_ChangePasswordTile> {
       if (mounted) setState(() => _sentTo = widget.email);
     } on AppException catch (e) {
       debugPrint('Settings: could not send the password email: ${e.message}');
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) {
+        setState(() => _error = localizedAccountError(context.l10n, e));
+      }
     } on Object catch (e) {
       debugPrint('Settings: could not send the password email: $e');
       if (mounted) {
-        setState(() => _error = 'Could not send the email. Try again.');
+        setState(() => _error = context.l10n.setEmailFailed);
       }
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -336,12 +343,12 @@ class _ChangePasswordTileState extends State<_ChangePasswordTile> {
     final sentTo = _sentTo;
     return ListTile(
       leading: const Icon(Icons.lock_reset_outlined),
-      title: const Text('Change password'),
+      title: Text(context.l10n.setChangePassword),
       subtitle: Text(
         _error ??
             (sentTo != null
-                ? 'Link sent to $sentTo — check your inbox (and spam).'
-                : 'We\'ll email you a link to choose a new one.'),
+                ? context.l10n.setLinkSent(sentTo)
+                : context.l10n.setLinkHint),
         style: _error != null
             ? AppTextStyles.bodyMedium.copyWith(color: AppColors.danger)
             : null,
@@ -365,28 +372,29 @@ class _AppearanceChoice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<ThemeController>();
+    final l10n = context.l10n;
     return ChoiceList<ThemeMode>(
       allowDeselect: false,
       selected: controller.mode,
       onChanged: (mode) {
         if (mode != null) controller.setMode(mode);
       },
-      items: const [
+      items: [
         ChoiceItem(
           value: ThemeMode.system,
-          title: 'Same as this device',
+          title: l10n.appearanceSystem,
           icon: Icons.brightness_auto_outlined,
           color: AppColors.primaryBright,
         ),
         ChoiceItem(
           value: ThemeMode.light,
-          title: 'Light',
+          title: l10n.appearanceLight,
           icon: Icons.light_mode_outlined,
           color: AppColors.secondary,
         ),
         ChoiceItem(
           value: ThemeMode.dark,
-          title: 'Dark',
+          title: l10n.appearanceDark,
           icon: Icons.dark_mode_outlined,
           color: AppColors.administration,
         ),
@@ -402,26 +410,150 @@ class _TextSizeChoice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<ThemeController>();
+    final l10n = context.l10n;
     return ChoiceList<AppTextSize>(
       allowDeselect: false,
       selected: controller.textSize,
       onChanged: (size) {
         if (size != null) controller.setTextSize(size);
       },
-      items: const [
+      items: [
         ChoiceItem(
           value: AppTextSize.normal,
-          title: 'Normal',
+          title: l10n.textSizeNormal,
           icon: Icons.text_fields,
           color: AppColors.primaryBright,
         ),
         ChoiceItem(
           value: AppTextSize.large,
-          title: 'Large',
-          subtitle: 'Easier to read outdoors',
+          title: l10n.textSizeLarge,
+          subtitle: l10n.textSizeLargeHint,
           icon: Icons.format_size,
           color: AppColors.people,
         ),
+      ],
+    );
+  }
+}
+
+/// PHASE 3b: English / Kiswahili for this person, on every device.
+///
+/// Saved on their own profile through [LanguageController.save]. The app
+/// switches only once the server has accepted the choice; until then the
+/// options are locked and "Saving…" shows. A refused or failed save keeps
+/// the previous language and says why. Plain text options — no symbols.
+/// Operational records are never translated.
+class LanguageChoice extends StatefulWidget {
+  const LanguageChoice({super.key});
+
+  @override
+  State<LanguageChoice> createState() => _LanguageChoiceState();
+}
+
+class _LanguageChoiceState extends State<LanguageChoice> {
+  LanguageSaveOutcome? _failure;
+
+  Future<void> _choose(
+    LanguageController languages,
+    AppLanguage language,
+  ) async {
+    setState(() => _failure = null);
+    final outcome = await languages.save(
+      context.read<SessionController>(),
+      language,
+    );
+    if (!mounted) return;
+    setState(() {
+      _failure =
+          outcome == LanguageSaveOutcome.saved ||
+              outcome == LanguageSaveOutcome.busy
+          ? null
+          : outcome;
+    });
+  }
+
+  String _message(AppLocalizations l10n, LanguageSaveOutcome failure) =>
+      switch (failure) {
+        LanguageSaveOutcome.permissionDenied => l10n.settingsLanguageSaveDenied,
+        LanguageSaveOutcome.network => l10n.settingsLanguageSaveOffline,
+        LanguageSaveOutcome.notSignedIn => l10n.settingsLanguageSaveSignedOut,
+        _ => l10n.settingsLanguageSaveFailed,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final profile = context.select<SessionController, UserProfile?>(
+      (session) => session.profile,
+    );
+    final languages = context.watch<LanguageController?>();
+    final saving = languages?.savingFor(profile);
+    final current =
+        saving ??
+        languages?.languageFor(profile) ??
+        AppLanguage.fromCode(profile?.preferredLanguage);
+    final l10n = context.l10n;
+    final failure = _failure;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ChoiceList<AppLanguage>(
+          allowDeselect: false,
+          selected: current,
+          // Locked while a save is in flight: one choice at a time.
+          enabled: languages != null && profile != null && saving == null,
+          onChanged: (language) {
+            if (language != null && language != current && languages != null) {
+              _choose(languages, language);
+            }
+          },
+          items: [
+            ChoiceItem(
+              value: AppLanguage.english,
+              title: AppLanguage.english.nativeName,
+              color: AppColors.primaryBright,
+              showBadge: false,
+            ),
+            ChoiceItem(
+              value: AppLanguage.kiswahili,
+              title: AppLanguage.kiswahili.nativeName,
+              color: AppColors.people,
+              showBadge: false,
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        if (saving != null)
+          Semantics(
+            liveRegion: true,
+            child: Row(
+              children: [
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(child: Text(l10n.settingsLanguageSaving)),
+              ],
+            ),
+          )
+        else
+          Text(
+            l10n.settingsLanguageHint,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        if (failure != null) ...[
+          const SizedBox(height: AppSpacing.xs),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              _message(l10n, failure),
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: AppColors.danger),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -471,31 +603,30 @@ class _NotificationsTileState extends State<_NotificationsTile> {
   @override
   Widget build(BuildContext context) {
     final permission = _permission;
+    final l10n = context.l10n;
     final (IconData icon, String title, String? detail) = switch (permission) {
-      null => (Icons.notifications_none, 'Checking…', null),
+      null => (Icons.notifications_none, l10n.setChecking, null),
       PushPermission.allowed => (
         Icons.notifications_active,
-        'On for this device',
+        l10n.setNotifyOn,
         null,
       ),
       PushPermission.notAsked => (
         Icons.notifications_off_outlined,
-        'Off for this device',
-        'Turn them on so safety alerts reach you even when the app is closed.',
+        l10n.setNotifyOff,
+        l10n.setNotifyOffBody,
       ),
       PushPermission.blocked => (
         Icons.notifications_off_outlined,
-        'Blocked for this device',
-        'Allow notifications for this site in your browser or phone '
-            'settings, then come back.',
+        l10n.setNotifyBlocked,
+        l10n.setNotifyBlockedBody,
       ),
       PushPermission.unsupported => (
         Icons.notifications_off_outlined,
-        'Not available here',
+        l10n.setNotifyUnavailable,
         widget.isIosBrowser
-            ? 'On an iPhone, add ${AppConstants.appName} to your Home Screen '
-                  '(Share → Add to Home Screen) and open it from there.'
-            : 'This browser can\'t show notifications.',
+            ? l10n.setNotifyIphone(AppConstants.appName)
+            : l10n.setNotifyBrowser,
       ),
     };
     return _Group(
@@ -519,17 +650,14 @@ class _NotificationsTileState extends State<_NotificationsTile> {
               ),
               onPressed: _asking ? null : _turnOn,
               icon: const Icon(Icons.notifications_active_outlined),
-              label: const Text('Turn on notifications'),
+              label: Text(context.l10n.notifyTurnOn),
             ),
           ),
         if (widget.isDesktop && permission == PushPermission.allowed)
           ListTile(
             leading: const Icon(Icons.computer),
-            title: const Text('Get alerts on this computer'),
-            subtitle: const Text(
-              'Make pop-ups arrive like Outlook pop-ups, even with the '
-              'window closed.',
-            ),
+            title: Text(context.l10n.notifyDesktopTitle),
+            subtitle: Text(context.l10n.setDesktopBody),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => showDesktopAlertsHelp(context),
           ),
@@ -553,24 +681,22 @@ class _OutboxTile extends StatelessWidget {
         final waiting = outbox.waiting.length;
         final failed = outbox.failed.length;
         final online = outbox.isOnline;
-        String count(int n) => n == 1 ? '1 entry' : '$n entries';
+        final l10n = context.l10n;
         final String title;
         final String? detail;
         if (waiting == 0 && failed == 0) {
-          title = 'Everything is sent';
-          detail =
-              'Reports made with no signal are kept here until they '
-              'can be sent.';
+          title = l10n.setAllSent;
+          detail = l10n.setAllSentBody;
         } else {
           title = [
-            if (waiting > 0) '${count(waiting)} waiting to send',
-            if (failed > 0) '${count(failed)} could not be sent',
+            if (waiting > 0) l10n.setWaiting(l10n.setEntries(waiting)),
+            if (failed > 0) l10n.setFailed(l10n.setEntries(failed)),
           ].join(' · ');
           detail = failed > 0
-              ? 'Tap the red strip at the top of the screen to see why.'
+              ? l10n.setFailedHint
               : online
               ? null
-              : 'They will send by themselves when the signal comes back.';
+              : l10n.setOfflineHint;
         }
         return _Group(
           children: [
@@ -599,7 +725,9 @@ class _OutboxTile extends StatelessWidget {
                   ),
                   onPressed: outbox.isSending ? null : outbox.flush,
                   icon: const Icon(Icons.send_outlined),
-                  label: Text(outbox.isSending ? 'Sending…' : 'Send now'),
+                  label: Text(
+                    outbox.isSending ? l10n.setSending : l10n.setSendNow,
+                  ),
                 ),
               ),
           ],

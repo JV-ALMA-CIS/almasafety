@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -13,18 +15,29 @@ import '../domain/safety_plan_models.dart';
 
 /// One chosen PDF.
 class IntakeFile {
-  const IntakeFile({required this.name, required this.bytes});
+  const IntakeFile({
+    required this.name,
+    required this.bytes,
+    required this.contentType,
+  });
   final String name;
   final Uint8List bytes;
+  final String contentType;
 }
 
 /// What the Admin chose: the externally approved Safety Plan PDF and,
 /// strongly recommended, its AHA PDF. Nothing else — the project, site,
 /// activities, hazards and controls come from the documents.
 class IntakeChoice {
-  const IntakeChoice({required this.safetyPlan, this.aha, required this.title});
+  const IntakeChoice({
+    required this.safetyPlan,
+    this.aha,
+    this.gantt,
+    required this.title,
+  });
   final IntakeFile safetyPlan;
   final IntakeFile? aha;
+  final IntakeFile? gantt;
   final String title;
 }
 
@@ -56,6 +69,7 @@ class _IntakeDialog extends StatefulWidget {
 class _IntakeDialogState extends State<_IntakeDialog> {
   IntakeFile? _plan;
   IntakeFile? _aha;
+  IntakeFile? _gantt;
   final _title = TextEditingController();
 
   @override
@@ -64,24 +78,42 @@ class _IntakeDialogState extends State<_IntakeDialog> {
     super.dispose();
   }
 
-  Future<IntakeFile?> _pick() async {
+  Future<IntakeFile?> _pick({bool allowSpreadsheet = false}) async {
     final result =
         await (widget.picker?.call() ??
             FilePicker.platform.pickFiles(
               type: FileType.custom,
-              allowedExtensions: const ['pdf'],
+              allowedExtensions: [
+                'pdf',
+                'jpg',
+                'jpeg',
+                'png',
+                if (allowSpreadsheet) 'xlsx',
+              ],
               withData: true,
             ));
     final file = result?.files.single;
     if (file == null || file.bytes == null) return null;
-    return IntakeFile(name: file.name, bytes: file.bytes!);
+    final extension = file.extension?.toLowerCase();
+    final contentType = switch (extension) {
+      'jpg' || 'jpeg' => 'image/jpeg',
+      'png' => 'image/png',
+      'xlsx' =>
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      _ => 'application/pdf',
+    };
+    return IntakeFile(
+      name: file.name,
+      bytes: file.bytes!,
+      contentType: contentType,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final plan = _plan;
     return AlertDialog(
-      title: const Text('Create a new Safety Plan from documents'),
+      title: Text(context.l10n.piTitle),
       content: SizedBox(
         width: 500,
         child: SingleChildScrollView(
@@ -89,15 +121,7 @@ class _IntakeDialogState extends State<_IntakeDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'This creates a separate Safety Plan record. If the plan '
-                'already exists, cancel and open it from its project folder '
-                'to add only the AHA to its draft or amendment. For a new '
-                'plan, upload the approved documents here. Project, site, '
-                'activities, hazards and controls are proposed for review; '
-                'uploading does not approve anything.',
-                style: AppTextStyles.bodyMedium,
-              ),
+              Text(context.l10n.piBody, style: AppTextStyles.bodyMedium),
               const SizedBox(height: AppSpacing.md),
               OutlinedButton.icon(
                 key: const ValueKey('pick-safety-plan'),
@@ -112,7 +136,7 @@ class _IntakeDialogState extends State<_IntakeDialog> {
                   });
                 },
                 icon: const Icon(Icons.picture_as_pdf),
-                label: Text(_plan?.name ?? 'Choose the Safety Plan PDF'),
+                label: Text(_plan?.name ?? context.l10n.piChoosePlan),
               ),
               const SizedBox(height: AppSpacing.sm),
               OutlinedButton.icon(
@@ -122,14 +146,30 @@ class _IntakeDialogState extends State<_IntakeDialog> {
                   if (f != null) setState(() => _aha = f);
                 },
                 icon: const Icon(Icons.health_and_safety),
-                label: Text(_aha?.name ?? 'Choose its AHA PDF'),
+                label: Text(_aha?.name ?? context.l10n.piChooseAha),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              OutlinedButton.icon(
+                key: const ValueKey('pick-gantt'),
+                onPressed: () async {
+                  final f = await _pick(allowSpreadsheet: true);
+                  if (f != null) setState(() => _gantt = f);
+                },
+                icon: const Icon(Icons.timeline),
+                label: Text(_gantt?.name ?? context.l10n.piChooseGantt),
+              ),
+              Padding(
+                padding: EdgeInsets.only(top: AppSpacing.xs),
+                child: Text(
+                  context.l10n.piGanttHelp,
+                  style: AppTextStyles.bodyMedium,
+                ),
               ),
               if (plan != null && _aha == null)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.only(top: AppSpacing.xs),
                   child: Text(
-                    'Without the AHA, hazards and controls may be missing. '
-                    'You can add it later.',
+                    context.l10n.piNoAha,
                     key: ValueKey('no-aha-warning'),
                     style: TextStyle(color: AppColors.warning),
                   ),
@@ -137,7 +177,9 @@ class _IntakeDialogState extends State<_IntakeDialog> {
               const SizedBox(height: AppSpacing.md),
               TextField(
                 controller: _title,
-                decoration: const InputDecoration(labelText: 'Plan title'),
+                decoration: InputDecoration(
+                  labelText: context.l10n.piPlanTitle,
+                ),
                 onChanged: (_) => setState(() {}),
               ),
             ],
@@ -147,7 +189,7 @@ class _IntakeDialogState extends State<_IntakeDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.commonCancel),
         ),
         ElevatedButton(
           key: const ValueKey('start-intake'),
@@ -157,10 +199,11 @@ class _IntakeDialogState extends State<_IntakeDialog> {
                   IntakeChoice(
                     safetyPlan: plan,
                     aha: _aha,
+                    gantt: _gantt,
                     title: _title.text.trim(),
                   ),
                 ),
-          child: const Text('Upload'),
+          child: Text(context.l10n.piUpload),
         ),
       ],
     );
@@ -187,11 +230,13 @@ Future<IntakeOutcome> runPlanIntake({
   required String organizationId,
   required IntakeChoice choice,
   void Function(String step, double? fraction)? onProgress,
+  AppLocalizations? l10n,
 }) async {
+  final words = l10n ?? lookupAppLocalizations(const Locale('en'));
   String? planId;
   String? versionId;
   try {
-    onProgress?.call('Creating the plan', null);
+    onProgress?.call(words.piCreating, null);
     planId = await service.createPlan(
       organizationId: organizationId,
       title: choice.title,
@@ -204,19 +249,21 @@ Future<IntakeOutcome> runPlanIntake({
     final docs = [
       (choice.safetyPlan, 'safetyPlan', 'Safety Plan'),
       if (choice.aha != null) (choice.aha!, 'aha', 'Activity Hazard Analysis'),
+      if (choice.gantt != null)
+        (choice.gantt!, 'gantt', 'Current project Gantt programme'),
     ];
     for (final (file, role, title) in docs) {
-      onProgress?.call('Uploading ${file.name}', 0);
+      onProgress?.call(words.piUploading(file.name), 0);
       await service.uploadDocument(
         organizationId: organizationId,
         planId: planId,
         versionId: versionId,
         bytes: file.bytes,
         fileName: file.name,
-        contentType: 'application/pdf',
+        contentType: file.contentType,
         title: title,
         role: role,
-        onProgress: (f) => onProgress?.call('Uploading ${file.name}', f),
+        onProgress: (f) => onProgress?.call(words.piUploading(file.name), f),
       );
     }
     return IntakeOutcome(planId: planId, versionId: versionId);
@@ -225,9 +272,8 @@ Future<IntakeOutcome> runPlanIntake({
       planId: planId,
       versionId: versionId,
       error: planId == null
-          ? e.message
-          : '${e.message} The plan was created; open it to retry the '
-                'upload.',
+          ? localizedError(words, e)
+          : words.piCreatedRetry(localizedError(words, e)),
     );
   }
 }
@@ -262,15 +308,13 @@ class _ProjectDialogState extends State<_ProjectDialog> {
     final i = widget.identity;
     final name = i.name;
     return AlertDialog(
-      title: const Text('Confirm the project'),
+      title: Text(context.l10n.piConfirmProject),
       content: SizedBox(
         width: 480,
         child: SingleChildScrollView(
           child: name == null
-              ? const Text(
-                  'The documents\' project name has not been recorded on the '
-                  'site item yet. Adopt or correct the site item (from the '
-                  'Safety Plan) first.',
+              ? Text(
+                  context.l10n.piNoProjectName,
                   key: ValueKey('no-project-name'),
                   style: AppTextStyles.bodyMedium,
                 )
@@ -279,29 +323,29 @@ class _ProjectDialogState extends State<_ProjectDialog> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'From the documents: $name'
+                      '${context.l10n.piFromDocuments(name)}'
                       '${i.code == null ? '' : ' (${i.code})'}'
-                      '${i.client == null ? '' : ' — client ${i.client}'}',
+                      '${i.client == null ? '' : context.l10n.piClient(i.client!)}',
                       style: AppTextStyles.bodyMedium,
                     ),
                     const SizedBox(height: AppSpacing.md),
                     ChoiceList<String>(
-                      label: 'Project',
+                      label: context.l10n.dsmProject,
                       allowDeselect: false,
                       items: [
                         if (i.duplicates.isEmpty)
                           ChoiceItem(
                             value: 'create',
-                            title: 'Create "$name"',
-                            subtitle: 'As named in the documents',
+                            title: context.l10n.piCreate(name),
+                            subtitle: context.l10n.piAsNamed,
                           ),
                         for (final d in i.duplicates)
                           ChoiceItem(
                             value: 'link:${d.id}',
-                            title: 'Use the existing "${d.name}"',
+                            title: context.l10n.piUseExisting(d.name),
                             subtitle: d.code.isEmpty
-                                ? 'Same name — no duplicate is created'
-                                : 'Code ${d.code} — no duplicate is created',
+                                ? context.l10n.piSameName
+                                : context.l10n.piSameCode(d.code),
                           ),
                       ],
                       selected: _choice,
@@ -314,7 +358,7 @@ class _ProjectDialogState extends State<_ProjectDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.commonCancel),
         ),
         if (name != null)
           ElevatedButton(
@@ -329,7 +373,7 @@ class _ProjectDialogState extends State<_ProjectDialog> {
                             'projectId': _choice!.substring('link:'.length),
                           },
                   ),
-            child: const Text('Confirm and publish'),
+            child: Text(context.l10n.piConfirmPublish),
           ),
       ],
     );

@@ -1,3 +1,4 @@
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import '../../../core/utils/meeting_date.dart';
 import '../../../core/widgets/dashboard_grid.dart';
@@ -23,6 +24,7 @@ import '../../../core/widgets/kpi_card.dart';
 import '../../../routing/app_routes.dart';
 import '../../pre_start_checks/data/pre_start_check_service.dart';
 import '../../pre_start_checks/presentation/crew_pre_start_card.dart';
+import '../../learning_videos/presentation/daily_briefings_panel.dart';
 import '../../authentication/data/account_approval_service.dart';
 import '../../authentication/domain/account_status.dart';
 import '../../authentication/domain/app_role.dart';
@@ -134,12 +136,13 @@ class _ForemanDashboardScreenState extends State<ForemanDashboardScreen> {
     final foremanUid = profile?.uid;
     final siteIds = sessionController.activeMembership?.siteIds ?? const [];
 
+    final l10n = context.l10n;
     if (organizationId == null || foremanUid == null) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(AppSpacing.lg),
+          padding: const EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'Your account is not yet assigned to an organization.',
+            l10n.dashNoOrganization,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -147,11 +150,11 @@ class _ForemanDashboardScreenState extends State<ForemanDashboardScreen> {
       );
     }
     if (siteIds.isEmpty) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(AppSpacing.lg),
+          padding: const EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'You have not been assigned to a site yet.',
+            l10n.dashNoSite,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -197,7 +200,7 @@ class _ForemanDashboardScreenState extends State<ForemanDashboardScreen> {
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
         DashboardHeader(
-          title: 'Dashboard',
+          title: l10n.navDashboard,
           role: AppRole.foreman,
           userName: profile?.name,
           icon: Icons.groups,
@@ -206,7 +209,7 @@ class _ForemanDashboardScreenState extends State<ForemanDashboardScreen> {
         const ReportSafetyIssueButton(),
         const SizedBox(height: AppSpacing.lg),
         DashboardSection(
-          title: "What's Due",
+          title: l10n.dashWhatsDue,
           color: AppColors.warning,
           icon: Icons.event_available,
           child: WhatsDueCard(
@@ -226,7 +229,7 @@ class _ForemanDashboardScreenState extends State<ForemanDashboardScreen> {
           const SizedBox(height: AppSpacing.md),
         ],
         DashboardSection(
-          title: "Today's Meeting",
+          title: l10n.dashTodaysMeeting,
           color: AppColors.meetings,
           icon: Icons.fact_check_outlined,
           child: LiveStreamBuilder<List<DailySafetyMeeting>>(
@@ -280,10 +283,10 @@ class _ForemanDashboardScreenState extends State<ForemanDashboardScreen> {
                       Expanded(
                         child: Text(
                           meeting == null
-                              ? 'No meeting started today.'
+                              ? l10n.dashNoMeetingToday
                               : meeting.isCompleted
-                              ? "Today's meeting is complete."
-                              : "Today's meeting is in progress.",
+                              ? l10n.dashMeetingComplete
+                              : l10n.dashMeetingInProgress,
                           style: AppTextStyles.bodyMedium,
                         ),
                       ),
@@ -294,10 +297,10 @@ class _ForemanDashboardScreenState extends State<ForemanDashboardScreen> {
                               context.go(AppRoutes.dailySafetyMeetings),
                           child: Text(
                             meeting == null
-                                ? 'Start'
+                                ? l10n.dashStart
                                 : meeting.isCompleted
-                                ? 'View'
-                                : 'Resume',
+                                ? l10n.dashView
+                                : l10n.dashResume,
                           ),
                         ),
                       ),
@@ -310,7 +313,7 @@ class _ForemanDashboardScreenState extends State<ForemanDashboardScreen> {
         ),
         const SizedBox(height: AppSpacing.lg),
         DashboardSection(
-          title: 'Crew Pre-Start Checks',
+          title: l10n.dashCrewPreStartChecks,
           color: AppColors.go,
           icon: Icons.checklist_rtl,
           child: CrewPreStartCard(
@@ -321,13 +324,31 @@ class _ForemanDashboardScreenState extends State<ForemanDashboardScreen> {
           ),
         ),
         const SizedBox(height: AppSpacing.lg),
+        for (final siteId in siteIds) ...[
+          DashboardSection(
+            title: l10n.dashCrewSafetyBriefings,
+            color: AppColors.primaryBright,
+            icon: Icons.menu_book_outlined,
+            trailing: TextButton(
+              onPressed: () => context.go(AppRoutes.briefings),
+              child: Text(l10n.dashAllBriefings),
+            ),
+            child: DailyBriefingsPanel(
+              key: ValueKey('foreman-daily-briefings-$organizationId-$siteId'),
+              organizationId: organizationId,
+              siteId: siteId,
+              role: AppRole.foreman.name,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+        ],
         DashboardSection(
-          title: 'Site Workers',
+          title: l10n.dashSiteWorkers,
           color: AppColors.people,
           icon: Icons.groups_outlined,
           trailing: TextButton(
             onPressed: () => context.go(AppRoutes.workers),
-            child: const Text('See all'),
+            child: Text(l10n.commonSeeAll),
           ),
           child: FutureBuilder<List<OrganizationUser>>(
             future: usersFuture,
@@ -346,7 +367,7 @@ class _ForemanDashboardScreenState extends State<ForemanDashboardScreen> {
                   .length;
               return KpiCard(
                 value: '$workerCount',
-                label: workerCount == 1 ? 'worker' : 'workers',
+                label: l10n.dashWorkers(workerCount),
                 icon: Icons.groups_outlined,
                 color: AppColors.people,
                 onTap: () => context.go(AppRoutes.workers),
@@ -356,7 +377,7 @@ class _ForemanDashboardScreenState extends State<ForemanDashboardScreen> {
         ),
         const SizedBox(height: AppSpacing.lg),
         DashboardSection(
-          title: 'Safety Reports',
+          title: l10n.dashSafetyReports,
           color: AppColors.stop,
           icon: Icons.campaign_outlined,
           child: LiveStreamBuilder<List<List<Hazard>>>(
@@ -373,8 +394,9 @@ class _ForemanDashboardScreenState extends State<ForemanDashboardScreen> {
                   ...batch,
               ];
               return LiveStreamBuilder<List<Incident>>(
-                streamKey: organizationId,
-                stream: () => incidentRepo.watchForOrganization(),
+                streamKey: (organizationId, siteIds.join(',')),
+                stream: () =>
+                    incidentRepo.watchForOrganization(siteIds: siteIds),
                 builder: (context, incidentSnapshot) {
                   // A Foreman's own sites only, like every other count here.
                   final incidents = [
@@ -393,16 +415,19 @@ class _ForemanDashboardScreenState extends State<ForemanDashboardScreen> {
         ),
         const SizedBox(height: AppSpacing.lg),
         DashboardSection(
-          title: 'Corrective Actions',
+          title: l10n.dashCorrectiveActions,
           color: AppColors.correctiveActions,
           icon: Icons.build_outlined,
           trailing: TextButton(
             onPressed: () => context.go(AppRoutes.correctiveActions),
-            child: const Text('See all'),
+            child: Text(l10n.commonSeeAll),
           ),
           child: LiveStreamBuilder<List<CorrectiveAction>>(
-            streamKey: organizationId,
-            stream: () => correctiveActionRepo.watchForOrganization(),
+            streamKey: (organizationId, siteIds.join(',')),
+            stream: () => correctiveActionRepo.watchVisible(
+              siteIds: siteIds,
+              assigneeUid: foremanUid,
+            ),
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting &&
                   !snapshot.hasData) {
@@ -426,7 +451,7 @@ class _ForemanDashboardScreenState extends State<ForemanDashboardScreen> {
                 children: [
                   KpiCard(
                     value: '$mineCount',
-                    label: 'assigned to you',
+                    label: l10n.dashAssignedToYou,
                     icon: Icons.assignment_ind_outlined,
                     color: mineCount > 0
                         ? AppColors.correctiveActions
@@ -435,7 +460,7 @@ class _ForemanDashboardScreenState extends State<ForemanDashboardScreen> {
                   ),
                   KpiCard(
                     value: '$openCount',
-                    label: 'open on your sites',
+                    label: l10n.dashOpenOnYourSites,
                     icon: Icons.build_outlined,
                     color: openCount > 0
                         ? AppColors.warning
@@ -449,7 +474,7 @@ class _ForemanDashboardScreenState extends State<ForemanDashboardScreen> {
         ),
         const SizedBox(height: AppSpacing.lg),
         DashboardSection(
-          title: 'Quick Actions',
+          title: l10n.dashQuickActions,
           icon: Icons.bolt,
           child: Wrap(
             spacing: AppSpacing.sm,
@@ -459,13 +484,13 @@ class _ForemanDashboardScreenState extends State<ForemanDashboardScreen> {
                 style: _quickActionStyle(AppColors.meetings),
                 onPressed: () => context.go(AppRoutes.dailySafetyMeetings),
                 icon: const Icon(Icons.fact_check_outlined),
-                label: const Text("Today's Meeting"),
+                label: Text(l10n.dashTodaysMeeting),
               ),
               ElevatedButton.icon(
                 style: _quickActionStyle(AppColors.people),
                 onPressed: () => context.go(AppRoutes.workers),
                 icon: const Icon(Icons.groups_outlined),
-                label: const Text('My Workers'),
+                label: Text(l10n.dashMyWorkers),
               ),
             ],
           ),

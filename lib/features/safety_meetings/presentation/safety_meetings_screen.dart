@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'safety_meeting_pdf.dart';
 import '../../../core/reports/report_context.dart';
 import '../../../core/reports/print_report_button.dart';
@@ -85,9 +87,12 @@ class _SafetyMeetingsScreenState extends State<SafetyMeetingsScreen> {
           ),
         );
     if (recorded == true && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('${kind.label} recorded.')));
+      final l10n = context.l10n;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(l10n.smRecorded(localizedMeetingKind(l10n, kind))),
+        ),
+      );
     }
   }
 
@@ -115,12 +120,11 @@ class _SafetyMeetingsScreenState extends State<SafetyMeetingsScreen> {
     final mySiteIds = session.activeMembership?.siteIds ?? const <String>[];
 
     if (organizationId == null || !(isManager || isForeman || readOnly)) {
-      return const Center(
+      return Center(
         child: Padding(
           padding: EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'Weekly and monthly safety meetings are recorded by Foremen and '
-            'Site Managers.',
+            context.l10n.smUnavailable,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -131,8 +135,11 @@ class _SafetyMeetingsScreenState extends State<SafetyMeetingsScreen> {
     final now = (widget.now ?? DateTime.now)();
     final repository = _repositoryFor(organizationId);
     return LiveStreamBuilder<List<SafetyMeeting>>(
-      streamKey: organizationId,
-      stream: () => repository.watchMeetings(),
+      streamKey: (organizationId, isManager || readOnly, mySiteIds.join(',')),
+      // PHASE 3: a Foreman reads only their sites' (and all-site) meetings.
+      stream: () => repository.watchMeetings(
+        siteIds: isManager || readOnly ? null : mySiteIds,
+      ),
       builder: (context, snapshot) {
         final visible = [
           for (final meeting in snapshot.data ?? const <SafetyMeeting>[])
@@ -153,21 +160,15 @@ class _SafetyMeetingsScreenState extends State<SafetyMeetingsScreen> {
         return ListView(
           padding: const EdgeInsets.all(AppSpacing.md),
           children: [
-            const FeatureHeader(
-              title: 'Weekly & Monthly Meetings',
-              subtitle:
-                  "The Safety Plan's weekly employee safety meeting and "
-                  'monthly supervisory meeting. Record each one after it '
-                  'is held.',
+            FeatureHeader(
+              title: context.l10n.navWeeklyMonthlyMeetings,
+              subtitle: context.l10n.smSubtitle,
               icon: Icons.groups,
               color: AppColors.teamMeetings,
             ),
             if (snapshot.hasError) ...[
               const SizedBox(height: AppSpacing.md),
-              const Text(
-                'Could not load the meetings. Please try again.',
-                style: AppTextStyles.bodyMedium,
-              ),
+              Text(context.l10n.smLoadFailed, style: AppTextStyles.bodyMedium),
             ],
             for (final kind in SafetyMeetingKind.values) ...[
               const SizedBox(height: AppSpacing.md),
@@ -187,7 +188,7 @@ class _SafetyMeetingsScreenState extends State<SafetyMeetingsScreen> {
             ],
             const SizedBox(height: AppSpacing.lg),
             FeatureSectionTitle(
-              title: 'Past meetings',
+              title: context.l10n.smPast,
               icon: Icons.history,
               color: AppColors.teamMeetings,
               count: shown.length,
@@ -197,9 +198,9 @@ class _SafetyMeetingsScreenState extends State<SafetyMeetingsScreen> {
               selected: _filter,
               onSelected: (value) => setState(() => _filter = value),
               choices: [
-                const ColorChoice(
+                ColorChoice(
                   value: null,
-                  label: 'All',
+                  label: context.l10n.hzFilterAll,
                   color: AppColors.textSecondary,
                   icon: Icons.all_inclusive,
                 ),
@@ -207,8 +208,8 @@ class _SafetyMeetingsScreenState extends State<SafetyMeetingsScreen> {
                   ColorChoice(
                     value: kind,
                     label: kind == SafetyMeetingKind.weeklyEmployee
-                        ? 'Weekly'
-                        : 'Monthly',
+                        ? context.l10n.smWeekly
+                        : context.l10n.smMonthly,
                     color: kind.color,
                     icon: kind.icon,
                   ),
@@ -216,10 +217,7 @@ class _SafetyMeetingsScreenState extends State<SafetyMeetingsScreen> {
             ),
             const SizedBox(height: AppSpacing.sm),
             if (!loading && shown.isEmpty)
-              const Text(
-                'No meetings recorded yet.',
-                style: AppTextStyles.bodyMedium,
-              ),
+              Text(context.l10n.smNone, style: AppTextStyles.bodyMedium),
             for (final meeting in shown) ...[
               SafetyMeetingCard(meeting: meeting, onTap: () => _open(meeting)),
               const SizedBox(height: AppSpacing.sm),
@@ -250,36 +248,44 @@ class _PeriodCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final period = kind == SafetyMeetingKind.weeklyEmployee
-        ? 'this week'
-        : 'this month';
+    final l10n = context.l10n;
+    final weekly = kind == SafetyMeetingKind.weeklyEmployee;
     final done = held.isNotEmpty;
     return AccentCard(
       color: kind.color,
       icon: kind.icon,
-      title: kind.label,
+      title: localizedMeetingKind(l10n, kind),
       badges: [
         if (!loading)
           AccentBadge(
-            label: done ? 'Held $period' : 'Not recorded $period',
+            label: done
+                ? (weekly ? l10n.smHeldWeek : l10n.smHeldMonth)
+                : (weekly ? l10n.smNotWeek : l10n.smNotMonth),
             color: done ? AppColors.go : AppColors.warning,
           ),
       ],
       details: [
-        AccentDetail(icon: Icons.schedule, text: kind.schedule),
-        AccentDetail(icon: Icons.groups_outlined, text: kind.audience),
+        AccentDetail(
+          icon: Icons.schedule,
+          text: localizedMeetingSchedule(l10n, kind),
+        ),
+        AccentDetail(
+          icon: Icons.groups_outlined,
+          text: localizedMeetingAudience(l10n, kind),
+        ),
         for (final meeting in held)
           AccentDetail(
             icon: Icons.check_circle_outline,
             text:
-                '${meeting.siteName ?? 'All sites'} · '
-                '${_dayText(meeting)} · ${meeting.attendeeCount} attended',
+                '${meeting.siteName ?? l10n.smAllSites} · '
+                '${_dayText(l10n, meeting)} · '
+                '${l10n.smAttendedCount(meeting.attendeeCount)}',
           ),
       ],
       actions: [
         if (canRecord)
           AccentButton(
-            label: 'Record meeting',
+            label: l10n.smRecordMeeting,
             icon: Icons.add,
             color: kind.color,
             onPressed: onRecord,
@@ -289,9 +295,9 @@ class _PeriodCard extends StatelessWidget {
   }
 }
 
-String _dayText(SafetyMeeting meeting) {
+String _dayText(AppLocalizations l10n, SafetyMeeting meeting) {
   final day = meeting.day;
-  return day == null ? meeting.date : formatMeetingDay(day);
+  return day == null ? meeting.date : formatMeetingDayFor(l10n, day);
 }
 
 /// One recorded meeting in a list.
@@ -303,36 +309,34 @@ class SafetyMeetingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return AccentCard(
       color: meeting.kind.color,
       icon: meeting.kind.icon,
-      title: meeting.kind.label,
+      title: localizedMeetingKind(l10n, meeting.kind),
       onTap: onTap,
       badges: [
-        AccentBadge(label: _dayText(meeting), color: meeting.kind.color),
+        AccentBadge(label: _dayText(l10n, meeting), color: meeting.kind.color),
         if (meeting.concerns.isNotEmpty)
           AccentBadge(
-            label:
-                '${meeting.concerns.length} '
-                'concern${meeting.concerns.length == 1 ? '' : 's'}',
+            label: l10n.mtgConcernCount(meeting.concerns.length),
             color: AppColors.hazards,
           ),
       ],
       details: [
         AccentDetail(
           icon: Icons.location_city,
-          text: meeting.siteName ?? 'All sites',
+          text: meeting.siteName ?? l10n.smAllSites,
         ),
         AccentDetail(
           icon: Icons.person_outline,
-          text: 'Run by ${meeting.facilitatorName ?? 'Unknown person'}',
+          text: l10n.smRunBy(meeting.facilitatorName ?? l10n.smUnknownPerson),
         ),
         AccentDetail(
           icon: Icons.groups_outlined,
           text:
-              '${meeting.attendeeCount} attended · '
-              '${meeting.topics.length} '
-              'subject${meeting.topics.length == 1 ? '' : 's'}',
+              '${l10n.smAttendedCount(meeting.attendeeCount)} · '
+              '${l10n.smSubjectCount(meeting.topics.length)}',
         ),
       ],
     );
@@ -368,30 +372,34 @@ class SafetyMeetingDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final attendees = [
       for (final uid in meeting.attendeeUids)
-        meeting.attendeeNames[uid] ?? 'Unknown person',
+        meeting.attendeeNames[uid] ?? l10n.smUnknownPerson,
     ]..sort();
     final color = meeting.kind.color;
     return Scaffold(
-      appBar: AppBar(title: const MobileTitle('Meeting Details')),
+      appBar: AppBar(title: MobileTitle(l10n.mtgDetailsTitle)),
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.md),
         children: [
           FeatureHeader(
-            title: meeting.kind.label,
+            title: localizedMeetingKind(l10n, meeting.kind),
             subtitle:
-                '${_dayText(meeting)} · ${meeting.siteName ?? 'All sites'}',
+                '${_dayText(l10n, meeting)} · '
+                '${meeting.siteName ?? l10n.smAllSites}',
             icon: meeting.kind.icon,
             color: color,
             chips: [
               FeatureChip(
                 icon: Icons.person,
-                label: 'Run by ${meeting.facilitatorName ?? 'Unknown person'}',
+                label: l10n.smRunBy(
+                  meeting.facilitatorName ?? l10n.smUnknownPerson,
+                ),
               ),
               FeatureChip(
                 icon: Icons.groups,
-                label: '${meeting.attendeeCount} attended',
+                label: l10n.smAttendedCount(meeting.attendeeCount),
               ),
             ],
           ),
@@ -399,30 +407,30 @@ class SafetyMeetingDetailScreen extends StatelessWidget {
           PrintReportButton(onPrint: _print),
           const SizedBox(height: AppSpacing.md),
           _Section(
-            title: 'Subjects covered',
+            title: l10n.smSubjects,
             icon: Icons.checklist,
             color: color,
             lines: meeting.topics,
           ),
           _Section(
-            title: 'Attended',
+            title: l10n.smAttended,
             icon: Icons.groups,
             color: AppColors.people,
             lines: [
               ...attendees,
-              for (final name in meeting.otherAttendees) '$name (no account)',
+              for (final name in meeting.otherAttendees) l10n.smNoAccount(name),
             ],
           ),
           if (meeting.concerns.isNotEmpty)
             _Section(
-              title: 'Concerns raised',
+              title: l10n.smConcernsRaised,
               icon: Icons.report_problem,
               color: AppColors.hazards,
               lines: meeting.concerns,
             ),
           if (meeting.notes != null)
             _Section(
-              title: 'Notes',
+              title: l10n.smNotes,
               icon: Icons.notes,
               color: AppColors.textSecondary,
               lines: [meeting.notes!],

@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'daily_meeting_pdf.dart';
 import 'meeting_concern_count.dart';
 import '../../../core/reports/print_report_button.dart';
@@ -208,11 +210,11 @@ class _AdminDailySafetyMeetingsScreenState
             membership?.status == MembershipStatus.active);
 
     if (!canManage) {
-      return const Center(
+      return Center(
         child: Padding(
           padding: EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'You do not have permission to view daily safety meetings.',
+            context.l10n.dsmNoPermission,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -265,7 +267,7 @@ class _AdminDailySafetyMeetingsScreenState
                   padding: const EdgeInsets.all(AppSpacing.md),
                   children: [
                     FeatureHeader(
-                      title: 'Daily Safety Meetings',
+                      title: context.l10n.navDailySafetyMeetings,
                       subtitle: widget.organization.name,
                       icon: Icons.groups,
                       color: AppColors.meetings,
@@ -283,22 +285,22 @@ class _AdminDailySafetyMeetingsScreenState
                         service: widget.reviewService,
                       ),
                       const SizedBox(height: AppSpacing.lg),
-                      const Text(
-                        'Completed meetings',
+                      Text(
+                        context.l10n.dsmCompletedMeetings,
                         style: AppTextStyles.titleLarge,
                       ),
                       const SizedBox(height: AppSpacing.sm),
                     ],
                     if (projects.isNotEmpty)
                       ChoiceList<String>(
-                        label: 'Project',
+                        label: context.l10n.dsmProject,
                         items: [
                           for (final project in projects)
                             projectChoice(project),
                         ],
                         selected: selectedProjectId,
-                        noneLabel: 'All projects',
-                        searchHint: 'Search projects',
+                        noneLabel: context.l10n.dsmAllProjects,
+                        searchHint: context.l10n.dsmSearchProjects,
                         onChanged: (value) =>
                             setState(() => _selectedProjectId = value),
                       ),
@@ -310,12 +312,10 @@ class _AdminDailySafetyMeetingsScreenState
                         child: Center(child: CircularProgressIndicator()),
                       ),
                     if (hasError)
-                      const Padding(
+                      Padding(
                         padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
                         child: AuthErrorBanner(
-                          message:
-                              'Unable to load daily safety meetings. '
-                              'Please try again.',
+                          message: context.l10n.dsmLoadFailed,
                         ),
                       ),
                     if (!isLoading && !hasError && filteredMeetings.isEmpty)
@@ -325,9 +325,8 @@ class _AdminDailySafetyMeetingsScreenState
                         ),
                         child: Text(
                           selectedProjectId == null
-                              ? 'No daily safety meetings recorded yet.'
-                              : 'No daily safety meetings recorded yet for '
-                                    'this project.',
+                              ? context.l10n.dsmNone
+                              : context.l10n.dsmNoneProject,
                           style: AppTextStyles.bodyMedium,
                           textAlign: TextAlign.center,
                         ),
@@ -392,11 +391,12 @@ class _AdminMeetingCard extends StatelessWidget {
     return MeetingConcernCountBuilder(
       meeting: meeting,
       concernRepositoryFor: concernRepositoryFor,
-      builder: (context, concernCount) => _card(concernCount),
+      builder: (context, concernCount) => _card(context, concernCount),
     );
   }
 
-  Widget _card(int? concernCount) {
+  Widget _card(BuildContext context, int? concernCount) {
+    final l10n = context.l10n;
     return AccentCard(
       color: meeting.isCompleted ? AppColors.success : AppColors.meetings,
       icon: meeting.isCompleted ? Icons.task_alt : Icons.groups,
@@ -404,7 +404,7 @@ class _AdminMeetingCard extends StatelessWidget {
       onTap: onTap,
       badges: [
         AccentBadge(
-          label: meeting.status.label,
+          label: localizedDailyMeetingStatus(l10n, meeting.status),
           color: meeting.isCompleted ? AppColors.success : AppColors.meetings,
         ),
       ],
@@ -414,23 +414,25 @@ class _AdminMeetingCard extends StatelessWidget {
       details: [
         AccentDetail(
           icon: Icons.person,
-          text:
-              'Project: $projectName · Foreman: '
-              '${foremanName ?? meeting.foremanId}',
+          text: l10n.dsmProjectForeman(
+            projectName,
+            foremanName ?? meeting.foremanId,
+          ),
         ),
         AccentDetail(
           icon: Icons.checklist,
-          text:
-              '${meeting.activityCount} activities · '
-              '${meeting.totalPointCount} safety points · '
-              '${concernCountLabel(concernCount)}',
+          text: l10n.dsmCounts(
+            meeting.activityCount,
+            meeting.totalPointCount,
+            localizedConcernCountLabel(l10n, concernCount),
+          ),
         ),
         if (meeting.ahasCovered.isNotEmpty)
           AccentDetail(
             icon: Icons.assignment_late,
-            text:
-                'AHA covered: '
-                '${meeting.ahasCovered.map((a) => a.featureOfWork).join(', ')}',
+            text: l10n.dsmAhaCovered(
+              meeting.ahasCovered.map((a) => a.featureOfWork).join(', '),
+            ),
           ),
       ],
     );
@@ -572,9 +574,10 @@ class _DailySafetyMeetingSummaryScreenState
   @override
   Widget build(BuildContext context) {
     final meeting = widget.meeting;
+    final l10n = context.l10n;
 
     return Scaffold(
-      appBar: AppBar(title: const MobileTitle('Meeting Details')),
+      appBar: AppBar(title: MobileTitle(l10n.mtgDetailsTitle)),
       body: LiveStreamBuilder<List<Activity>>(
         streamKey: (_activityRepository, meeting.siteId),
         stream: () => _activityRepository.watchBySite(meeting.siteId),
@@ -610,8 +613,13 @@ class _DailySafetyMeetingSummaryScreenState
 
                       return LiveStreamBuilder<List<CorrectiveAction>>(
                         streamKey: (_correctiveActionRepository, meeting.id),
-                        stream: () => _correctiveActionRepository
-                            .watchForMeeting(meeting.id),
+                        // With the meeting's site, so a site-scoped
+                        // read is provable by the rules (PHASE 3).
+                        stream: () =>
+                            _correctiveActionRepository.watchForMeeting(
+                              meeting.id,
+                              siteId: meeting.siteId,
+                            ),
                         builder: (context, actionSnapshot) {
                           final actions =
                               actionSnapshot.data ?? const <CorrectiveAction>[];
@@ -656,10 +664,10 @@ class _DailySafetyMeetingSummaryScreenState
                                         ),
                                         children: [
                                           FeatureHeader(
-                                            eyebrow: 'Daily Safety Meeting',
+                                            eyebrow: l10n.dsmEyebrow,
                                             title:
                                                 '${widget.site?.name ?? meeting.siteId}'
-                                                ' — ${meeting.status.label}',
+                                                ' — ${localizedDailyMeetingStatus(l10n, meeting.status)}',
                                             icon: meeting.isCompleted
                                                 ? Icons.task_alt
                                                 : Icons.groups,
@@ -669,20 +677,23 @@ class _DailySafetyMeetingSummaryScreenState
                                             chips: [
                                               FeatureChip(
                                                 icon: Icons.handyman,
-                                                label:
-                                                    '${meeting.activityCount} '
-                                                    'activities',
+                                                label: l10n.dsmActivitiesChip(
+                                                  meeting.activityCount,
+                                                ),
                                               ),
                                               FeatureChip(
                                                 icon: Icons.checklist,
-                                                label:
-                                                    '$pointCount safety points',
+                                                label: l10n.dsmPointsChip(
+                                                  pointCount,
+                                                ),
                                               ),
                                               FeatureChip(
                                                 icon: Icons.report_problem,
-                                                label: concernCountLabel(
-                                                  concerns.length,
-                                                ),
+                                                label:
+                                                    localizedConcernCountLabel(
+                                                      l10n,
+                                                      concerns.length,
+                                                    ),
                                               ),
                                             ],
                                             trailing:
@@ -759,37 +770,47 @@ class _DailySafetyMeetingSummaryScreenState
                                           ),
                                           const SizedBox(height: AppSpacing.md),
                                           _SummarySection(
-                                            title: 'Meeting Information',
+                                            title: l10n.dsmInfo,
+                                            kind: _SectionKind.information,
                                             children: [
                                               _InfoRow(
-                                                'Organization',
+                                                l10n.dsmOrganization,
                                                 widget.organization.name,
                                               ),
                                               _InfoRow(
-                                                'Project',
+                                                l10n.dsmProject,
                                                 widget.project?.name ??
                                                     meeting.projectId,
                                               ),
                                               _InfoRow(
-                                                'Site',
+                                                l10n.commonSite,
                                                 widget.site?.name ??
                                                     meeting.siteId,
                                               ),
-                                              _InfoRow('Date', meeting.date),
                                               _InfoRow(
-                                                'Foreman',
+                                                l10n.dsmDate,
+                                                meeting.date,
+                                              ),
+                                              _InfoRow(
+                                                l10n.dsmForeman,
                                                 _nameFor(meeting.foremanId) ??
                                                     meeting.foremanId,
                                               ),
                                               _InfoRow(
-                                                'Status',
-                                                meeting.status.label,
+                                                l10n.dsmStatus,
+                                                localizedDailyMeetingStatus(
+                                                  l10n,
+                                                  meeting.status,
+                                                ),
                                               ),
                                               if (meeting.crewOutcome != null)
                                                 _InfoRow(
-                                                  'Crew result',
+                                                  l10n.dsmCrewResult,
                                                   [
-                                                    meeting.crewOutcome!.label,
+                                                    localizedOutcomeLabel(
+                                                      l10n,
+                                                      meeting.crewOutcome!,
+                                                    ),
                                                     ?meeting.crewOutcomeNote,
                                                   ].join(' — '),
                                                 ),
@@ -797,7 +818,8 @@ class _DailySafetyMeetingSummaryScreenState
                                           ),
                                           const SizedBox(height: AppSpacing.lg),
                                           _SummarySection(
-                                            title: 'Activities Discussed',
+                                            title: l10n.dsmActivities,
+                                            kind: _SectionKind.activities,
                                             children: meeting.isScheduleLinked
                                                 ? [
                                                     for (final l
@@ -805,15 +827,29 @@ class _DailySafetyMeetingSummaryScreenState
                                                             .scheduleLinks)
                                                       _BulletRow(
                                                         l.activityName,
-                                                        subtitle:
-                                                            'Scheduled · plan AHAs covered: '
-                                                            '${l.ahas.where((a) => meeting.baselineAhaIds.contains(a.id)).map((a) => a.title).join(', ').ifEmpty('none')}',
+                                                        subtitle: l10n.dsmScheduledAhas(
+                                                          l.ahas
+                                                              .where(
+                                                                (a) => meeting
+                                                                    .baselineAhaIds
+                                                                    .contains(
+                                                                      a.id,
+                                                                    ),
+                                                              )
+                                                              .map(
+                                                                (a) => a.title,
+                                                              )
+                                                              .join(', ')
+                                                              .ifEmpty(
+                                                                l10n.dsmNoneWord,
+                                                              ),
+                                                        ),
                                                       ),
                                                   ]
                                                 : meeting.activityIds.isEmpty
                                                 ? [
-                                                    const Text(
-                                                      'No activities recorded.',
+                                                    Text(
+                                                      l10n.dsmNoActivities,
                                                       style: AppTextStyles
                                                           .bodyMedium,
                                                     ),
@@ -830,14 +866,12 @@ class _DailySafetyMeetingSummaryScreenState
                                           ),
                                           const SizedBox(height: AppSpacing.lg),
                                           _SummarySection(
-                                            title:
-                                                'Risk Assessments (AHA) Covered',
+                                            title: l10n.dsmAhas,
                                             children:
                                                 meeting.ahasCovered.isEmpty
                                                 ? [
-                                                    const Text(
-                                                      'No risk assessment '
-                                                      'recorded.',
+                                                    Text(
+                                                      l10n.dsmNoAha,
                                                       style: AppTextStyles
                                                           .bodyMedium,
                                                     ),
@@ -847,19 +881,21 @@ class _DailySafetyMeetingSummaryScreenState
                                                         in meeting.ahasCovered)
                                                       _BulletRow(
                                                         aha.featureOfWork,
-                                                        subtitle:
-                                                            'Revision '
-                                                            '${aha.revision}',
+                                                        subtitle: l10n
+                                                            .dsmRevision(
+                                                              aha.revision,
+                                                            ),
                                                       ),
                                                   ],
                                           ),
                                           const SizedBox(height: AppSpacing.lg),
                                           _SummarySection(
-                                            title: 'Safety Points Covered',
+                                            title: l10n.dsmPoints,
+                                            kind: _SectionKind.safetyPoints,
                                             children: pointCount == 0
                                                 ? [
-                                                    const Text(
-                                                      'No safety points recorded.',
+                                                    Text(
+                                                      l10n.dsmNoPoints,
                                                       style: AppTextStyles
                                                           .bodyMedium,
                                                     ),
@@ -881,11 +917,10 @@ class _DailySafetyMeetingSummaryScreenState
                                                         in foremanPoints)
                                                       _BulletRow(
                                                         '${point.title} '
-                                                        '(added by Foreman'
                                                         '${switch (activitiesById[point.activityId]?.name) {
-                                                          final String name => ', about $name',
-                                                          null => '',
-                                                        }})',
+                                                          final String name => l10n.dsmAddedByForemanAbout(name),
+                                                          null => l10n.dsmAddedByForeman,
+                                                        }}',
                                                         subtitle: point.note,
                                                       ),
                                                     if (meeting
@@ -902,14 +937,17 @@ class _DailySafetyMeetingSummaryScreenState
                                           ),
                                           const SizedBox(height: AppSpacing.lg),
                                           _SummarySection(
-                                            title:
-                                                'Attendance '
-                                                '(${attendance.where((a) => a.attended).length}/'
-                                                '${attendance.length})',
+                                            title: l10n.dsmAttendance(
+                                              attendance
+                                                  .where((a) => a.attended)
+                                                  .length,
+                                              attendance.length,
+                                            ),
+                                            kind: _SectionKind.attendance,
                                             children: attendance.isEmpty
                                                 ? [
-                                                    const Text(
-                                                      'No attendance recorded.',
+                                                    Text(
+                                                      l10n.dsmNoAttendance,
                                                       style: AppTextStyles
                                                           .bodyMedium,
                                                     ),
@@ -919,13 +957,16 @@ class _DailySafetyMeetingSummaryScreenState
                                                         in attendance)
                                                       _BulletRow(
                                                         '${_nameFor(record.workerId) ?? record.workerId} '
-                                                        '— ${record.status.label}'
+                                                        '— ${localizedAttendanceStatus(l10n, record.status)}'
                                                         '${record.note == null ? '' : ' (${record.note})'}',
                                                         subtitle:
                                                             record
                                                                 .briefedInPerson
-                                                            ? 'Briefed in person on: '
-                                                                  '${record.briefedLearningTitles.join(', ')}'
+                                                            ? l10n.dsmBriefedInPerson(
+                                                                record
+                                                                    .briefedLearningTitles
+                                                                    .join(', '),
+                                                              )
                                                             : null,
                                                       ),
                                                   ],
@@ -937,10 +978,7 @@ class _DailySafetyMeetingSummaryScreenState
                                               height: AppSpacing.lg,
                                             ),
                                             _SummarySection(
-                                              title:
-                                                  'Supplementary briefings '
-                                                  '(meeting record, not '
-                                                  'learning evidence)',
+                                              title: l10n.dsmSupp,
                                               children: [
                                                 for (final b
                                                     in meeting
@@ -949,7 +987,7 @@ class _DailySafetyMeetingSummaryScreenState
                                                     '${b.activityName}: '
                                                     '${b.topic}',
                                                     subtitle:
-                                                        'Briefed: ${b.workerUids.map((u) => _nameFor(u) ?? u).join(', ')}'
+                                                        '${l10n.dsmBriefed(b.workerUids.map((u) => _nameFor(u) ?? u).join(', '))}'
                                                         '${b.note == null ? '' : ' — ${b.note}'}',
                                                   ),
                                               ],
@@ -957,11 +995,12 @@ class _DailySafetyMeetingSummaryScreenState
                                           ],
                                           const SizedBox(height: AppSpacing.lg),
                                           _SummarySection(
-                                            title: 'Concerns',
+                                            title: l10n.fdConcerns,
+                                            kind: _SectionKind.concerns,
                                             children: concerns.isEmpty
                                                 ? [
-                                                    const Text(
-                                                      'No concerns recorded.',
+                                                    Text(
+                                                      l10n.dsmNoConcerns,
                                                       style: AppTextStyles
                                                           .bodyMedium,
                                                     ),
@@ -970,18 +1009,20 @@ class _DailySafetyMeetingSummaryScreenState
                                                     for (final concern
                                                         in concerns)
                                                       _BulletRow(
-                                                        '${concern.category.label}: '
+                                                        '${localizedConcernCategory(l10n, concern.category)}: '
                                                         '${concern.description}',
                                                       ),
                                                   ],
                                           ),
                                           const SizedBox(height: AppSpacing.lg),
                                           _SummarySection(
-                                            title: 'Corrective Actions',
+                                            title: l10n.navCorrectiveActions,
+                                            kind:
+                                                _SectionKind.correctiveActions,
                                             children: actions.isEmpty
                                                 ? [
-                                                    const Text(
-                                                      'No corrective actions recorded.',
+                                                    Text(
+                                                      l10n.dsmNoActions,
                                                       style: AppTextStyles
                                                           .bodyMedium,
                                                     ),
@@ -991,9 +1032,8 @@ class _DailySafetyMeetingSummaryScreenState
                                                         in actions)
                                                       _BulletRow(
                                                         '${action.title} — '
-                                                        '${action.status.label} '
-                                                        '(assigned: '
-                                                        '${_nameFor(action.assignedTo) ?? action.assignedTo})',
+                                                        '${localizedCorrectiveActionStatus(l10n, action.status)} '
+                                                        '${l10n.dsmActionAssigned(_nameFor(action.assignedTo) ?? action.assignedTo)}',
                                                       ),
                                                   ],
                                           ),
@@ -1026,37 +1066,43 @@ class _DailySafetyMeetingSummaryScreenState
 /// One section of the meeting summary: its own colored card, so meeting
 /// information, activities, safety points, attendance, concerns, actions
 /// and evidence are clearly separated.
+/// Which section a [_SummarySection] is: picks its colour and icon (no
+/// longer read from the English title, which is now translated).
+enum _SectionKind {
+  information,
+  activities,
+  safetyPoints,
+  attendance,
+  concerns,
+  correctiveActions,
+  evidence,
+  other,
+}
+
 class _SummarySection extends StatelessWidget {
-  const _SummarySection({required this.title, required this.children});
+  const _SummarySection({
+    required this.title,
+    required this.children,
+    this.kind = _SectionKind.other,
+  });
 
   final String title;
   final List<Widget> children;
+  final _SectionKind kind;
 
-  (Color, IconData) get _style {
-    final lower = title.toLowerCase();
-    if (lower.startsWith('meeting information')) {
-      return (AppColors.meetings, Icons.info);
-    }
-    if (lower.startsWith('activities')) {
-      return (AppColors.projects, Icons.handyman);
-    }
-    if (lower.startsWith('safety points')) {
-      return (AppColors.meetings, Icons.checklist);
-    }
-    if (lower.startsWith('attendance')) {
-      return (AppColors.people, Icons.how_to_reg);
-    }
-    if (lower.startsWith('concerns')) {
-      return (AppColors.hazards, Icons.report_problem);
-    }
-    if (lower.startsWith('corrective')) {
-      return (AppColors.correctiveActions, Icons.build_circle);
-    }
-    if (lower.startsWith('evidence')) {
-      return (AppColors.analytics, Icons.photo_camera);
-    }
-    return (AppColors.primaryBright, Icons.article);
-  }
+  (Color, IconData) get _style => switch (kind) {
+    _SectionKind.information => (AppColors.meetings, Icons.info),
+    _SectionKind.activities => (AppColors.projects, Icons.handyman),
+    _SectionKind.safetyPoints => (AppColors.meetings, Icons.checklist),
+    _SectionKind.attendance => (AppColors.people, Icons.how_to_reg),
+    _SectionKind.concerns => (AppColors.hazards, Icons.report_problem),
+    _SectionKind.correctiveActions => (
+      AppColors.correctiveActions,
+      Icons.build_circle,
+    ),
+    _SectionKind.evidence => (AppColors.analytics, Icons.photo_camera),
+    _SectionKind.other => (AppColors.primaryBright, Icons.article),
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -1094,6 +1140,7 @@ class _SuggestedVersusKept extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final suggested = meeting.suggestedPointIds.toSet();
     final kept = meeting.meetingPointIds.toSet();
     final leftOut = [
@@ -1108,10 +1155,12 @@ class _SuggestedVersusKept extends StatelessWidget {
       padding: const EdgeInsets.only(top: AppSpacing.sm),
       child: Text(
         [
-          '${suggested.length} suggested at the start, '
-              '${suggested.intersection(kept).length} kept.',
-          if (leftOut.isNotEmpty) 'Not covered: ${leftOut.join(', ')}.',
-          if (added.isNotEmpty) 'Added: ${added.join(', ')}.',
+          l10n.dsmSuggested(
+            suggested.length,
+            suggested.intersection(kept).length,
+          ),
+          if (leftOut.isNotEmpty) l10n.dsmNotCovered(leftOut.join(', ')),
+          if (added.isNotEmpty) l10n.dsmAdded(added.join(', ')),
         ].join(' '),
         style: AppTextStyles.label.copyWith(color: AppColors.textSecondary),
       ),
@@ -1154,11 +1203,10 @@ class _EvidenceSummarySection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _SummarySection(
-      title: 'Evidence',
+      title: context.l10n.dsmEvidence,
+      kind: _SectionKind.evidence,
       children: evidence.isEmpty
-          ? const [
-              Text('No evidence attached.', style: AppTextStyles.bodyMedium),
-            ]
+          ? [Text(context.l10n.dsmNoEvidence, style: AppTextStyles.bodyMedium)]
           : [
               Wrap(
                 spacing: AppSpacing.sm,
@@ -1188,7 +1236,8 @@ class _EvidenceThumbnail extends StatelessWidget {
               : Padding(
                   padding: const EdgeInsets.all(AppSpacing.lg),
                   child: Text(
-                    item.description ?? item.evidenceType.label,
+                    item.description ??
+                        localizedEvidenceType(context.l10n, item.evidenceType),
                     style: AppTextStyles.bodyMedium,
                   ),
                 ),
@@ -1218,7 +1267,7 @@ class _EvidenceThumbnail extends StatelessWidget {
             ),
             const SizedBox(height: 2),
             Text(
-              item.evidenceType.label,
+              localizedEvidenceType(context.l10n, item.evidenceType),
               style: AppTextStyles.label,
               textAlign: TextAlign.center,
               maxLines: 2,

@@ -19,6 +19,8 @@ import 'package:jva_safety/features/incidents/presentation/incidents_screen.dart
 import 'package:jva_safety/features/incidents/presentation/report_incident_screen.dart';
 import 'package:jva_safety/features/organizations/data/site_repository.dart';
 
+import '../../helpers/test_locale.dart';
+
 class _FakeSession extends SessionController {
   _FakeSession({
     required AppRole role,
@@ -160,6 +162,10 @@ void main() {
         membershipStatus: membershipStatus,
       ),
       child: MaterialApp(
+        locale: TestLocale.locale,
+        supportedLocales: TestLocale.supported,
+        localizationsDelegates: TestLocale.delegates,
+        builder: TestLocale.builder,
         home: Scaffold(
           body: IncidentsScreen(
             repository: IncidentRepository(
@@ -400,6 +406,10 @@ void main() {
       return ChangeNotifierProvider<SessionController>(
         create: (_) => _FakeSession(role: role),
         child: MaterialApp(
+          locale: TestLocale.locale,
+          supportedLocales: TestLocale.supported,
+          localizationsDelegates: TestLocale.delegates,
+          builder: TestLocale.builder,
           home: ReportIncidentScreen(
             incidentService: service,
             now: () => DateTime(2026, 10, 9, 10, 0),
@@ -567,6 +577,324 @@ void main() {
       expect(find.text('Cut hand'), findsOneWidget);
       expect(find.text('Fall'), findsOneWidget);
       expect(find.text('Report a Safety Issue'), findsNothing);
+    });
+  });
+
+  group('PHASE 3c: in Kiswahili', () {
+    final sw = TestLocale.sw;
+
+    Future<void> seedOnSite(String id, String siteId, String description) =>
+        firestore.doc('organizations/alpha/incidents/$id').set({
+          'organizationId': 'alpha',
+          'projectId': 'project-1',
+          'siteId': siteId,
+          'reportedByUid': 'worker-2',
+          'type': 'injury',
+          'description': description,
+          'occurredAt': Timestamp.fromDate(DateTime(2026, 10, 9, 8, 30)),
+          'status': 'reported',
+          'correctiveActionIds': <String>[],
+          'createdAt': Timestamp.now(),
+        });
+
+    testWidgets('a worker sees their own reports with Kiswahili titles at '
+        '320px and 1.3× text', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      await seedIncident('mine', description: 'My report');
+      await seedIncident('theirs', reportedBy: 'worker-2');
+
+      await tester.pumpWidget(wrap(role: AppRole.worker));
+      await tester.pumpAndSettle();
+
+      expect(find.text(sw.incTitleMine), findsOneWidget);
+      expect(find.text('My report'), findsOneWidget);
+      expect(find.text('Cut hand on sheet metal'), findsNothing);
+      expect(find.text('My Incident Reports'), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('My report'));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.incDetailsTitle), findsAtLeastNWidgets(1));
+      expect(find.text(sw.incStartInvestigation), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a Foreman sees only incidents on their own site', (
+      tester,
+    ) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      await seedOnSite('a', 'site-1', 'On my site');
+      await seedOnSite('b', 'site-2', 'On another site');
+
+      await tester.pumpWidget(wrap(role: AppRole.foreman, uid: 'foreman-1'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(sw.incTitleAll), findsOneWidget);
+      expect(find.text('On my site'), findsOneWidget);
+      expect(find.text('On another site'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the Safety Officer reads in Kiswahili with no report button', (
+      tester,
+    ) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      await seedIncident('one', description: 'Cut hand');
+
+      await tester.pumpWidget(wrap(role: AppRole.safetyOfficer, uid: 'so-1'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Cut hand'), findsOneWidget);
+      expect(find.text(sw.navReportSafetyIssue), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('starting an investigation offers the severities in '
+        'Kiswahili and sends the stored value', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      final service = _FakeIncidentService();
+      await seedIncident('a');
+
+      await tester.pumpWidget(
+        wrap(role: AppRole.siteManager, uid: 'mgr', service: service),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cut hand on sheet metal'));
+      await tester.pumpAndSettle();
+
+      final start = find.text(sw.incStartInvestigation);
+      await tester.ensureVisible(start);
+      await tester.pumpAndSettle();
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect(find.text(sw.incidentSeverityMinor), findsOneWidget);
+      expect(find.text(sw.incidentSeveritySerious), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text(sw.incidentSeverityModerate));
+      await tester.pumpAndSettle();
+
+      expect(service.investigations.single, {
+        'incidentId': 'a',
+        'severity': 'moderate',
+      });
+    });
+
+    testWidgets('known reporting steps are translated; a step the server '
+        'does not know keeps its recorded label', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester, height: 3200);
+      await firestore.doc('organizations/alpha/incidents/a').set({
+        'organizationId': 'alpha',
+        'projectId': 'project-1',
+        'siteId': 'site-1',
+        'reportedByUid': 'worker-1',
+        'type': 'injury',
+        'description': 'Cut hand on sheet metal',
+        'occurredAt': Timestamp.fromDate(DateTime(2026, 10, 9, 8, 30)),
+        'status': 'underInvestigation',
+        'severity': 'minor',
+        'correctiveActionIds': <String>[],
+        'createdAt': Timestamp.now(),
+        'reportingLevel': 'firstAid',
+        'reportingSteps': [
+          {
+            'id': 'notifyCor',
+            'label': 'Tell the COR',
+            'dueAt': Timestamp.fromDate(DateTime(2026, 10, 9, 8, 30)),
+            'doneAt': Timestamp.fromDate(DateTime(2026, 10, 9, 9)),
+          },
+          {
+            'id': 'clientRep',
+            'label': 'Call the client representative',
+            'dueAt': Timestamp.fromDate(DateTime(2099, 10, 9, 8, 30)),
+          },
+        ],
+      });
+
+      await tester.pumpWidget(wrap(role: AppRole.siteManager, uid: 'mgr'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cut hand on sheet metal'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(sw.incReportingDeadlines), findsOneWidget);
+      expect(find.text(sw.reportingStepNotifyCor), findsOneWidget);
+      expect(find.text('Tell the COR'), findsNothing);
+      expect(find.text('Call the client representative'), findsOneWidget);
+      expect(find.text(sw.incMarkDone), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('closing asks for the root cause in Kiswahili and sends the '
+        'root cause as written', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester, height: 3200);
+      final service = _FakeIncidentService();
+      await seedIncident(
+        'a',
+        status: 'underInvestigation',
+        severity: 'minor',
+        reportingDone: true,
+      );
+
+      await tester.pumpWidget(
+        wrap(role: AppRole.siteManager, uid: 'mgr', service: service),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cut hand on sheet metal'));
+      await tester.pumpAndSettle();
+
+      final close = find.text(sw.incClose);
+      await tester.ensureVisible(close);
+      await tester.pumpAndSettle();
+      await tester.tap(close);
+      await tester.pumpAndSettle();
+      expect(find.text(sw.incRootCause), findsOneWidget);
+      expect(find.text(sw.incCloseCannotUndo), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.enterText(
+        find.byType(TextField).first,
+        'Hakuna kinga ya pembeni',
+      );
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, sw.incClose));
+      await tester.pumpAndSettle();
+
+      expect(service.closures.single, {
+        'incidentId': 'a',
+        'rootCause': 'Hakuna kinga ya pembeni',
+      });
+    });
+
+    testWidgets('an unfinished reporting level blocks closing, in Kiswahili', (
+      tester,
+    ) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester, height: 3200);
+      await seedIncident('a', status: 'underInvestigation', severity: 'minor');
+      await tester.pumpWidget(wrap(role: AppRole.siteManager, uid: 'mgr'));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.incReportingNotSet), findsOneWidget);
+      await tester.tap(find.text('Cut hand on sheet metal'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(sw.incLevelNotSet), findsOneWidget);
+      expect(find.text(sw.incReportingBeforeClose), findsOneWidget);
+      final close = tester.widget<AccentButton>(
+        find.widgetWithText(AccentButton, sw.incClose),
+      );
+      expect(close.onPressed, isNull);
+      expect(tester.takeException(), isNull);
+    });
+
+    group('report form', () {
+      setUp(() async {
+        await firestore.doc('organizations/alpha/sites/site-1').set({
+          'organizationId': 'alpha',
+          'projectId': 'project-1',
+          'name': 'Embassy',
+          'code': 'SITE-1',
+          'status': 'active',
+          'createdAt': Timestamp.now(),
+          'updatedAt': Timestamp.now(),
+        });
+      });
+
+      Widget reportApp(_FakeIncidentService service) =>
+          ChangeNotifierProvider<SessionController>(
+            create: (_) => _FakeSession(role: AppRole.worker),
+            child: MaterialApp(
+              locale: TestLocale.locale,
+              supportedLocales: TestLocale.supported,
+              localizationsDelegates: TestLocale.delegates,
+              builder: TestLocale.builder,
+              home: ReportIncidentScreen(
+                incidentService: service,
+                now: () => DateTime(2026, 10, 9, 10, 0),
+                siteRepository: SiteRepository(
+                  firestoreService: FirestoreService(firestore: firestore),
+                  organizationId: 'alpha',
+                ),
+              ),
+            ),
+          );
+
+      Future<void> submit(WidgetTester tester) async {
+        await tester.scrollUntilVisible(
+          find.text(sw.incSubmit),
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.text(sw.incSubmit));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('validation messages are in Kiswahili', (tester) async {
+        TestLocale.use(const Locale('sw'), scale: 1.3);
+        TestLocale.narrowPhone(tester, height: 6000);
+        final service = _FakeIncidentService();
+        await tester.pumpWidget(reportApp(service));
+        await tester.pumpAndSettle();
+
+        expect(find.text(sw.incReportTitle), findsAtLeastNWidgets(1));
+        await submit(tester);
+        expect(service.reports, isEmpty);
+        expect(find.text(sw.hzFillRequired), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('an injury is reported in Kiswahili; what was written is '
+          'sent as written', (tester) async {
+        TestLocale.use(const Locale('sw'), scale: 1.3);
+        TestLocale.narrowPhone(tester, height: 6000);
+        final service = _FakeIncidentService();
+        await tester.pumpWidget(reportApp(service));
+        await tester.pumpAndSettle();
+
+        expect(find.text(sw.incWhoHurt), findsNothing);
+        await tester.tap(find.text(sw.incidentTypeInjury));
+        await tester.pump();
+        expect(find.text(sw.incWhoHurt), findsOneWidget);
+        await tester.enterText(
+          find.widgetWithText(TextFormField, sw.incDescriptionHint),
+          'Alikatwa mkono na bati',
+        );
+        await tester.enterText(
+          find.widgetWithText(TextFormField, sw.incNameHint),
+          'Juma',
+        );
+        await submit(tester);
+
+        final report = service.reports.single;
+        expect(report['type'], 'injury');
+        expect(report['description'], 'Alikatwa mkono na bati');
+        expect(report['injuredPersonName'], 'Juma');
+        expect(find.text(sw.incReportedTitle), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('the near-miss link opens the Kiswahili hazard form', (
+        tester,
+      ) async {
+        TestLocale.use(const Locale('sw'), scale: 1.3);
+        TestLocale.narrowPhone(tester, height: 3200);
+        await tester.pumpWidget(reportApp(_FakeIncidentService()));
+        await tester.pumpAndSettle();
+
+        final link = find.text(sw.incNearMissTitle);
+        await tester.ensureVisible(link);
+        await tester.pumpAndSettle();
+        await tester.tap(link);
+        await tester.pumpAndSettle();
+
+        expect(find.text(sw.hzReportTitle), findsWidgets);
+        expect(find.text(sw.hzSubtitleNearMiss), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
     });
   });
 }

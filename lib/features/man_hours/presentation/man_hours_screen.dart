@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/errors/app_exception.dart';
@@ -115,19 +117,18 @@ class _ManHoursScreenState extends State<ManHoursScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('Mark ${monthLabel(_month)} as reported?'),
-        content: const Text(
-          'Confirms the man-hours for this month have been sent to the '
-          'Safety Office. Your name and today\'s date are recorded.',
+        title: Text(
+          context.l10n.mhMarkTitle(localizedMonthLabel(context.l10n, _month)),
         ),
+        content: Text(context.l10n.mhMarkBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
+            child: Text(context.l10n.commonCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Mark reported'),
+            child: Text(context.l10n.mhMarkReported),
           ),
         ],
       ),
@@ -140,7 +141,9 @@ class _ManHoursScreenState extends State<ManHoursScreen> {
     try {
       await _service.markReported(organizationId: org, month: _month);
     } on AppException catch (e) {
-      if (mounted) setState(() => _errorMessage = e.message);
+      if (mounted) {
+        setState(() => _errorMessage = localizedError(context.l10n, e));
+      }
     } finally {
       if (mounted) setState(() => _marking = false);
     }
@@ -188,11 +191,11 @@ class _ManHoursScreenState extends State<ManHoursScreen> {
     final mySiteIds = session.activeMembership?.siteIds ?? const <String>[];
 
     if (org == null || !(isManager || isForeman)) {
-      return const Center(
+      return Center(
         child: Padding(
           padding: EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'Man-hours are entered by Foremen and Site Managers.',
+            context.l10n.mhNotYourRole,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -207,18 +210,24 @@ class _ManHoursScreenState extends State<ManHoursScreen> {
       stream: () => isManager ? sites.watchAll() : sites.watchByIds(mySiteIds),
       builder: (context, siteSnapshot) {
         return LiveStreamBuilder<List<ManHoursEntry>>(
-          streamKey: (org, _month),
-          stream: () => repository.watchMonth(_month),
+          streamKey: (org, _month, isManager),
+          // PHASE 3: a Foreman reads only their own sites' entries.
+          stream: () => repository.watchMonth(
+            _month,
+            siteIds: isManager ? null : mySiteIds,
+          ),
           builder: (context, entrySnapshot) {
             return LiveStreamBuilder<ManHoursReport?>(
               streamKey: (org, _month, 'report'),
               stream: () => repository.watchReport(_month),
               builder: (context, reportSnapshot) {
                 return LiveStreamBuilder<List<Incident>>(
-                  streamKey: (org, 'incidents'),
-                  stream: () => _incidents(
-                    org,
-                  ).watchForOrganization().handleError((Object _) {}),
+                  streamKey: (org, 'incidents', isManager),
+                  stream: () => _incidents(org)
+                      .watchForOrganization(
+                        siteIds: isManager ? null : mySiteIds,
+                      )
+                      .handleError((Object _) {}),
                   builder: (context, incidentSnapshot) {
                     final entries = {
                       for (final e
@@ -267,24 +276,23 @@ class _ManHoursScreenState extends State<ManHoursScreen> {
     final due = manHoursDueDate(_month);
     final overdue = report == null && _now.isAfter(due);
     final months = recentMonths(_now);
+    final l10n = context.l10n;
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
         FeatureHeader(
-          title: 'Monthly Man-Hours',
-          subtitle:
-              'Safety Plan 8a: hours worked per site, reported to the Safety '
-              'Office by the 25th of the following month.',
+          title: l10n.mhTitle,
+          subtitle: l10n.mhSubtitle,
           icon: Icons.schedule,
           color: AppColors.analytics,
           chips: [
             FeatureChip(
               icon: Icons.location_city,
-              label: '$entered of ${lines.length} sites entered',
+              label: l10n.mhSitesEntered(entered, lines.length),
             ),
             FeatureChip(
               icon: Icons.timer,
-              label: '${_formatHours(total)} hours',
+              label: l10n.mhHours(_formatHours(total)),
             ),
           ],
         ),
@@ -296,7 +304,7 @@ class _ManHoursScreenState extends State<ManHoursScreen> {
             for (final m in months)
               ColorChoice(
                 value: m,
-                label: monthLabel(m),
+                label: localizedMonthLabel(l10n, m),
                 color: AppColors.analytics,
                 icon: Icons.calendar_month,
               ),
@@ -329,14 +337,14 @@ class _ManHoursScreenState extends State<ManHoursScreen> {
                       ? null
                       : () => _markReported(org),
                   icon: const Icon(Icons.send),
-                  label: const Text('Mark as reported to the Safety Office'),
+                  label: Text(l10n.mhMarkAction),
                 ),
             ],
           ),
         ],
         const SizedBox(height: AppSpacing.md),
         if (lines.isEmpty)
-          const Text('No sites to show.', style: AppTextStyles.bodyMedium),
+          Text(l10n.mhNoSites, style: AppTextStyles.bodyMedium),
         for (final line in lines) ...[
           _SiteHoursCard(
             key: ValueKey('${line.site.id}-$_month'),
@@ -375,16 +383,15 @@ class _StatusBanner extends StatelessWidget {
         : overdue
         ? AppColors.stop
         : AppColors.warning;
+    final l10n = context.l10n;
     final text = report != null
-        ? 'Reported to the Safety Office'
-              '${report.reportedByName == null ? '' : ' by ${report.reportedByName}'}'
-              '${report.reportedAt == null ? '' : ' on ${shortDay(report.reportedAt!)}'}'
-              ' - ${_formatHours(report.totalHours)} hours, ${report.sites} '
-              'site${report.sites == 1 ? '' : 's'}.'
+        ? '${l10n.mhReported}'
+              '${report.reportedByName == null ? '' : l10n.mhReportedBy(report.reportedByName!)}'
+              '${report.reportedAt == null ? '' : l10n.mhReportedOn(localizedShortDay(l10n, report.reportedAt!))}'
+              '${l10n.mhReportedTotals(report.sites, _formatHours(report.totalHours))}'
         : overdue
-        ? 'OVERDUE - was due ${shortDay(due)}. Enter every site and send it '
-              'to the Safety Office.'
-        : 'Due ${shortDay(due)} - not yet reported to the Safety Office.';
+        ? l10n.mhOverdue(localizedShortDay(l10n, due))
+        : l10n.mhDue(localizedShortDay(l10n, due));
     return Container(
       padding: const EdgeInsets.all(AppSpacing.sm + 4),
       decoration: BoxDecoration(
@@ -466,13 +473,15 @@ class _SiteHoursCardState extends State<_SiteHoursCard> {
       final hours = result.workerDays * perDay;
       setState(() {
         _hours.text = _formatHours(hours);
-        _message =
-            '${result.workerDays} worker-days present at '
-            '${result.meetingDays} daily meetings × ${_formatHours(perDay)} h '
-            '= ${_formatHours(hours)} h. Check it, then save.';
+        _message = context.l10n.mhSuggestion(
+          result.workerDays,
+          result.meetingDays,
+          _formatHours(perDay),
+          _formatHours(hours),
+        );
       });
     } on AppException catch (e) {
-      setState(() => _error = e.message);
+      setState(() => _error = localizedError(context.l10n, e));
     } finally {
       if (mounted) setState(() => _suggesting = false);
     }
@@ -482,7 +491,7 @@ class _SiteHoursCardState extends State<_SiteHoursCard> {
     final hours = double.tryParse(_hours.text.trim());
     final workers = int.tryParse(_workers.text.trim());
     if (hours == null || workers == null || hours < 0 || workers < 0) {
-      setState(() => _error = 'Enter the hours and the number of workers.');
+      setState(() => _error = context.l10n.mhEnterBoth);
       return;
     }
     setState(() {
@@ -500,17 +509,13 @@ class _SiteHoursCardState extends State<_SiteHoursCard> {
         workers: workers,
         notes: notes.isEmpty ? null : notes,
       );
-      if (mounted) setState(() => _message = 'Saved.');
+      if (mounted) setState(() => _message = context.l10n.mhSaved);
     } on SavedOfflineException {
       if (mounted) {
-        setState(
-          () => _message =
-              'No signal - saved on this phone. It will be sent when the '
-              'signal comes back.',
-        );
+        setState(() => _message = context.l10n.mhSavedOffline);
       }
     } on AppException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) setState(() => _error = localizedError(context.l10n, e));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -521,6 +526,7 @@ class _SiteHoursCardState extends State<_SiteHoursCard> {
     final line = widget.line;
     final entry = line.entry;
     final color = entry == null ? AppColors.warning : AppColors.go;
+    final l10n = context.l10n;
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
@@ -547,16 +553,15 @@ class _SiteHoursCardState extends State<_SiteHoursCard> {
                 ),
               ),
               Text(
-                entry == null ? 'Not entered' : 'Entered',
+                entry == null ? l10n.mhNotEntered : l10n.mhEntered,
                 style: AppTextStyles.label.copyWith(color: color),
               ),
             ],
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'Incidents this month: ${line.lostTime} lost-time, '
-            '${line.recordable} recordable'
-            '${entry?.enteredByName == null ? '' : ' · entered by ${entry!.enteredByName}'}',
+            '${l10n.mhIncidents(line.lostTime, line.recordable)}'
+            '${entry?.enteredByName == null ? '' : l10n.mhEnteredBy(entry!.enteredByName!)}',
             style: AppTextStyles.bodyMedium,
           ),
           const SizedBox(height: AppSpacing.sm),
@@ -568,7 +573,7 @@ class _SiteHoursCardState extends State<_SiteHoursCard> {
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
-                  decoration: const InputDecoration(labelText: 'Man-hours'),
+                  decoration: InputDecoration(labelText: l10n.mhManHours),
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
@@ -576,7 +581,7 @@ class _SiteHoursCardState extends State<_SiteHoursCard> {
                 child: TextField(
                   controller: _workers,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Workers'),
+                  decoration: InputDecoration(labelText: l10n.mhWorkers),
                 ),
               ),
             ],
@@ -591,7 +596,7 @@ class _SiteHoursCardState extends State<_SiteHoursCard> {
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
-                  decoration: const InputDecoration(labelText: 'Hours/day'),
+                  decoration: InputDecoration(labelText: l10n.mhHoursPerDay),
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
@@ -602,7 +607,7 @@ class _SiteHoursCardState extends State<_SiteHoursCard> {
                   ),
                   onPressed: _suggesting ? null : _suggest,
                   icon: const Icon(Icons.auto_fix_high),
-                  label: const Text('Suggest from attendance'),
+                  label: Text(l10n.mhSuggest),
                 ),
               ),
             ],
@@ -610,7 +615,7 @@ class _SiteHoursCardState extends State<_SiteHoursCard> {
           const SizedBox(height: AppSpacing.sm),
           TextField(
             controller: _notes,
-            decoration: const InputDecoration(labelText: 'Notes (optional)'),
+            decoration: InputDecoration(labelText: l10n.mhNotes),
           ),
           if (_message != null) ...[
             const SizedBox(height: AppSpacing.xs),
@@ -632,7 +637,7 @@ class _SiteHoursCardState extends State<_SiteHoursCard> {
               ),
               onPressed: _saving ? null : _save,
               icon: const Icon(Icons.save),
-              label: Text(entry == null ? 'Save' : 'Update'),
+              label: Text(entry == null ? l10n.mhSave : l10n.mhUpdate),
             ),
           ),
         ],

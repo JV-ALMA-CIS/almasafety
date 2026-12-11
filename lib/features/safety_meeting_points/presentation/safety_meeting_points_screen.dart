@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/live_stream_builder.dart';
 import '../../../core/widgets/choice_list.dart';
@@ -233,7 +235,7 @@ class _SafetyMeetingPointsScreenState extends State<SafetyMeetingPointsScreen> {
       await action();
     } on AppException catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      setState(() => _errorMessage = localizedError(context.l10n, e));
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -266,11 +268,11 @@ class _SafetyMeetingPointsScreenState extends State<SafetyMeetingPointsScreen> {
                 true);
 
     if (!canManage) {
-      return const Center(
+      return Center(
         child: Padding(
           padding: EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'You do not have permission to manage safety meeting points.',
+            context.l10n.ptNoPermission,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -300,11 +302,11 @@ class _SafetyMeetingPointsScreenState extends State<SafetyMeetingPointsScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           if (organizations.length != 1) {
-            return const Center(
+            return Center(
               child: Padding(
                 padding: EdgeInsets.all(AppSpacing.lg),
                 child: Text(
-                  'JV ALMA CIS has not been set up yet.',
+                  context.l10n.ptOrgNotSetUp,
                   style: AppTextStyles.bodyMedium,
                   textAlign: TextAlign.center,
                 ),
@@ -340,8 +342,7 @@ class _SafetyMeetingPointsScreenState extends State<SafetyMeetingPointsScreen> {
                 final isLoading =
                     snapshot.connectionState == ConnectionState.waiting;
                 final streamError = snapshot.hasError
-                    ? 'Could not load safety meeting points. Please try '
-                          'again.'
+                    ? context.l10n.ptLoadFailed
                     : null;
 
                 return ListView(
@@ -349,13 +350,12 @@ class _SafetyMeetingPointsScreenState extends State<SafetyMeetingPointsScreen> {
                   padding: const EdgeInsets.all(AppSpacing.md),
                   children: [
                     FeatureHeader(
-                      title: 'Safety Meeting Points',
-                      subtitle:
-                          'Reusable topics and locations available for this organization\'s safety meetings.',
+                      title: context.l10n.navSafetyMeetingPoints,
+                      subtitle: context.l10n.ptSubtitle,
                       icon: Icons.checklist,
                       color: AppColors.meetings,
                       footer: Tooltip(
-                        message: 'Add meeting point',
+                        message: context.l10n.ptAddTooltip,
                         child: ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
                             backgroundColor: Colors.white,
@@ -373,7 +373,7 @@ class _SafetyMeetingPointsScreenState extends State<SafetyMeetingPointsScreen> {
                                   projects,
                                 ),
                           icon: const Icon(Icons.add),
-                          label: const Text('New Meeting Point'),
+                          label: Text(context.l10n.ptNew),
                         ),
                       ),
                     ),
@@ -389,10 +389,10 @@ class _SafetyMeetingPointsScreenState extends State<SafetyMeetingPointsScreen> {
                         child: Center(child: CircularProgressIndicator()),
                       ),
                     if (!isLoading && items.isEmpty && streamError == null)
-                      const Padding(
+                      Padding(
                         padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
                         child: Text(
-                          'No safety meeting points yet.',
+                          context.l10n.ptNone,
                           style: AppTextStyles.bodyMedium,
                           textAlign: TextAlign.center,
                         ),
@@ -482,16 +482,19 @@ class _SafetyMeetingPointCard extends StatelessWidget {
             if (point.applicableActivities.isNotEmpty)
               _DetailRow(
                 icon: Icons.engineering_outlined,
-                value:
-                    'Activities: ${point.applicableActivities.map((id) {
-                      final match = activities.where((a) => a.id == id);
-                      return match.isEmpty ? id : match.first.name;
-                    }).join(', ')}',
+                value: context.l10n.ptActivities(
+                  point.applicableActivities
+                      .map((id) {
+                        final match = activities.where((a) => a.id == id);
+                        return match.isEmpty ? id : match.first.name;
+                      })
+                      .join(', '),
+                ),
               ),
             if (point.applicableRisks.isNotEmpty)
               _DetailRow(
                 icon: Icons.warning_amber_outlined,
-                value: 'Risks: ${point.applicableRisks.join(', ')}',
+                value: context.l10n.ptRisks(point.applicableRisks.join(', ')),
               ),
             const SizedBox(height: AppSpacing.md),
             Wrap(
@@ -506,7 +509,7 @@ class _SafetyMeetingPointCard extends StatelessWidget {
                   child: OutlinedButton.icon(
                     onPressed: isBusy ? null : onEdit,
                     icon: const Icon(Icons.edit_outlined),
-                    label: const Text('Edit'),
+                    label: Text(context.l10n.ptEdit),
                   ),
                 ),
                 ConstrainedBox(
@@ -521,7 +524,11 @@ class _SafetyMeetingPointCard extends StatelessWidget {
                           ? Icons.toggle_off_outlined
                           : Icons.toggle_on_outlined,
                     ),
-                    label: Text(point.isActive ? 'Deactivate' : 'Activate'),
+                    label: Text(
+                      point.isActive
+                          ? context.l10n.ptDeactivate
+                          : context.l10n.ptActivate,
+                    ),
                   ),
                 ),
               ],
@@ -654,7 +661,7 @@ class _SafetyMeetingPointFormDialogState
     }
     final ungrouped = byProject[null];
     if (ungrouped != null && ungrouped.isNotEmpty) {
-      tiles.add(const _ActivityGroupHeading(title: 'Other'));
+      tiles.add(_ActivityGroupHeading(title: context.l10n.ptOtherGroup));
       tiles.addAll(_activityTilesFor(ungrouped));
     }
     return tiles;
@@ -688,7 +695,7 @@ class _SafetyMeetingPointFormDialogState
     final actions = <Widget>[
       TextButton(
         onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
+        child: Text(context.l10n.commonCancel),
       ),
       ElevatedButton(
         onPressed: () {
@@ -705,11 +712,13 @@ class _SafetyMeetingPointFormDialogState
             ),
           );
         },
-        child: Text(isEditing ? 'Save' : 'Create'),
+        child: Text(
+          isEditing ? context.l10n.actionSave : context.l10n.ptCreate,
+        ),
       ),
     ];
     return Scaffold(
-      appBar: AppBar(title: const MobileTitle('Meeting Point')),
+      appBar: AppBar(title: MobileTitle(context.l10n.ptPageTitle)),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.md),
@@ -724,10 +733,10 @@ class _SafetyMeetingPointFormDialogState
                   children: [
                     FeatureHeader(
                       eyebrow: isEditing
-                          ? 'Edit meeting point'
-                          : 'New meeting point',
+                          ? context.l10n.ptEditEyebrow
+                          : context.l10n.ptNewEyebrow,
                       title: _titleController.text.trim().isEmpty
-                          ? 'Safety Meeting Point'
+                          ? context.l10n.ptDefaultTitle
                           : _titleController.text.trim(),
                       icon: Icons.checklist,
                       color: AppColors.forLabel(
@@ -739,15 +748,16 @@ class _SafetyMeetingPointFormDialogState
                         FeatureChip(
                           icon: Icons.handyman,
                           label: _selectedActivityIds.isEmpty
-                              ? 'Every activity'
-                              : '${_selectedActivityIds.length} '
-                                    '${_selectedActivityIds.length == 1 ? 'activity' : 'activities'}',
+                              ? context.l10n.ptEveryActivity
+                              : context.l10n.ptActivityCount(
+                                  _selectedActivityIds.length,
+                                ),
                         ),
                       ],
                     ),
                     const SizedBox(height: AppSpacing.md),
                     FormSection(
-                      title: 'About this point',
+                      title: context.l10n.ptAbout,
                       icon: Icons.edit_note,
                       color: AppColors.meetings,
                       child: Column(
@@ -755,34 +765,34 @@ class _SafetyMeetingPointFormDialogState
                         children: [
                           TextFormField(
                             controller: _titleController,
-                            decoration: const InputDecoration(
-                              labelText: 'Title',
+                            decoration: InputDecoration(
+                              labelText: context.l10n.ptTitleLabel,
                             ),
                             onChanged: (_) => setState(() {}),
                             autofillHints: const [],
                             validator: (value) =>
                                 (value == null || value.trim().isEmpty)
-                                ? 'A title is required.'
+                                ? context.l10n.ptTitleRequired
                                 : null,
                           ),
                           const SizedBox(height: AppSpacing.sm),
                           TextFormField(
                             controller: _categoryController,
-                            decoration: const InputDecoration(
-                              labelText: 'Category',
+                            decoration: InputDecoration(
+                              labelText: context.l10n.ptCategory,
                             ),
                             onChanged: (_) => setState(() {}),
                             autofillHints: const [],
                             validator: (value) =>
                                 (value == null || value.trim().isEmpty)
-                                ? 'A category is required.'
+                                ? context.l10n.ptCategoryRequired
                                 : null,
                           ),
                           const SizedBox(height: AppSpacing.sm),
                           TextFormField(
                             controller: _descriptionController,
-                            decoration: const InputDecoration(
-                              labelText: 'Description',
+                            decoration: InputDecoration(
+                              labelText: context.l10n.ptDescription,
                             ),
                             maxLines: 2,
                             autofillHints: const [],
@@ -793,20 +803,20 @@ class _SafetyMeetingPointFormDialogState
                     const SizedBox(height: AppSpacing.md),
                     const SizedBox(height: AppSpacing.sm),
                     FormSection(
-                      title: 'Applicable activities',
+                      title: context.l10n.ptApplicable,
                       icon: Icons.handyman,
                       color: AppColors.projects,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Text(
-                            'Leave all unchecked to apply to every activity.',
+                            context.l10n.ptLeaveUnchecked,
                             style: AppTextStyles.bodyMedium,
                           ),
                           const SizedBox(height: AppSpacing.xs),
                           if (widget.activities.isEmpty)
-                            const Text(
-                              'No activities exist yet in this organization.',
+                            Text(
+                              context.l10n.ptNoActivities,
                               style: AppTextStyles.bodyMedium,
                             )
                           else
@@ -818,29 +828,29 @@ class _SafetyMeetingPointFormDialogState
                     const SizedBox(height: AppSpacing.sm),
                     TextFormField(
                       controller: _risksController,
-                      decoration: const InputDecoration(
-                        labelText: 'Applicable risks',
-                        helperText: 'Comma-separated risk ids or names.',
+                      decoration: InputDecoration(
+                        labelText: context.l10n.ptRisksLabel,
+                        helperText: context.l10n.ptRisksHelp,
                       ),
                       autofillHints: const [],
                     ),
                     const SizedBox(height: AppSpacing.sm),
                     ChoiceList<OrganizationRecordStatus>(
-                      label: 'Status',
+                      label: context.l10n.ptStatus,
                       selected: _status,
                       onChanged: (value) {
                         if (value != null) setState(() => _status = value);
                       },
-                      items: const [
+                      items: [
                         ChoiceItem(
                           value: OrganizationRecordStatus.active,
-                          title: 'Active',
+                          title: context.l10n.ptActive,
                           color: AppColors.success,
                           icon: Icons.check_circle,
                         ),
                         ChoiceItem(
                           value: OrganizationRecordStatus.inactive,
-                          title: 'Inactive',
+                          title: context.l10n.ptInactive,
                           color: AppColors.textSecondary,
                           icon: Icons.pause_circle,
                         ),
@@ -901,7 +911,13 @@ class _StatusChip extends StatelessWidget {
       OrganizationRecordStatus.active => AppColors.success,
       OrganizationRecordStatus.inactive => AppColors.textSecondary,
     };
-    return StatusBadge(label: status.label, color: color);
+    return StatusBadge(
+      label: switch (status) {
+        OrganizationRecordStatus.active => context.l10n.ptActive,
+        OrganizationRecordStatus.inactive => context.l10n.ptInactive,
+      },
+      color: color,
+    );
   }
 }
 

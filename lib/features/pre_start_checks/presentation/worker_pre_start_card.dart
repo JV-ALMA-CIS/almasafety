@@ -1,5 +1,9 @@
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
+import '../../../core/errors/app_exception.dart';
 import '../../../core/offline/outbox.dart';
+import '../../../core/widgets/async_error_view.dart';
+import '../../../l10n/safety_labels.dart';
 import '../../../core/offline/saved_on_phone_note.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -102,12 +106,12 @@ class _WorkerPreStartCardState extends State<WorkerPreStartCard> {
             child: ListTile(
               leading: const Icon(Icons.error_outline, color: AppColors.danger),
               title: Text(
-                snapshot.error.toString(),
+                _loadError(context.l10n, snapshot.error),
                 style: AppTextStyles.bodyMedium,
               ),
               trailing: TextButton(
                 onPressed: _reload,
-                child: const Text('Retry'),
+                child: Text(context.l10n.commonRetry),
               ),
             ),
           );
@@ -135,26 +139,25 @@ class _WorkerPreStartCardState extends State<WorkerPreStartCard> {
         margin: EdgeInsets.zero,
         child: ListTile(
           leading: const Icon(Icons.error_outline, color: AppColors.danger),
-          title: const Text(
-            'Your Pre-Start Check could not be sent',
+          title: Text(
+            context.l10n.preStartNotSent,
             style: AppTextStyles.bodyLarge,
           ),
-          subtitle: Text(entry.error ?? '', style: AppTextStyles.bodyMedium),
+          subtitle: Text(
+            _sendError(context.l10n, entry.error),
+            style: AppTextStyles.bodyMedium,
+          ),
           trailing: TextButton(
             onPressed: () async {
               await _outbox.remove(entry.id);
               _reload();
             },
-            child: const Text('Do it again'),
+            child: Text(context.l10n.preStartDoAgain),
           ),
         ),
       );
     }
-    return const SavedOnPhoneNote(
-      text:
-          'Pre-Start Check done - saved on this phone. It will be sent '
-          'automatically when the signal comes back.',
-    );
+    return SavedOnPhoneNote(text: context.l10n.preStartSavedOffline);
   }
 
   Widget _todo(MyPreStartCheck check) {
@@ -188,9 +191,9 @@ class _WorkerPreStartCardState extends State<WorkerPreStartCard> {
                   ),
                 ),
                 const SizedBox(width: AppSpacing.sm),
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'Do your Pre-Start Check',
+                    context.l10n.preStartDoYourCheck,
                     style: AppTextStyles.titleLarge,
                   ),
                 ),
@@ -198,8 +201,12 @@ class _WorkerPreStartCardState extends State<WorkerPreStartCard> {
             ),
             const SizedBox(height: AppSpacing.sm),
             Text(
-              '${check.questions.length} quick questions before you start '
-              'work${check.siteName.isEmpty ? '' : ' at ${check.siteName}'}.',
+              check.siteName.isEmpty
+                  ? context.l10n.preStartQuestions(check.questions.length)
+                  : context.l10n.preStartQuestionsAtSite(
+                      check.questions.length,
+                      check.siteName,
+                    ),
               style: AppTextStyles.bodyMedium,
             ),
             const SizedBox(height: AppSpacing.md),
@@ -210,7 +217,7 @@ class _WorkerPreStartCardState extends State<WorkerPreStartCard> {
               ),
               onPressed: () => _start(check),
               icon: const Icon(Icons.play_arrow),
-              label: const Text('Start Check'),
+              label: Text(context.l10n.preStartStartCheck),
             ),
           ],
         ),
@@ -232,7 +239,8 @@ class _WorkerPreStartCardState extends State<WorkerPreStartCard> {
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
                     child: Text(
-                      '${issue.answer == PreStartAnswer.fixed ? 'Fixed' : 'Not fixed'}: '
+                      // The question and note are shown as recorded.
+                      '${issue.answer == PreStartAnswer.fixed ? context.l10n.preStartFixed : context.l10n.preStartNotFixed}: '
                       '${issue.prompt}'
                       '${issue.note == null ? '' : ' — ${issue.note}'}',
                       style: TextStyle(color: foreground),
@@ -242,4 +250,22 @@ class _WorkerPreStartCardState extends State<WorkerPreStartCard> {
             ),
     );
   }
+}
+
+/// PHASE 3c: why today's check could not load. English is exactly the
+/// error's own text, as before; another language gets the translated
+/// message, never the untranslated service text.
+String _loadError(AppLocalizations l10n, Object? error) {
+  if (l10n.localeName.startsWith('en')) return error.toString();
+  if (error is AppException) return localizedPreStartError(l10n, error);
+  return localizedLoadError(l10n, error);
+}
+
+/// PHASE 3c: why a check saved on the phone could not be sent. English is
+/// the stored reason unchanged; another language gets the known reason
+/// translated, or a general "could not be sent" message.
+String _sendError(AppLocalizations l10n, String? error) {
+  if (error == null || error.isEmpty) return '';
+  if (l10n.localeName.startsWith('en')) return error;
+  return localizedPreStartMessage(l10n, error) ?? l10n.preStartErrorGeneric;
 }

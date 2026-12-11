@@ -105,8 +105,19 @@ export interface PartsOutcome {
   /** Set when EVERY part failed: the first failure. */
   failure: {code: string; message: string} | null;
   parts: Array<{label: string; status: "completed" | "failed";
-    code?: string; items?: number; findings?: number}>;
+    code?: string; items?: number; findings?: number;
+    withheldFindings?: number}>;
 }
+
+/** Document-level absence claims are false when a companion AHA was sent. */
+const COMPANION_AHA_ABSENT = new RegExp([
+  String.raw`\b(?:companion|corresponding|separate)\b.{0,180}` +
+    String.raw`\b(?:activity hazard analysis|AHA)\b.{0,220}` +
+    String.raw`\b(?:not provided|not included|missing|absent)\b`,
+  String.raw`\b(?:activity hazard analysis|AHA)\b.{0,180}` +
+    String.raw`\b(?:referenced|referred to)\b.{0,100}` +
+    String.raw`\b(?:not provided|not included|missing|absent)\b`,
+].join("|"), "i");
 
 /** What each part is called in warnings and on the run. */
 const LABELS: Record<string, string> = {
@@ -272,6 +283,9 @@ export async function extractInParts(provider: AiExtractionProvider,
   Promise<PartsOutcome> {
   const parts = planParts(documents,
     await Promise.all(documents.map(pageCountOf)));
+  const submittedDocuments = documents.map(({title, role, fileName}) =>
+    ({title, role, fileName}));
+  const packageHasAha = documents.some((d) => d.role === "aha");
   // A document sent ALONE is "document 1" in its call (the model numbers
   // what it sees); its citations are mapped back to the real document.
   const callDocs = (p: Part) => p.documents.length === 1 ?
@@ -281,7 +295,8 @@ export async function extractInParts(provider: AiExtractionProvider,
       .map((d) => ({...d, index: 1})) :
     sent;
   const settled = await Promise.allSettled(parts.map((p) =>
-    provider.extract(callDocs(p), {mode: p.mode, pages: p.pages})));
+    provider.extract(callDocs(p), {mode: p.mode, pages: p.pages,
+      submittedDocuments})));
   const done: Array<{key: string; role: string; n: NormalizedExtraction}> =
     [];
   const warnings: string[] = [];
@@ -290,6 +305,7 @@ export async function extractInParts(provider: AiExtractionProvider,
   let failure: {code: string; message: string} | null = null;
   const usage = {promptTokens: 0, outputTokens: 0};
   const hash = createHash("sha256");
+  let withheldCompanionFindings = 0;
   settled.forEach((s, i) => {
     const part = parts[i];
     const fail = (code: string, message: string) => {
@@ -324,12 +340,32 @@ ${result.rawText}
       fail("invalidResponse", PROVIDER_ERROR_CODES.invalidResponse);
       return;
     }
+    // A one-document Safety Plan call cannot establish that its companion
+    // file is absent when this extraction package includes an AHA. Keep
+    // activity-level gaps from the AHA and the cross-check untouched.
+    let withheldFindings = 0;
+    if (part.role === "safetyPlan" && packageHasAha) {
+      const findings = n.findings.filter((finding) => {
+        const falseAbsence = finding.issueType === "gap" &&
+          COMPANION_AHA_ABSENT.test(finding.description);
+        if (falseAbsence) withheldFindings++;
+        return !falseAbsence;
+      });
+      n = {...n, findings};
+      withheldCompanionFindings += withheldFindings;
+    }
     // A cross-check answers with findings only.
     if (part.mode === "crossCheck") n = {...n, items: []};
     done.push({key: part.key, role: part.role, n});
     report.push({label: part.label, status: "completed",
-      items: n.items.length, findings: n.findings.length});
+      items: n.items.length, findings: n.findings.length,
+      ...(withheldFindings > 0 ? {withheldFindings} : {})});
   });
+  if (withheldCompanionFindings > 0) {
+    warnings.push("Withheld " + withheldCompanionFindings +
+      " document-level companion AHA not provided finding(s): an AHA was " +
+      "attached and sent. Activity-specific cross-check omissions remain.");
+  }
   // Every part failed: the run fails with the first failure.
   if (done.length === 0 || done.every((d) => d.role === "crossCheck")) {
     return {normalized: {items: [], findings: [], dropped: [],

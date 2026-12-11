@@ -1,3 +1,5 @@
+import '../../../l10n/l10n.dart';
+import '../../../l10n/safety_labels.dart';
 import 'package:flutter/material.dart';
 import '../../corrective_actions/presentation/report_progress.dart';
 import '../../safety_reporting/presentation/report_safety_issue_screen.dart';
@@ -52,12 +54,13 @@ class MyHazardsScreen extends StatelessWidget {
     final organizationId = sessionController.activeOrganizationId;
     final workerUid = profile?.uid;
 
+    final l10n = context.l10n;
     if (organizationId == null || workerUid == null) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(AppSpacing.lg),
+          padding: const EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'Your account is not yet assigned to an organization.',
+            l10n.dashNoOrganization,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -92,20 +95,26 @@ class MyHazardsScreen extends StatelessWidget {
             padding: const EdgeInsets.all(AppSpacing.md),
             children: [
               FeatureHeader(
-                title: 'My Hazard Reports',
-                subtitle: 'Hazards you have reported and their current status.',
+                title: l10n.hzMyTitle,
+                subtitle: l10n.hzMySubtitle,
                 icon: Icons.warning_amber,
                 color: AppColors.hazards,
                 chips: [
                   FeatureChip(
                     icon: Icons.report,
-                    label:
-                        '${hazards.where((h) => h.status != HazardStatus.closed).length} open',
+                    label: l10n.hzOpenCount(
+                      hazards
+                          .where((h) => h.status != HazardStatus.closed)
+                          .length,
+                    ),
                   ),
                   FeatureChip(
                     icon: Icons.check_circle,
-                    label:
-                        '${hazards.where((h) => h.status == HazardStatus.closed).length} closed',
+                    label: l10n.hzClosedCount(
+                      hazards
+                          .where((h) => h.status == HazardStatus.closed)
+                          .length,
+                    ),
                   ),
                 ],
               ),
@@ -116,19 +125,19 @@ class MyHazardsScreen extends StatelessWidget {
                   child: Center(child: CircularProgressIndicator()),
                 ),
               if (hasError)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
                   child: Text(
-                    'Could not load your hazard reports. Please try again.',
+                    l10n.hzMyLoadFailed,
                     style: AppTextStyles.bodyMedium,
                     textAlign: TextAlign.center,
                   ),
                 ),
               if (!isLoading && !hasError && hazards.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
                   child: Text(
-                    "You haven't reported any hazards yet.",
+                    l10n.hzMyEmpty,
                     style: AppTextStyles.bodyMedium,
                     textAlign: TextAlign.center,
                   ),
@@ -146,7 +155,7 @@ class MyHazardsScreen extends StatelessWidget {
           MaterialPageRoute(builder: (_) => const ReportSafetyIssueScreen()),
         ),
         icon: const Icon(Icons.campaign),
-        label: const Text('Report a Safety Issue'),
+        label: Text(l10n.navReportSafetyIssue),
       ),
     );
   }
@@ -165,7 +174,7 @@ class _HazardTile extends StatelessWidget {
     Widget withCard(CorrectiveAction? action) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _card(category, action),
+        _card(context, category, action),
         const SizedBox(height: 6),
         _HazardOutcome(hazard: hazard, actions: actions),
       ],
@@ -179,19 +188,28 @@ class _HazardTile extends StatelessWidget {
     );
   }
 
-  Widget _card(HazardCategory category, CorrectiveAction? action) {
+  Widget _card(
+    BuildContext context,
+    HazardCategory category,
+    CorrectiveAction? action,
+  ) {
+    final l10n = context.l10n;
+    final progress = ReportProgress.forHazard(hazard, action);
     return AccentCard(
       color: category.color,
       icon: category.icon,
-      title: category.label,
+      title: localizedHazardCategory(l10n, category),
       dimmed: hazard.status == HazardStatus.closed,
       trailing: Text(category.emoji, style: const TextStyle(fontSize: 26)),
       badges: [
         if (hazard.kind == HazardKind.nearMiss)
-          AccentBadge(label: hazard.kind.label, color: hazard.kind.color),
+          AccentBadge(
+            label: localizedHazardKind(l10n, hazard.kind),
+            color: hazard.kind.color,
+          ),
         AccentBadge(
-          label: ReportProgress.forHazard(hazard, action).label,
-          color: ReportProgress.forHazard(hazard, action).color,
+          label: localizedReportProgress(l10n, progress),
+          color: progress.color,
         ),
       ],
       body: hazard.description,
@@ -199,7 +217,10 @@ class _HazardTile extends StatelessWidget {
         if (hazard.location != null)
           AccentDetail(icon: Icons.place, text: hazard.location!),
         if (hazard.photoUrl != null)
-          const AccentDetail(icon: Icons.photo_camera, text: 'Photo attached'),
+          AccentDetail(
+            icon: Icons.photo_camera,
+            text: l10n.commonPhotoAttached,
+          ),
       ],
     );
   }
@@ -221,28 +242,27 @@ class _HazardOutcome extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final actionId = hazard.correctiveActionId;
     if (actionId == null) {
       return switch (hazard.status) {
-        HazardStatus.closed => const _OutcomeBox(
+        HazardStatus.closed => _OutcomeBox(
           icon: Icons.check_circle,
           color: AppColors.success,
-          title: 'Closed',
-          text:
-              'A supervisor checked your report — no further work was '
-              'needed. Thank you for reporting.',
+          title: l10n.hazardStatusClosed,
+          text: l10n.hzOutcomeClosedText,
         ),
-        HazardStatus.acknowledged => const _OutcomeBox(
+        HazardStatus.acknowledged => _OutcomeBox(
           icon: Icons.visibility,
           color: AppColors.meetings,
-          title: 'Seen by a supervisor',
-          text: 'They are deciding what needs to be done.',
+          title: l10n.hzOutcomeSeenTitle,
+          text: l10n.hzOutcomeSeenText,
         ),
-        _ => const _OutcomeBox(
+        _ => _OutcomeBox(
           icon: Icons.hourglass_top,
           color: AppColors.textSecondary,
-          title: 'Reported',
-          text: 'Waiting for a supervisor to look at it.',
+          title: l10n.hazardStatusReported,
+          text: l10n.hzOutcomeReportedText,
         ),
       };
     }
@@ -252,21 +272,21 @@ class _HazardOutcome extends StatelessWidget {
       builder: (context, snapshot) {
         final action = snapshot.data;
         if (action == null) {
-          return const _OutcomeBox(
+          return _OutcomeBox(
             icon: Icons.build_circle,
             color: AppColors.correctiveActions,
-            title: 'Being fixed',
-            text: 'A corrective action has been raised.',
+            title: l10n.progressBeingFixed,
+            text: l10n.hzOutcomeRaised,
           );
         }
         if (action.status == CorrectiveActionStatus.completed) {
           return _OutcomeBox(
             icon: Icons.check_circle,
             color: AppColors.success,
-            title: 'Fixed: ${action.title}',
+            title: l10n.hzOutcomeFixedTitle(action.title),
             text: [
               if (action.completionNote != null) action.completionNote!,
-              'Thank you for reporting — this hazard is now closed.',
+              l10n.hzOutcomeFixedThanks,
             ].join('\n'),
             photoUrl: action.evidencePhotos.firstOrNull?.downloadUrl,
           );
@@ -274,11 +294,13 @@ class _HazardOutcome extends StatelessWidget {
         return _OutcomeBox(
           icon: Icons.build_circle,
           color: AppColors.correctiveActions,
-          title: 'Being fixed: ${action.title}',
+          title: l10n.hzOutcomeBeingFixedTitle(action.title),
           text: action.status == CorrectiveActionStatus.submittedForReview
-              ? 'The work is done and being checked by a supervisor.'
-              : 'Assigned to ${action.assignedToName ?? 'a team member'} · '
-                    'due ${_formatDate(action.dueDate)}',
+              ? l10n.hzOutcomeChecking
+              : l10n.hzOutcomeAssigned(
+                  action.assignedToName ?? l10n.commonATeamMember,
+                  _formatDate(action.dueDate),
+                ),
         );
       },
     );

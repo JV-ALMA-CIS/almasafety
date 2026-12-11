@@ -5,7 +5,9 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/widgets/accent_card.dart';
+import '../../../l10n/l10n.dart';
 import '../../daily_safety_meetings/domain/field_day.dart';
+import '../../../l10n/safety_labels.dart';
 import '../data/pre_start_check_service.dart';
 import '../domain/pre_start_answer.dart';
 import '../domain/pre_start_check.dart';
@@ -47,7 +49,7 @@ class _PreStartCheckScreenState extends State<PreStartCheckScreen> {
   final Map<String, TextEditingController> _notes = {};
 
   bool _isSubmitting = false;
-  String? _error;
+  AppException? _error;
   PreStartOutcome? _result;
 
   /// True when there was no signal and the check was saved on this phone;
@@ -131,7 +133,7 @@ class _PreStartCheckScreenState extends State<PreStartCheckScreen> {
       });
     } on AppException catch (e) {
       if (!mounted) return;
-      setState(() => _error = e.message);
+      setState(() => _error = e);
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -141,48 +143,37 @@ class _PreStartCheckScreenState extends State<PreStartCheckScreen> {
   Widget build(BuildContext context) {
     final result = _result;
     return Scaffold(
-      appBar: AppBar(title: const Text('Daily Pre-Start Check')),
+      appBar: AppBar(title: Text(context.l10n.preStartTitle)),
       body: result != null ? _resultView(result) : _form(),
     );
   }
 
   Widget _resultView(PreStartOutcome outcome) {
+    final l10n = context.l10n;
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
         PreStartOutcomePanel(outcome: outcome),
         const SizedBox(height: AppSpacing.md),
         if (_savedOffline) ...[
-          const SavedOnPhoneNote(
-            text:
-                'No signal - your check is saved on this phone and will be '
-                'sent automatically when the signal comes back.',
-          ),
+          SavedOnPhoneNote(text: l10n.preStartSavedNote),
           const SizedBox(height: AppSpacing.md),
         ],
         if (outcome == PreStartOutcome.stop && _savedOffline)
-          const Text(
-            'There is no signal, so your Foreman has NOT been told yet. Go '
-            'and tell them in person now. Do not start this work until they '
-            'have spoken with you.',
-            style: AppTextStyles.bodyLarge,
-          )
+          Text(l10n.preStartStopOffline, style: AppTextStyles.bodyLarge)
         else if (outcome == PreStartOutcome.stop)
-          const Text(
-            'Your Foreman has been told. Do not start this work until they '
-            'have spoken with you.',
-            style: AppTextStyles.bodyLarge,
-          ),
+          Text(l10n.preStartStopOnline, style: AppTextStyles.bodyLarge),
         const SizedBox(height: AppSpacing.lg),
         ElevatedButton(
           onPressed: () => Navigator.of(context).pop(outcome),
-          child: const Text('Done'),
+          child: Text(l10n.commonDone),
         ),
       ],
     );
   }
 
   Widget _form() {
+    final l10n = context.l10n;
     return Column(
       children: [
         Expanded(
@@ -191,16 +182,12 @@ class _PreStartCheckScreenState extends State<PreStartCheckScreen> {
             children: [
               Text(
                 widget.check.siteName.isEmpty
-                    ? 'Before you start work today'
-                    : 'Before you start work at ${widget.check.siteName}',
+                    ? l10n.preStartBeforeToday
+                    : l10n.preStartBeforeAtSite(widget.check.siteName),
                 style: AppTextStyles.titleLarge,
               ),
               const SizedBox(height: AppSpacing.xs),
-              const Text(
-                'Answer every question honestly. If something is not '
-                'right, say whether you fixed it.',
-                style: AppTextStyles.bodyMedium,
-              ),
+              Text(l10n.preStartIntro, style: AppTextStyles.bodyMedium),
               if (widget.check.schedule != null) ...[
                 const SizedBox(height: AppSpacing.md),
                 ScheduledWorkStatusCard(schedule: widget.check.schedule!),
@@ -314,9 +301,9 @@ class _QuestionCard extends StatelessWidget {
                             color: AppColors.danger,
                             borderRadius: BorderRadius.circular(999),
                           ),
-                          child: const Text(
-                            'HIGH RISK',
-                            style: TextStyle(
+                          child: Text(
+                            context.l10n.preStartHighRisk,
+                            style: const TextStyle(
                               color: Colors.white,
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
@@ -339,7 +326,7 @@ class _QuestionCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: _ChoiceButton(
-                    label: 'Yes',
+                    label: context.l10n.preStartYes,
                     icon: Icons.check,
                     color: AppColors.go,
                     selected: isYes,
@@ -349,7 +336,7 @@ class _QuestionCard extends StatelessWidget {
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: _ChoiceButton(
-                    label: 'No',
+                    label: context.l10n.preStartNo,
                     icon: Icons.close,
                     color: AppColors.stop,
                     selected: isNo,
@@ -369,7 +356,7 @@ class _QuestionCard extends StatelessWidget {
                     PreStartAnswer.cannotFix,
                   ])
                     ChoiceChip(
-                      label: Text(kind.label),
+                      label: Text(localizedPreStartAnswer(context.l10n, kind)),
                       selected: answer == kind,
                       selectedColor: kind == PreStartAnswer.fixed
                           ? AppColors.goCorrected
@@ -391,8 +378,8 @@ class _QuestionCard extends StatelessWidget {
                   onChanged: (_) => onNoteChanged(),
                   decoration: InputDecoration(
                     labelText: answer == PreStartAnswer.fixed
-                        ? 'What did you fix?'
-                        : 'What is wrong?',
+                        ? context.l10n.preStartWhatFixed
+                        : context.l10n.preStartWhatWrong,
                   ),
                 ),
               ],
@@ -464,12 +451,14 @@ class _SubmitBar extends StatelessWidget {
   final int answered;
   final int total;
   final PreStartOutcome preview;
-  final String? error;
+  final AppException? error;
   final bool isSubmitting;
   final VoidCallback? onSubmit;
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final error = this.error;
     return Material(
       elevation: 8,
       child: SafeArea(
@@ -480,13 +469,17 @@ class _SubmitBar extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
+              // A Wrap, not a Row: on a narrow phone with large text the
+              // "So far" pill drops under the counter instead of overflowing.
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.xs,
                 children: [
-                  Expanded(
-                    child: Text(
-                      '$answered of $total answered',
-                      style: AppTextStyles.bodyMedium,
-                    ),
+                  Text(
+                    l10n.preStartAnswered(answered, total),
+                    style: AppTextStyles.bodyMedium,
                   ),
                   if (answered > 0)
                     Container(
@@ -499,7 +492,9 @@ class _SubmitBar extends StatelessWidget {
                         borderRadius: BorderRadius.circular(999),
                       ),
                       child: Text(
-                        'So far: ${preview.label}',
+                        l10n.preStartSoFar(
+                          localizedOutcomeLabel(l10n, preview),
+                        ),
                         style: AppTextStyles.label.copyWith(
                           color: AppColors.onColor(preview.color),
                         ),
@@ -510,7 +505,7 @@ class _SubmitBar extends StatelessWidget {
               if (error != null) ...[
                 const SizedBox(height: AppSpacing.sm),
                 Text(
-                  error!,
+                  localizedPreStartError(l10n, error),
                   style: AppTextStyles.bodyMedium.copyWith(
                     color: AppColors.danger,
                   ),
@@ -526,7 +521,7 @@ class _SubmitBar extends StatelessWidget {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.send),
-                label: const Text('Submit Check'),
+                label: Text(l10n.preStartSubmit),
               ),
             ],
           ),
@@ -546,35 +541,35 @@ class ScheduledWorkStatusCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final stopped = schedule.entries.any((e) => e.stopWorkActive);
     return AccentCard(
       color: stopped ? AppColors.stop : AppColors.meetings,
       icon: Icons.event_available,
-      title: 'Your scheduled work today',
+      title: l10n.preStartScheduleTitle,
       badges: [
         if (stopped)
-          const AccentBadge(label: 'Stop Work active', color: AppColors.stop),
+          AccentBadge(label: l10n.fdStopWorkActive, color: AppColors.stop),
       ],
       details: [
         for (final e in schedule.entries) ...[
           AccentDetail(
             icon: Icons.construction,
             text:
-                '${e.activityName} · ${briefingLabel(e.briefing)}'
-                '${e.stopWorkActive ? ' · STOP WORK — do not start' : ''}',
+                '${e.activityName} · '
+                '${localizedBriefingLabel(l10n, e.briefing)}'
+                '${e.stopWorkActive ? ' · ${l10n.preStartStopWorkDoNotStart}' : ''}',
           ),
           if (e.ppe.isNotEmpty)
-            AccentDetail(icon: Icons.masks, text: 'PPE: ${e.ppe.join(', ')}'),
+            AccentDetail(icon: Icons.masks, text: l10n.fdPpe(e.ppe.join(', '))),
         ],
         AccentDetail(
           icon: Icons.report_problem_outlined,
-          text: '${schedule.openHazardsAtSite} open hazard(s) at your site',
+          text: l10n.preStartOpenHazards(schedule.openHazardsAtSite),
         ),
         AccentDetail(
           icon: Icons.task_alt,
-          text:
-              '${schedule.myOpenCorrectiveActions} corrective action(s) '
-              'assigned to you are open',
+          text: l10n.preStartMyOpenActions(schedule.myOpenCorrectiveActions),
         ),
       ],
     );

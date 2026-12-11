@@ -31,17 +31,18 @@ export const PLAN_ITEM_TYPES = [
 ] as const;
 export type PlanItemType = (typeof PLAN_ITEM_TYPES)[number];
 
-/** The parent type each item type must hang under (null: top level). */
-export const PARENT_TYPE: Readonly<Record<PlanItemType, PlanItemType | null>> =
-  {
-    site: null,
-    emergencyInfo: "site",
-    workPackage: "site",
-    activity: "workPackage",
-    aha: "activity",
-    hazard: "aha",
-    control: "hazard",
-  };
+/** The valid parent types for each item (empty: top-level site). */
+export const PARENT_TYPES: Readonly<
+  Record<PlanItemType, readonly PlanItemType[]>
+> = {
+  site: [],
+  emergencyInfo: ["site"],
+  workPackage: ["site"],
+  activity: ["workPackage"],
+  aha: ["activity", "site"],
+  hazard: ["aha"],
+  control: ["hazard"],
+};
 
 /** The structured fields each item type may carry, and their limits. */
 const FIELDS: Readonly<
@@ -94,6 +95,7 @@ export const DOCUMENT_ROLES = [
   "safetyPlan",
   "appendix",
   "aha",
+  "gantt",
   "drawing",
   "approvalEvidence",
   "other",
@@ -103,6 +105,34 @@ export type DocumentRole = (typeof DOCUMENT_ROLES)[number];
 /** Issue types the review identifies. */
 export const ISSUE_TYPES = ["gap", "ambiguity", "conflict"] as const;
 export type IssueType = (typeof ISSUE_TYPES)[number];
+
+/**
+ * What an AI FINDING is about. The uploaded documents are authoritative:
+ * the AI never judges them against best practice, so it has no "gap"
+ * category of its own. A safety decision (is this a real gap? must the plan
+ * change?) is made only by a person.
+ *  - `extractionUncertainty` — the AI could not read or place something
+ *    reliably (illegible, ambiguous structure, unclear parent);
+ *  - `sourceInconsistency` — two passages of the submitted documents state
+ *    different things about the same subject;
+ *  - `sourceStatedIncomplete` — the document ITSELF says something is
+ *    pending, to be confirmed or incomplete.
+ */
+export const FINDING_CATEGORIES = [
+  "extractionUncertainty",
+  "sourceInconsistency",
+  "sourceStatedIncomplete",
+] as const;
+export type FindingCategory = (typeof FINDING_CATEGORIES)[number];
+
+/** The review-issue type a finding category becomes when a person raises it. */
+export const ISSUE_TYPE_OF_CATEGORY: Readonly<
+  Record<FindingCategory, IssueType>
+> = {
+  extractionUncertainty: "ambiguity",
+  sourceInconsistency: "conflict",
+  sourceStatedIncomplete: "gap",
+};
 
 /**
  * How an issue may be resolved. None of them adds safety content that is
@@ -287,12 +317,20 @@ export interface IssueSummary {
   type: IssueType;
   status: "open" | "resolved";
   resolution: IssueResolution | null;
+  description?: string;
+  /**
+   * False for an ADVISORY issue recorded by the AI without a person
+   * deciding it matters; it never blocks the review. Absent (legacy) or
+   * true: a person raised it, so it blocks until resolved.
+   */
+  blocking?: boolean;
 }
 
 /**
  * Everything that stops the Safety Officer completing the independent
  * review: no source document, an unverified or disputed active item, a
- * broken hierarchy, not exactly one site, or an open issue.
+ * broken hierarchy, not exactly one site, or an open issue that a person
+ * raised (an AI advisory note, `blocking: false`, never blocks).
  *
  * @param {object} params the version's documents, items and issues.
  * @param {number} params.documentCount source documents attached.
@@ -324,19 +362,24 @@ export function reviewBlockers(params: {
     if (item.verificationStatus !== "verified") {
       blockers.push(`Item ${item.id} is ${item.verificationStatus}.`);
     }
-    const parentType = PARENT_TYPE[item.type];
-    if (parentType) {
+    const parentTypes = PARENT_TYPES[item.type];
+    if (parentTypes.length > 0) {
       const parent = item.parentItemId ? byId.get(item.parentItemId) : null;
-      if (!parent || parent.type !== parentType) {
+      if (!parent || !parentTypes.includes(parent.type as PlanItemType)) {
         blockers.push(
-          `Item ${item.id} (${item.type}) has no active ${parentType} parent.`
+          `Item ${item.id} (${item.type}) has no active ` +
+            `${parentTypes.join(" or ")} parent.`
         );
       }
     }
   }
   for (const issue of params.issues) {
-    if (issue.status === "open") {
-      blockers.push(`Issue ${issue.id} (${issue.type}) is still open.`);
+    // AI advisory notes never block: only a person's decision does.
+    if (issue.status === "open" && issue.blocking !== false) {
+      const description = issue.description?.trim();
+      const detail = description ? description.slice(0, 240) :
+        "Review and resolve this finding.";
+      blockers.push(`Open ${issue.type} finding: ${detail}`);
     }
   }
   return blockers;
@@ -351,6 +394,8 @@ export const DOCUMENT_CONTENT_TYPES: Readonly<
     {extension: "docx", magic: [0x50, 0x4b, 0x03, 0x04]},
   "image/jpeg": {extension: "jpg", magic: [0xff, 0xd8, 0xff]},
   "image/png": {extension: "png", magic: [0x89, 0x50, 0x4e, 0x47]},
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":
+    {extension: "xlsx", magic: [0x50, 0x4b, 0x03, 0x04]},
 };
 
 /**
@@ -477,12 +522,18 @@ export function blockedActivityIds(
       }
       continue;
     }
-    // activity, aha, hazard, control: walk up to the activity.
+    // activity, aha, hazard, control: walk up to the activity or site.
     let cursor: TreeItem | undefined = item;
-    while (cursor && cursor.type !== "activity") {
+    while (cursor && cursor.type !== "activity" && cursor.type !== "site") {
       cursor = cursor.parentItemId ? byId.get(cursor.parentItemId) : undefined;
     }
-    if (cursor) blocked.add(cursor.id);
+    if (cursor?.type === "activity") {
+      blocked.add(cursor.id);
+    } else if (cursor?.type === "site") {
+      for (const below of withDescendants(items, [cursor.id])) {
+        if (byId.get(below)?.type === "activity") blocked.add(below);
+      }
+    }
   }
   return Array.from(blocked).sort();
 }

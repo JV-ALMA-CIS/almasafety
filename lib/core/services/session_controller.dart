@@ -235,6 +235,23 @@ class SessionController extends ChangeNotifier {
         membership.role == AppRole.safetyOfficer;
   }
 
+  /// PHASE 3: the sites a site-scoped reader may read operational records
+  /// at — the active membership's `siteIds` for a Foreman or Worker, whose
+  /// `firestore.rules` read grant on hazards, incidents, corrective
+  /// actions, inspections, meetings, man-hours, alerts and AHAs is limited
+  /// to their own sites. Null (read organization-wide) for every other
+  /// role and for the System Administrator. Pass it as a repository's
+  /// `siteIds:` argument.
+  List<String>? get siteScopedReadIds {
+    if (profile?.isPlatformAdministrator ?? false) return null;
+    final membership = activeMembership;
+    if (membership == null) return null;
+    return membership.role == AppRole.foreman ||
+            membership.role == AppRole.worker
+        ? membership.siteIds
+        : null;
+  }
+
   /// Whether the signed-in user may still SUBMIT corrective-action work
   /// (**Complete & Submit**) in [organizationId]: an ACTIVE account, an
   /// explicitly ACTIVE membership in that organization, and a role on the
@@ -411,6 +428,22 @@ class SessionController extends ChangeNotifier {
     } on Object catch (e) {
       _fail(_asAppException(e, 'Sign-out failed. Please try again.'));
     }
+  }
+
+  /// PHASE 3b: saves the signed-in person's app language ([code] `en` or
+  /// `sw`) on their own profile, so it follows them to every device. The
+  /// streamed profile then carries it back. Throws an [AppException] when it
+  /// cannot be saved; the caller shows the message.
+  ///
+  /// Completes only once the server has accepted the write (not when it
+  /// reaches the local cache), so a caller never reports a false success.
+  /// Throws [AuthException] with no signed-in profile.
+  Future<void> setPreferredLanguage(String code) async {
+    final uid = _profile?.uid;
+    if (uid == null) {
+      throw const AuthException('Sign in to choose your language.');
+    }
+    await _userProfileRepository.updatePreferredLanguage(uid: uid, code: code);
   }
 
   /// Reloads the profile. The profile is already streamed, so this is only

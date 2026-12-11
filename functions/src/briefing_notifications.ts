@@ -10,17 +10,15 @@
  *    adopted Safety Plan) → that worker, once per requirement.
  *  - A VIDEO VERSION PUBLISHED → every worker who still needs a briefing it
  *    covers, once per version and requirement.
- *  - Daily (with the 06:00 Nairobi reminders), for work scheduled this or
- *    next week on the site's current baseline:
- *    · a briefing whose first scheduled day is TODAY or TOMORROW → "due"
- *      reminder for that briefing, once per briefing per day;
- *    · otherwise, outstanding briefings → one reminder per worker per day;
+ *  - Twice daily at 07:00 and 19:00 Nairobi, one digest per assigned worker
+ *    or foreman for their outstanding current-week activities, dates, and
+ *    linked video titles; tapping opens the Briefings feature.
  *    · each Foreman with issued work TODAY whose Daily Safety Meeting is
  *      not completed → one reminder per site per day, with how many of
  *      today's crew still have briefings outstanding.
  *
- * Briefing notices are about ONE requirement (`briefingRequirement`), so a
- * tap opens that briefing (`/briefings?requirement=<id>`).
+ * A newly created briefing notice opens its individual requirement;
+ * scheduled-work digests open the assigned Briefings list.
  *
  * What a notification is NOT: receiving, opening or reading one never
  * counts as watching a video, acknowledging a briefing or attending a
@@ -32,15 +30,15 @@ import {getFirestore} from "firebase-admin/firestore";
 import * as logger from "firebase-functions/logger";
 import {onDocumentCreated, onDocumentUpdated} from
   "firebase-functions/v2/firestore";
+import {onSchedule} from "firebase-functions/v2/scheduler";
 import {createNotification} from "./notification_callable";
 import {eligibleRecipients} from "./notification_pipeline";
 import {
-  UpcomingEntry,
-  addDays,
   assignmentKey,
   assignmentKeys,
   upcomingEntries,
 } from "./learning_assignments";
+import {mondayOf} from "./schedule_model";
 import {publishedVideoFor} from "./briefing_satisfaction";
 import {activityWorkTypeKeys, sharesWorkType} from "./activity_work_types";
 import {scheduledEntriesOn, scheduledMeetingId} from "./field_operations";
@@ -204,8 +202,14 @@ class Lookups {
         .map((d) => ({id: d.id, ...d.data()})));
     }
     const workTypes = await this.activityWorkTypes(r);
-    return publishedVideoFor(this.videos.get(r.siteId) ?? [],
+    const videos = this.videos.get(r.siteId) ?? [];
+    const published = publishedVideoFor(videos,
       r.baselineVersionId, r.activityItemId, workTypes, r.siteId);
+    if (!published) return undefined;
+    const source = videos.find((video) => video.id === published.videoId);
+    return {...published,
+      title: typeof source?.title === "string" && source.title ?
+        source.title : "Safety video"};
   }
 }
 
@@ -233,6 +237,10 @@ function instruction(hasVideo: boolean): string {
 export async function briefingRequirementCreated(organizationId: string,
   requirementId: string, r: Data): Promise<number> {
   if (r.status !== "required" || typeof r.workerUid !== "string") return 0;
+  // Scheduled activity briefings are delivered by the Nairobi 07:00/19:00
+  // daily pipeline after Safety Officer publication. Do not send a second,
+  // immediate notification when work is staged earlier in the week.
+  if (Array.isArray(r.entryIds) && r.entryIds.length > 0) return 0;
   const lookups = new Lookups(organizationId);
   const [activity, site, video] = await Promise.all([
     lookups.activityName(r), lookups.siteName(r.siteId), lookups.video(r)]);
@@ -295,35 +303,18 @@ export async function videoVersionPublished(organizationId: string,
 }
 
 /**
- * The first scheduled day (from today on) of [uid] on the requirement's
- * activity, or null.
- *
- * @param {UpcomingEntry[]} entries the site's upcoming entries.
- * @param {Data} r the requirement.
- * @return {string | null} the day.
- */
-function firstDay(entries: UpcomingEntry[], r: Data): string | null {
-  const days = entries
-    .filter((e) => e.activityItemId === r.activityItemId &&
-      e.baselineVersionId === r.baselineVersionId &&
-      e.people.includes(r.workerUid))
-    .flatMap((e) => e.days).sort();
-  return days[0] ?? null;
-}
-
-/**
  * The daily briefing and meeting reminders for one organization.
  *
  * @param {string} organizationId the organization.
  * @param {Date} now the time of the run.
+ * @param {"morning" | "evening"} slot the reminder window.
  * @return {Promise<number>} how many were sent.
  */
 export async function remindBriefingsAndMeetings(organizationId: string,
-  now: Date): Promise<number> {
+  now: Date, slot: "morning" | "evening" = "morning"): Promise<number> {
   const db = getFirestore();
   const org = `organizations/${organizationId}`;
   const today = todaysMeetingDate(now);
-  const tomorrow = addDays(today, 1);
   const lookups = new Lookups(organizationId);
   let sent = 0;
   for (const siteDoc of (await db.collection(`${org}/sites`).get()).docs) {
@@ -334,50 +325,70 @@ export async function remindBriefingsAndMeetings(organizationId: string,
     // Who still has briefings outstanding (for the Foreman's summary).
     const outstandingWorkers = new Set<string>();
     if (baseline) {
-      const {entries} = await upcomingEntries(organizationId, siteDoc.id,
-        site, now);
-      const assigned = assignmentKeys(entries);
+      const {today: siteToday, entries} = await upcomingEntries(
+        organizationId, siteDoc.id, site, now);
+      const weekId = `${siteDoc.id}_${mondayOf(siteToday)}`;
+      const weekEntries = entries.filter((entry) =>
+        entry.scheduleId === weekId &&
+        entry.baselineVersionId === baseline);
+      const assigned = assignmentKeys(weekEntries);
       const reqs = await db.collection(`${org}/briefing_requirements`)
         .where("siteId", "==", siteDoc.id)
         .where("status", "==", "required").get();
-      const general = new Map<string, number>();
+      const reminders = new Map<string, Map<string, {
+        name: string; days: Set<string>; videoTitle: string;
+      }>>();
       for (const d of reqs.docs) {
         const r = d.data();
         if (r.baselineVersionId !== baseline) continue;
         if (!assigned.has(assignmentKey(r.baselineVersionId,
           r.activityItemId, r.workerUid))) continue;
         outstandingWorkers.add(r.workerUid);
-        const day = firstDay(entries, r);
-        if (day === today || day === tomorrow) {
-          const when = day === today ? "today" : "tomorrow";
-          const video = await lookups.video(r);
-          sent += await send(organizationId, [r.workerUid], {
-            type: "safetyLearning",
-            title: `Safety briefing due ${when}`,
-            message: `${await lookups.activityName(r)} — ${siteName}. ` +
-              `Your work starts ${when}. ${instruction(video !== undefined)}`,
-            relatedEntityType: "briefingRequirement",
-            relatedEntityId: d.id,
-            idPrefix: `brief-due-${d.id}-${today}`,
-          });
-        } else {
-          general.set(r.workerUid, (general.get(r.workerUid) ?? 0) + 1);
-        }
+        const matchingEntries = weekEntries.filter((entry) =>
+          entry.activityItemId === r.activityItemId &&
+          entry.baselineVersionId === r.baselineVersionId &&
+          entry.people.includes(r.workerUid));
+        if (matchingEntries.length === 0) continue;
+        const video = await lookups.video(r);
+        const byActivity = reminders.get(r.workerUid) ?? new Map();
+        const existing = byActivity.get(r.activityItemId);
+        const dates = new Set(matchingEntries.flatMap((entry) => entry.days));
+        byActivity.set(r.activityItemId, {
+          name: matchingEntries[0].activityName ||
+            await lookups.activityName(r),
+          days: new Set([...(existing?.days ?? []), ...dates]),
+          videoTitle: video?.title ?? "Foreman in-person briefing",
+        });
+        reminders.set(r.workerUid, byActivity);
       }
-      for (const [uid, count] of general) {
+      for (const [uid, activities] of reminders) {
+        const lines = [...activities.values()].map((activity) => {
+          const dates = [...activity.days].sort().map((day) => {
+            const date = new Date(`${day}T12:00:00Z`);
+            return new Intl.DateTimeFormat("en-GB", {
+              timeZone: "UTC", weekday: "short", day: "numeric",
+              month: "short",
+            }).format(date);
+          }).join(", ");
+          return `${activity.name} (${dates}): ${activity.videoTitle}`;
+        });
+        const shown = lines.slice(0, 5);
+        const more = lines.length > shown.length ?
+          `; and ${lines.length - shown.length} more activity` +
+            `${lines.length - shown.length === 1 ? "" : "ies"}` : "";
         sent += await send(organizationId, [uid], {
           type: "safetyLearning",
-          title: "Safety briefing still to do",
-          message: `${count} safety briefing${count === 1 ? "" : "s"} at ` +
-            `${siteName} still need${count === 1 ? "s" : ""} your ` +
-            "acknowledgement before your scheduled work.",
+          title: "JVA Safety · Videos for this week's work",
+          message: `${siteName}: ${shown.join("; ")}${more}. ` +
+            "Open Briefings in JVA Safety to watch before work.",
           relatedEntityType: "briefing",
           relatedEntityId: siteDoc.id,
-          idPrefix: `brief-remind-${siteDoc.id}-${today}`,
+          idPrefix: `week-videos-${siteDoc.id}-${siteToday}-${slot}`,
         });
       }
     }
-    // Today's Daily Safety Meeting, per Foreman with issued work today.
+    // The Daily Safety Meeting is a pre-work reminder, so send it at 07:00.
+    if (slot !== "morning") continue;
     const todays = await scheduledEntriesOn(organizationId, siteDoc.id, today);
     const foremen = new Set(todays.map((e) => e.foremanUid).filter(Boolean));
     for (const foremanUid of foremen) {
@@ -398,12 +409,33 @@ export async function remindBriefingsAndMeetings(organizationId: string,
           `record attendance.${status}`,
         relatedEntityType: "dailySafetyMeeting",
         relatedEntityId: meetingId,
-        idPrefix: `meeting-remind-${siteDoc.id}-${today}`,
+        idPrefix: `meeting-remind-${siteDoc.id}-${today}-${slot}`,
       });
     }
   }
   return sent;
 }
+
+/** Sends briefing and video reminders at 07:00 and 19:00 Nairobi time. */
+export const sendBriefingReminders = onSchedule(
+  {schedule: "0 7,19 * * *", timeZone: "Africa/Nairobi"},
+  async () => {
+    const db = getFirestore();
+    const organizations = await db.collection("organizations").get();
+    const now = new Date();
+    const hour = Number(new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Africa/Nairobi", hour: "2-digit", hourCycle: "h23",
+    }).format(now));
+    const slot = hour < 12 ? "morning" : "evening";
+    for (const org of organizations.docs) {
+      try {
+        await remindBriefingsAndMeetings(org.id, now, slot);
+      } catch (e) {
+        logger.error(`Briefing reminders failed for ${org.id}`, e);
+      }
+    }
+  }
+);
 
 export const onBriefingRequirementCreated = onDocumentCreated(
   "organizations/{orgId}/briefing_requirements/{id}",

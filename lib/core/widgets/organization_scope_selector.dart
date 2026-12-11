@@ -1,3 +1,4 @@
+import '../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'live_stream_builder.dart';
 import 'choice_list.dart';
@@ -109,7 +110,7 @@ class _OrganizationScopeSelectorState extends State<OrganizationScopeSelector> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Organization', style: AppTextStyles.label),
+              Text(context.l10n.orgScopeLabel, style: AppTextStyles.label),
               const SizedBox(height: AppSpacing.xs),
               ChoiceList<String>(
                 items: [
@@ -121,7 +122,7 @@ class _OrganizationScopeSelectorState extends State<OrganizationScopeSelector> {
                     ),
                 ],
                 selected: widget.selectedOrganizationId,
-                searchHint: 'Search organizations',
+                searchHint: context.l10n.orgScopeSearch,
                 onChanged: widget.onChanged,
               ),
             ],

@@ -1,6 +1,7 @@
 import '../../../core/constants/firestore_paths.dart';
 import '../../../core/services/firestore_repository.dart';
 import '../../../core/services/firestore_service.dart';
+import '../../../core/utils/merge_streams.dart';
 import '../domain/hazard.dart';
 
 /// Reads hazards from `organizations/{organizationId}/hazards`.
@@ -51,7 +52,17 @@ class HazardRepository {
 
   /// Streams every hazard in this organization, most recent first — an
   /// authorized reviewer's organization-wide Hazards list.
-  Stream<List<Hazard>> watchForOrganization() {
+  ///
+  /// [siteIds] null reads the whole organization; a Foreman passes their
+  /// own `siteIds` (see [combineLatestLists]).
+  Stream<List<Hazard>> watchForOrganization({List<String>? siteIds}) {
+    if (siteIds != null) {
+      return combineLatestLists(
+        [for (final siteId in siteIds) watchForSite(siteId)],
+        keyOf: (hazard) => hazard.id,
+        compare: (a, b) => newestFirst(a.createdAt, b.createdAt),
+      );
+    }
     return _repository.watchCollection(
       queryBuilder: (query) => query.orderBy('createdAt', descending: true),
     );

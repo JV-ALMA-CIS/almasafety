@@ -355,7 +355,7 @@ void main() {
             ),
           ),
           [
-            'WEEKLY EMPLOYEE SAFETY MEETING',
+            'WEEKLY SAFETY MEETING',
             'SUBJECTS COVERED',
             'PPE and its condition',
             'Wanjiru',
@@ -502,7 +502,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         printer.name,
-        'Monthly supervisory meeting - All sites - 2026-10-01',
+        'Monthly project safety meeting - All sites - 2026-10-01',
       );
       expect(printer.pdf, isNotNull);
     });

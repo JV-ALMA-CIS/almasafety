@@ -19,6 +19,8 @@ import 'package:jva_safety/features/organizations/domain/project.dart';
 import 'package:jva_safety/features/organizations/presentation/projects_screen.dart';
 import 'package:jva_safety/routing/app_routes.dart';
 
+import '../../helpers/test_locale.dart';
+
 class _FakeAdminService extends OrganizationAdminService {
   _FakeAdminService({this.createError});
 
@@ -142,7 +144,13 @@ void main() {
     return ChangeNotifierProvider<SessionController>(
       create: (_) =>
           _FakeSession(role: reviewerRole, organizationId: organizationId),
-      child: MaterialApp.router(routerConfig: router),
+      child: MaterialApp.router(
+        locale: TestLocale.locale,
+        supportedLocales: TestLocale.supported,
+        localizationsDelegates: TestLocale.delegates,
+        builder: TestLocale.builder,
+        routerConfig: router,
+      ),
     );
   }
 
@@ -358,6 +366,117 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Project p1'), findsNothing);
+    });
+  });
+
+  group('ProjectsScreen in Kiswahili (320px, larger text)', () {
+    for (final role in AppRole.values) {
+      testWidgets('${role.name}: labels in Kiswahili, names as entered, '
+          'role permissions unchanged', (tester) async {
+        TestLocale.use(const Locale('sw'), scale: 1.3);
+        TestLocale.narrowPhone(tester);
+        final sw = TestLocale.sw;
+        await seedProject('org-alpha', 'p1');
+
+        await tester.pumpWidget(
+          wrap(
+            _FakeAdminService(),
+            reviewerRole: role,
+            organizationId: role == AppRole.admin ? null : 'org-alpha',
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        switch (role) {
+          case AppRole.foreman || AppRole.worker:
+            expect(find.text(sw.prjNoPermission), findsOneWidget);
+            expect(find.text('Project p1'), findsNothing);
+          case AppRole.admin || AppRole.siteManager || AppRole.safetyOfficer:
+            final manage = role != AppRole.safetyOfficer;
+            expect(find.text(sw.navProjects), findsOneWidget);
+            expect(find.text('Project p1'), findsOneWidget);
+            expect(find.text('CODE-p1'), findsOneWidget);
+            expect(find.text(sw.orgActiveCount(1)), findsOneWidget);
+            expect(find.text(sw.orgTotalCount(1)), findsOneWidget);
+            expect(find.text(sw.orgRecordActive), findsOneWidget);
+            expect(find.text(sw.prjSites), findsOneWidget);
+            expect(
+              find.text(sw.prjAdd),
+              manage ? findsOneWidget : findsNothing,
+            );
+            expect(
+              find.text(sw.orgEdit),
+              manage ? findsOneWidget : findsNothing,
+            );
+        }
+      });
+    }
+
+    testWidgets('the project form, its validation and status choices are in '
+        'Kiswahili; nothing is created until it is valid', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      final sw = TestLocale.sw;
+      final service = _FakeAdminService();
+
+      await tester.pumpWidget(wrap(service));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.prjEmpty), findsOneWidget);
+      expect(find.text(sw.prjEmptyHint), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(ElevatedButton, sw.prjAdd).first);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.orgNew.toUpperCase()), findsOneWidget);
+      expect(find.text(sw.prjNoCode), findsOneWidget);
+      expect(find.text(sw.prjAbout), findsOneWidget);
+      expect(find.text(sw.orgStatus), findsOneWidget);
+      expect(find.text(sw.orgRecordActive), findsOneWidget);
+      expect(find.text(sw.orgRecordInactive), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(ElevatedButton, sw.orgCreate));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.orgNameRequired), findsOneWidget);
+      expect(find.text(sw.orgCodeRequired), findsOneWidget);
+      expect(service.createCalls, isEmpty);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, sw.orgName),
+        'Mradi wa Rosslyn',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, sw.orgCode),
+        'ROSS-01',
+      );
+      await tester.tap(find.widgetWithText(ElevatedButton, sw.orgCreate));
+      await tester.pumpAndSettle();
+      expect(service.createCalls.single.name, 'Mradi wa Rosslyn');
+      expect(service.createCalls.single.code, 'ROSS-01');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a refused create shows the Kiswahili error', (tester) async {
+      TestLocale.use(const Locale('sw'));
+      final sw = TestLocale.sw;
+      final service = _FakeAdminService(
+        createError: const PermissionDeniedException('Not allowed.'),
+      );
+      await tester.pumpWidget(wrap(service));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ElevatedButton, sw.prjAdd).first);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, sw.orgName),
+        'X',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, sw.orgCode),
+        'X',
+      );
+      await tester.tap(find.widgetWithText(ElevatedButton, sw.orgCreate));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.errorPermissionDenied), findsOneWidget);
     });
   });
 }

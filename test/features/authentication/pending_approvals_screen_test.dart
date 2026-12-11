@@ -19,6 +19,8 @@ import 'package:jva_safety/features/authentication/presentation/pending_approval
 import 'package:jva_safety/features/organizations/data/organization_repository.dart';
 import 'package:jva_safety/features/organizations/data/site_repository.dart';
 
+import '../../helpers/test_locale.dart';
+
 /// A fake approval service.
 ///
 /// Subclasses the real service rather than introducing a mocking package,
@@ -232,6 +234,10 @@ void main() {
         reviewerSiteIds: reviewerSiteIds,
       ),
       child: MaterialApp(
+        locale: TestLocale.locale,
+        supportedLocales: TestLocale.supported,
+        localizationsDelegates: TestLocale.delegates,
+        builder: TestLocale.builder,
         home: Scaffold(
           body: PendingApprovalsScreen(
             service: service,
@@ -876,5 +882,116 @@ void main() {
         );
       },
     );
+  });
+
+  group('PendingApprovalsScreen in Kiswahili at 320px with larger text', () {
+    final sw = TestLocale.sw;
+
+    void kiswahili(WidgetTester tester) {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester, height: 2400);
+    }
+
+    testWidgets('a Site Manager reviews the queue and approves a Foreman '
+        'with a worker type; the stored role and type are unchanged', (
+      tester,
+    ) async {
+      kiswahili(tester);
+      final service = _FakeApprovalService(accounts: [account('alice')]);
+      await tester.pumpWidget(wrap(service));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.navPendingApprovals), findsOneWidget);
+      expect(find.text(sw.paWaiting(1)), findsOneWidget);
+      expect(find.text(sw.paPending), findsOneWidget);
+      expect(find.textContaining(sw.paSubmitted('')), findsOneWidget);
+      // Names, emails and phone numbers stay as registered.
+      expect(find.text('Pending alice'), findsOneWidget);
+      expect(find.text('alice@example.com'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(ElevatedButton, sw.paApprove));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.paApproveTitle('Pending alice')), findsOneWidget);
+      expect(find.text(sw.paHelp), findsOneWidget);
+      expect(find.text(sw.paRole), findsOneWidget);
+      await tester.ensureVisible(find.text(sw.roleForeman).last);
+      await tester.tap(find.text(sw.roleForeman).last);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text(sw.workerTypeContractor));
+      await tester.tap(find.text(sw.workerTypeContractor));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.widgetWithText(ElevatedButton, sw.paApprove).last);
+      await tester.pumpAndSettle();
+
+      expect(service.approvedCalls.single.role, AppRole.foreman);
+      expect(service.approvedCalls.single.workerType, WorkerType.contractor);
+      expect(
+        find.text(sw.paApproved('Pending alice', sw.roleForeman)),
+        findsOneWidget,
+      );
+      expect(find.text(sw.paNone), findsOneWidget);
+    });
+
+    testWidgets('rejecting shows the result in Kiswahili', (tester) async {
+      kiswahili(tester);
+      final service = _FakeApprovalService(accounts: [account('alice')]);
+      await tester.pumpWidget(wrap(service));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(sw.paReject));
+      await tester.pumpAndSettle();
+      expect(service.rejectedUids, ['alice']);
+      expect(find.text(sw.paRejected('Pending alice')), findsOneWidget);
+    });
+
+    testWidgets('a refused decision is explained in Kiswahili and the row '
+        'stays', (tester) async {
+      kiswahili(tester);
+      final service = _FakeApprovalService(
+        accounts: [account('alice')],
+        decisionError: const DataException(
+          'That account has already changed. Refresh to see its current '
+          'status.',
+        ),
+      );
+      await tester.pumpWidget(wrap(service));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(sw.paReject));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.accountChanged), findsOneWidget);
+      expect(find.text('Pending alice'), findsOneWidget);
+    });
+
+    testWidgets('an Admin is told the organization is optional', (
+      tester,
+    ) async {
+      kiswahili(tester);
+      await seedOrg('jv-alma-cis', name: 'JV ALMA CIS');
+      final service = _FakeApprovalService(accounts: [account('alice')]);
+      await tester.pumpWidget(wrap(service, reviewerRole: AppRole.admin));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ElevatedButton, sw.paApprove));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.paAdminHelp), findsOneWidget);
+      expect(find.text(sw.paWorkerType), findsOneWidget);
+    });
+
+    testWidgets('an empty queue reads in Kiswahili', (tester) async {
+      kiswahili(tester);
+      await tester.pumpWidget(wrap(_FakeApprovalService()));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.paNone), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a non-reviewer is told in Kiswahili', (tester) async {
+      kiswahili(tester);
+      final service = _FakeApprovalService();
+      await tester.pumpWidget(wrap(service, reviewerRole: AppRole.worker));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.paNoPermission), findsOneWidget);
+    });
   });
 }

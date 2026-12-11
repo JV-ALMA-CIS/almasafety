@@ -15,23 +15,32 @@ class AiGeneratedBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: AppColors.info.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: AppColors.info.withValues(alpha: 0.4)),
+    // Beside a card title on a narrow phone (or with large text) the badge
+    // takes at most 40% of the screen and wraps, never overflowing.
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxWidth: MediaQuery.sizeOf(context).width * 0.4,
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.auto_awesome, size: 14, color: AppColors.info),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: AppTextStyles.label.copyWith(color: AppColors.info),
-          ),
-        ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: AppColors.info.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: AppColors.info.withValues(alpha: 0.4)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.auto_awesome, size: 14, color: AppColors.info),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                label,
+                style: AppTextStyles.label.copyWith(color: AppColors.info),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

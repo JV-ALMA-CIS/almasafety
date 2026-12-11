@@ -12,6 +12,8 @@ import 'package:jva_safety/features/authentication/domain/user_profile.dart';
 import 'package:jva_safety/features/corrective_actions/data/corrective_action_repository.dart';
 import 'package:jva_safety/features/corrective_actions/presentation/my_corrective_actions_screen.dart';
 
+import '../../helpers/test_locale.dart';
+
 class _FakeSession extends SessionController {
   /// An ACTIVE Worker membership in org-alpha by default. [role] null means
   /// no membership at all.
@@ -104,6 +106,10 @@ void main() {
         ChangeNotifierProvider<SessionController>.value(value: session),
       ],
       child: MaterialApp(
+        locale: TestLocale.locale,
+        supportedLocales: TestLocale.supported,
+        localizationsDelegates: TestLocale.delegates,
+        builder: TestLocale.builder,
         home: MyCorrectiveActionsScreen(repository: repository),
       ),
     );
@@ -420,6 +426,83 @@ void main() {
       expect(find.text('Rail fitted'), findsOneWidget);
       expect(find.text('Complete & Submit'), findsNothing);
       expect(find.text('Resubmit evidence'), findsNothing);
+    });
+  });
+
+  group('PHASE 3c: in Kiswahili', () {
+    final sw = TestLocale.sw;
+
+    CorrectiveActionRepository repo() => CorrectiveActionRepository(
+      firestoreService: FirestoreService(firestore: firestore),
+      organizationId: 'org-alpha',
+    );
+
+    testWidgets('the empty state is in Kiswahili', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      await tester.pumpWidget(
+        buildApp(session: _FakeSession(), repository: repo()),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(sw.caNothingAssigned), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('sections, origin and who asked are in Kiswahili at 320px '
+        "and 1.3× text; the reviewer's words stay as written", (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester, height: 3200);
+      await seedAction(
+        'todo',
+        assignedTo: 'worker-1',
+        hazardId: 'hazard-1',
+        reviewFeedback: 'Photo is blurry',
+        status: 'inProgress',
+      );
+      await seedAction(
+        'review',
+        assignedTo: 'worker-1',
+        status: 'submittedForReview',
+      );
+      await seedAction('done', assignedTo: 'worker-1', status: 'completed');
+
+      await tester.pumpWidget(
+        buildApp(session: _FakeSession(), repository: repo()),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(sw.caSectionToDo), findsOneWidget);
+      expect(find.text(sw.caSectionWaiting), findsOneWidget);
+      expect(find.text(sw.caSectionDone), findsOneWidget);
+      expect(find.text(sw.caFromHazard), findsOneWidget);
+      expect(find.text(sw.caAskedBy('Grace Achieng')), findsWidgets);
+      expect(find.text(sw.caSentBack), findsOneWidget);
+      expect(find.text(sw.caReviewerLine('Photo is blurry')), findsOneWidget);
+      expect(find.text(sw.incCompleteSubmit), findsOneWidget);
+      expect(find.text('Action todo'), findsOneWidget);
+      expect(find.text('To do'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a suspended assignee is not offered Complete & Submit', (
+      tester,
+    ) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      await seedAction('ca1', assignedTo: 'worker-1');
+
+      await tester.pumpWidget(
+        buildApp(
+          session: _FakeSession(membershipStatus: MembershipStatus.suspended),
+          repository: repo(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Action ca1'), findsOneWidget);
+      expect(find.text(sw.incCompleteSubmit), findsNothing);
+      expect(tester.takeException(), isNull);
     });
   });
 }

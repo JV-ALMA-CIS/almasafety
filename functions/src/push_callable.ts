@@ -103,10 +103,14 @@ export const ROUTES: Record<string, string> = {
   dailySafetyMeeting: "/daily-safety-meetings",
   safetyAlert: "/safety-alerts",
   briefing: "/briefings",
+  safetyPlan: "/safety-plans",
 };
 
 /** A plain record id — the only thing a route may carry in its query. */
 const ROUTE_ID_RE = /^[A-Za-z0-9_-]{1,200}$/;
+const SAFETY_PLAN_VERSION_ROUTE_RE = new RegExp(
+  "^/safety-plans/version\\?org=[A-Za-z0-9_-]{1,128}" +
+  "&plan=[A-Za-z0-9_-]{1,128}&version=[A-Za-z0-9_-]{1,128}$");
 
 /**
  * The page a push opens. A briefing requirement opens THAT briefing
@@ -114,9 +118,18 @@ const ROUTE_ID_RE = /^[A-Za-z0-9_-]{1,200}$/;
  *
  * @param {string | null | undefined} type the related entity type.
  * @param {string | null | undefined} id the related entity id.
+ * @param {string | null | undefined} route a validated direct route.
  * @return {string} the route.
  */
-export function pushRoute(type?: string | null, id?: string | null): string {
+export function pushRoute(type?: string | null, id?: string | null,
+  route?: string | null): string {
+  if (route && SAFETY_PLAN_VERSION_ROUTE_RE.test(route)) {
+    return route;
+  }
+  if (type === "dailyBriefing") {
+    return id && ROUTE_ID_RE.test(id) ?
+      `/briefings?dailyBriefing=${id}` : "/briefings";
+  }
   if (type === "briefingRequirement") {
     return id && ROUTE_ID_RE.test(id) ?
       `/briefings?requirement=${id}` : "/briefings";
@@ -139,6 +152,7 @@ export interface PushContent {
   relatedEntityType?: string | null;
   /** The record it is about (a briefing requirement opens that briefing). */
   relatedEntityId?: string | null;
+  route?: string | null;
   /** Stays on a computer's screen until clicked (incidents, serious
    * alerts) instead of fading away. Never louder — same sound as any other.
    */
@@ -169,7 +183,7 @@ export interface PushAdapter {
 export const fcmPushAdapter: PushAdapter = {
   async send(tokens, content) {
     const route = pushRoute(content.relatedEntityType,
-      content.relatedEntityId);
+      content.relatedEntityId, content.route);
     const project = process.env.GCLOUD_PROJECT ?? "jva-safety";
     const link = `https://${project}.web.app/#${route}`;
     const response = await getMessaging().sendEachForMulticast({

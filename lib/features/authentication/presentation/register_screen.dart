@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -72,7 +74,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       // Message is already user-safe; raw Firebase details stay in
       // AppException.cause and are never surfaced here.
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      setState(() => _errorMessage = localizedAccountError(context.l10n, e));
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -81,7 +83,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   @override
   Widget build(BuildContext context) {
     return AuthScaffold(
-      subtitle: 'Create your account',
+      subtitle: context.l10n.authRegisterSubtitle,
       child: Form(
         key: _formKey,
         child: Column(
@@ -94,13 +96,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
               textInputAction: TextInputAction.next,
               autofillHints: const [AutofillHints.name],
               enabled: !_isSubmitting,
-              decoration: const InputDecoration(
-                labelText: 'Full name',
+              decoration: InputDecoration(
+                labelText: context.l10n.authFullName,
                 prefixIcon: Icon(Icons.person_outline),
               ),
               validator: (value) {
                 if (value == null || value.trim().isEmpty) {
-                  return 'Enter your full name.';
+                  return context.l10n.authEnterFullName;
                 }
                 return null;
               },
@@ -113,16 +115,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
               autocorrect: false,
               autofillHints: const [AutofillHints.email],
               enabled: !_isSubmitting,
-              decoration: const InputDecoration(
-                labelText: 'Email',
+              decoration: InputDecoration(
+                labelText: context.l10n.authEmail,
                 prefixIcon: Icon(Icons.mail_outline),
               ),
               validator: (value) {
                 if (value == null || value.trim().isEmpty) {
-                  return 'Enter your email address.';
+                  return context.l10n.authEnterEmail;
                 }
                 if (!value.contains('@')) {
-                  return 'Enter a valid email address.';
+                  return context.l10n.authInvalidEmail;
                 }
                 return null;
               },
@@ -134,13 +136,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
               textInputAction: TextInputAction.next,
               autofillHints: const [AutofillHints.telephoneNumber],
               enabled: !_isSubmitting,
-              decoration: const InputDecoration(
-                labelText: 'Phone number',
+              decoration: InputDecoration(
+                labelText: context.l10n.authPhone,
                 prefixIcon: Icon(Icons.phone_outlined),
               ),
               validator: (value) {
                 if (value == null || value.trim().isEmpty) {
-                  return 'Enter your phone number.';
+                  return context.l10n.authEnterPhone;
                 }
                 return null;
               },
@@ -153,10 +155,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
               autofillHints: const [AutofillHints.newPassword],
               enabled: !_isSubmitting,
               decoration: InputDecoration(
-                labelText: 'Password',
+                labelText: context.l10n.authPassword,
                 prefixIcon: const Icon(Icons.lock_outline),
                 suffixIcon: IconButton(
-                  tooltip: _obscurePassword ? 'Show password' : 'Hide password',
+                  tooltip: _obscurePassword
+                      ? context.l10n.authShowPassword
+                      : context.l10n.authHidePassword,
                   icon: Icon(
                     _obscurePassword
                         ? Icons.visibility_outlined
@@ -171,10 +175,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
               validator: (value) {
                 if (value == null || value.isEmpty) {
-                  return 'Choose a password.';
+                  return context.l10n.authChoosePassword;
                 }
                 if (value.length < _minPasswordLength) {
-                  return 'Use at least $_minPasswordLength characters.';
+                  return context.l10n.authPasswordMin(_minPasswordLength);
                 }
                 return null;
               },
@@ -185,14 +189,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
               obscureText: _obscurePassword,
               textInputAction: TextInputAction.done,
               enabled: !_isSubmitting,
-              decoration: const InputDecoration(
-                labelText: 'Confirm password',
+              decoration: InputDecoration(
+                labelText: context.l10n.authConfirmPassword,
                 prefixIcon: Icon(Icons.lock_outline),
               ),
               onFieldSubmitted: (_) => _submit(),
               validator: (value) {
                 if (value != _passwordController.text) {
-                  return 'Passwords do not match.';
+                  return context.l10n.authPasswordsDiffer;
                 }
                 return null;
               },
@@ -214,14 +218,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         height: 20,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Text('Create account'),
+                    : Text(context.l10n.authCreateAccount),
               ),
             ),
             const SizedBox(height: AppSpacing.md),
-            const Text(
-              'New accounts are reviewed and approved by an '
-              'authorized ALMASAFETY user before you can access site '
-              'data.',
+            Text(
+              context.l10n.authReviewNote,
               style: AppTextStyles.bodyMedium,
               textAlign: TextAlign.center,
             ),
@@ -230,7 +232,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               onPressed: _isSubmitting
                   ? null
                   : () => context.go(AppRoutes.login),
-              child: const Text('Already have an account? Sign in'),
+              child: Text(context.l10n.authHaveAccount),
             ),
           ],
         ),

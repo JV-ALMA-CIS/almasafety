@@ -11,6 +11,8 @@ import 'package:jva_safety/features/corrective_actions/data/corrective_action_re
 import 'package:jva_safety/features/hazards/data/hazard_repository.dart';
 import 'package:jva_safety/features/hazards/presentation/my_hazards_screen.dart';
 
+import '../../helpers/test_locale.dart';
+
 class _FakeSession extends SessionController {
   _FakeSession({String uid = 'worker-1'})
     : _profile = UserProfile(
@@ -79,6 +81,10 @@ void main() {
         ChangeNotifierProvider<SessionController>.value(value: session),
       ],
       child: MaterialApp(
+        locale: TestLocale.locale,
+        supportedLocales: TestLocale.supported,
+        localizationsDelegates: TestLocale.delegates,
+        builder: TestLocale.builder,
         home: MyHazardsScreen(
           hazardRepository: repository,
           correctiveActionRepository: CorrectiveActionRepository(
@@ -238,5 +244,95 @@ void main() {
       find.text('Waiting for a supervisor to look at it.'),
       findsOneWidget,
     );
+  });
+
+  group('PHASE 3c: in Kiswahili', () {
+    final sw = TestLocale.sw;
+
+    HazardRepository repo() => HazardRepository(
+      firestoreService: FirestoreService(firestore: firestore),
+      organizationId: 'org-alpha',
+    );
+
+    testWidgets('the empty state and the report button are in Kiswahili', (
+      tester,
+    ) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      await tester.pumpWidget(
+        buildApp(session: _FakeSession(), repository: repo()),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(sw.hzMyEmpty), findsOneWidget);
+      await tester.tap(find.text(sw.navReportSafetyIssue));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.issueCouldTitle), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('category, status and waiting text are in Kiswahili; the '
+        'description stays as written', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      await seedHazard(
+        'h1',
+        reportedByUid: 'worker-1',
+        category: 'fire',
+        description: 'Smoke near storage',
+      );
+      await tester.pumpWidget(
+        buildApp(session: _FakeSession(), repository: repo()),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(sw.hazardCategoryFire), findsOneWidget);
+      expect(find.text('Smoke near storage'), findsOneWidget);
+      expect(find.text(sw.hzOutcomeReportedText), findsOneWidget);
+      expect(find.text('Fire'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a fixed hazard shows the outcome in Kiswahili around the '
+        'recorded action title and note', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      await seedHazard(
+        'h1',
+        reportedByUid: 'worker-1',
+        status: 'closed',
+        correctiveActionId: 'ca-1',
+      );
+      await firestore
+          .doc('organizations/org-alpha/corrective_actions/ca-1')
+          .set({
+            'organizationId': 'org-alpha',
+            'projectId': 'project-1',
+            'siteId': 'site-1',
+            'hazardId': 'h1',
+            'title': 'Fit guard rail',
+            'description': 'Level 3 edge',
+            'assignedTo': 'foreman-1',
+            'assignedBy': 'manager-1',
+            'dueDate': Timestamp.now(),
+            'status': 'completed',
+            'evidenceRequired': true,
+            'completionNote': 'New rail fitted and inspected',
+          });
+      await tester.pumpWidget(
+        buildApp(session: _FakeSession(), repository: repo()),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(sw.hzOutcomeFixedTitle('Fit guard rail')),
+        findsOneWidget,
+      );
+      expect(
+        find.text('New rail fitted and inspected\n${sw.hzOutcomeFixedThanks}'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
   });
 }

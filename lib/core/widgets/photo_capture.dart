@@ -2,6 +2,7 @@ import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import '../../l10n/l10n.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
 
@@ -54,8 +55,21 @@ class _CaptureResult {
   final XFile? photo;
 }
 
+/// The web camera screen, for widget tests: [loadCameras] stands in for
+/// the browser's camera list.
+@visibleForTesting
+Widget cameraCaptureScreenForTest({
+  required Future<List<CameraDescription>> Function() loadCameras,
+}) => _CameraCaptureScreen(loadCameras: loadCameras);
+
+/// Why the camera screen cannot show a live picture. Kept as a kind, not
+/// text, so it is shown in the user's language.
+enum _CameraError { noCamera, cannotOpen, switchFailed, takeFailed }
+
 class _CameraCaptureScreen extends StatefulWidget {
-  const _CameraCaptureScreen();
+  const _CameraCaptureScreen({this.loadCameras = availableCameras});
+
+  final Future<List<CameraDescription>> Function() loadCameras;
 
   @override
   State<_CameraCaptureScreen> createState() => _CameraCaptureScreenState();
@@ -65,7 +79,7 @@ class _CameraCaptureScreenState extends State<_CameraCaptureScreen> {
   CameraController? _controller;
   List<CameraDescription> _cameras = const [];
   int _cameraIndex = 0;
-  String? _error;
+  _CameraError? _error;
   bool _isTaking = false;
 
   @override
@@ -76,9 +90,9 @@ class _CameraCaptureScreenState extends State<_CameraCaptureScreen> {
 
   Future<void> _start() async {
     try {
-      _cameras = await availableCameras();
+      _cameras = await widget.loadCameras();
       if (_cameras.isEmpty) {
-        setState(() => _error = 'No camera was found on this device.');
+        setState(() => _error = _CameraError.noCamera);
         return;
       }
       // Prefer the back camera — photos of the site, not of the worker.
@@ -89,11 +103,7 @@ class _CameraCaptureScreenState extends State<_CameraCaptureScreen> {
       await _open(_cameras[_cameraIndex]);
     } on Object {
       if (!mounted) return;
-      setState(
-        () => _error =
-            'The camera could not be opened. Allow camera access for this '
-            'site in your browser, or choose a photo instead.',
-      );
+      setState(() => _error = _CameraError.cannotOpen);
     }
   }
 
@@ -123,7 +133,7 @@ class _CameraCaptureScreenState extends State<_CameraCaptureScreen> {
     try {
       await _open(_cameras[_cameraIndex]);
     } on Object {
-      if (mounted) setState(() => _error = 'Could not switch camera.');
+      if (mounted) setState(() => _error = _CameraError.switchFailed);
     }
   }
 
@@ -139,7 +149,7 @@ class _CameraCaptureScreenState extends State<_CameraCaptureScreen> {
       if (mounted) {
         setState(() {
           _isTaking = false;
-          _error = 'The photo could not be taken. Please try again.';
+          _error = _CameraError.takeFailed;
         });
       }
     }
@@ -151,9 +161,19 @@ class _CameraCaptureScreenState extends State<_CameraCaptureScreen> {
     super.dispose();
   }
 
+  String _errorText(AppLocalizations l10n, _CameraError error) =>
+      switch (error) {
+        _CameraError.noCamera => l10n.camNoCamera,
+        _CameraError.cannotOpen => l10n.camCannotOpen,
+        _CameraError.switchFailed => l10n.camSwitchFailed,
+        _CameraError.takeFailed => l10n.camTakeFailed,
+      };
+
   @override
   Widget build(BuildContext context) {
     final controller = _controller;
+    final l10n = context.l10n;
+    final error = _error;
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
@@ -162,7 +182,7 @@ class _CameraCaptureScreenState extends State<_CameraCaptureScreen> {
         actions: [
           if (_cameras.length > 1)
             IconButton(
-              tooltip: 'Switch camera',
+              tooltip: l10n.camSwitch,
               onPressed: _isTaking ? null : _switchCamera,
               icon: const Icon(Icons.cameraswitch),
             ),
@@ -173,7 +193,7 @@ class _CameraCaptureScreenState extends State<_CameraCaptureScreen> {
           children: [
             Expanded(
               child: Center(
-                child: _error != null
+                child: error != null
                     ? Padding(
                         padding: const EdgeInsets.all(AppSpacing.lg),
                         child: Column(
@@ -186,7 +206,7 @@ class _CameraCaptureScreenState extends State<_CameraCaptureScreen> {
                             ),
                             const SizedBox(height: AppSpacing.md),
                             Text(
-                              _error!,
+                              _errorText(l10n, error),
                               style: const TextStyle(color: Colors.white),
                               textAlign: TextAlign.center,
                             ),
@@ -196,7 +216,7 @@ class _CameraCaptureScreenState extends State<_CameraCaptureScreen> {
                                 context,
                               ).pop(const _CaptureResult.useFallback()),
                               icon: const Icon(Icons.photo_library_outlined),
-                              label: const Text('Choose a photo instead'),
+                              label: Text(l10n.camChoosePhoto),
                             ),
                           ],
                         ),
@@ -206,27 +226,40 @@ class _CameraCaptureScreenState extends State<_CameraCaptureScreen> {
                     : CameraPreview(controller),
               ),
             ),
-            if (_error == null)
+            if (error == null)
               Padding(
                 padding: const EdgeInsets.all(AppSpacing.lg),
-                child: SizedBox(
-                  width: 76,
-                  height: 76,
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(
-                      shape: const CircleBorder(),
-                      backgroundColor: Colors.white,
-                      foregroundColor: AppColors.textPrimary,
-                      padding: EdgeInsets.zero,
+                // An icon-only button: a tooltip for pointer users and the
+                // same words as its screen-reader label.
+                child: Tooltip(
+                  message: _isTaking ? l10n.camTakingPhoto : l10n.camTakePhoto,
+                  excludeFromSemantics: true,
+                  child: Semantics(
+                    label: _isTaking ? l10n.camTakingPhoto : l10n.camTakePhoto,
+                    child: SizedBox(
+                      width: 76,
+                      height: 76,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          shape: const CircleBorder(),
+                          backgroundColor: Colors.white,
+                          foregroundColor: AppColors.textPrimary,
+                          padding: EdgeInsets.zero,
+                        ),
+                        onPressed: controller == null || _isTaking
+                            ? null
+                            : _take,
+                        child: _isTaking
+                            ? const SizedBox(
+                                width: 28,
+                                height: 28,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 3,
+                                ),
+                              )
+                            : const Icon(Icons.camera_alt, size: 34),
+                      ),
                     ),
-                    onPressed: controller == null || _isTaking ? null : _take,
-                    child: _isTaking
-                        ? const SizedBox(
-                            width: 28,
-                            height: 28,
-                            child: CircularProgressIndicator(strokeWidth: 3),
-                          )
-                        : const Icon(Icons.camera_alt, size: 34),
                   ),
                 ),
               ),

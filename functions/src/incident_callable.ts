@@ -61,6 +61,7 @@ import {
 } from "./corrective_action_callable";
 import {requireReporterAtSite} from "./hazard_callable";
 import {requireReportingComplete} from "./incident_reporting";
+import {recordIncidentStopWork} from "./stop_work_callable";
 
 /**
  * Reads and validates a required non-empty string argument.
@@ -273,6 +274,7 @@ export const createIncident = onCall(async (request) => {
     immediateAction,
     photoUrl,
     status: "reported",
+    stopWorkId: null,
     severity: null,
     investigationStartedBy: null,
     investigationStartedAt: null,
@@ -287,7 +289,20 @@ export const createIncident = onCall(async (request) => {
     updatedBy: reporterId,
   });
 
-  return {id: incidentId, organizationId, status: "reported"};
+  let stopWorkId: string | null = null;
+  if (type === "dangerousOccurrence") {
+    stopWorkId = await recordIncidentStopWork({
+      organizationId,
+      incidentId,
+      siteId,
+      description,
+      actorUid: reporterId,
+      actorRole: "incidentReporter",
+    });
+    await ref.update({stopWorkId, updatedAt: FieldValue.serverTimestamp()});
+  }
+
+  return {id: incidentId, organizationId, status: "reported", stopWorkId};
 });
 
 /**
@@ -323,7 +338,25 @@ export const startIncidentInvestigation = onCall(async (request) => {
     updatedBy: uid,
   });
 
-  return {id: incidentId, organizationId, status: "underInvestigation"};
+  let stopWorkId = typeof data.stopWorkId === "string" ? data.stopWorkId : null;
+  if (severity === "serious" && !stopWorkId) {
+    stopWorkId = await recordIncidentStopWork({
+      organizationId,
+      incidentId,
+      siteId: String(data.siteId ?? ""),
+      description: String(data.description ?? ""),
+      actorUid: uid,
+      actorRole: "incidentReviewer",
+    });
+    await ref.update({stopWorkId, updatedAt: FieldValue.serverTimestamp()});
+  }
+
+  return {
+    id: incidentId,
+    organizationId,
+    status: "underInvestigation",
+    stopWorkId,
+  };
 });
 
 /**

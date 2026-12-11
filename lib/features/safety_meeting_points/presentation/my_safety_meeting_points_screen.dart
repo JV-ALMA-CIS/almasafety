@@ -1,3 +1,4 @@
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/live_stream_builder.dart';
 import 'package:provider/provider.dart';
@@ -56,11 +57,11 @@ class _MySafetyMeetingPointsScreenState
     final organizationId = sessionController.activeOrganizationId;
 
     if (organizationId == null) {
-      return const Center(
+      return Center(
         child: Padding(
           padding: EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'Your account has no organization yet.',
+            context.l10n.ptNoOrg,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -82,11 +83,11 @@ class _MySafetyMeetingPointsScreenState
           return const Center(child: CircularProgressIndicator());
         }
         if (snapshot.hasError) {
-          return const Center(
+          return Center(
             child: Padding(
               padding: EdgeInsets.all(AppSpacing.lg),
               child: Text(
-                'Could not load safety meeting points. Please try again.',
+                context.l10n.ptLoadFailed,
                 style: AppTextStyles.bodyMedium,
                 textAlign: TextAlign.center,
               ),
@@ -94,11 +95,11 @@ class _MySafetyMeetingPointsScreenState
           );
         }
         if (items.isEmpty) {
-          return const Center(
+          return Center(
             child: Padding(
               padding: EdgeInsets.all(AppSpacing.lg),
               child: Text(
-                'No safety meeting points are available yet.',
+                context.l10n.ptNoneAvailable,
                 style: AppTextStyles.bodyMedium,
                 textAlign: TextAlign.center,
               ),
@@ -109,7 +110,10 @@ class _MySafetyMeetingPointsScreenState
         return ListView(
           padding: const EdgeInsets.all(AppSpacing.md),
           children: [
-            Text('Safety Meeting Points', style: AppTextStyles.headlineMedium),
+            Text(
+              context.l10n.navSafetyMeetingPoints,
+              style: AppTextStyles.headlineMedium,
+            ),
             const SizedBox(height: AppSpacing.md),
             for (final point in items) ...[
               _MeetingPointCard(point: point),
@@ -146,7 +150,9 @@ class _MeetingPointCard extends StatelessWidget {
                   color: AppColors.textSecondary,
                 ),
                 const SizedBox(width: AppSpacing.sm),
-                Text(point.category, style: AppTextStyles.bodyMedium),
+                Expanded(
+                  child: Text(point.category, style: AppTextStyles.bodyMedium),
+                ),
               ],
             ),
             if (point.description != null) ...[

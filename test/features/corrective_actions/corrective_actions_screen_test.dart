@@ -16,6 +16,8 @@ import 'package:jva_safety/features/corrective_actions/presentation/corrective_a
 import 'package:jva_safety/features/organizations/data/organization_repository.dart';
 import 'package:jva_safety/features/organizations/data/site_repository.dart';
 
+import '../../helpers/test_locale.dart';
+
 class _FakeSession extends SessionController {
   _FakeSession({
     required AppRole? role,
@@ -38,6 +40,8 @@ class _FakeSession extends SessionController {
                organizationId: organizationId,
                role: role,
                status: membershipStatus,
+               // PHASE 3: a Foreman reads only their assigned sites.
+               siteIds: role == AppRole.foreman ? const ['site-1'] : const [],
              );
 
   final UserProfile _profile;
@@ -76,11 +80,12 @@ void main() {
     String status = 'open',
     String? hazardId,
     String assignedTo = 'worker-1',
+    String siteId = 'site-1',
   }) async {
     await firestore.doc('organizations/$orgId/corrective_actions/$id').set({
       'organizationId': orgId,
       'projectId': 'project-1',
-      'siteId': 'site-1',
+      'siteId': siteId,
       'meetingId': hazardId == null ? 'meeting-1' : null,
       'concernId': null,
       'hazardId': hazardId,
@@ -118,6 +123,10 @@ void main() {
         accountStatus: accountStatus,
       ),
       child: MaterialApp(
+        locale: TestLocale.locale,
+        supportedLocales: TestLocale.supported,
+        localizationsDelegates: TestLocale.delegates,
+        builder: TestLocale.builder,
         home: Scaffold(
           body: CorrectiveActionsScreen(
             repository: CorrectiveActionRepository(
@@ -210,6 +219,30 @@ void main() {
 
       expect(find.text('Corrective Actions'), findsOneWidget);
       expect(find.text('Action action-1'), findsOneWidget);
+    });
+
+    testWidgets("PHASE 3: a foreman sees their own sites' actions and any "
+        "assigned to them, never another site's", (tester) async {
+      await seedOrg('alpha');
+      await seedAction('alpha', 'action-1');
+      await seedAction('alpha', 'action-other', siteId: 'site-2');
+      await seedAction(
+        'alpha',
+        'action-mine',
+        siteId: 'site-2',
+        assignedTo: 'uid-1',
+      );
+
+      await tester.pumpWidget(
+        wrap(role: AppRole.foreman, organizationId: 'alpha'),
+      );
+      await tester.pumpAndSettle();
+
+      // The list is lazy: count off-screen rows too.
+      Finder row(String id) => find.text('Action $id', skipOffstage: false);
+      expect(row('action-1'), findsOneWidget);
+      expect(row('action-mine'), findsOneWidget);
+      expect(row('action-other'), findsNothing);
     });
   });
 
@@ -483,5 +516,128 @@ void main() {
         expect(find.text('Complete & Submit'), findsNothing);
       });
     }
+  });
+
+  group('PHASE 3c: in Kiswahili', () {
+    final sw = TestLocale.sw;
+
+    testWidgets('an Admin lands on the Kiswahili list at 320px and 1.3× '
+        'text; titles and descriptions stay as written', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      await seedOrg('alpha');
+      await seedAction('alpha', 'action-1');
+
+      await tester.pumpWidget(wrap(role: AppRole.admin, organizationId: null));
+      await tester.pumpAndSettle();
+
+      expect(find.text(sw.navCorrectiveActions), findsOneWidget);
+      expect(find.text('Action action-1'), findsOneWidget);
+      expect(find.text('Description action-1'), findsOneWidget);
+      expect(find.text(sw.caOriginMeeting), findsOneWidget);
+      expect(find.text('Corrective Actions'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a Site Manager reviews a submission from the Kiswahili '
+        'list', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      await seedOrg('alpha');
+      await seedAction(
+        'alpha',
+        'a1',
+        hazardId: 'hazard-1',
+        status: 'submittedForReview',
+      );
+
+      await tester.pumpWidget(
+        wrap(role: AppRole.siteManager, organizationId: 'alpha'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(sw.caOriginHazard), findsOneWidget);
+      final review = find.text(sw.incReviewSubmission);
+      expect(review, findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(review);
+      await tester.pumpAndSettle();
+      await tester.tap(review);
+      await tester.pumpAndSettle();
+      expect(find.text(sw.caApprove), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets("a Foreman sees their sites' actions and their own, in "
+        'Kiswahili, never another site', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      await seedOrg('alpha');
+      await seedAction('alpha', 'action-1');
+      await seedAction('alpha', 'action-other', siteId: 'site-2');
+      await seedAction(
+        'alpha',
+        'action-mine',
+        siteId: 'site-2',
+        assignedTo: 'uid-1',
+      );
+
+      await tester.pumpWidget(
+        wrap(role: AppRole.foreman, organizationId: 'alpha'),
+      );
+      await tester.pumpAndSettle();
+
+      Finder row(String id) => find.text('Action $id', skipOffstage: false);
+      expect(row('action-1'), findsOneWidget);
+      expect(row('action-mine'), findsOneWidget);
+      expect(row('action-other'), findsNothing);
+      expect(find.text(sw.incAssignedToYou, skipOffstage: false), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the Safety Officer gets no status moves or review', (
+      tester,
+    ) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      await seedOrg('alpha');
+      await seedAction('alpha', 'a1', status: 'submittedForReview');
+
+      await tester.pumpWidget(
+        wrap(role: AppRole.safetyOfficer, organizationId: 'alpha'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Action a1'), findsOneWidget);
+      expect(find.text(sw.incReviewSubmission), findsNothing);
+      expect(find.text(sw.caMoveTo), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a worker is refused in Kiswahili', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      await tester.pumpWidget(
+        wrap(role: AppRole.worker, organizationId: 'alpha'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(sw.caUnavailable), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the empty state is in Kiswahili', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      await seedOrg('alpha');
+
+      await tester.pumpWidget(
+        wrap(role: AppRole.siteManager, organizationId: 'alpha'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(sw.caNoneYet), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

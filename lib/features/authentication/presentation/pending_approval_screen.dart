@@ -1,3 +1,4 @@
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/services/session_controller.dart';
@@ -25,31 +26,27 @@ class PendingApprovalScreen extends StatelessWidget {
     final name = session.profile?.name;
 
     return AuthScaffold(
-      subtitle: 'Almost there',
+      subtitle: context.l10n.pendSubtitle,
       icon: Icons.hourglass_top,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text(
-            'Account Pending Approval',
+          Text(
+            context.l10n.pendTitle,
             style: AppTextStyles.headlineLarge,
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: AppSpacing.sm),
           Text(
             name == null || name.isEmpty
-                ? 'Your account has been created and is waiting for '
-                      'review.'
-                : 'Thanks, $name. Your account has been created and '
-                      'is waiting for review.',
+                ? context.l10n.pendBody
+                : context.l10n.pendBodyNamed(name),
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: AppSpacing.sm),
-          const Text(
-            'An authorized ALMASAFETY user will assign your role '
-            'and site access. You will get access automatically '
-            'once that happens — no need to sign in again.',
+          Text(
+            context.l10n.pendNext,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -60,7 +57,7 @@ class PendingApprovalScreen extends StatelessWidget {
             ),
             child: OutlinedButton(
               onPressed: () => session.signOut(),
-              child: const Text('Sign out'),
+              child: Text(context.l10n.authSignOut),
             ),
           ),
         ],

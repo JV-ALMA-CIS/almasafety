@@ -1,3 +1,5 @@
+import '../../../l10n/l10n.dart';
+import '../../../l10n/safety_labels.dart';
 import '../../../core/offline/saved_on_phone_note.dart';
 import 'dart:typed_data';
 import '../../organizations/presentation/site_emergency_contacts.dart';
@@ -133,10 +135,7 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
       });
     } on Object catch (_) {
       if (!mounted) return;
-      setState(
-        () => _errorMessage =
-            'Could not capture a photo. You can still submit without one.',
-      );
+      setState(() => _errorMessage = context.l10n.hzPhotoFailed);
     }
   }
 
@@ -150,7 +149,7 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
     if (!(_formKey.currentState?.validate() ?? false) ||
         type == null ||
         _siteId == null) {
-      setState(() => _errorMessage = 'Please fill in the required fields.');
+      setState(() => _errorMessage = context.l10n.hzFillRequired);
       return;
     }
     setState(() {
@@ -182,7 +181,7 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
       });
     } on AppException catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      setState(() => _errorMessage = localizedError(context.l10n, e));
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -190,6 +189,7 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final session = context.watch<SessionController>();
     final organizationId =
         widget.organizationId ?? session.activeOrganizationId;
@@ -202,11 +202,11 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
 
     Widget body;
     if (organizationId == null || (siteIds != null && siteIds.isEmpty)) {
-      body = const Center(
+      body = Center(
         child: Padding(
-          padding: EdgeInsets.all(AppSpacing.lg),
+          padding: const EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'Incident reporting is available once you are assigned to a site.',
+            l10n.incNoSite,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -216,20 +216,14 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
       body = Column(
         children: [
           if (_savedOffline)
-            const Padding(
-              padding: EdgeInsets.fromLTRB(
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
                 AppSpacing.md,
                 AppSpacing.md,
                 AppSpacing.md,
                 0,
               ),
-              child: SavedOnPhoneNote(
-                text:
-                    'No signal - your report is saved on this phone and will '
-                    'be sent automatically when the signal comes back. No one '
-                    'has been told yet: if someone is hurt, PHONE your Site '
-                    'Manager now.',
-              ),
+              child: SavedOnPhoneNote(text: l10n.incSavedOffline),
             ),
           Expanded(
             child: _SuccessView(onDone: () => Navigator.of(context).maybePop()),
@@ -240,7 +234,7 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
       body = _buildForm(organizationId: organizationId, siteIds: siteIds);
     }
     return Scaffold(
-      appBar: AppBar(title: const MobileTitle('Report an Incident')),
+      appBar: AppBar(title: MobileTitle(l10n.incReportTitle)),
       body: body,
     );
   }
@@ -249,16 +243,15 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
     required String organizationId,
     required List<String>? siteIds,
   }) {
+    final l10n = context.l10n;
     final type = _type;
     final color = type?.color ?? AppColors.stop;
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
         FeatureHeader(
-          title: 'Report an Incident',
-          subtitle:
-              'Something actually happened. Make the area safe and get help '
-              'first — then tell us here.',
+          title: l10n.incReportTitle,
+          subtitle: l10n.incSubtitle,
           icon: type?.icon ?? Icons.personal_injury,
           color: color,
         ),
@@ -283,7 +276,7 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               FormSection(
-                title: 'Site',
+                title: l10n.commonSite,
                 icon: Icons.location_city,
                 color: AppColors.projects,
                 child: ReportSitePicker(
@@ -304,7 +297,7 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
                 const SizedBox(height: AppSpacing.md),
               ],
               FormSection(
-                title: 'What happened?',
+                title: l10n.hzSectionWhatHappened,
                 icon: Icons.category,
                 color: color,
                 child: Column(
@@ -317,8 +310,8 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
                         for (final option in IncidentType.values)
                           ChoiceItem(
                             value: option,
-                            title: option.label,
-                            subtitle: option.hint,
+                            title: localizedIncidentType(l10n, option),
+                            subtitle: localizedIncidentTypeHint(l10n, option),
                             badge: option.emoji,
                             color: option.color,
                           ),
@@ -331,80 +324,80 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
               ),
               const SizedBox(height: AppSpacing.md),
               FormSection(
-                title: 'When',
+                title: l10n.incSectionWhen,
                 icon: Icons.schedule,
                 color: AppColors.meetings,
                 child: ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(_formatDateTime(_occurredAt)),
-                  trailing: const Text('Change'),
+                  trailing: Text(l10n.incChange),
                   onTap: _pickOccurredAt,
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
               FormSection(
-                title: 'Description',
+                title: l10n.hzSectionDescription,
                 icon: Icons.edit_note,
                 color: AppColors.meetings,
                 child: TextFormField(
                   controller: _descriptionController,
                   minLines: 3,
                   maxLines: 5,
-                  decoration: const InputDecoration(
-                    hintText: 'What happened?',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    hintText: l10n.incDescriptionHint,
+                    border: const OutlineInputBorder(),
                   ),
                   validator: (value) => (value == null || value.trim().isEmpty)
-                      ? 'A description is required.'
+                      ? l10n.hzDescriptionRequired
                       : null,
                 ),
               ),
               if (type == IncidentType.injury) ...[
                 const SizedBox(height: AppSpacing.md),
                 FormSection(
-                  title: 'Who was hurt? (optional)',
+                  title: l10n.incWhoHurt,
                   icon: Icons.person,
                   color: AppColors.stop,
                   child: TextFormField(
                     controller: _injuredPersonController,
-                    decoration: const InputDecoration(
-                      hintText: 'Name',
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      hintText: l10n.incNameHint,
+                      border: const OutlineInputBorder(),
                     ),
                   ),
                 ),
               ],
               const SizedBox(height: AppSpacing.md),
               FormSection(
-                title: 'What was done straight away? (optional)',
+                title: l10n.incDoneStraightAway,
                 icon: Icons.medical_services,
                 color: AppColors.success,
                 child: TextFormField(
                   controller: _immediateActionController,
                   minLines: 1,
                   maxLines: 3,
-                  decoration: const InputDecoration(
-                    hintText: 'e.g. First aid given, area cordoned off',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    hintText: l10n.incDoneStraightAwayHint,
+                    border: const OutlineInputBorder(),
                   ),
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
               FormSection(
-                title: 'Location (optional)',
+                title: l10n.hzSectionLocation,
                 icon: Icons.place,
                 color: AppColors.projects,
                 child: TextFormField(
                   controller: _locationController,
-                  decoration: const InputDecoration(
-                    hintText: 'e.g. East wing, 3rd floor',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    hintText: l10n.hzLocationHint,
+                    border: const OutlineInputBorder(),
                   ),
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
               FormSection(
-                title: 'Photo (optional)',
+                title: l10n.hzSectionPhoto,
                 icon: Icons.photo_camera,
                 color: AppColors.analytics,
                 child: _photoBytes != null
@@ -425,7 +418,7 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
                               _photoBytes = null;
                             }),
                             icon: const Icon(Icons.close),
-                            label: const Text('Remove photo'),
+                            label: Text(l10n.hzRemovePhoto),
                           ),
                         ],
                       )
@@ -434,7 +427,7 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
                         child: OutlinedButton.icon(
                           onPressed: _pickPhoto,
                           icon: const Icon(Icons.camera_alt_outlined),
-                          label: const Text('Add Photo'),
+                          label: Text(l10n.hzAddPhoto),
                         ),
                       ),
               ),
@@ -458,7 +451,7 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
                     width: 20,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Text('Submit Incident'),
+                : Text(l10n.incSubmit),
           ),
         ),
       ],
@@ -493,28 +486,25 @@ class _NearMissLink extends StatelessWidget {
             ),
           ),
         ),
-        child: const Padding(
-          padding: EdgeInsets.all(AppSpacing.md),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
           child: Row(
             children: [
-              Text('😮', style: TextStyle(fontSize: 28)),
-              SizedBox(width: AppSpacing.sm),
+              const Text('😮', style: TextStyle(fontSize: 28)),
+              const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Nobody hurt, nothing damaged?',
-                      style: TextStyle(fontWeight: FontWeight.w700),
+                      context.l10n.incNearMissTitle,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
-                    Text(
-                      "That's a near-miss (e.g. a tool fell and narrowly "
-                      'missed someone) — report it here.',
-                    ),
+                    Text(context.l10n.incNearMissBody),
                   ],
                 ),
               ),
-              Icon(Icons.chevron_right, color: AppColors.learning),
+              const Icon(Icons.chevron_right, color: AppColors.learning),
             ],
           ),
         ),
@@ -542,11 +532,14 @@ class _SuccessView extends StatelessWidget {
               child: Icon(Icons.check, color: Colors.white, size: 56),
             ),
             const SizedBox(height: AppSpacing.md),
-            Text('Incident Reported', style: AppTextStyles.headlineMedium),
+            Text(
+              context.l10n.incReportedTitle,
+              style: AppTextStyles.headlineMedium,
+              textAlign: TextAlign.center,
+            ),
             const SizedBox(height: AppSpacing.sm),
-            const Text(
-              'Thank you. Your supervisor will review it and start an '
-              'investigation.',
+            Text(
+              context.l10n.incThanks,
               style: AppTextStyles.bodyMedium,
               textAlign: TextAlign.center,
             ),
@@ -555,7 +548,7 @@ class _SuccessView extends StatelessWidget {
               height: AppSpacing.minTouchTarget,
               child: OutlinedButton(
                 onPressed: onDone,
-                child: const Text('Done'),
+                child: Text(context.l10n.commonDone),
               ),
             ),
           ],

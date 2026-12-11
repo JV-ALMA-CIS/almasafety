@@ -8,6 +8,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import '../../helpers/test_locale.dart';
 import 'package:jva_safety/core/errors/app_exception.dart';
 import 'package:jva_safety/core/services/firestore_service.dart';
 import 'package:jva_safety/core/services/session_controller.dart';
@@ -98,6 +99,14 @@ class _FakeService extends SafetyPlanService {
   }
 
   @override
+  Future<List<PlanVersionSummary>> publicationQueue(
+    String organizationId,
+  ) async {
+    calls.add('publicationQueue');
+    return queue;
+  }
+
+  @override
   Future<PlanVersionSummary> summary(
     String org,
     String plan,
@@ -114,6 +123,10 @@ class _FakeService extends SafetyPlanService {
   @override
   Future<void> submitForReview(String org, String plan, String version) async =>
       calls.add('submit');
+
+  @override
+  Future<void> completeReview(String org, String plan, String version) async =>
+      calls.add('completeReview');
 
   @override
   Future<void> withdrawVersion(
@@ -217,7 +230,10 @@ class _DeniedRepository extends SafetyPlanRepository {
   }
 }
 
-Future<FakeFirebaseFirestore> _seed({required String versionStatus}) async {
+Future<FakeFirebaseFirestore> _seed({
+  required String versionStatus,
+  bool amendment = false,
+}) async {
   final db = FakeFirebaseFirestore();
   await db.doc('organizations/$_org').set({
     'name': 'JV',
@@ -245,7 +261,7 @@ Future<FakeFirebaseFirestore> _seed({required String versionStatus}) async {
   });
   await db.doc('$plans/plan-1/versions/v-1').set({
     'versionNumber': 1,
-    'kind': 'original',
+    'kind': amendment ? 'amendment' : 'original',
     'status': versionStatus,
     'documentRevisionIds': ['r-1'],
   });
@@ -275,7 +291,13 @@ Future<FakeFirebaseFirestore> _seed({required String versionStatus}) async {
 Widget _wrap(AppRole role, Widget child) =>
     ChangeNotifierProvider<SessionController>(
       create: (_) => _Session(role),
-      child: MaterialApp(home: Scaffold(body: child)),
+      child: MaterialApp(
+        locale: TestLocale.locale,
+        supportedLocales: TestLocale.supported,
+        localizationsDelegates: TestLocale.delegates,
+        builder: TestLocale.builder,
+        home: Scaffold(body: child),
+      ),
     );
 
 void main() {
@@ -431,7 +453,7 @@ void main() {
           });
       final service = _FakeService(queue: [_summary(status: 'draft')]);
       await pump(tester, AppRole.admin, db, service);
-      expect(find.text('New Safety Plan'), findsOneWidget);
+      expect(find.text('Upload Safety Documents'), findsOneWidget);
       expect(find.text('In progress'), findsOneWidget);
       final contractFolder = find.byKey(
         const ValueKey('project-plan-folder-project-1'),
@@ -462,14 +484,18 @@ void main() {
       expect(find.text('Awaiting your review'), findsOneWidget);
       expect(find.textContaining('With the Safety Officer'), findsOneWidget);
       expect(find.textContaining('1 unverified'), findsOneWidget);
-      expect(find.text('New Safety Plan'), findsNothing);
+      expect(find.text('Upload Safety Documents'), findsNothing);
     });
 
     testWidgets('a Site Manager sees published baselines only — no queue, '
         'no drafts, no creation', (tester) async {
       final db = await _seed(versionStatus: 'published');
-      final service = _FakeService();
+      final service = _FakeService(
+        queue: [_summary(status: 'reviewed', reviewBlockers: [])],
+      );
       await pump(tester, AppRole.siteManager, db, service);
+      expect(find.text('Ready to publish'), findsOneWidget);
+      expect(find.textContaining('Reviewed'), findsOneWidget);
       expect(find.text('Published plans by contract'), findsOneWidget);
       await tester.tap(
         find.byKey(const ValueKey('project-plan-folder-project-1')),
@@ -477,7 +503,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('SYNTHETIC plan'), findsOneWidget);
       expect(find.text('SYNTHETIC unpublished plan'), findsNothing);
-      expect(find.text('New Safety Plan'), findsNothing);
+      expect(find.text('Upload Safety Documents'), findsNothing);
+      expect(service.calls, contains('publicationQueue'));
       expect(service.calls, isNot(contains('reviewQueue')));
     });
 
@@ -687,8 +714,16 @@ void main() {
         service: service,
         organizationId: _org,
         choice: IntakeChoice(
-          safetyPlan: IntakeFile(name: 'plan.pdf', bytes: Uint8List(4)),
-          aha: IntakeFile(name: 'aha.pdf', bytes: Uint8List(4)),
+          safetyPlan: IntakeFile(
+            name: 'plan.pdf',
+            bytes: Uint8List(4),
+            contentType: 'application/pdf',
+          ),
+          aha: IntakeFile(
+            name: 'aha.pdf',
+            bytes: Uint8List(4),
+            contentType: 'application/pdf',
+          ),
           title: 'SYNTHETIC plan',
         ),
       );
@@ -710,7 +745,11 @@ void main() {
         service: service,
         organizationId: _org,
         choice: IntakeChoice(
-          safetyPlan: IntakeFile(name: 'plan.pdf', bytes: Uint8List(4)),
+          safetyPlan: IntakeFile(
+            name: 'plan.pdf',
+            bytes: Uint8List(4),
+            contentType: 'application/pdf',
+          ),
           title: 'SYNTHETIC plan',
         ),
       );
@@ -757,6 +796,54 @@ void main() {
       await tester.pumpAndSettle();
       expect(chosen?.title, 'Lonetree Safety Plan');
       expect(chosen?.aha, isNull);
+    });
+
+    testWidgets('the Gantt picker accepts an Excel workbook as .xlsx', (
+      tester,
+    ) async {
+      final picks = [
+        FilePickerResult([
+          PlatformFile(name: 'Safety_Plan.pdf', size: 4, bytes: Uint8List(4)),
+        ]),
+        FilePickerResult([
+          PlatformFile(
+            name: '03_Demo_Gantt_Programme_Roof_Replacement.xlsx',
+            size: 8,
+            bytes: Uint8List(8),
+          ),
+        ]),
+      ];
+      IntakeChoice? chosen;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () async => chosen = await pickPlanDocuments(
+                context,
+                picker: () async => picks.removeAt(0),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('pick-safety-plan')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('pick-gantt')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('.xlsx workbooks'), findsOne);
+      await tester.tap(find.byKey(const ValueKey('start-intake')));
+      await tester.pumpAndSettle();
+      expect(
+        chosen?.gantt?.name,
+        '03_Demo_Gantt_Programme_Roof_Replacement.xlsx',
+      );
+      expect(
+        chosen?.gantt?.contentType,
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      );
     });
   });
 
@@ -834,51 +921,6 @@ void main() {
     });
   });
 
-  group('no projects yet', () {
-    testWidgets('New Safety Plan says to create the project first', (
-      tester,
-    ) async {
-      final db = FakeFirebaseFirestore();
-      await db.doc('organizations/$_org').set({
-        'name': 'JV',
-        'code': 'JV',
-        'status': 'active',
-      });
-      tester.view.physicalSize = const Size(900, 2400);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(
-        _wrap(
-          AppRole.admin,
-          SafetyPlansScreen(
-            service: _FakeService(),
-            repository: SafetyPlanRepository(
-              organizationId: _org,
-              firestoreService: FirestoreService(firestore: db),
-            ),
-            organizationRepository: OrganizationRepository(
-              firestoreService: FirestoreService(firestore: db),
-            ),
-            projectRepository: ProjectRepository(
-              firestoreService: FirestoreService(firestore: db),
-              organizationId: _org,
-            ),
-            siteRepository: SiteRepository(
-              firestoreService: FirestoreService(firestore: db),
-              organizationId: _org,
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.textContaining('create the project first'), findsOne);
-      await tester.tap(find.text('New Safety Plan'));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('no-projects')), findsOne);
-      expect(find.text('Go to Projects'), findsOne);
-    });
-  });
-
   group('version workspace', () {
     testWidgets('renders the version workspace at a 374.67 logical-pixel '
         'mobile width without type errors', (tester) async {
@@ -935,14 +977,14 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('a draft offers the Admin upload, transcription and '
-        'submission — not verification', (tester) async {
+    testWidgets('a draft offers Admin upload and one handoff — not '
+        'verification', (tester) async {
       final db = await _seed(versionStatus: 'draft');
       final service = _FakeService();
       await pump(tester, AppRole.admin, db, service);
       for (final label in [
         'Add AHA document',
-        'Transcribe an item',
+        'Add missing safety information',
         'Submit for Safety Officer review',
         'Correct',
       ]) {
@@ -1020,6 +1062,18 @@ void main() {
       expect(find.text('Upload document'), findsNothing);
       expect(find.text('Correct'), findsNothing);
       expect(find.text('Item i-2 is unverified.'), findsOneWidget);
+    });
+
+    testWidgets('the Safety Officer is taken to blockers before completion', (
+      tester,
+    ) async {
+      final db = await _seed(versionStatus: 'inReview');
+      final service = _FakeService();
+      await pump(tester, AppRole.safetyOfficer, db, service);
+      await tester.tap(find.byKey(const ValueKey('complete-review-action')));
+      await tester.pumpAndSettle();
+      expect(service.calls, isNot(contains('completeReview')));
+      expect(find.textContaining('Review blocked'), findsOneWidget);
     });
 
     testWidgets('a draft with items tells the Admin the next step: submit to '
@@ -1102,6 +1156,10 @@ void main() {
     ) async {
       final db = await _seed(versionStatus: 'inReview');
       await pump(tester, AppRole.admin, db, _FakeService());
+      expect(
+        find.byKey(const ValueKey('admin-awaiting-review-completion')),
+        findsOneWidget,
+      );
       expect(find.text('Upload document'), findsNothing);
       expect(find.text('Transcribe an item'), findsNothing);
       expect(find.text('Correct'), findsNothing);
@@ -1109,12 +1167,12 @@ void main() {
     });
 
     testWidgets(
-      'a reviewed version puts Admin publishing in reach before AI proposals',
+      'a reviewed version gives the Site Manager one publication action',
       (tester) async {
         final db = await _seed(versionStatus: 'reviewed');
         await pump(
           tester,
-          AppRole.admin,
+          AppRole.siteManager,
           db,
           _FakeService(
             summary: _summary(
@@ -1130,19 +1188,42 @@ void main() {
         final publishRect = tester.getRect(publishButton);
         expect(publishRect.top, greaterThanOrEqualTo(0));
         expect(publishRect.bottom, lessThan(tester.view.physicalSize.height));
-        expect(find.text('Publish baseline'), findsOneWidget);
+        expect(find.text('Publish to Site'), findsOneWidget);
         await tester.drag(
           find.byKey(const PageStorageKey<String>('plan-version-plan-1-v-1')),
           const Offset(0, -600),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Reopen for changes'), findsOneWidget);
+        expect(find.text('Reopen for changes'), findsNothing);
         expect(find.text('External approval not recorded'), findsNothing);
       },
     );
 
-    testWidgets('a Site Manager reads a published baseline with no actions '
-        'and no issues or summary', (tester) async {
+    testWidgets('a reviewed amendment offers Site Manager publication', (
+      tester,
+    ) async {
+      final db = await _seed(versionStatus: 'reviewed', amendment: true);
+      await pump(
+        tester,
+        AppRole.siteManager,
+        db,
+        _FakeService(
+          summary: _summary(
+            status: 'reviewed',
+            reviewBlockers: const [],
+            publishBlockers: const [],
+          ),
+        ),
+      );
+      expect(find.text('Publish to Site'), findsOneWidget);
+      expect(
+        find.textContaining('as the site\'s new baseline'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a Site Manager reads the published baseline without edit '
+        'or publish actions', (tester) async {
       final db = await _seed(versionStatus: 'published');
       final service = _FakeService();
       await pump(tester, AppRole.siteManager, db, service);
@@ -1158,6 +1239,175 @@ void main() {
         expect(find.text(label), findsNothing, reason: label);
       }
       expect(service.calls, isNot(contains('summary')));
+    });
+  });
+
+  group('Kiswahili (Phase 3c)', () {
+    Future<void> pumpVersion(
+      WidgetTester tester,
+      AppRole role,
+      FakeFirebaseFirestore db,
+    ) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester, height: 4000);
+      await tester.pumpWidget(
+        _wrap(
+          role,
+          SafetyPlanVersionScreen(
+            organizationId: _org,
+            planId: 'plan-1',
+            versionId: 'v-1',
+            service: _FakeService(),
+            repository: SafetyPlanRepository(
+              organizationId: _org,
+              firestoreService: FirestoreService(firestore: db),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> pumpLanding(
+      WidgetTester tester,
+      AppRole role,
+      FakeFirebaseFirestore db,
+      _FakeService service,
+    ) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      await tester.pumpWidget(
+        _wrap(
+          role,
+          SafetyPlansScreen(
+            service: service,
+            repository: SafetyPlanRepository(
+              organizationId: _org,
+              firestoreService: FirestoreService(firestore: db),
+            ),
+            organizationRepository: OrganizationRepository(
+              firestoreService: FirestoreService(firestore: db),
+            ),
+            projectRepository: ProjectRepository(
+              firestoreService: FirestoreService(firestore: db),
+              organizationId: _org,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the Admin landing page is translated at 320px, large text', (
+      tester,
+    ) async {
+      final db = await _seed(versionStatus: 'draft');
+      final service = _FakeService(queue: [_summary(status: 'draft')]);
+      await pumpLanding(tester, AppRole.admin, db, service);
+      final sw = TestLocale.sw;
+      expect(find.text(sw.spUploadDocs), findsOneWidget);
+      expect(find.text('Upload Safety Documents'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Foremen are told, in Kiswahili, that plans are not theirs', (
+      tester,
+    ) async {
+      final db = await _seed(versionStatus: 'published');
+      await pumpLanding(tester, AppRole.foreman, db, _FakeService());
+      expect(find.text(TestLocale.sw.spNotRole), findsOneWidget);
+      expect(find.text('SYNTHETIC plan'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a draft: the Admin actions are translated; stored content '
+        'stays as written', (tester) async {
+      final db = await _seed(versionStatus: 'draft');
+      await pumpVersion(tester, AppRole.admin, db);
+      final sw = TestLocale.sw;
+      for (final label in [
+        sw.pvAddMissing,
+        sw.pvSubmit,
+        sw.pvCorrect,
+        sw.pvTranscribed,
+        sw.pvSourceDocuments,
+        sw.pvMistakenTitle,
+      ]) {
+        expect(
+          find.text(label, skipOffstage: false),
+          findsWidgets,
+          reason: label,
+        );
+      }
+      expect(find.text(sw.pvVerify), findsNothing);
+      expect(find.text('Add missing safety information'), findsNothing);
+      // Stored values are never translated.
+      expect(
+        find.text('SYNTHETIC verbatim text', skipOffstage: false),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Jina: SYNTHETIC site', skipOffstage: false),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('synthetic.pdf', skipOffstage: false),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the Raise an issue dialog is translated', (tester) async {
+      final db = await _seed(versionStatus: 'draft');
+      await pumpVersion(tester, AppRole.admin, db);
+      final sw = TestLocale.sw;
+      await tester.ensureVisible(find.text(sw.pdRaiseTitle).first);
+      await tester.tap(find.text(sw.pdRaiseTitle).first);
+      await tester.pumpAndSettle();
+      expect(find.text(sw.pdIssueGap), findsOneWidget);
+      expect(find.text(sw.pdAffectedItems), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('${sw.planItemTypeSite}: SYNTHETIC site'),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text(sw.commonCancel));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('in review, the Safety Officer verifies in Kiswahili', (
+      tester,
+    ) async {
+      final db = await _seed(versionStatus: 'inReview');
+      await pumpVersion(tester, AppRole.safetyOfficer, db);
+      final sw = TestLocale.sw;
+      for (final label in [
+        sw.pvVerify,
+        sw.pvDispute,
+        sw.pvCompleteReview,
+        sw.pvReturnToAdmin,
+      ]) {
+        expect(find.text(label), findsWidgets, reason: label);
+      }
+      expect(find.text(sw.pvSubmit), findsNothing);
+      expect(find.text(sw.pvCorrect), findsNothing);
+      expect(find.text(sw.planItemStatusUnverified), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a Site Manager reads the published baseline in Kiswahili '
+        'without edit actions', (tester) async {
+      final db = await _seed(versionStatus: 'published');
+      await pumpVersion(tester, AppRole.siteManager, db);
+      final sw = TestLocale.sw;
+      expect(find.text(sw.planStatusPublished), findsWidgets);
+      expect(find.text(sw.pvCorrect), findsNothing);
+      expect(find.text(sw.pvVerify), findsNothing);
+      expect(find.text(sw.pvAddMissing), findsNothing);
+      expect(tester.takeException(), isNull);
     });
   });
 }

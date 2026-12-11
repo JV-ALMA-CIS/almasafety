@@ -16,6 +16,8 @@ import 'package:jva_safety/features/authentication/domain/worker_type.dart';
 import 'package:jva_safety/features/organizations/data/site_repository.dart';
 import 'package:jva_safety/features/organizations/presentation/my_workers_screen.dart';
 
+import '../../helpers/test_locale.dart';
+
 /// A fake user-listing service, subclassing the real one rather than mocking
 /// — the repo's established pattern (see site_workers_screen_test.dart's
 /// `_FakeApprovalService`).
@@ -125,6 +127,10 @@ void main() {
         siteIds: siteIds,
       ),
       child: MaterialApp(
+        locale: TestLocale.locale,
+        supportedLocales: TestLocale.supported,
+        localizationsDelegates: TestLocale.delegates,
+        builder: TestLocale.builder,
         home: Scaffold(
           body: MyWorkersScreen(
             approvalService: service,
@@ -271,6 +277,69 @@ void main() {
 
       expect(find.text('Could not load workers.'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('MyWorkersScreen in Kiswahili (320px, larger text)', () {
+    testWidgets('a Foreman sees their workers with Kiswahili labels; names '
+        'and site names stay as entered', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      final sw = TestLocale.sw;
+      await seedSite('site-1', name: 'Rosslyn');
+      final service = _FakeApprovalService(
+        users: [
+          worker('w1', name: 'Amina Ali'),
+          worker('w2', name: 'Peter Mwangi', workerType: WorkerType.contractor),
+        ],
+      );
+      await tester.pumpWidget(wrap(service));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.navMyWorkers), findsOneWidget);
+      expect(find.text(sw.mwSubtitle), findsOneWidget);
+      expect(find.text(sw.orgWorkerCount(2)), findsOneWidget);
+      expect(find.text(sw.mwAll), findsOneWidget);
+      expect(find.text(sw.mwEverySite), findsOneWidget);
+      expect(find.text('Amina Ali'), findsOneWidget);
+      expect(
+        find.text('${sw.workerTypeSubcontractor} · Rosslyn'),
+        findsOneWidget,
+      );
+      expect(find.text('${sw.workerTypeContractor} · Rosslyn'), findsOneWidget);
+    });
+
+    for (final role in AppRole.values) {
+      testWidgets('${role.name}: the right Kiswahili message when the screen '
+          'does not apply', (tester) async {
+        TestLocale.use(const Locale('sw'), scale: 1.3);
+        TestLocale.narrowPhone(tester);
+        final sw = TestLocale.sw;
+        await tester.pumpWidget(
+          wrap(
+            _FakeApprovalService(),
+            role: role,
+            siteIds: role == AppRole.foreman ? const [] : const ['site-1'],
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(
+          find.text(role == AppRole.foreman ? sw.mwNoSite : sw.mwForemanOnly),
+          findsOneWidget,
+        );
+      });
+    }
+
+    testWidgets('no workers yet: the empty state is in Kiswahili', (
+      tester,
+    ) async {
+      TestLocale.use(const Locale('sw'));
+      await seedSite('site-1');
+      await tester.pumpWidget(wrap(_FakeApprovalService()));
+      await tester.pumpAndSettle();
+      expect(find.text(TestLocale.sw.mwEmpty), findsOneWidget);
+      expect(find.text(TestLocale.sw.orgWorkerCount(0)), findsOneWidget);
     });
   });
 }

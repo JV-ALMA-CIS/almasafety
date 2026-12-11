@@ -24,6 +24,8 @@ import '../domain/daily_safety_meeting_report_row.dart';
 import '../domain/report_category.dart';
 import '../domain/safety_alert_report_row.dart';
 import '../../../core/widgets/feature_header.dart';
+import '../../../l10n/l10n.dart';
+import '../../../l10n/safety_labels.dart';
 
 /// The Reports screen — read-only operational summaries across the four
 /// report categories this foundation supports.
@@ -78,7 +80,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
   DateTime? _to;
 
   bool _isLoading = false;
-  String? _errorMessage;
+  AppException? _error;
   bool _hasGenerated = false;
   String? _selectedOrganizationId;
   List<DailySafetyMeetingReportRow> _meetingRows = const [];
@@ -121,7 +123,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
   Future<void> _generate(String organizationId) async {
     setState(() {
       _isLoading = true;
-      _errorMessage = null;
+      _error = null;
     });
     try {
       final repository = _repositoryFor(organizationId);
@@ -150,7 +152,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       setState(() => _hasGenerated = true);
     } on AppException catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      setState(() => _error = e);
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -177,6 +179,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
   @override
   Widget build(BuildContext context) {
     final sessionController = context.watch<SessionController>();
+    final l10n = context.l10n;
     final profile = sessionController.profile;
     final isPlatformAdministrator = profile?.isPlatformAdministrator ?? false;
     final membershipRole = sessionController.activeMembership?.role;
@@ -198,11 +201,11 @@ class _ReportsScreenState extends State<ReportsScreen> {
         : null;
 
     if (!canManage) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(AppSpacing.lg),
+          padding: const EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'Reports are available to Admins and Site Managers.',
+            l10n.repNoAccess,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -245,8 +248,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
               physics: const AlwaysScrollableScrollPhysics(),
               children: [
                 FeatureHeader(
-                  title: 'Reports',
-                  subtitle: 'Generate a report on ${_category.label}.',
+                  title: l10n.navReports,
+                  subtitle: l10n.repSubtitle(
+                    localizedReportCategory(l10n, _category),
+                  ),
                   icon: Icons.summarize,
                   color: _categoryColor(_category),
                 ),
@@ -258,12 +263,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
                         setState(() => _selectedOrganizationId = value),
                     repository: widget.organizationRepository,
                   ),
-                if (_errorMessage != null) ...[
-                  AuthErrorBanner(message: _errorMessage!),
+                if (_error != null) ...[
+                  AuthErrorBanner(message: localizedReportError(l10n, _error!)),
                   const SizedBox(height: AppSpacing.md),
                 ],
                 ChoiceList<ReportCategory>(
-                  label: 'Report',
+                  label: l10n.repReport,
                   selected: _category,
                   onChanged: (category) {
                     if (category != null) {
@@ -277,7 +282,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                     for (final category in ReportCategory.values)
                       ChoiceItem(
                         value: category,
-                        title: category.label,
+                        title: localizedReportCategory(l10n, category),
                         color: _categoryColor(category),
                         icon: _categoryIcon(category),
                       ),
@@ -286,15 +291,15 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 ),
                 if (_category == ReportCategory.dailySafetyMeetings) ...[
                   const SizedBox(height: AppSpacing.sm),
-                  Text('Project', style: AppTextStyles.label),
+                  Text(l10n.dsmProject, style: AppTextStyles.label),
                   const SizedBox(height: AppSpacing.xs),
                   ChoiceList<String>(
                     items: [
                       for (final project in projects) projectChoice(project),
                     ],
                     selected: _projectId,
-                    noneLabel: 'All projects',
-                    searchHint: 'Search projects',
+                    noneLabel: l10n.dsmAllProjects,
+                    searchHint: l10n.dsmSearchProjects,
                     onChanged: (value) => setState(() {
                       _projectId = value;
                       _siteId = null;
@@ -303,17 +308,17 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 ],
                 ...[
                   const SizedBox(height: AppSpacing.sm),
-                  Text('Site', style: AppTextStyles.label),
+                  Text(l10n.commonSite, style: AppTextStyles.label),
                   const SizedBox(height: AppSpacing.xs),
                   ChoiceList<String>(
                     items: [for (final site in visibleSites) siteChoice(site)],
                     selected: _siteId,
-                    noneLabel: 'All sites',
-                    searchHint: 'Search sites by name, code or location',
+                    noneLabel: l10n.smAllSites,
+                    searchHint: l10n.siteSelectSearch,
                     onChanged: (value) => setState(() => _siteId = value),
                   ),
                   const SizedBox(height: AppSpacing.sm),
-                  Text('Date range', style: AppTextStyles.label),
+                  Text(l10n.anDateRange, style: AppTextStyles.label),
                   const SizedBox(height: AppSpacing.xs),
                   ConstrainedBox(
                     constraints: const BoxConstraints(
@@ -324,7 +329,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                       icon: const Icon(Icons.date_range_outlined),
                       label: Text(
                         _from == null || _to == null
-                            ? 'All dates'
+                            ? l10n.anAllDates
                             : '${_formatDate(_from)} – ${_formatDate(_to)}',
                       ),
                     ),
@@ -335,7 +340,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                         _from = null;
                         _to = null;
                       }),
-                      child: const Text('Clear date range'),
+                      child: Text(l10n.anClearDates),
                     ),
                 ],
                 const SizedBox(height: AppSpacing.md),
@@ -348,7 +353,9 @@ class _ReportsScreenState extends State<ReportsScreen> {
                         ? null
                         : () => _generate(organizationId),
                     icon: const Icon(Icons.summarize_outlined),
-                    label: Text(_isLoading ? 'Generating…' : 'Generate Report'),
+                    label: Text(
+                      _isLoading ? l10n.repGenerating : l10n.repGenerate,
+                    ),
                   ),
                 ),
                 const SizedBox(height: AppSpacing.lg),
@@ -404,18 +411,18 @@ class _EmptyReport extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
       child: Column(
         children: [
-          Icon(
+          const Icon(
             Icons.insert_drive_file_outlined,
             size: 48,
             color: AppColors.textSecondary,
           ),
-          SizedBox(height: AppSpacing.sm),
+          const SizedBox(height: AppSpacing.sm),
           Text(
-            'No results for the selected filters.',
+            context.l10n.repEmpty,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -445,8 +452,16 @@ RoundedRectangleBorder _rowShape(Color color) => RoundedRectangleBorder(
 );
 
 class _SummaryCard extends StatelessWidget {
-  const _SummaryCard({required this.label, required this.value});
+  const _SummaryCard({
+    required this.tone,
+    required this.label,
+    required this.value,
+  });
 
+  /// The English summary name, which picks the card's color.
+  final String tone;
+
+  /// The summary name in the user's language.
   final String label;
   final String value;
 
@@ -467,7 +482,7 @@ class _SummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = _colorFor(label);
+    final accent = _colorFor(tone);
     return Card(
       margin: EdgeInsets.zero,
       color: Color.alphaBlend(
@@ -509,6 +524,7 @@ class _DailySafetyMeetingReportView extends StatelessWidget {
       0,
       (sum, r) => sum + r.correctiveActionCount,
     );
+    final l10n = context.l10n;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -516,16 +532,25 @@ class _DailySafetyMeetingReportView extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: _SummaryCard(label: 'Meetings', value: '${rows.length}'),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: _SummaryCard(label: 'Concerns', value: '$totalConcerns'),
+              child: _SummaryCard(
+                tone: 'Meetings',
+                label: l10n.navMeetings,
+                value: '${rows.length}',
+              ),
             ),
             const SizedBox(width: AppSpacing.sm),
             Expanded(
               child: _SummaryCard(
-                label: 'Corrective Actions',
+                tone: 'Concerns',
+                label: l10n.fdConcerns,
+                value: '$totalConcerns',
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: _SummaryCard(
+                tone: 'Corrective Actions',
+                label: l10n.navCorrectiveActions,
                 value: '$totalActions',
               ),
             ),
@@ -546,27 +571,30 @@ class _DailySafetyMeetingReportView extends StatelessWidget {
                     style: AppTextStyles.titleLarge,
                   ),
                   Text(
-                    '${row.date} · ${row.status.label}',
+                    '${row.date} · ${localizedDailyMeetingStatus(l10n, row.status)}',
                     style: AppTextStyles.bodyMedium,
                   ),
                   Text(
-                    'Foreman: ${row.foremanId}',
+                    l10n.repForeman(row.foremanId),
                     style: AppTextStyles.bodyMedium,
                   ),
                   const SizedBox(height: AppSpacing.xs),
                   Text(
-                    '${row.activityCount} activities · '
-                    '${row.meetingPointCount} meeting points',
+                    l10n.repActivitiesPoints(
+                      row.activityCount,
+                      row.meetingPointCount,
+                    ),
                     style: AppTextStyles.bodyMedium,
                   ),
                   Text(
-                    'Attendance: ${row.presentCount} present, '
-                    '${row.absentCount} absent',
+                    l10n.repAttendance(row.presentCount, row.absentCount),
                     style: AppTextStyles.bodyMedium,
                   ),
                   Text(
-                    '${row.concernCount} concerns · '
-                    '${row.correctiveActionCount} corrective actions',
+                    l10n.repConcernsActions(
+                      row.concernCount,
+                      row.correctiveActionCount,
+                    ),
                     style: AppTextStyles.bodyMedium,
                   ),
                 ],
@@ -591,6 +619,7 @@ class _SafetyAlertsReportView extends StatelessWidget {
 
     final activeCount = rows.where((r) => r.status.id == 'active').length;
     final resolvedCount = rows.where((r) => r.status.id == 'resolved').length;
+    final l10n = context.l10n;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -598,15 +627,27 @@ class _SafetyAlertsReportView extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: _SummaryCard(label: 'Total', value: '${rows.length}'),
+              child: _SummaryCard(
+                tone: 'Total',
+                label: l10n.anTotal,
+                value: '${rows.length}',
+              ),
             ),
             const SizedBox(width: AppSpacing.sm),
             Expanded(
-              child: _SummaryCard(label: 'Active', value: '$activeCount'),
+              child: _SummaryCard(
+                tone: 'Active',
+                label: l10n.anActive,
+                value: '$activeCount',
+              ),
             ),
             const SizedBox(width: AppSpacing.sm),
             Expanded(
-              child: _SummaryCard(label: 'Resolved', value: '$resolvedCount'),
+              child: _SummaryCard(
+                tone: 'Resolved',
+                label: l10n.anResolved,
+                value: '$resolvedCount',
+              ),
             ),
           ],
         ),
@@ -622,13 +663,17 @@ class _SafetyAlertsReportView extends StatelessWidget {
                 children: [
                   Text(row.siteName, style: AppTextStyles.titleLarge),
                   Text(
-                    '${row.severity.label} · ${row.category.label} · '
-                    '${row.status.label}',
+                    '${localizedAlertSeverity(l10n, row.severity)} · '
+                    '${localizedAlertCategory(l10n, row.category)} · '
+                    '${localizedAlertStatus(l10n, row.status)}',
                     style: AppTextStyles.bodyMedium,
                   ),
                   Text(
-                    'Created ${_formatDate(row.createdAt)}'
-                    '${row.resolvedAt != null ? ' · Resolved ${_formatDate(row.resolvedAt)}' : ''}',
+                    [
+                      l10n.repCreated(_formatDate(row.createdAt)),
+                      if (row.resolvedAt != null)
+                        l10n.repResolvedOn(_formatDate(row.resolvedAt)),
+                    ].join(' · '),
                     style: AppTextStyles.bodyMedium,
                   ),
                 ],
@@ -656,6 +701,7 @@ class _CorrectiveActionsReportView extends StatelessWidget {
     final completedCount = rows
         .where((r) => r.status == CorrectiveActionStatus.completed)
         .length;
+    final l10n = context.l10n;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -663,15 +709,27 @@ class _CorrectiveActionsReportView extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: _SummaryCard(label: 'Total', value: '${rows.length}'),
+              child: _SummaryCard(
+                tone: 'Total',
+                label: l10n.anTotal,
+                value: '${rows.length}',
+              ),
             ),
             const SizedBox(width: AppSpacing.sm),
             Expanded(
-              child: _SummaryCard(label: 'Overdue', value: '$overdueCount'),
+              child: _SummaryCard(
+                tone: 'Overdue',
+                label: l10n.anOverdue,
+                value: '$overdueCount',
+              ),
             ),
             const SizedBox(width: AppSpacing.sm),
             Expanded(
-              child: _SummaryCard(label: 'Completed', value: '$completedCount'),
+              child: _SummaryCard(
+                tone: 'Completed',
+                label: l10n.anCompleted,
+                value: '$completedCount',
+              ),
             ),
           ],
         ),
@@ -691,16 +749,17 @@ class _CorrectiveActionsReportView extends StatelessWidget {
                         child: Text(row.title, style: AppTextStyles.titleLarge),
                       ),
                       if (row.isOverdueAsOf(now))
-                        const _Badge(label: 'Overdue', color: AppColors.danger),
+                        _Badge(label: l10n.anOverdue, color: AppColors.danger),
                     ],
                   ),
                   Text(row.siteName, style: AppTextStyles.bodyMedium),
                   Text(
-                    'Assigned: ${row.assignedToName}',
+                    l10n.repAssigned(row.assignedToName),
                     style: AppTextStyles.bodyMedium,
                   ),
                   Text(
-                    'Due ${_formatDate(row.dueDate)} · ${row.status.label}',
+                    '${l10n.repDue(_formatDate(row.dueDate))} · '
+                    '${localizedCorrectiveActionStatus(l10n, row.status)}',
                     style: AppTextStyles.bodyMedium,
                   ),
                 ],

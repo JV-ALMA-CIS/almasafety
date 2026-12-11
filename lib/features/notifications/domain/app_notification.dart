@@ -48,6 +48,7 @@ class AppNotification {
     required this.isRead,
     this.relatedEntityType,
     this.relatedEntityId,
+    this.route,
     this.createdAt,
     this.readAt,
   });
@@ -66,6 +67,7 @@ class AppNotification {
 
   /// The id of the entity named by [relatedEntityType], when there is one.
   final String? relatedEntityId;
+  final String? route;
   final bool isRead;
   final DateTime? createdAt;
   final DateTime? readAt;
@@ -105,6 +107,7 @@ class AppNotification {
     }
     final relatedEntityType = data['relatedEntityType'] as String?;
     final relatedEntityId = data['relatedEntityId'] as String?;
+    final route = data['route'] as String?;
     return AppNotification(
       id: id,
       organizationId: organizationId,
@@ -119,6 +122,7 @@ class AppNotification {
       relatedEntityId: (relatedEntityId != null && relatedEntityId.isNotEmpty)
           ? relatedEntityId
           : null,
+      route: route,
       isRead: data['isRead'] as bool? ?? false,
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
       readAt: (data['readAt'] as Timestamp?)?.toDate(),

@@ -253,10 +253,37 @@ export interface ActivityBrief {
 }
 
 /**
+ * The active site-wide and activity-specific AHAs that apply to an activity.
+ * This mirrors `activityRequirements` in schedule_model.ts.
+ *
+ * @param {BaselineItem[]} active the baseline's active items.
+ * @param {string} activityId the activity item.
+ * @return {BaselineItem[]} its applicable AHAs.
+ */
+function ahasForActivity<T extends BaselineItem>(
+  active: readonly T[],
+  activityId: string
+): T[] {
+  const byId = new Map(active.map((item) => [item.id, item]));
+  const children = (id: string, type: string) => active.filter((item) =>
+    item.parentItemId === id && item.type === type);
+  const activity = byId.get(activityId);
+  const workPackage = activity?.parentItemId ?
+    byId.get(activity.parentItemId) : undefined;
+  const site = workPackage?.parentItemId ?
+    byId.get(workPackage.parentItemId) : undefined;
+  return [
+    ...(site?.type === "site" ? children(site.id, "aha") : []),
+    ...children(activityId, "aha"),
+  ];
+}
+
+/**
  * Builds the source-grounded brief for [activityId] from the baseline's
- * ACTIVE items: the activity, its work package, AHAs, hazards and
- * controls, their PPE, and every source citation they carry. Nothing is
- * added that the approved plan does not contain.
+ * ACTIVE items: the activity, its work package, site-wide and
+ * activity-specific AHAs, hazards and controls, their PPE, and every source
+ * citation they carry. Nothing is added that the approved plan does not
+ * contain.
  *
  * @param {CitedItem[]} items the baseline version's items.
  * @param {string} activityId the activity item.
@@ -277,7 +304,7 @@ export function buildActivityBrief(
   const cited: CitedItem[] = [];
   if (activity) cited.push(activity);
   if (workPackage) cited.push(workPackage);
-  const ahas = children(activityId, "aha").map((aha) => {
+  const ahas = ahasForActivity(active, activityId).map((aha) => {
     cited.push(aha);
     return {
       id: aha.id,
@@ -354,7 +381,7 @@ export function activityContentHash(
     description: activity.fields.description ?? "",
     workPackage: workPackage?.fields.name ?? "",
     trade: workPackage?.fields.trade ?? "",
-    ahas: byText(children(activity.id, "aha").map((aha) => ({
+    ahas: byText(ahasForActivity(active, activity.id).map((aha) => ({
       title: aha.fields.title ?? "",
       description: aha.fields.description ?? "",
       hazards: byText(children(aha.id, "hazard").map((h) => ({
@@ -418,6 +445,10 @@ export interface RequirementOutcome {
     kind: "alternativeBriefing";
     acknowledgementId: string;
     briefingId: string;
+  } | {
+    kind: "dailyTextBriefing";
+    acknowledgementId: string;
+    briefingId: string;
   };
   videoWatched: boolean;
   /**
@@ -447,6 +478,7 @@ export function requirementOutcome(evidence: {
   video: {acknowledgementId: string; videoId: string; versionId: string} |
     null;
   briefing: {acknowledgementId: string; briefingId: string} | null;
+  dailyBriefing?: {acknowledgementId: string; briefingId: string} | null;
   videoAvailable: boolean;
 }): RequirementOutcome {
   if (evidence.video) {
@@ -454,6 +486,14 @@ export function requirementOutcome(evidence: {
       status: "satisfied",
       satisfiedBy: {kind: "video", ...evidence.video},
       videoWatched: true,
+      videoFollowUp: null,
+    };
+  }
+  if (evidence.dailyBriefing) {
+    return {
+      status: "satisfied",
+      satisfiedBy: {kind: "dailyTextBriefing", ...evidence.dailyBriefing},
+      videoWatched: false,
       videoFollowUp: null,
     };
   }

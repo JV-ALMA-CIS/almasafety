@@ -1,3 +1,4 @@
+import 'package:jva_safety/l10n/l10n.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
@@ -123,6 +124,8 @@ void main() {
   Widget wrap({
     List<String> siteIds = const ['site-1'],
     List<OrganizationUser> users = const [],
+    Locale? locale,
+    double textScale = 1,
   }) {
     final firestoreService = FirestoreService(firestore: firestore);
     final router = GoRouter(
@@ -179,7 +182,23 @@ void main() {
 
     return ChangeNotifierProvider<SessionController>(
       create: (_) => _FakeSession(siteIds: siteIds),
-      child: MaterialApp.router(routerConfig: router),
+      child: MaterialApp.router(
+        routerConfig: router,
+        // PHASE 3c: null keeps the original English-only harness.
+        locale: locale,
+        supportedLocales: locale == null
+            ? const [Locale('en', 'US')]
+            : AppLocalizations.supportedLocales,
+        localizationsDelegates: locale == null
+            ? null
+            : appLocalizationsDelegates,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
+      ),
     );
   }
 
@@ -323,5 +342,51 @@ void main() {
     await tester.tap(find.text('Something NEARLY happened'));
     await tester.pumpAndSettle();
     expect(find.text('What nearly happened?'), findsOneWidget);
+  });
+
+  group('PHASE 3c: in Kiswahili', () {
+    final sw = lookupAppLocalizations(const Locale('sw'));
+
+    testWidgets('headings and actions are translated, and fit a 320px phone '
+        'with large text', (tester) async {
+      tester.view.physicalSize = const Size(320, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await seedSite('site-1');
+      await tester.pumpWidget(wrap(locale: const Locale('sw'), textScale: 1.3));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      expect(find.text(sw.dashTodaysMeeting), findsOneWidget);
+      expect(find.text(sw.dashNoMeetingToday), findsOneWidget);
+      expect(find.text(sw.dashStart), findsOneWidget);
+      for (final heading in [
+        sw.dashSiteWorkers,
+        sw.dashSafetyReports,
+        sw.dashCorrectiveActions,
+        sw.dashQuickActions,
+      ]) {
+        await tester.scrollUntilVisible(find.text(heading), 200);
+        expect(find.text(heading), findsOneWidget, reason: heading);
+        expect(tester.takeException(), isNull, reason: heading);
+      }
+      for (final english in [
+        "Today's Meeting",
+        'No meeting started today.',
+        'Site Workers',
+        'Safety Reports',
+        'Quick Actions',
+      ]) {
+        expect(find.text(english), findsNothing, reason: english);
+      }
+    });
+
+    testWidgets('the no-site message is translated', (tester) async {
+      await tester.pumpWidget(
+        wrap(siteIds: const [], locale: const Locale('sw')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(sw.dashNoSite), findsOneWidget);
+    });
   });
 }

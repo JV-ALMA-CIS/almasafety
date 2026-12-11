@@ -15,6 +15,7 @@ import '../features/organizations/domain/organization.dart';
 import '../features/organizations/domain/project.dart';
 import '../features/organizations/domain/site.dart';
 import 'app_routes.dart';
+import '../l10n/l10n.dart';
 import '../core/constants/app_constants.dart';
 
 /// Wraps the currently routed screen with the responsive navigation shell.
@@ -86,9 +87,8 @@ class AppShell extends StatelessWidget {
     final canManageSafetyLearningLibrary =
         profile?.canManageSafetyLearningLibrary ?? false;
 
-    // PHASE 1: a Safety Officer sees only the placeholder Dashboard and
-    // Settings — no safety records, no administration — until later phases
-    // grant the role feature access (see authRedirect's safetyOfficerRoutes).
+    // The Safety Officer sees the independent oversight feature set below;
+    // write actions remain limited to explicit safety-review workflows.
     final isSafetyOfficer =
         !isPlatformAdministrator && membershipRole == AppRole.safetyOfficer;
     final safetyOfficerActive = sessionController.isSafetyOversightReadOnly;
@@ -207,6 +207,8 @@ class AppShell extends StatelessWidget {
     Object? extra,
   ) {
     switch (matchedLocation) {
+      case AppRoutes.learningConcerns:
+        return (route: AppRoutes.briefings, extra: null);
       case AppRoutes.manageSites:
         return (route: AppRoutes.projects, extra: null);
       case AppRoutes.manageSiteWorkers:
@@ -317,9 +319,8 @@ class AppShell extends StatelessWidget {
   /// The whole menu for a Safety Officer, kept separate from [_sectionsFor]
   /// so no existing role's menu changes.
   ///
-  /// PHASE 2, [active] membership: the organization-wide, READ-ONLY
-  /// oversight screens (each renders without actions for her — see
-  /// `SessionController.isSafetyOversightReadOnly`). It mirrors
+  /// [active] membership: organization-wide oversight screens and their
+  /// explicitly assigned review actions. It mirrors
   /// `safetyOfficerRoutes` in app_router.dart exactly. Deliberately absent:
   /// Report a Safety Issue, Monthly Man-Hours, personal Safety Learning, and
   /// the whole Administration section. A suspended membership ([active]
@@ -1000,7 +1001,7 @@ class _SidebarHeader extends StatelessWidget {
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
-                      role!.label,
+                      localizedRole(context.l10n, role!),
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
                         fontWeight: FontWeight.w700,
                         color: AppColors.onColor(
@@ -1072,7 +1073,7 @@ class _NotificationBellActionState extends State<_NotificationBellAction> {
           clipBehavior: Clip.none,
           children: [
             IconButton(
-              tooltip: 'Notifications',
+              tooltip: context.l10n.shellNotificationsTooltip,
               icon: const Icon(Icons.notifications_outlined),
               onPressed: () => context.go(AppRoutes.notifications),
             ),

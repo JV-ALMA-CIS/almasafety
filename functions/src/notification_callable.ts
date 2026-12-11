@@ -135,6 +135,7 @@ export async function createNotification(params: {
   message: string;
   relatedEntityType?: string;
   relatedEntityId?: string;
+  route?: string;
   id?: string;
   urgent?: boolean;
 }): Promise<string> {

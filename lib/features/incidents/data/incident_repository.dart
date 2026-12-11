@@ -1,6 +1,7 @@
 import '../../../core/constants/firestore_paths.dart';
 import '../../../core/services/firestore_repository.dart';
 import '../../../core/services/firestore_service.dart';
+import '../../../core/utils/merge_streams.dart';
 import '../domain/incident.dart';
 
 /// Reads incidents from `organizations/{organizationId}/incidents`.
@@ -38,7 +39,23 @@ class IncidentRepository {
 
   /// Streams every incident in this organization, most recent first — a
   /// reviewer's view.
-  Stream<List<Incident>> watchForOrganization() {
+  ///
+  /// [siteIds] null reads the whole organization; a Foreman passes their
+  /// own `siteIds`. Per-site queries sort on the client, so no extra
+  /// composite index is needed.
+  Stream<List<Incident>> watchForOrganization({List<String>? siteIds}) {
+    if (siteIds != null) {
+      return combineLatestLists(
+        [
+          for (final siteId in siteIds)
+            _repository.watchCollection(
+              queryBuilder: (query) => query.where('siteId', isEqualTo: siteId),
+            ),
+        ],
+        keyOf: (incident) => incident.id,
+        compare: (a, b) => newestFirst(a.createdAt, b.createdAt),
+      );
+    }
     return _repository.watchCollection(
       queryBuilder: (query) => query.orderBy('createdAt', descending: true),
     );

@@ -182,7 +182,12 @@ export interface ActivityRequirements {
   workPackageItemId: string | null;
   workPackageName: string | null;
   trade: string | null;
-  ahas: Array<{id: string; title: string}>;
+  ahas: Array<{
+    id: string;
+    title: string;
+    siteWide: boolean;
+    description?: string;
+  }>;
   hazards: Array<{id: string; ahaId: string; description: string;
     riskRating: string | null}>;
   controls: Array<{id: string; hazardId: string; description: string;
@@ -211,7 +216,13 @@ export function activityRequirements(
   const workPackage = activity?.parentItemId ?
     byId.get(activity.parentItemId) :
     undefined;
-  const ahas = children(activityId, "aha");
+  const site = workPackage?.parentItemId ?
+    byId.get(workPackage.parentItemId) :
+    undefined;
+  const ahas = [
+    ...(site ? children(site.id, "aha") : []),
+    ...children(activityId, "aha"),
+  ];
   const hazards = ahas.flatMap((aha) => children(aha.id, "hazard")
     .map((h) => ({id: h.id, ahaId: aha.id,
       description: h.fields.description ?? "",
@@ -224,7 +235,12 @@ export function activityRequirements(
     workPackageItemId: workPackage?.id ?? null,
     workPackageName: workPackage?.fields.name ?? null,
     trade: workPackage?.fields.trade ?? null,
-    ahas: ahas.map((a) => ({id: a.id, title: a.fields.title ?? ""})),
+    ahas: ahas.map((a) => ({
+      id: a.id,
+      title: a.fields.title ?? "",
+      siteWide: a.parentItemId === site?.id,
+      ...(a.fields.description ? {description: a.fields.description} : {}),
+    })),
     hazards,
     controls,
     ppe: Array.from(new Set(controls
@@ -329,12 +345,29 @@ export function changedActivities(next: readonly BaselineItem[]): {
   changed: string[];
 } {
   const byId = new Map(next.map((i) => [i.id, i]));
-  const activityOf = (item: BaselineItem): string | null => {
+  const affectedActivities = (item: BaselineItem): string[] => {
     let cursor: BaselineItem | undefined = item;
-    while (cursor && cursor.type !== "activity") {
+    while (cursor && cursor.type !== "activity" && cursor.type !== "site") {
       cursor = cursor.parentItemId ? byId.get(cursor.parentItemId) : undefined;
     }
-    return cursor?.id ?? null;
+    if (cursor?.type === "activity") return [cursor.id];
+    if (cursor?.type === "site") {
+      return next
+        .filter((candidate) => {
+          if (candidate.type !== "activity" || candidate.status !== "active") {
+            return false;
+          }
+          let parent: BaselineItem | undefined = candidate;
+          while (parent && parent.type !== "site") {
+            parent = parent.parentItemId ?
+              byId.get(parent.parentItemId) :
+              undefined;
+          }
+          return parent?.id === cursor?.id;
+        })
+        .map((candidate) => candidate.id);
+    }
+    return [];
   };
   const added = new Set<string>();
   const changed = new Set<string>();
@@ -347,8 +380,9 @@ export function changedActivities(next: readonly BaselineItem[]): {
       added.add(item.id);
       continue;
     }
-    const activity = activityOf(item);
-    if (activity) changed.add(activity);
+    for (const activityId of affectedActivities(item)) {
+      changed.add(activityId);
+    }
   }
   for (const id of added) changed.delete(id);
   return {added: Array.from(added).sort(), changed: Array.from(changed).sort()};

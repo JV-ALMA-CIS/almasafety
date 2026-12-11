@@ -6,12 +6,15 @@ import 'package:provider/provider.dart';
 import 'core/constants/app_constants.dart';
 import 'core/services/auth_service.dart';
 import 'core/services/foreground_notifications.dart';
+import 'core/services/language_controller.dart';
 import 'core/services/notification_tap_handler.dart';
 import 'core/services/session_controller.dart';
 import 'core/services/theme_controller.dart';
 import 'core/theme/app_theme.dart';
 import 'core/widgets/app_scroll_behavior.dart';
+import 'features/authentication/domain/user_profile.dart';
 import 'features/notifications/data/notification_service.dart';
+import 'l10n/l10n.dart';
 import 'routing/app_router.dart';
 
 /// Root widget: wires up app-wide providers, theme, and the router.
@@ -36,6 +39,8 @@ class JvaSafetyApp extends StatelessWidget {
         // prefers-color-scheme reports to a web page, only the OS setting
         // does; this gives users an in-app way around that).
         ChangeNotifierProvider(create: (_) => ThemeController()),
+        // PHASE 3b: the app language — see LanguageController.
+        ChangeNotifierProvider(create: (_) => LanguageController()),
       ],
       child: const _RoutedApp(),
     );
@@ -103,8 +108,26 @@ class _RoutedAppState extends State<_RoutedApp> {
   Widget build(BuildContext context) {
     final controller = context.watch<ThemeController>();
     final textFactor = controller.textSize.factor;
+    final languages = context.watch<LanguageController>();
+    final profile = context.select<SessionController, UserProfile?>(
+      (session) => session.profile,
+    );
+    final language = languages.languageFor(profile);
+    // A signed-in person's own choice is remembered on this device, so the
+    // next sign-in screen opens in it too.
+    if (profile?.preferredLanguage != null &&
+        languages.deviceLanguage != language) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => languages.rememberOnDevice(language),
+      );
+    }
     return MaterialApp.router(
       title: AppConstants.appName,
+      // PHASE 3b: English and Kiswahili. Anything without a Kiswahili
+      // translation falls back to English (see lib/l10n/README.md).
+      locale: language.locale,
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: appLocalizationsDelegates,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,

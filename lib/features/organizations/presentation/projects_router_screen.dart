@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/live_stream_builder.dart';
 import 'package:provider/provider.dart';
@@ -111,7 +113,7 @@ class _ProjectsRouterScreenState extends State<ProjectsRouterScreen> {
       // below.
     } on AppException catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      setState(() => _errorMessage = localizedError(context.l10n, e));
     } finally {
       if (mounted) setState(() => _isCreating = false);
     }
@@ -159,15 +161,14 @@ class _ProjectsRouterScreenState extends State<ProjectsRouterScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text(
-                'JV ALMA CIS has not been set up yet.',
+              Text(
+                context.l10n.orgNotSetUp,
                 style: AppTextStyles.titleLarge,
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: AppSpacing.sm),
-              const Text(
-                'Set it up once to start adding projects, sites and '
-                'workers.',
+              Text(
+                context.l10n.orgSetUpHint,
                 style: AppTextStyles.bodyMedium,
                 textAlign: TextAlign.center,
               ),
@@ -185,7 +186,7 @@ class _ProjectsRouterScreenState extends State<ProjectsRouterScreen> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.check_circle_outline),
-                label: const Text('Set up JV ALMA CIS'),
+                label: Text(context.l10n.orgSetUp),
               ),
             ],
           ),
@@ -207,11 +208,11 @@ class _ProjectsRouterScreenState extends State<ProjectsRouterScreen> {
           return const Center(child: CircularProgressIndicator());
         }
         if (organization == null) {
-          return const Center(
+          return Center(
             child: Padding(
               padding: EdgeInsets.all(AppSpacing.lg),
               child: Text(
-                'Could not load JV ALMA CIS. Please try again.',
+                context.l10n.orgLoadFailed,
                 style: AppTextStyles.bodyMedium,
                 textAlign: TextAlign.center,
               ),

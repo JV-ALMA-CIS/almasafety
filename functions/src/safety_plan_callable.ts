@@ -8,8 +8,7 @@
  *
  * WHO DOES WHAT (the five R1 roles; no new role or permission):
  *  - Admin — creates the plan record, starts versions, uploads source
- *    documents, TRANSCRIBES items and corrects them, records external joint
- *    approval evidence for substantive amendments, and publishes. Admin
+ *    documents, TRANSCRIBES items, corrects them, and publishes. Admin
  *    gains no operational safety access.
  *  - Safety Officer — the INDEPENDENT review: verifies or disputes every
  *    item, raises and resolves gaps/ambiguities/conflicts, signs off the
@@ -20,8 +19,9 @@
  *    (`ai_extraction_callable.ts`); an adopted proposal is an ordinary
  *    unverified item authored by the Admin. AI never creates items on its
  *    own and never decides.
- *  - Site Managers read published baselines; they never create or
- *    configure sites or activities. Foremen and Workers have no access.
+ *  - Site Managers inspect reviewed versions and publish them; they retain
+ *    operational scheduling authority. Foremen and Workers read published
+ *    baselines through operational features.
  *
  * VERSION STATES: draft → inReview → reviewed → published → superseded;
  * draft/inReview/reviewed → withdrawn. The Admin changes content (documents,
@@ -61,14 +61,13 @@ import {
   hasRoleCapability,
   requireAmendmentImpactDeterminer,
   requireContentGovernanceAdmin,
-  validateExternalApprovalEvidence,
 } from "./permissions";
 import {
   ISSUE_RESOLUTIONS,
   ISSUE_TYPES,
   IssueSummary,
   ItemSummary,
-  PARENT_TYPE,
+  PARENT_TYPES,
   PLAN_ITEM_TYPES,
   PlanItemType,
   TreeItem,
@@ -82,6 +81,8 @@ import {
   withDescendants,
 } from "./safety_plan_model";
 import {runTrackedScheduleRebase} from "./schedule_callable";
+import {notifyManagersPackageReady} from
+  "./safety_plan_handover_notifications";
 
 type Data = FirebaseFirestore.DocumentData;
 type Ref = FirebaseFirestore.DocumentReference;
@@ -215,6 +216,24 @@ async function requirePlanSafetyOfficer(
   const {uid, profile, membership} = await loadCaller(request, organizationId);
   if (profile?.accountStatus !== "active") throw denied();
   if (!hasRoleCapability(membership, "verification.siteSafety")) {
+    throw denied();
+  }
+  return {uid, name: nameOf(profile)};
+}
+
+/** Only an active Site Manager may release the verified package to a site. */
+/**
+ * @param {CallableRequest} request the authenticated callable request.
+ * @param {string} organizationId the owning organization.
+ * @return {Promise<Caller>} the authorized publisher.
+ */
+async function requirePlanPublisher(
+  request: CallableRequest,
+  organizationId: string
+): Promise<Caller> {
+  const {uid, profile, membership} = await loadCaller(request, organizationId);
+  if (profile?.accountStatus !== "active" ||
+    membership?.status !== "active" || membership.role !== "siteManager") {
     throw denied();
   }
   return {uid, name: nameOf(profile)};
@@ -419,7 +438,8 @@ export const createSafetyPlan = onCall(async (request) => {
  * (draft/reviewed) version at a time. An amendment carries forward the
  * baseline's document revisions, its active items (with their
  * verification) and its outstanding gaps (re-opened, so the Safety Officer
- * must resolve or re-defer them).
+ * must resolve or re-defer them), plus completed AI extraction runs that
+ * still have undecided proposals.
  */
 export const startSafetyPlanVersion = onCall(async (request) => {
   const organizationId = arg(request, "organizationId");
@@ -491,8 +511,9 @@ export const startSafetyPlanVersion = onCall(async (request) => {
 });
 
 /**
- * Copies the baseline's active items and re-opens its outstanding gaps
- * into a new amendment draft. Item ids are preserved for traceability.
+ * Copies the baseline's active items, outstanding gaps and pending AI
+ * extraction proposals into a new amendment draft. Item and proposal ids
+ * are preserved for traceability.
  *
  * @param {string} organizationId the organization.
  * @param {string} planId the plan.
@@ -534,6 +555,40 @@ async function carryForward(
     });
   }
   await writer.close();
+
+  // The source documents are carried forward on the version record, so
+  // their completed extraction runs and proposals remain valid in this
+  // draft. Copy each completed run that still has an undecided proposal,
+  // together with all proposals from that run; copying the full run keeps
+  // parent proposal links (including already adopted parents) intact.
+  const [runs, proposals] = await Promise.all([
+    from.collection("ai_extraction_runs").get(),
+    from.collection("ai_proposals").get(),
+  ]);
+  const pendingRunIds = new Set(proposals.docs
+    .filter((doc) => ["proposed", "deferred"]
+      .includes(doc.data().status))
+    .map((doc) => doc.data().runId as string));
+  const runsToCopy = runs.docs.filter((doc) =>
+    doc.data().status === "completed" && pendingRunIds.has(doc.id));
+  const completedRunIds = new Set(runsToCopy.map((doc) => doc.id));
+  const proposalsToCopy = proposals.docs.filter((doc) =>
+    completedRunIds.has(doc.data().runId));
+  const aiWriter = getFirestore().bulkWriter();
+  for (const doc of runsToCopy) {
+    aiWriter.create(
+      refs.version(toVersionId)
+        .collection("ai_extraction_runs").doc(doc.id),
+      {...doc.data(), carriedFromVersionId: fromVersionId},
+    );
+  }
+  for (const doc of proposalsToCopy) {
+    aiWriter.create(
+      refs.version(toVersionId).collection("ai_proposals").doc(doc.id),
+      {...doc.data(), carriedFromVersionId: fromVersionId},
+    );
+  }
+  await aiWriter.close();
 }
 
 /**
@@ -586,8 +641,8 @@ async function requireParent(
   type: PlanItemType,
   parentItemId: string | null
 ): Promise<void> {
-  const parentType = PARENT_TYPE[type];
-  if (!parentType) {
+  const parentTypes = PARENT_TYPES[type];
+  if (parentTypes.length === 0) {
     if (parentItemId) {
       throw new HttpsError("invalid-argument", "A site has no parent.");
     }
@@ -595,13 +650,13 @@ async function requireParent(
   }
   if (!parentItemId) {
     throw new HttpsError("invalid-argument",
-      `A ${type} must be under a ${parentType}.`);
+      `A ${type} must be under a ${parentTypes.join(" or ")}.`);
   }
   const parent = await load(tx, refs.item(versionId, parentItemId),
     "parent item");
-  if (parent.type !== parentType || parent.status !== "active") {
+  if (!parentTypes.includes(parent.type) || parent.status !== "active") {
     throw new HttpsError("invalid-argument",
-      `A ${type} must be under an active ${parentType}.`);
+      `A ${type} must be under an active ${parentTypes.join(" or ")}.`);
   }
 }
 
@@ -954,9 +1009,12 @@ export function createIssue(tx: Transaction, ref: Ref, issue: {
   citations: unknown[];
   origin: "manual" | "ai";
   raisedBy: string | null;
+  /** Default true. False: an AI advisory note no person has raised. */
+  blocking?: boolean;
 }): void {
   tx.create(ref, {
     ...issue,
+    blocking: issue.blocking !== false,
     status: "open",
     resolution: null,
     resolutionNote: null,
@@ -1118,6 +1176,8 @@ export async function recordAiSafetyPlanFindings(params: {
         citations,
         origin: "ai",
         raisedBy: null,
+        // No person has decided this matters: advisory, never blocking.
+        blocking: false,
       });
       ids.push(ref.id);
     }
@@ -1194,6 +1254,9 @@ async function loadSummaries(tx: Transaction, versionRef: Ref): Promise<{
       type: d.data().type,
       status: d.data().status,
       resolution: d.data().resolution ?? null,
+      description: typeof d.data().description === "string" ?
+        d.data().description : "",
+      blocking: d.data().blocking !== false,
     })),
   };
 }
@@ -1249,7 +1312,7 @@ export const submitSafetyPlanForReview = onCall(async (request) => {
   const versionId = arg(request, "versionId");
   const admin = await requirePlanAdmin(request, organizationId);
   await moveDraftToReview(organizationId, planId, versionId, admin.uid,
-    "safetyPlan.submittedForReview");
+    "safetyPlan.submittedForReview", true);
   return {versionId, status: "inReview"};
 });
 
@@ -1297,12 +1360,15 @@ async function moveDraftToReview(organizationId: string, planId: string,
       .where("status", "==", "active").limit(1));
     if (items.empty) throw precondition("Transcribe the plan first.");
     if (!allowUnresolvedAiProposals) {
+      // Only undecided ITEM proposals block: an AI finding is an advisory
+      // note about the source, never a reason to hold the plan back.
       const undecided = await tx.get(refs.version(versionId)
         .collection("ai_proposals")
+        .where("kind", "==", "item")
         .where("status", "in", ["proposed", "deferred"]).limit(1));
       if (!undecided.empty) {
         throw precondition(
-          "Adopt or reject every AI proposal first (deferred ones too).");
+          "Adopt or reject every AI item proposal first (deferred ones too).");
       }
     }
     tx.update(refs.version(versionId), {
@@ -1422,56 +1488,6 @@ export const determineSafetyPlanAmendmentImpact = onCall(async (request) => {
     affectedAreas: result.affectedAreas};
 });
 
-/**
- * Records optional historical approval evidence for an original, or the
- * required external joint approval evidence for a substantive amendment.
- * Admin only; draft, in review or reviewed. Optionally links an uploaded
- * `approvalEvidence` document.
- */
-export const recordSafetyPlanApprovalEvidence = onCall(async (request) => {
-  const organizationId = arg(request, "organizationId");
-  const planId = arg(request, "planId");
-  const versionId = arg(request, "versionId");
-  const evidenceDocumentRevisionId = optionalArg(request,
-    "evidenceDocumentRevisionId", 128);
-  const evidence = validateExternalApprovalEvidence(
-    (request.data ?? {}).evidence);
-  const admin = await requirePlanAdmin(request, organizationId);
-  const refs = planRefs(organizationId, planId);
-
-  await getFirestore().runTransaction(async (tx) => {
-    const version = await load(tx, refs.version(versionId), "plan version");
-    requireStatus(version, ["draft", "inReview", "reviewed"],
-      "record approval for");
-    const expected = version.kind === "original" ?
-      "original" :
-      "substantiveAmendment";
-    if (evidence.kind !== expected) {
-      throw new HttpsError("invalid-argument",
-        `This ${version.kind} needs approval evidence of kind ${expected}.`);
-    }
-    if (evidenceDocumentRevisionId &&
-      !(version.documentRevisionIds ?? [])
-        .includes(evidenceDocumentRevisionId)) {
-      throw new HttpsError("invalid-argument",
-        "The evidence document must be uploaded to this version.");
-    }
-    tx.update(refs.version(versionId), {
-      approvalEvidence: {
-        ...evidence,
-        evidenceDocumentRevisionId,
-        recordedBy: admin.uid,
-        recordedAt: FieldValue.serverTimestamp(),
-      },
-      updatedAt: FieldValue.serverTimestamp(),
-    });
-    planAudit(tx, {organizationId, planId, versionId, actorUid: admin.uid,
-      action: "safetyPlan.approvalEvidenceRecorded",
-      metadata: {kind: evidence.kind, reference: evidence.reference}});
-  });
-  return {versionId};
-});
-
 // ---------------------------------------------------------- publication
 
 /** The project identity the documents give (site item fields). */
@@ -1548,7 +1564,14 @@ export const getPlanProjectIdentity = onCall(async (request) => {
   const organizationId = arg(request, "organizationId");
   const planId = arg(request, "planId");
   const versionId = arg(request, "versionId");
-  await requirePlanAdmin(request, organizationId);
+  try {
+    await requirePlanAdmin(request, organizationId);
+  } catch {
+    await requirePlanPublisher(request, organizationId);
+    const candidate = await planRefs(organizationId, planId).version(versionId)
+      .get();
+    if (candidate.data()?.status !== "reviewed") throw denied();
+  }
   const refs = planRefs(organizationId, planId);
   const plan = (await refs.plan.get()).data();
   if (!plan) throw new HttpsError("not-found", "That plan does not exist.");
@@ -1566,8 +1589,8 @@ export const getPlanProjectIdentity = onCall(async (request) => {
 });
 
 /**
- * Publishes a reviewed version as the site's ONE active baseline. Admin
- * only. In one transaction: checks amendment activation requirements,
+ * Publishes a reviewed version as the site's ONE active baseline. Site
+ * Manager only. In one transaction: checks amendment activation requirements,
  * marks the previous baseline superseded, and derives the site record from
  * the transcribed site item (creating it on the first baseline).
  */
@@ -1575,7 +1598,7 @@ export const publishSafetyPlanVersion = onCall(async (request) => {
   const organizationId = arg(request, "organizationId");
   const planId = arg(request, "planId");
   const versionId = arg(request, "versionId");
-  const admin = await requirePlanAdmin(request, organizationId);
+  const publisher = await requirePlanPublisher(request, organizationId);
   const projectDecision = readProjectDecision(
     (request.data ?? {}).projectDecision);
   const refs = planRefs(organizationId, planId);
@@ -1595,14 +1618,6 @@ export const publishSafetyPlanVersion = onCall(async (request) => {
       });
       const activation = amendmentActivation({
         impact,
-        approvalEvidence: version.approvalEvidence ?
-          {
-            kind: version.approvalEvidence.kind,
-            approvers: version.approvalEvidence.approvers,
-            reference: version.approvalEvidence.reference,
-            note: version.approvalEvidence.note,
-          } :
-          undefined,
       });
       if (!activation.canActivate) throw precondition(activation.reason ?? "");
       if (plan.currentVersionId !== version.previousVersionId) {
@@ -1720,7 +1735,7 @@ export const publishSafetyPlanVersion = onCall(async (request) => {
     }
     tx.update(versionRef, {
       status: "published",
-      publishedBy: admin.uid,
+      publishedBy: publisher.uid,
       publishedAt: now,
       siteId: siteRef.id,
       outstandingGaps,
@@ -1732,12 +1747,12 @@ export const publishSafetyPlanVersion = onCall(async (request) => {
     });
     if (projectRef && newProject) {
       tx.create(projectRef, {...newProject, createdAt: now,
-        createdBy: admin.uid, updatedAt: now, updatedBy: admin.uid});
-      planAudit(tx, {organizationId, planId, versionId, actorUid: admin.uid,
+        createdBy: publisher.uid, updatedAt: now, updatedBy: publisher.uid});
+      planAudit(tx, {organizationId, planId, versionId, actorUid: publisher.uid,
         action: "safetyPlan.projectEstablished",
         metadata: {projectId, name: newProject.name}});
     } else if (!plan.projectId) {
-      planAudit(tx, {organizationId, planId, versionId, actorUid: admin.uid,
+      planAudit(tx, {organizationId, planId, versionId, actorUid: publisher.uid,
         action: "safetyPlan.projectLinked", metadata: {projectId}});
     }
     tx.update(refs.plan, {
@@ -1760,7 +1775,7 @@ export const publishSafetyPlanVersion = onCall(async (request) => {
     };
     if (siteExists) {
       tx.update(siteRef, {...derived, emergency, activeBaseline,
-        scheduleRebase, updatedAt: now, updatedBy: admin.uid});
+        scheduleRebase, updatedAt: now, updatedBy: publisher.uid});
     } else {
       tx.create(siteRef, {
         organizationId,
@@ -1774,12 +1789,12 @@ export const publishSafetyPlanVersion = onCall(async (request) => {
         activeBaseline,
         scheduleRebase,
         createdAt: now,
-        createdBy: admin.uid,
+        createdBy: publisher.uid,
         updatedAt: now,
-        updatedBy: admin.uid,
+        updatedBy: publisher.uid,
       });
     }
-    planAudit(tx, {organizationId, planId, versionId, actorUid: admin.uid,
+    planAudit(tx, {organizationId, planId, versionId, actorUid: publisher.uid,
       action: "safetyPlan.published",
       metadata: {siteId: siteRef.id, siteCreated: !siteExists,
         supersededVersionId: plan.currentVersionId ?? null,
@@ -1835,7 +1850,10 @@ async function versionSummary(
     i.status === "active");
   const count = (status: string) =>
     active.filter((i) => i.verificationStatus === status).length;
-  const openIssues = issues.docs.filter((d) => d.data().status === "open");
+  const openIssues = issues.docs.filter((d) => d.data().status === "open" &&
+    d.data().blocking !== false);
+  const advisoryIssues = issues.docs.filter((d) =>
+    d.data().status === "open" && d.data().blocking === false);
   const summaries = await getFirestore().runTransaction(async (tx) =>
     loadSummaries(tx, versionRef));
   const reviewReadiness = reviewBlockers({
@@ -1854,12 +1872,6 @@ async function versionSummary(
         aiFlaggedAreas: v.impact?.aiFlaggedAreas ?? [],
         determination: v.impact?.determination ?? null,
       }),
-      approvalEvidence: v.approvalEvidence ?
-        {kind: v.approvalEvidence.kind,
-          approvers: v.approvalEvidence.approvers,
-          reference: v.approvalEvidence.reference,
-          note: v.approvalEvidence.note} :
-        undefined,
     });
     if (!activation.canActivate && activation.reason) {
       publishBlockers.push(activation.reason);
@@ -1880,6 +1892,7 @@ async function versionSummary(
       citationOutdated: active.filter((i) => i.citationOutdated).length,
     },
     openIssues: openIssues.length,
+    advisoryIssues: advisoryIssues.length,
     documents: (v.documentRevisionIds ?? []).length,
     awaitingImpactDetermination:
       v.kind === "amendment" && !v.impact?.determination,
@@ -1891,13 +1904,20 @@ async function versionSummary(
 }
 
 /**
- * The summary of one version for an Admin or Safety Officer.
+ * The summary of one version for an Admin, Safety Officer or the Site
+ * Manager of a reviewed version awaiting publication.
  */
 export const getSafetyPlanVersionSummary = onCall(async (request) => {
   const organizationId = arg(request, "organizationId");
   const planId = arg(request, "planId");
   const versionId = arg(request, "versionId");
-  await requireAdminOrSafetyOfficer(request, organizationId);
+  try {
+    await requireAdminOrSafetyOfficer(request, organizationId);
+  } catch {
+    await requirePlanPublisher(request, organizationId);
+    if ((await planRefs(organizationId, planId).version(versionId).get())
+      .data()?.status !== "reviewed") throw denied();
+  }
   return versionSummary(organizationId, planId, versionId);
 });
 
@@ -1921,6 +1941,39 @@ export const getSafetyPlanReviewQueue = onCall(async (request) => {
     const summary = await versionSummary(organizationId, plan.id,
       plan.data().openVersionId);
     if (wanted.includes(summary.status as string)) entries.push(summary);
+  }
+  return {entries};
+});
+
+/** Site Manager's publication inbox: reviewed versions remain visible even
+ * if the handover notification was delayed or missed. Authorization is the
+ * same active Site Manager gate used by publication itself. */
+export const getSafetyPlanPublicationQueue = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  await requirePlanPublisher(request, organizationId);
+  const plans = await getFirestore()
+    .collection(`organizations/${organizationId}/safety_plans`)
+    .where("openVersionId", "!=", null)
+    .get();
+  const entries = [];
+  for (const plan of plans.docs) {
+    const versionId = plan.data().openVersionId;
+    if (typeof versionId !== "string") continue;
+    const summary = await versionSummary(organizationId, plan.id, versionId);
+    if (summary.status === "reviewed") {
+      entries.push(summary);
+      // Reconcile a missed status-trigger notification while the manager is
+      // viewing the publication inbox. The deterministic notification id
+      // makes this safe to repeat.
+      try {
+        await notifyManagersPackageReady({organizationId, planId: plan.id,
+          versionId});
+      } catch (error) {
+        logger.error("Could not reconcile publication handover notice", {
+          organizationId, planId: plan.id, versionId, error,
+        });
+      }
+    }
   }
   return {entries};
 });

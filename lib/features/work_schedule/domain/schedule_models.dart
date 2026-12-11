@@ -69,6 +69,7 @@ class ActivityRequirements {
             id: _s(item['id']) ?? '',
             title: _s(item['title']) ?? '',
             description: _s(item['description']),
+            isSiteWide: item['siteWide'] == true,
           ),
       ],
       hazardItems: [
@@ -94,11 +95,17 @@ class ActivityRequirements {
 }
 
 class ActivityAha {
-  const ActivityAha({required this.id, required this.title, this.description});
+  const ActivityAha({
+    required this.id,
+    required this.title,
+    this.description,
+    this.isSiteWide = false,
+  });
 
   final String id;
   final String title;
   final String? description;
+  final bool isSiteWide;
 }
 
 class ActivityPlanHazard {
@@ -141,6 +148,7 @@ class PlanHazardSelection {
     required this.hazardItemId,
     required this.hazardDescription,
     this.riskRating,
+    this.ahaIsSiteWide = false,
   });
 
   final String planId;
@@ -153,6 +161,9 @@ class PlanHazardSelection {
   final String hazardItemId;
   final String hazardDescription;
   final String? riskRating;
+  final bool ahaIsSiteWide;
+
+  String get selectionKey => '$activityItemId:$hazardItemId';
 }
 
 /// One schedulable baseline activity (`getSiteScheduleCatalogue`).

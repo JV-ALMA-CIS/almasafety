@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/errors/app_exception.dart';
@@ -43,7 +45,7 @@ class _LearningContentIssuesPanelState
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const Text('Learning-content issues', style: AppTextStyles.titleLarge),
+      Text(context.l10n.ciTitle, style: AppTextStyles.titleLarge),
       const SizedBox(height: AppSpacing.sm),
       FutureBuilder(
         future: _data,
@@ -51,16 +53,15 @@ class _LearningContentIssuesPanelState
           if (snapshot.hasError) {
             final e = snapshot.error;
             return Text(
-              e is AppException ? e.message : 'Could not load the issues.',
+              e is AppException
+                  ? localizedError(context.l10n, e)
+                  : context.l10n.ciLoadFailed,
             );
           }
           final data = snapshot.data;
           if (data == null) return const LinearProgressIndicator();
           if (data.issues.isEmpty) {
-            return const Text(
-              'No learning-content issues.',
-              style: AppTextStyles.bodyMedium,
-            );
+            return Text(context.l10n.ciEmpty, style: AppTextStyles.bodyMedium);
           }
           return Column(
             children: [
@@ -75,7 +76,8 @@ class _LearningContentIssuesPanelState
                     body: i.text,
                     badges: [
                       AccentBadge(
-                        label: findingCategoryLabel(
+                        label: localizedFindingCategory(
+                          context.l10n,
                           'learningContent',
                           i.category,
                         ),
@@ -83,16 +85,16 @@ class _LearningContentIssuesPanelState
                       ),
                       AccentBadge(
                         label: i.severity == 'blocking'
-                            ? 'Blocking'
-                            : 'Advisory',
+                            ? context.l10n.srBlocking
+                            : context.l10n.srAdvisory,
                         color: i.severity == 'blocking'
                             ? AppColors.stop
                             : AppColors.warning,
                       ),
                       AccentBadge(
                         label: i.open
-                            ? 'Open — a Safety Officer closes it'
-                            : 'Closed',
+                            ? context.l10n.ciOpen
+                            : context.l10n.srClosed,
                         color: i.open ? AppColors.warning : AppColors.success,
                       ),
                     ],
@@ -100,28 +102,29 @@ class _LearningContentIssuesPanelState
                       if (i.videoTitle != null)
                         AccentDetail(
                           icon: Icons.video_library,
-                          text: 'Video: ${i.videoTitle}',
+                          text: context.l10n.ciVideo('${i.videoTitle}'),
                         ),
                       for (final r in i.responses)
                         AccentDetail(
                           icon: Icons.reply,
-                          text: 'Admin: ${r.text}',
+                          text: context.l10n.ciAdmin(r.text),
                         ),
                       if (i.closeNote != null)
                         AccentDetail(
                           icon: Icons.check,
-                          text: 'Closed by the Safety Officer: ${i.closeNote}',
+                          text: context.l10n.ciClosedBy('${i.closeNote}'),
                         ),
                     ],
                     actions: [
                       if (data.canRespond && i.open)
                         TextButton(
                           onPressed: () async {
+                            final l10n = context.l10n;
                             final text = await promptForText(
                               context,
-                              title: 'Respond to the content issue',
-                              label: 'What will be done',
-                              action: 'Send',
+                              title: l10n.ciRespondTitle,
+                              label: l10n.ciWhatDone,
+                              action: l10n.srSend,
                             );
                             if (text == null) return;
                             try {
@@ -137,10 +140,10 @@ class _LearningContentIssuesPanelState
                                 ),
                               );
                             } on AppException catch (e) {
-                              if (mounted) _toast(e.message);
+                              if (mounted) _toast(localizedError(l10n, e));
                             }
                           },
-                          child: const Text('Respond'),
+                          child: Text(context.l10n.ciRespond),
                         ),
                     ],
                   ),

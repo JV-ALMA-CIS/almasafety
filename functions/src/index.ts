@@ -172,13 +172,25 @@ export {
   onInspectionUpdated,
   onRiskAssessmentCreated,
   onSafetyAlertCreated,
+  onSafetyPlanVersionTransition,
   sendDailyReminders,
 } from "./notification_triggers";
 
 export {
   onBriefingRequirementCreated,
   onVideoVersionPublished,
+  sendBriefingReminders,
 } from "./briefing_notifications";
+
+export {
+  getDailyBriefings,
+  reviewDailyBriefing,
+  acknowledgeDailyBriefing,
+  prepareDailyBriefingsSunday,
+  prepareDailyBriefingsAfterWeekIssued,
+  deliverDailyBriefingNotifications,
+  reconcileDailyBriefingsAfterScheduleChange,
+} from "./daily_briefing_callable";
 
 export {
   saveRiskAssessment,
@@ -230,6 +242,11 @@ export {
 } from "./ai_extraction_callable";
 
 export {
+  runProjectGanttExtraction,
+  getProjectGanttExtraction,
+} from "./gantt_extraction_callable";
+
+export {
   recordNotificationInteraction,
   retryNotificationPushes,
 } from "./notification_pipeline";
@@ -255,7 +272,6 @@ export {
   completeSafetyPlanReview,
   reopenSafetyPlanVersion,
   determineSafetyPlanAmendmentImpact,
-  recordSafetyPlanApprovalEvidence,
   publishSafetyPlanVersion,
   getPlanProjectIdentity,
   submitSafetyPlanForReview,
@@ -263,9 +279,11 @@ export {
   returnSafetyPlanToAdmin,
   getSafetyPlanVersionSummary,
   getSafetyPlanReviewQueue,
+  getSafetyPlanPublicationQueue,
 } from "./safety_plan_callable";
 
 export {
+  startSiteGanttRevisionUpload,
   startSafetyPlanDocumentUpload,
   uploadSafetyPlanDocumentChunk,
   completeSafetyPlanDocumentUpload,
@@ -276,6 +294,7 @@ export {
   getSiteScheduleCatalogue,
   getOrganizationPublishedPlanCatalogues,
   createScheduleWeek,
+  populateScheduleFromGantt,
   issueScheduleWeek,
   scheduleActivity,
   updateScheduledActivity,

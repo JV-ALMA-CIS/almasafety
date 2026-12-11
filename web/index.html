@@ -54,19 +54,19 @@
       navigator.serviceWorker.addEventListener('message', function (event) {
         var data = event.data;
         if (data && data.type === 'almasafety-open' &&
-            /^(\/[a-z-]+|\/briefings\?requirement=[A-Za-z0-9_-]{1,200})$/.test(data.route)) {
+            /^(\/[a-z-]+|\/briefings\?(?:requirement|dailyBriefing)=[A-Za-z0-9_-]{1,200}|\/safety-plans\/version\?org=[A-Za-z0-9_-]{1,128}&plan=[A-Za-z0-9_-]{1,128}&version=[A-Za-z0-9_-]{1,128})$/.test(data.route)) {
           window.location.hash = data.route;
         }
       });
       navigator.serviceWorker.startMessages();
     }
   </script>
-  <!-- Keeps the app opening with weak or no signal (see offline_sw.js). -->
+  <!-- Push and offline caching share one root-scoped worker. -->
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('offline_sw.js').catch(function (e) {
-          console.warn('Offline support unavailable:', e);
+        navigator.serviceWorker.register('firebase-messaging-sw.js').catch(function (e) {
+          console.warn('Push and offline support unavailable:', e);
         });
       });
     }

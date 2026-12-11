@@ -1,3 +1,4 @@
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/theme/app_text_styles.dart';
@@ -104,8 +105,8 @@ class _ReportSitePickerState extends State<ReportSitePicker> {
               site,
         ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
         if (snapshot.hasError) {
-          return const Text(
-            'Could not load your sites. Please try again.',
+          return Text(
+            context.l10n.siteLoadFailed,
             style: AppTextStyles.bodyMedium,
           );
         }
@@ -114,8 +115,8 @@ class _ReportSitePickerState extends State<ReportSitePicker> {
           return const LinearProgressIndicator();
         }
         if (sites.isEmpty) {
-          return const Text(
-            'There are no sites to report at yet.',
+          return Text(
+            context.l10n.siteNoneToReport,
             style: AppTextStyles.bodyMedium,
           );
         }

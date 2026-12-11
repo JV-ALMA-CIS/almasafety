@@ -90,8 +90,10 @@ class ScheduleService {
     required String scheduleId,
     required String activityItemId,
     required List<String> days,
-    required String foremanUid,
+    String? foremanUid,
     required List<String> crewUids,
+    String? ganttRunId,
+    String? ganttProposalId,
     bool makeSafe = false,
     String? reason,
   }) => _call('scheduleActivity', {
@@ -99,10 +101,34 @@ class ScheduleService {
     'scheduleId': scheduleId,
     'activityItemId': activityItemId,
     'days': days,
-    'foremanUid': foremanUid,
+    'foremanUid': ?foremanUid,
     'crewUids': crewUids,
+    'ganttRunId': ?ganttRunId,
+    'ganttProposalId': ?ganttProposalId,
     'kind': makeSafe ? 'urgentMakeSafe' : 'normal',
     'reason': ?reason,
+  });
+
+  Future<Map<Object?, Object?>> ganttProposals({
+    required String organizationId,
+    required String planId,
+    required String versionId,
+    required String siteId,
+  }) => _call('getProjectGanttExtraction', {
+    'organizationId': organizationId,
+    'planId': planId,
+    'versionId': versionId,
+    'siteId': siteId,
+  });
+
+  Future<Map<Object?, Object?>> populateFromGantt({
+    required String organizationId,
+    required String siteId,
+    required String runId,
+  }) => _call('populateScheduleFromGantt', {
+    'organizationId': organizationId,
+    'siteId': siteId,
+    'runId': runId,
   });
 
   Future<void> changeActivity({

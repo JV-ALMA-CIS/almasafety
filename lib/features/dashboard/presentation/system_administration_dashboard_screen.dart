@@ -1,3 +1,4 @@
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -25,19 +26,20 @@ class SystemAdministrationDashboardScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
         DashboardHeader(
-          title: 'Dashboard',
+          title: l10n.navDashboard,
           role: AppRole.admin,
           userName: userName,
-          subtitle: 'JV ALMA CIS — system administration',
+          subtitle: l10n.dashAdminSubtitle,
           icon: Icons.admin_panel_settings,
         ),
         const SizedBox(height: AppSpacing.lg),
         DashboardSection(
-          title: 'System administration',
+          title: l10n.dashSystemAdministration,
           color: AppColors.administration,
           icon: Icons.admin_panel_settings,
           child: Column(
@@ -45,36 +47,33 @@ class SystemAdministrationDashboardScreen extends StatelessWidget {
               _Destination(
                 color: AppColors.people,
                 icon: Icons.how_to_reg,
-                title: 'Pending Approvals',
-                body: 'Review new accounts and assign their role.',
+                title: l10n.dashPendingApprovals,
+                body: l10n.dashPendingApprovalsHint,
                 route: AppRoutes.pendingApprovals,
               ),
               _Destination(
                 color: AppColors.administration,
                 icon: Icons.manage_accounts,
-                title: 'Users',
-                body: 'Active and suspended accounts, roles and memberships.',
+                title: l10n.dashUsers,
+                body: l10n.dashUsersHint,
                 route: AppRoutes.administration,
               ),
               _Destination(
                 color: AppColors.projects,
                 icon: Icons.apartment,
-                title: 'Projects & Sites',
-                body: 'Organization structure and who works at each site.',
+                title: l10n.dashProjectsAndSites,
+                body: l10n.dashProjectsAndSitesHint,
                 route: AppRoutes.projects,
               ),
             ],
           ),
         ),
         const SizedBox(height: AppSpacing.lg),
-        const AccentCard(
+        AccentCard(
           color: AppColors.primaryBright,
           icon: Icons.info_outline,
-          title: 'Safety records are not part of this role',
-          body:
-              'Site Managers, Foremen, Workers and Safety Officers run and '
-              'verify site safety. The Admin account manages the platform '
-              'only.',
+          title: l10n.dashAdminNoSafetyTitle,
+          body: l10n.dashAdminNoSafetyBody,
         ),
       ],
     );

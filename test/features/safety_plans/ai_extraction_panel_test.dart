@@ -2,6 +2,7 @@
 // service is a local fake (nothing reaches any server or provider).
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../helpers/test_locale.dart';
 import 'package:jva_safety/core/errors/app_exception.dart';
 import 'package:jva_safety/features/safety_plans/data/safety_plan_service.dart';
 import 'package:jva_safety/features/safety_plans/domain/ai_extraction_models.dart';
@@ -36,9 +37,10 @@ class _FakeService extends SafetyPlanService {
   Future<({int adopted, int skipped, String? firstReason})> adoptAllAiProposals(
     String org,
     String plan,
-    String version,
-  ) async {
-    calls.add('adoptAll');
+    String version, {
+    String? type,
+  }) async {
+    calls.add(type == null ? 'adoptAll' : 'adoptAll:$type');
     return (adopted: 2, skipped: 0, firstReason: null);
   }
 
@@ -154,6 +156,15 @@ const _aha = PlanItem(
   isActive: true,
   verificationStatus: 'unverified',
 );
+const _site = PlanItem(
+  id: 'item-site',
+  type: PlanItemType.site,
+  fields: {'title': 'SYNTHETIC site'},
+  sourceText: 'SYNTHETIC site',
+  citations: [],
+  isActive: true,
+  verificationStatus: 'unverified',
+);
 
 Future<_FakeService> _pump(
   WidgetTester tester,
@@ -170,6 +181,10 @@ Future<_FakeService> _pump(
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
     MaterialApp(
+      locale: TestLocale.locale,
+      supportedLocales: TestLocale.supported,
+      localizationsDelegates: TestLocale.delegates,
+      builder: TestLocale.builder,
       home: Scaffold(
         body: SingleChildScrollView(
           child: AiExtractionPanel(
@@ -300,7 +315,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Adopt all adopts every undecided proposal after confirming', (
+  testWidgets('Adopt All Eligible adopts and hands off without another step', (
     tester,
   ) async {
     final service = await _pump(
@@ -311,18 +326,59 @@ void main() {
           _proposal('p-act', 'activity', {'name': 'SYNTHETIC strip sheets'}),
         ],
       ),
+      items: const [_site, _aha],
     );
     await tester.tap(find.byKey(const ValueKey('adopt-all')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('stay UNVERIFIED'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('confirm-adopt-all')));
-    await tester.pumpAndSettle();
-    // Nothing left undecided: the version goes to the Safety Officer.
+    // The primary action adopts eligible proposals and immediately hands
+    // the package to the Safety Officer; unresolved items remain separate.
     expect(service.calls, containsAllInOrder(['adoptAll', 'submit']));
     expect(
-      find.textContaining('sent to the Safety Officer for verification'),
+      find.textContaining('sent the package to the Safety Officer'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('AI findings are advisory notes: never bulk-adopted, never '
+      'counted as blocking, raised or dismissed only by a person', (
+    tester,
+  ) async {
+    final service = await _pump(
+      tester,
+      _state(
+        proposals: [
+          {
+            'proposalId': 'p-f',
+            'runId': 'run-1',
+            'kind': 'finding',
+            'category': 'sourceInconsistency',
+            'issueType': 'conflict',
+            'description': 'SYNTHETIC plan says 2 m, AHA says 1.8 m',
+            'citation': {
+              'documentRevisionId': 'r-1',
+              'documentTitle': 'SYNTHETIC Safety Plan',
+              'page': 4,
+            },
+            'flags': const [],
+            'status': 'proposed',
+          },
+        ],
+      ),
+      items: const [_site, _aha],
+    );
+    // Only findings remain: nothing to adopt in bulk and nothing blocking.
+    expect(find.byKey(const ValueKey('adopt-all')), findsNothing);
+    expect(find.textContaining('to decide'), findsNothing);
+    expect(find.textContaining('never block'), findsWidgets);
+    await tester.tap(find.byKey(const PageStorageKey('finding-proposals')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Documents differ'), findsOneWidget);
+    expect(find.text('Raise as issue'), findsOneWidget);
+    expect(find.text('Dismiss'), findsOneWidget);
+    expect(find.text('Defer'), findsNothing);
+    await tester.tap(find.text('Raise as issue'));
+    await tester.pumpAndSettle();
+    expect(service.adopted.single['proposalId'], 'p-f');
   });
 
   testWidgets('after an upload, extraction starts by itself — once, in the '
@@ -367,7 +423,7 @@ void main() {
       'extraction action visibly disabled', (tester) async {
     await _pump(tester, _state(enabled: false));
     expect(find.textContaining('(G6)'), findsOneWidget);
-    final extract = tester.widget<FilledButton>(
+    final extract = tester.widget<OutlinedButton>(
       find.byKey(const ValueKey('run-ai-extraction')),
     );
     expect(extract.onPressed, isNull);
@@ -483,7 +539,7 @@ void main() {
     expect(find.text('Control: SYNTHETIC harness'), findsOneWidget);
   });
 
-  testWidgets('a hazard whose parent was not adopted asks for its AHA', (
+  testWidgets('a hazard automatically uses its only active AHA parent', (
     tester,
   ) async {
     final service = await _pump(
@@ -499,16 +555,50 @@ void main() {
     await _expandType(tester, 'hazard');
     await tester.tap(find.text('Adopt'));
     await tester.pumpAndSettle();
-    expect(find.text('Adopt: choose the aha'), findsOneWidget);
-    // Adopt is disabled until a parent is chosen.
-    final adopt = find.widgetWithText(FilledButton, 'Adopt');
-    expect(tester.widget<FilledButton>(adopt).onPressed, isNull);
-    await tester.tap(find.text('SYNTHETIC AHA-07'));
-    await tester.pumpAndSettle();
-    await tester.tap(adopt);
-    await tester.pumpAndSettle();
+    expect(find.text('Adopt: choose the aha'), findsNothing);
     expect(service.adopted.single['parentItemId'], 'item-aha');
     expect(service.adopted.single['fields'], isNull);
+  });
+
+  testWidgets('an AHA can be adopted for the whole site', (tester) async {
+    final service = await _pump(
+      tester,
+      _state(
+        proposals: [
+          _proposal('p-aha', 'aha', {'title': 'SYNTHETIC site-wide AHA'}),
+        ],
+      ),
+      items: const [
+        PlanItem(
+          id: 'item-site',
+          type: PlanItemType.site,
+          fields: {'name': 'SYNTHETIC site'},
+          sourceText: 'SYNTHETIC site',
+          citations: [],
+          isActive: true,
+          verificationStatus: 'verified',
+        ),
+        PlanItem(
+          id: 'item-activity',
+          type: PlanItemType.activity,
+          parentItemId: 'item-work-package',
+          fields: {'name': 'SYNTHETIC activity'},
+          sourceText: 'SYNTHETIC activity',
+          citations: [],
+          isActive: true,
+          verificationStatus: 'verified',
+        ),
+      ],
+    );
+    await _expandType(tester, 'aha');
+    await tester.tap(find.text('Adopt'));
+    await tester.pumpAndSettle();
+    expect(find.text('Where does this AHA apply?'), findsOneWidget);
+    await tester.tap(find.text('Site-wide — SYNTHETIC site'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Adopt'));
+    await tester.pumpAndSettle();
+    expect(service.adopted.single['parentItemId'], 'item-site');
   });
 
   testWidgets('Correct & adopt sends only real corrections', (tester) async {
@@ -660,5 +750,55 @@ void main() {
       'europe-west4',
     );
     expect(AiExtractionState.fromMap({}).runRegion, isNull);
+  });
+
+  testWidgets('Kiswahili (Phase 3c): proposals, flags and actions are '
+      'translated at 320px, large text; proposed content stays as written', (
+    tester,
+  ) async {
+    TestLocale.use(const Locale('sw'), scale: 1.3);
+    await _pump(
+      tester,
+      _state(
+        proposals: [
+          _proposal(
+            'p-wp',
+            'workPackage',
+            {'name': 'SYNTHETIC Roof works'},
+            flags: [
+              {
+                'type': 'notVerbatim',
+                'note': 'Check it against the page.',
+                'origin': 'validator',
+              },
+            ],
+          ),
+        ],
+      ),
+      size: const Size(320, 6000),
+    );
+    final sw = TestLocale.sw;
+    expect(find.text(sw.axTitle), findsOneWidget);
+    expect(find.text(sw.axPlanColumnTitle), findsOneWidget);
+    await _expandType(tester, 'workPackage');
+    expect(
+      find.text('${sw.planItemTypeWorkPackage}: SYNTHETIC Roof works'),
+      findsOneWidget,
+    );
+    expect(find.text(sw.axProposedBy), findsOneWidget);
+    expect(find.text(sw.aiFlagNotVerbatim), findsOneWidget);
+    // The citation's document title and section stay as written.
+    expect(
+      find.text(
+        '${sw.aiCitationLabel('SYNTHETIC Safety Plan', '5')} · Annex B',
+      ),
+      findsOneWidget,
+    );
+    // The flag note comes from the server and is shown as given.
+    expect(find.text('Check it against the page.'), findsOneWidget);
+    expect(find.text(sw.axAdopt), findsOneWidget);
+    expect(find.text(sw.axReject), findsOneWidget);
+    expect(find.text(sw.axDefer), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

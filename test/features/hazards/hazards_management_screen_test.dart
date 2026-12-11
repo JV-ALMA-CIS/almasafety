@@ -17,6 +17,8 @@ import 'package:jva_safety/features/hazards/presentation/hazards_management_scre
 import 'package:jva_safety/features/organizations/data/organization_repository.dart';
 import 'package:jva_safety/features/organizations/data/site_repository.dart';
 
+import '../../helpers/test_locale.dart';
+
 class _FakeSession extends SessionController {
   _FakeSession({required AppRole? role, String? organizationId})
     : _profile = UserProfile(
@@ -115,6 +117,10 @@ void main() {
     return ChangeNotifierProvider<SessionController>(
       create: (_) => _FakeSession(role: role, organizationId: organizationId),
       child: MaterialApp(
+        locale: TestLocale.locale,
+        supportedLocales: TestLocale.supported,
+        localizationsDelegates: TestLocale.delegates,
+        builder: TestLocale.builder,
         home: Scaffold(
           body: HazardsManagementScreen(
             repository: HazardRepository(
@@ -462,7 +468,13 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Create Corrective Action'));
+      await tester.tap(
+        find.text(
+          TestLocale.locale == null
+              ? 'Create Corrective Action'
+              : TestLocale.sw.hzCreateCa,
+        ),
+      );
       await tester.pumpAndSettle();
     }
 
@@ -517,6 +529,167 @@ void main() {
       );
       expect(find.text('Sofia Safety'), findsNothing);
       expect(find.text('Sam Suspended'), findsNothing);
+    });
+    testWidgets('PHASE 3c: the assignment form is in Kiswahili; names stay '
+        'as recorded', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      await openForm(tester, [
+        person('w-ok', 'Wanjiru Active'),
+        person('fm-ok', 'Fred Foreman', role: AppRole.foreman),
+      ]);
+      final sw = TestLocale.sw;
+
+      expect(find.text(sw.caNew), findsWidgets);
+      expect(find.text(sw.caWhatNeedsDoing), findsOneWidget);
+      expect(find.text(sw.caWhoAndWhen), findsOneWidget);
+      expect(find.text(sw.caEvidenceRequiredTitle), findsOneWidget);
+      expect(find.text('Wanjiru Active'), findsOneWidget);
+      expect(find.text(sw.roleForeman), findsWidgets);
+      expect(find.text('New Corrective Action'), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      // And on a 320px phone.
+      TestLocale.narrowPhone(tester, height: 2600);
+      await tester.pumpAndSettle();
+      expect(find.text(sw.caWhoAndWhen), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('PHASE 3c: with no eligible member the form says so in '
+        'Kiswahili', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      await openForm(tester, [
+        person('so', 'Sofia Safety', role: AppRole.safetyOfficer),
+      ]);
+
+      expect(find.text(TestLocale.sw.caNoEligible), findsOneWidget);
+      expect(find.text('Sofia Safety'), findsNothing);
+    });
+  });
+
+  group('PHASE 3c: in Kiswahili', () {
+    final sw = TestLocale.sw;
+
+    testWidgets('a Site Manager sees the list, statuses and actions in '
+        'Kiswahili at 320px and 1.3× text; descriptions stay as written', (
+      tester,
+    ) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      await seedOrg('alpha');
+      await seedHazard('alpha', 'h1', description: 'Loose scaffolding');
+
+      await tester.pumpWidget(
+        wrap(role: AppRole.siteManager, organizationId: 'alpha'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(sw.hzMgmtTitle), findsOneWidget);
+      expect(find.text(sw.hzFilterAll), findsOneWidget);
+      expect(find.text('Loose scaffolding'), findsOneWidget);
+      expect(find.text(sw.hzAcknowledge), findsOneWidget);
+      expect(find.text(sw.hzCreateCa), findsOneWidget);
+      expect(find.text('Acknowledge'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('closing asks for confirmation in Kiswahili; cancelling '
+        'leaves the hazard open', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      await seedOrg('alpha');
+      await seedHazard('alpha', 'h1');
+
+      await tester.pumpWidget(
+        wrap(role: AppRole.siteManager, organizationId: 'alpha'),
+      );
+      await tester.pumpAndSettle();
+
+      final close = find.text(sw.hzClose);
+      await tester.ensureVisible(close);
+      await tester.pumpAndSettle();
+      await tester.tap(close);
+      await tester.pumpAndSettle();
+
+      expect(find.text(sw.hzCloseConfirmTitle), findsOneWidget);
+      expect(find.text(sw.hzCloseConfirmBody), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text(sw.commonCancel));
+      await tester.pumpAndSettle();
+
+      final doc = await firestore.doc('organizations/alpha/hazards/h1').get();
+      expect(doc.data()!['status'], 'reported');
+    });
+
+    testWidgets('the empty and no-match states are in Kiswahili', (
+      tester,
+    ) async {
+      TestLocale.use(const Locale('sw'));
+      await seedOrg('alpha');
+
+      await tester.pumpWidget(
+        wrap(role: AppRole.siteManager, organizationId: 'alpha'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(sw.hzNoneYet), findsOneWidget);
+
+      await seedHazard('alpha', 'h1', status: 'closed');
+      await tester.pumpAndSettle();
+      expect(find.text(sw.hzNoMatch), findsOneWidget);
+
+      await tester.tap(find.text(sw.hazardStatusClosed).first);
+      await tester.pumpAndSettle();
+      expect(find.text('A hazard'), findsOneWidget);
+    });
+
+    testWidgets('the Safety Officer reads the list but gets no actions', (
+      tester,
+    ) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      await seedOrg('alpha');
+      await seedHazard('alpha', 'h1', description: 'Open trench');
+
+      await tester.pumpWidget(
+        wrap(role: AppRole.safetyOfficer, organizationId: 'alpha'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Open trench'), findsOneWidget);
+      expect(find.text(sw.hzAcknowledge), findsNothing);
+      expect(find.text(sw.hzCreateCa), findsNothing);
+      expect(find.text(sw.hzClose), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a worker is refused in Kiswahili', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      await tester.pumpWidget(
+        wrap(role: AppRole.worker, organizationId: 'alpha'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(sw.hzMgmtUnavailable), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the detail view labels are in Kiswahili', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      await seedOrg('alpha');
+      await seedHazard('alpha', 'h1', description: 'Blocked fire exit');
+
+      await tester.pumpWidget(
+        wrap(role: AppRole.siteManager, organizationId: 'alpha'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Blocked fire exit'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(sw.hzDetailsTitle), findsAtLeastNWidgets(1));
+      expect(find.text('Blocked fire exit'), findsAtLeastNWidgets(1));
+      expect(tester.takeException(), isNull);
     });
   });
 }

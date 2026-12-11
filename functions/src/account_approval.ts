@@ -41,6 +41,27 @@
 
 import {FieldValue, getFirestore} from "firebase-admin/firestore";
 import {getAuth} from "firebase-admin/auth";
+import {HttpsError} from "firebase-functions/v2/https";
+import {demoBoundaryViolation} from "./demo_isolation";
+
+/**
+ * Refuses a membership that would cross the demo boundary (see
+ * demo_isolation.ts): a real account in a demo organization, or a demo
+ * account in a real one.
+ *
+ * @param {object | undefined} profile the account's profile data.
+ * @param {string} organizationId the organization.
+ * @return {Promise<void>} resolves when the link is allowed.
+ */
+async function requireDemoCompatible(
+  profile: FirebaseFirestore.DocumentData | undefined,
+  organizationId: string
+): Promise<void> {
+  const org = (await getFirestore().doc(`organizations/${organizationId}`)
+    .get()).data();
+  const violation = demoBoundaryViolation(profile, org);
+  if (violation) throw new HttpsError("failed-precondition", violation);
+}
 
 /** The four values of the authoritative account-state field. */
 export const ACCOUNT_STATUSES = [
@@ -329,6 +350,9 @@ export async function approveAccount(params: {
       `Account ${uid} is "${profile.accountStatus}", not "pending".`
     );
   }
+  if (organizationId) {
+    await requireDemoCompatible(profile, organizationId);
+  }
 
   const batch = getFirestore().batch();
   batch.update(ref, {
@@ -433,6 +457,7 @@ export async function addMembership(params: {
   if (profile.accountStatus !== "active") {
     throw new Error(`Account ${uid} is not active.`);
   }
+  await requireDemoCompatible(profile, organizationId);
 
   const membershipRef = userRef.collection("memberships").doc(organizationId);
   const membershipSnapshot = await membershipRef.get();

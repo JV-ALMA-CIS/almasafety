@@ -1,3 +1,5 @@
+import '../../../l10n/l10n.dart';
+import '../../../l10n/safety_labels.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/live_stream_builder.dart';
 import 'package:provider/provider.dart';
@@ -112,9 +114,9 @@ class _CorrectiveActionsScreenState extends State<CorrectiveActionsScreen> {
       ),
     );
     if (decided == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Corrective action updated.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.l10n.caUpdated)));
     }
   }
 
@@ -137,9 +139,9 @@ class _CorrectiveActionsScreenState extends State<CorrectiveActionsScreen> {
           ),
         );
     if (submitted == true && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Submitted for review.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.incSubmittedForReview)),
+      );
     }
   }
 
@@ -197,7 +199,7 @@ class _CorrectiveActionsScreenState extends State<CorrectiveActionsScreen> {
       );
     } on AppException catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      setState(() => _errorMessage = localizedError(context.l10n, e));
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -205,6 +207,7 @@ class _CorrectiveActionsScreenState extends State<CorrectiveActionsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final sessionController = context.watch<SessionController>();
     final profile = sessionController.profile;
     final currentUid = profile?.uid;
@@ -234,12 +237,11 @@ class _CorrectiveActionsScreenState extends State<CorrectiveActionsScreen> {
         sessionController.canSubmitCorrectiveActionWork(organizationId);
 
     if (!canManage) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(AppSpacing.lg),
+          padding: const EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'Corrective Actions are available to Organization '
-            'Administrators, Safety Managers and Site Managers.',
+            l10n.caUnavailable,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -259,12 +261,11 @@ class _CorrectiveActionsScreenState extends State<CorrectiveActionsScreen> {
           ),
         );
       }
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(AppSpacing.lg),
+          padding: const EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'Corrective Actions are available to Organization '
-            'Administrators, Safety Managers and Site Managers.',
+            l10n.caUnavailable,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -273,8 +274,10 @@ class _CorrectiveActionsScreenState extends State<CorrectiveActionsScreen> {
     }
 
     return LiveStreamBuilder<List<CorrectiveAction>>(
-      streamKey: _repositoryFor(organizationId),
-      stream: () => _repositoryFor(organizationId).watchForOrganization(),
+      streamKey: (_repositoryFor(organizationId), foremanSiteIds?.join(',')),
+      stream: () => _repositoryFor(
+        organizationId,
+      ).watchVisible(siteIds: foremanSiteIds, assigneeUid: currentUid),
       builder: (context, actionSnapshot) {
         final actions = actionSnapshot.data ?? const <CorrectiveAction>[];
         final isLoading =
@@ -302,37 +305,44 @@ class _CorrectiveActionsScreenState extends State<CorrectiveActionsScreen> {
                   physics: const AlwaysScrollableScrollPhysics(),
                   children: [
                     FeatureHeader(
-                      title: 'Corrective Actions',
-                      subtitle: '${actions.length} across every site',
+                      title: l10n.navCorrectiveActions,
+                      subtitle: l10n.caAcrossSites(actions.length),
                       icon: Icons.build_circle,
                       color: AppColors.correctiveActions,
                       chips: [
                         for (final status in CorrectiveActionStatus.values)
                           FeatureChip(
                             icon: correctiveActionStatusIcon(status),
-                            label:
-                                '${actions.where((a) => a.status == status).length} '
-                                '${status.label.toLowerCase()}',
+                            label: l10n.hzStatusChip(
+                              actions.where((a) => a.status == status).length,
+                              localizedCorrectiveActionStatus(
+                                l10n,
+                                status,
+                              ).toLowerCase(),
+                            ),
                           ),
                       ],
                     ),
                     const SizedBox(height: AppSpacing.md),
                     ColorChoiceChips<CorrectiveActionStatus?>(
-                      label: 'Show',
+                      label: l10n.caShow,
                       selected: _statusFilter,
                       onSelected: (status) =>
                           setState(() => _statusFilter = status),
                       choices: [
-                        const ColorChoice(
+                        ColorChoice(
                           value: null,
-                          label: 'All',
+                          label: l10n.hzFilterAll,
                           color: AppColors.textSecondary,
                           icon: Icons.all_inclusive,
                         ),
                         for (final status in CorrectiveActionStatus.values)
                           ColorChoice(
                             value: status,
-                            label: status.label,
+                            label: localizedCorrectiveActionStatus(
+                              l10n,
+                              status,
+                            ),
                             color: correctiveActionStatusColor(status),
                             icon: correctiveActionStatusIcon(status),
                           ),
@@ -356,18 +366,20 @@ class _CorrectiveActionsScreenState extends State<CorrectiveActionsScreen> {
                         child: Center(child: CircularProgressIndicator()),
                       ),
                     if (!isLoading && actions.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: AppSpacing.xl,
+                        ),
                         child: EmptyState(
                           icon: Icons.build_circle_outlined,
-                          title: 'No corrective actions recorded yet.',
+                          title: l10n.caNoneYet,
                         ),
                       ),
                     // Work assigned to the signed-in reviewer themselves —
                     // what they need to do, first.
                     if (myOpenWork(actions, currentUid).isNotEmpty) ...[
                       FeatureSectionTitle(
-                        title: 'Assigned to you',
+                        title: l10n.incAssignedToYou,
                         icon: Icons.assignment_ind,
                         color: AppColors.correctiveActions,
                         count: myOpenWork(actions, currentUid).length,
@@ -377,7 +389,8 @@ class _CorrectiveActionsScreenState extends State<CorrectiveActionsScreen> {
                         _CorrectiveActionRow(
                           action: action,
                           siteName:
-                              sitesById[action.siteId]?.name ?? 'Unknown site',
+                              sitesById[action.siteId]?.name ??
+                              l10n.commonUnknownSite,
                           assignedToName: nameOf(
                             action.assignedTo,
                             names,
@@ -398,14 +411,15 @@ class _CorrectiveActionsScreenState extends State<CorrectiveActionsScreen> {
                               names,
                               stored: action.assignedToName,
                             ),
-                            sitesById[action.siteId]?.name ?? 'Unknown site',
+                            sitesById[action.siteId]?.name ??
+                                l10n.commonUnknownSite,
                           ),
                         ),
                         const SizedBox(height: AppSpacing.sm),
                       ],
                       const SizedBox(height: AppSpacing.sm),
-                      const FeatureSectionTitle(
-                        title: 'All corrective actions',
+                      FeatureSectionTitle(
+                        title: l10n.caAllActions,
                         icon: Icons.build_circle,
                         color: AppColors.correctiveActions,
                       ),
@@ -417,7 +431,8 @@ class _CorrectiveActionsScreenState extends State<CorrectiveActionsScreen> {
                       _CorrectiveActionRow(
                         action: action,
                         siteName:
-                            sitesById[action.siteId]?.name ?? 'Unknown site',
+                            sitesById[action.siteId]?.name ??
+                            l10n.commonUnknownSite,
                         assignedToName: nameOf(
                           action.assignedTo,
                           names,
@@ -438,7 +453,8 @@ class _CorrectiveActionsScreenState extends State<CorrectiveActionsScreen> {
                             names,
                             stored: action.assignedToName,
                           ),
-                          sitesById[action.siteId]?.name ?? 'Unknown site',
+                          sitesById[action.siteId]?.name ??
+                              l10n.commonUnknownSite,
                         ),
                       ),
                       const SizedBox(height: AppSpacing.sm),
@@ -522,6 +538,7 @@ class _CorrectiveActionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final color = correctiveActionStatusColor(action.status);
     final moves = _availableTransitions
         .where((status) => status != action.status)
@@ -533,34 +550,37 @@ class _CorrectiveActionRow extends StatelessWidget {
       onTap: onOpen,
       dimmed: action.status == CorrectiveActionStatus.completed,
       badges: [
-        AccentBadge(label: action.status.label, color: color),
+        AccentBadge(
+          label: localizedCorrectiveActionStatus(l10n, action.status),
+          color: color,
+        ),
         if (isMine)
-          const AccentBadge(
-            label: 'Assigned to you',
+          AccentBadge(
+            label: l10n.incAssignedToYou,
             color: AppColors.correctiveActions,
           ),
       ],
       body: action.description,
       details: [
-        AccentDetail(icon: Icons.place, text: 'Site: $siteName'),
+        AccentDetail(icon: Icons.place, text: l10n.hzSiteLine(siteName)),
         if (isMine &&
             (action.status == CorrectiveActionStatus.open ||
                 action.status == CorrectiveActionStatus.inProgress) &&
             action.reviewFeedback != null)
           AccentDetail(
             icon: Icons.reply,
-            text: 'Sent back: ${action.reviewFeedback}',
+            text: l10n.caSentBackLine(action.reviewFeedback!),
           ),
         if (isMine &&
             action.status == CorrectiveActionStatus.submittedForReview)
-          const AccentDetail(
-            icon: Icons.hourglass_top,
-            text: 'Submitted — another reviewer must approve your own work.',
-          ),
-        AccentDetail(icon: Icons.person, text: 'Assigned: $assignedToName'),
+          AccentDetail(icon: Icons.hourglass_top, text: l10n.caSubmittedOwn),
+        AccentDetail(
+          icon: Icons.person,
+          text: l10n.incAssignedLine(assignedToName),
+        ),
         AccentDetail(
           icon: Icons.event,
-          text: 'Due: ${_formatDate(action.dueDate)}',
+          text: l10n.incDueLine(_formatDate(action.dueDate)),
         ),
         AccentDetail(
           icon: action.incidentId != null
@@ -569,16 +589,16 @@ class _CorrectiveActionRow extends StatelessWidget {
               ? Icons.warning_amber
               : Icons.groups,
           text: action.incidentId != null
-              ? 'Origin: incident investigation'
+              ? l10n.caOriginIncident
               : action.hazardId != null
-              ? 'Origin: reported hazard'
-              : 'Origin: daily safety meeting',
+              ? l10n.caOriginHazard
+              : l10n.caOriginMeeting,
         ),
       ],
       actions: [
         if (_canSubmit)
           AccentButton(
-            label: 'Complete & Submit',
+            label: l10n.incCompleteSubmit,
             icon: Icons.task_alt,
             color: AppColors.correctiveActions,
             onPressed: isSaving ? null : onSubmit,
@@ -587,15 +607,15 @@ class _CorrectiveActionRow extends StatelessWidget {
             !isMine &&
             !readOnly)
           AccentButton(
-            label: 'Review submission',
+            label: l10n.incReviewSubmission,
             icon: Icons.fact_check,
             color: AppColors.correctiveActions,
             onPressed: isSaving ? null : onOpen,
           ),
         if (moves.isNotEmpty)
-          const Padding(
-            padding: EdgeInsets.only(top: 12),
-            child: Text('Move to:', style: AppTextStyles.label),
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(l10n.caMoveTo, style: AppTextStyles.label),
           ),
         for (final status in moves)
           OutlinedButton(
@@ -611,7 +631,7 @@ class _CorrectiveActionRow extends StatelessWidget {
               ),
             ),
             onPressed: isSaving ? null : () => onStatusChange(status),
-            child: Text(status.label),
+            child: Text(localizedCorrectiveActionStatus(l10n, status)),
           ),
       ],
     );

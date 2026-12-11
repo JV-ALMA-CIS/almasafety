@@ -18,6 +18,8 @@ import 'package:jva_safety/features/pre_start_checks/domain/pre_start_check.dart
 import 'package:jva_safety/features/pre_start_checks/domain/pre_start_outcome.dart';
 import 'package:jva_safety/features/pre_start_checks/presentation/pre_start_check_screen.dart';
 
+import '../../helpers/test_locale.dart';
+
 Map<Object?, Object?> _dayMap({bool empty = false, bool stopped = false}) => {
   'date': '2030-01-07',
   'role': 'foreman',
@@ -161,6 +163,7 @@ class _FakeMeeting extends DailySafetyMeetingService {
 
 class _FakeConcerns extends MeetingConcernService {
   final added = <(String, String?)>[];
+  final categories = <String>[];
 
   @override
   Future<String> addMeetingConcernOffline({
@@ -172,6 +175,7 @@ class _FakeConcerns extends MeetingConcernService {
     String? concernId,
   }) async {
     added.add((description, entryId));
+    categories.add(category);
     return concernId ?? 'c-1';
   }
 }
@@ -246,7 +250,23 @@ Future<void> _pump(WidgetTester tester, Widget child) async {
   tester.view.physicalSize = const Size(1200, 4000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(MaterialApp(home: Scaffold(body: child)));
+  await tester.pumpWidget(_app(child));
+  await tester.pumpAndSettle();
+}
+
+Widget _app(Widget child) => MaterialApp(
+  locale: TestLocale.locale,
+  supportedLocales: TestLocale.supported,
+  localizationsDelegates: TestLocale.delegates,
+  builder: TestLocale.builder,
+  home: Scaffold(body: child),
+);
+
+/// Kiswahili, a 320px phone and larger text (PHASE 3c).
+Future<void> _pumpSw(WidgetTester tester, Widget child) async {
+  TestLocale.use(const Locale('sw'), scale: 1.3);
+  TestLocale.narrowPhone(tester, height: 6000);
+  await tester.pumpWidget(_app(child));
   await tester.pumpAndSettle();
 }
 
@@ -672,6 +692,283 @@ void main() {
         find.text('2 corrective action(s) assigned to you are open'),
         findsOneWidget,
       );
+    });
+  });
+
+  group('Kiswahili (PHASE 3c)', () {
+    final sw = TestLocale.sw;
+
+    FieldDayServices services(
+      _FakeFieldDay fieldDay, {
+      DailySafetyMeeting? m,
+      _FakeAttendance? attendance,
+      _FakeMeeting? meeting,
+      _FakeConcerns? concerns,
+      List<MeetingAttendance> records = const [],
+    }) => FieldDayServices(
+      fieldDay: fieldDay,
+      data: _Data(m ?? _meeting(), records),
+      attendance: attendance ?? _FakeAttendance(),
+      meeting: meeting ?? _FakeMeeting(),
+      concerns: concerns ?? _FakeConcerns(),
+    );
+
+    testWidgets('Foreman field day: translated on a 320px phone with large '
+        'text; schedule names and crew names stay as recorded', (tester) async {
+      final fake = _FakeFieldDay(_dayMap(stopped: true));
+      await _pumpSw(
+        tester,
+        ScheduledFieldDayScreen(
+          organizationId: 'org',
+          services: services(fake),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.fdTodaysWork), findsWidgets);
+      expect(find.text(sw.fdOpenHazards(2)), findsOneWidget);
+      expect(find.text(sw.fdStopWorkActive), findsOneWidget);
+      expect(find.text(sw.fdAha('SYNTHETIC AHA roof')), findsOneWidget);
+      expect(find.text('SYNTHETIC Roof sheets'), findsOneWidget);
+      expect(
+        find.text(
+          'SYNTHETIC Asha · ${sw.briefingSatisfied} · '
+          '${sw.fdPreStart(sw.preStartOutcomeGo)}',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'SYNTHETIC Baraka · ${sw.briefingRequired} · ${sw.fdPreStartNotDone}',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Stop Work active'), findsNothing);
+      await tester.tap(find.text(sw.fdStartMeeting));
+      await tester.pumpAndSettle();
+      expect(fake.started, [
+        ['e-roof'],
+      ]);
+      expect(find.text(sw.fdTodaysMeeting), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a schedule that cannot load says so in Kiswahili', (
+      tester,
+    ) async {
+      await _pumpSw(
+        tester,
+        ScheduledFieldDayScreen(
+          organizationId: 'org',
+          services: services(_FakeFieldDay(_dayMap(), fail: true)),
+        ),
+      );
+      // DataException carries a service message: kept, not guessed.
+      expect(find.text('offline'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('an offline start says so in Kiswahili', (tester) async {
+      await _pumpSw(
+        tester,
+        ScheduledFieldDayScreen(
+          organizationId: 'org',
+          services: FieldDayServices(
+            fieldDay: _FakeFieldDay(_dayMap(), offline: true),
+            data: _NoData(),
+            attendance: _FakeAttendance(),
+            meeting: _FakeMeeting(),
+            concerns: _FakeConcerns(),
+          ),
+        ),
+      );
+      await tester.tap(find.text(sw.fdStartMeeting));
+      await tester.pump();
+      expect(find.text(sw.fdStartedOffline), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.text(sw.fdNotYetSent), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('workspace: every card is translated; recording LATE in '
+        'Kiswahili stores the same id and keeps the typed note', (
+      tester,
+    ) async {
+      final attendance = _FakeAttendance();
+      await _pumpSw(
+        tester,
+        ScheduledMeetingWorkspace(
+          organizationId: 'org',
+          meetingId: 'sched-site-1-2030-01-07-f-1',
+          site: FieldDay.fromMap(_dayMap()).sites.single,
+          services: services(_FakeFieldDay(_dayMap()), attendance: attendance),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      for (final text in [
+        sw.fdTodaysMeetingAt('SYNTHETIC Site'),
+        sw.fdLedTitle,
+        sw.fdSummary,
+        sw.fdSummaryEmpty,
+        sw.fdAhaTitle,
+        sw.fdCrew,
+        sw.fdCrewAttended(0, 2),
+        sw.fdTopics,
+        sw.fdSupp,
+        sw.fdConcerns,
+        sw.fdConcernsRecorded(0),
+        sw.fdCompleteMeeting,
+      ]) {
+        expect(find.text(text), findsWidgets, reason: text);
+      }
+      expect(
+        find.text('SYNTHETIC Baraka: ${sw.fdNotRecorded}'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(sw.fdRecordPerson('SYNTHETIC Baraka')));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.attendancePresent), findsOneWidget);
+      expect(find.text(sw.attendanceAbsent), findsOneWidget);
+      await tester.tap(find.text(sw.attendanceLate));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextField, sw.fdHowLate), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'Alifika saa 1:20');
+      await tester.tap(find.widgetWithText(FilledButton, sw.actionSave));
+      await tester.pumpAndSettle();
+      expect(attendance.calls, [('w-2', 'late', 'Alifika saa 1:20')]);
+      expect(find.text(sw.fdAttendanceRecorded), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('recorded attendance shows the translated status and the '
+        "Foreman's note unchanged", (tester) async {
+      await _pumpSw(
+        tester,
+        ScheduledMeetingWorkspace(
+          organizationId: 'org',
+          meetingId: 'sched-site-1-2030-01-07-f-1',
+          site: FieldDay.fromMap(_dayMap()).sites.single,
+          services: services(
+            _FakeFieldDay(_dayMap()),
+            records: [
+              const MeetingAttendance(
+                meetingId: 'm',
+                organizationId: 'org',
+                siteId: 'site-1',
+                workerId: 'w-2',
+                status: MeetingAttendanceStatus.late,
+                note: 'Arrived 07:20',
+              ),
+            ],
+          ),
+        ),
+      );
+      expect(find.text(sw.fdCrewAttended(1, 2)), findsOneWidget);
+      expect(
+        find.text('SYNTHETIC Baraka: ${sw.attendanceLate} — Arrived 07:20'),
+        findsOneWidget,
+      );
+      expect(find.text(sw.fdBriefLate), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a concern: categories are translated words (not ids) and '
+        'the stored category is still the id', (tester) async {
+      final concerns = _FakeConcerns();
+      await _pumpSw(
+        tester,
+        ScheduledMeetingWorkspace(
+          organizationId: 'org',
+          meetingId: 'sched-site-1-2030-01-07-f-1',
+          site: FieldDay.fromMap(_dayMap()).sites.single,
+          services: services(_FakeFieldDay(_dayMap()), concerns: concerns),
+        ),
+      );
+      await tester.tap(find.text(sw.fdAddConcern));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.fdAddAConcern), findsWidgets);
+      expect(find.text(sw.fdActivityOptional), findsOneWidget);
+      expect(find.text('equipment'), findsNothing);
+      await tester.enterText(
+        find.widgetWithText(TextField, sw.fdConcern),
+        'Ngazi imevunjika',
+      );
+      await tester.tap(find.text(sw.concernCategoryEquipment));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, sw.actionSave));
+      await tester.pumpAndSettle();
+      expect(concerns.added, [('Ngazi imevunjika', null)]);
+      expect(concerns.categories, ['equipment']);
+      expect(find.text(sw.fdConcernAdded), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('completing: outcomes are translated; STOP still needs a '
+        'note and is stored as STOP', (tester) async {
+      final meeting = _FakeMeeting();
+      await _pumpSw(
+        tester,
+        ScheduledMeetingWorkspace(
+          organizationId: 'org',
+          meetingId: 'sched-site-1-2030-01-07-f-1',
+          site: FieldDay.fromMap(_dayMap()).sites.single,
+          services: services(_FakeFieldDay(_dayMap()), meeting: meeting),
+        ),
+      );
+      await tester.tap(find.text(sw.fdCompleteMeeting));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.fdCrewOutcome), findsOneWidget);
+      expect(find.text(sw.preStartOutcomeStopDescription), findsOneWidget);
+      await tester.tap(find.text(sw.preStartOutcomeStop));
+      await tester.pumpAndSettle();
+      final done = find.widgetWithText(FilledButton, sw.fdComplete);
+      expect(tester.widget<FilledButton>(done).onPressed, isNull);
+      await tester.enterText(
+        find.widgetWithText(TextField, sw.fdWhatHappened),
+        'Upepo mkali',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(done);
+      await tester.pumpAndSettle();
+      expect(meeting.completed, [(PreStartOutcome.stop, 'Upepo mkali')]);
+      expect(find.text(sw.fdMeetingCompleted), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets("a returned meeting: the reviewer's reason stays as written", (
+      tester,
+    ) async {
+      await _pumpSw(
+        tester,
+        ScheduledMeetingWorkspace(
+          organizationId: 'org',
+          meetingId: 'sched-site-1-2030-01-07-f-1',
+          site: FieldDay.fromMap(_dayMap()).sites.single,
+          services: services(
+            _FakeFieldDay(_dayMap()),
+            m: _meeting(
+              extra: {
+                'summary': 'SYNTHETIC first',
+                'submissionCount': 1,
+                'review': {'state': 'returned'},
+                'correction': {
+                  'reason': 'SYNTHETIC Baraka was absent, not late',
+                  'returnedBy': 'sm-1',
+                  'submissionNumber': 1,
+                },
+              },
+            ),
+          ),
+        ),
+      );
+      expect(find.text(sw.fdReturned), findsWidgets);
+      expect(
+        find.text('SYNTHETIC Baraka was absent, not late'),
+        findsOneWidget,
+      );
+      expect(find.text(sw.fdResubmitNote(1)), findsOneWidget);
+      expect(find.text('SYNTHETIC first'), findsOneWidget);
+      expect(find.text(sw.fdEditSummary), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

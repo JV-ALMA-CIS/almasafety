@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/live_stream_builder.dart';
 import '../../../core/widgets/choice_list.dart';
@@ -141,7 +143,7 @@ class _SafetyAlertsScreenState extends State<SafetyAlertsScreen> {
       await action();
     } on AppException catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      setState(() => _errorMessage = localizedError(context.l10n, e));
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -181,14 +183,9 @@ class _SafetyAlertsScreenState extends State<SafetyAlertsScreen> {
     String? foremanUid,
   }) async {
     if (sites.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'You are not assigned to a site yet, so there is nowhere to '
-            'send an alert. Ask your Site Manager to add you to a site.',
-          ),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.l10n.alNoSite)));
       return;
     }
     String? initialSiteId;
@@ -263,12 +260,11 @@ class _SafetyAlertsScreenState extends State<SafetyAlertsScreen> {
           ),
         );
       }
-      return const Center(
+      return Center(
         child: Padding(
           padding: EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'Safety Alerts are available once your account has an '
-            'organization.',
+            context.l10n.alNoOrganization,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -277,17 +273,23 @@ class _SafetyAlertsScreenState extends State<SafetyAlertsScreen> {
     }
 
     return LiveStreamBuilder<List<SafetyAlert>>(
-      streamKey: _repositoryFor(organizationId),
-      stream: () => _repositoryFor(organizationId).watchForOrganization(),
+      streamKey: (
+        _repositoryFor(organizationId),
+        isOrganizationWide,
+        siteIds.join(','),
+      ),
+      // PHASE 3: a Worker/Foreman reads alerts only for their own sites.
+      stream: () => _repositoryFor(
+        organizationId,
+      ).watchForOrganization(siteIds: isOrganizationWide ? null : siteIds),
       builder: (context, alertSnapshot) {
         final allAlerts = alertSnapshot.data ?? const <SafetyAlert>[];
         final isLoading =
             alertSnapshot.connectionState == ConnectionState.waiting;
 
-        // A worker/foreman without reviewer authority sees only alerts for
-        // their own assigned site(s) — UX narrowing only, since the
-        // underlying read grant (see firestore.rules) is org-wide for any
-        // active member; the callables are what actually gate writes.
+        // A worker/foreman sees only alerts for their own assigned
+        // site(s) — PHASE 3: enforced by `firestore.rules` too, and the
+        // query above asks only for those sites.
         final visibleAlerts = isOrganizationWide
             ? allAlerts
             : allAlerts.where((a) => siteIds.contains(a.siteId)).toList();
@@ -317,6 +319,7 @@ class _SafetyAlertsScreenState extends State<SafetyAlertsScreen> {
           builder: (context, siteSnapshot) {
             final sites = siteSnapshot.data ?? const <Site>[];
             final sitesById = {for (final site in sites) site.id: site};
+            final l10n = context.l10n;
 
             return Scaffold(
               floatingActionButton: canManage
@@ -327,7 +330,7 @@ class _SafetyAlertsScreenState extends State<SafetyAlertsScreen> {
                         foremanUid: isForeman ? profile?.uid : null,
                       ),
                       icon: const Icon(Icons.add_alert_outlined),
-                      label: const Text('New Alert'),
+                      label: Text(l10n.alNew),
                     )
                   : null,
               body: ListView(
@@ -335,19 +338,22 @@ class _SafetyAlertsScreenState extends State<SafetyAlertsScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 children: [
                   FeatureHeader(
-                    title: 'Safety Alerts',
+                    title: l10n.alTitle,
                     subtitle: isOrganizationWide
-                        ? '${visibleAlerts.length} across every site'
-                        : '${visibleAlerts.length} for your site(s)',
+                        ? l10n.alCountAll(visibleAlerts.length)
+                        : l10n.alCountMine(visibleAlerts.length),
                     icon: Icons.campaign,
                     color: AppColors.safetyAlerts,
                     chips: [
                       for (final status in SafetyAlertStatus.values)
                         FeatureChip(
                           icon: _statusIcon(status),
-                          label:
-                              '${visibleAlerts.where((a) => a.status == status).length} '
-                              '${status.label.toLowerCase()}',
+                          label: l10n.alStatusCount(
+                            visibleAlerts
+                                .where((a) => a.status == status)
+                                .length,
+                            localizedAlertStatus(l10n, status).toLowerCase(),
+                          ),
                         ),
                     ],
                   ),
@@ -378,11 +384,13 @@ class _SafetyAlertsScreenState extends State<SafetyAlertsScreen> {
                       child: Center(child: CircularProgressIndicator()),
                     ),
                   if (!isLoading && filteredAlerts.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: AppSpacing.xl,
+                      ),
                       child: EmptyState(
                         icon: Icons.campaign_outlined,
-                        title: 'No safety alerts to show.',
+                        title: l10n.alNone,
                       ),
                     ),
                   for (final alert in filteredAlerts) ...[
@@ -422,13 +430,6 @@ IconData _severityIcon(SafetyAlertSeverity severity) => switch (severity) {
   SafetyAlertSeverity.critical => Icons.dangerous,
 };
 
-String _severityHint(SafetyAlertSeverity severity) => switch (severity) {
-  SafetyAlertSeverity.low => 'Good to know',
-  SafetyAlertSeverity.medium => 'Take care today',
-  SafetyAlertSeverity.high => 'Act on it now',
-  SafetyAlertSeverity.critical => 'Stop and act immediately',
-};
-
 Color _statusColor(SafetyAlertStatus status) => switch (status) {
   SafetyAlertStatus.active => AppColors.stop,
   SafetyAlertStatus.acknowledged => AppColors.warning,
@@ -465,24 +466,25 @@ class _AlertFilters extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         ColorChoiceChips<SafetyAlertStatus?>(
-          label: 'Status',
+          label: l10n.alStatus,
           selected: statusFilter,
           onSelected: onStatusChanged,
           choices: [
-            const ColorChoice(
+            ColorChoice(
               value: null,
-              label: 'All',
+              label: l10n.alAll,
               color: AppColors.textSecondary,
               icon: Icons.all_inclusive,
             ),
             for (final status in SafetyAlertStatus.values)
               ColorChoice(
                 value: status,
-                label: status.label,
+                label: localizedAlertStatus(l10n, status),
                 color: _statusColor(status),
                 icon: _statusIcon(status),
               ),
@@ -490,20 +492,20 @@ class _AlertFilters extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.md),
         ColorChoiceChips<SafetyAlertSeverity?>(
-          label: 'Severity',
+          label: l10n.alSeverity,
           selected: severityFilter,
           onSelected: onSeverityChanged,
           choices: [
-            const ColorChoice(
+            ColorChoice(
               value: null,
-              label: 'All',
+              label: l10n.alAll,
               color: AppColors.textSecondary,
               icon: Icons.all_inclusive,
             ),
             for (final severity in SafetyAlertSeverity.values)
               ColorChoice(
                 value: severity,
-                label: severity.label,
+                label: localizedAlertSeverity(l10n, severity),
                 color: _severityColor(severity),
                 icon: _severityIcon(severity),
               ),
@@ -534,15 +536,19 @@ class _SafetyAlertCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = _severityColor(alert.severity);
+    final l10n = context.l10n;
     return AccentCard(
       color: color,
       icon: _categoryIcon(alert.category),
       title: alert.title,
       dimmed: alert.isResolved,
       badges: [
-        AccentBadge(label: alert.severity.label, color: color),
         AccentBadge(
-          label: alert.status.label,
+          label: localizedAlertSeverity(l10n, alert.severity),
+          color: color,
+        ),
+        AccentBadge(
+          label: localizedAlertStatus(l10n, alert.status),
           color: _statusColor(alert.status),
         ),
       ],
@@ -551,17 +557,17 @@ class _SafetyAlertCard extends StatelessWidget {
         AccentDetail(icon: Icons.place, text: siteName),
         AccentDetail(
           icon: _categoryIcon(alert.category),
-          text: alert.category.label,
+          text: localizedAlertCategory(l10n, alert.category),
         ),
         AccentDetail(
           icon: Icons.schedule,
-          text: 'Reported ${_formatDate(alert.createdAt)}',
+          text: l10n.alReported(_formatDate(l10n, alert.createdAt)),
         ),
       ],
       actions: [
         if (canManage && alert.isActive)
           AccentButton(
-            label: 'Acknowledge',
+            label: l10n.alAcknowledge,
             icon: Icons.visibility,
             color: AppColors.warning,
             outlined: true,
@@ -569,7 +575,7 @@ class _SafetyAlertCard extends StatelessWidget {
           ),
         if (canManage && !alert.isResolved)
           AccentButton(
-            label: 'Resolve',
+            label: l10n.alResolve,
             icon: Icons.check_circle,
             color: AppColors.success,
             onPressed: isSaving ? null : onResolve,
@@ -579,8 +585,8 @@ class _SafetyAlertCard extends StatelessWidget {
   }
 }
 
-String _formatDate(DateTime? date) {
-  if (date == null) return 'recently';
+String _formatDate(AppLocalizations l10n, DateTime? date) {
+  if (date == null) return l10n.alRecently;
   final month = date.month.toString().padLeft(2, '0');
   final day = date.day.toString().padLeft(2, '0');
   return '${date.year}-$month-$day';
@@ -653,34 +659,35 @@ class _SafetyAlertFormDialogState extends State<_SafetyAlertFormDialog> {
   @override
   Widget build(BuildContext context) {
     final color = _severityColor(_severity);
+    final l10n = context.l10n;
     return Scaffold(
-      appBar: AppBar(title: const MobileTitle('Safety Alert')),
+      appBar: AppBar(title: MobileTitle(l10n.alFormTitle)),
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.md),
         children: [
           FeatureHeader(
             title: _titleController.text.trim().isEmpty
-                ? 'New Safety Alert'
+                ? l10n.alFormNew
                 : _titleController.text.trim(),
             subtitle: _site == null
-                ? 'Choose the site you are at.'
-                : 'Everyone at ${_site!.name} will see this alert.',
+                ? l10n.alChooseSite
+                : l10n.alEveryoneAt(_site!.name),
             icon: _categoryIcon(_category),
             color: color,
             chips: [
               FeatureChip(
                 icon: _severityIcon(_severity),
-                label: _severity.label,
+                label: localizedAlertSeverity(l10n, _severity),
               ),
               FeatureChip(
                 icon: _categoryIcon(_category),
-                label: _category.label,
+                label: localizedAlertCategory(l10n, _category),
               ),
             ],
           ),
           const SizedBox(height: AppSpacing.md),
           FormSection(
-            title: 'Where',
+            title: l10n.alWhere,
             icon: Icons.place,
             color: AppColors.projects,
             child: SiteSelectList(
@@ -695,16 +702,16 @@ class _SafetyAlertFormDialogState extends State<_SafetyAlertFormDialog> {
           ),
           const SizedBox(height: AppSpacing.md),
           FormSection(
-            title: "What's happening",
+            title: l10n.alWhat,
             icon: Icons.edit_note,
             color: AppColors.meetings,
             child: Column(
               children: [
                 TextField(
                   controller: _titleController,
-                  decoration: const InputDecoration(
-                    labelText: 'Title',
-                    hintText: 'e.g. Strong winds this afternoon',
+                  decoration: InputDecoration(
+                    labelText: l10n.alTitleField,
+                    hintText: l10n.alTitleHint,
                   ),
                   autofocus: true,
                   onChanged: (_) => setState(() {}),
@@ -712,9 +719,9 @@ class _SafetyAlertFormDialogState extends State<_SafetyAlertFormDialog> {
                 const SizedBox(height: AppSpacing.sm),
                 TextField(
                   controller: _descriptionController,
-                  decoration: const InputDecoration(
-                    labelText: 'Description',
-                    hintText: 'What should people know or do?',
+                  decoration: InputDecoration(
+                    labelText: l10n.alDescription,
+                    hintText: l10n.alDescriptionHint,
                   ),
                   minLines: 2,
                   maxLines: 4,
@@ -725,7 +732,7 @@ class _SafetyAlertFormDialogState extends State<_SafetyAlertFormDialog> {
           ),
           const SizedBox(height: AppSpacing.md),
           FormSection(
-            title: 'How serious is it?',
+            title: l10n.alHowSerious,
             icon: Icons.priority_high,
             color: color,
             child: Column(
@@ -741,7 +748,7 @@ class _SafetyAlertFormDialogState extends State<_SafetyAlertFormDialog> {
           ),
           const SizedBox(height: AppSpacing.md),
           FormSection(
-            title: 'Type',
+            title: l10n.alType,
             icon: Icons.category,
             color: AppColors.analytics,
             child: ChoiceList<SafetyAlertCategory>(
@@ -753,7 +760,7 @@ class _SafetyAlertFormDialogState extends State<_SafetyAlertFormDialog> {
                 for (final category in SafetyAlertCategory.values)
                   ChoiceItem(
                     value: category,
-                    title: category.label,
+                    title: localizedAlertCategory(l10n, category),
                     color: AppColors.analytics,
                     icon: _categoryIcon(category),
                   ),
@@ -774,12 +781,12 @@ class _SafetyAlertFormDialogState extends State<_SafetyAlertFormDialog> {
                 ? null
                 : _submit,
             icon: const Icon(Icons.campaign),
-            label: const Text('Send Alert'),
+            label: Text(l10n.alSend),
           ),
           const SizedBox(height: AppSpacing.sm),
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
+            child: Text(l10n.commonCancel),
           ),
         ],
       ),
@@ -803,6 +810,7 @@ class _SeverityOption extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = _severityColor(severity);
     final foreground = selected ? AppColors.onColor(color) : null;
+    final l10n = context.l10n;
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.sm),
       child: Material(
@@ -828,14 +836,14 @@ class _SeverityOption extends StatelessWidget {
                     spacing: AppSpacing.sm,
                     children: [
                       Text(
-                        severity.label,
+                        localizedAlertSeverity(l10n, severity),
                         style: AppTextStyles.bodyLarge.copyWith(
                           color: foreground,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                       Text(
-                        _severityHint(severity),
+                        localizedAlertSeverityHint(l10n, severity),
                         style: AppTextStyles.bodyMedium.copyWith(
                           color: foreground,
                         ),

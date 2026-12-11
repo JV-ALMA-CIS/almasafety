@@ -1,3 +1,4 @@
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'evidence_requirement_picker.dart';
 import '../domain/corrective_action_evidence.dart';
@@ -102,6 +103,7 @@ class _CorrectiveActionFormScreenState
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final assignedTo = _assignedTo;
     final dueDate = _dueDate;
     final canSubmit =
@@ -113,7 +115,7 @@ class _CorrectiveActionFormScreenState
     final actions = <Widget>[
       TextButton(
         onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
+        child: Text(l10n.commonCancel),
       ),
       FilledButton(
         onPressed: canSubmit
@@ -129,11 +131,11 @@ class _CorrectiveActionFormScreenState
                 ),
               )
             : null,
-        child: const Text('Create'),
+        child: Text(l10n.caCreate),
       ),
     ];
     return Scaffold(
-      appBar: AppBar(title: const MobileTitle('Corrective Action')),
+      appBar: AppBar(title: MobileTitle(l10n.caFormTitle)),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.md),
@@ -147,7 +149,7 @@ class _CorrectiveActionFormScreenState
                   FeatureHeader(
                     eyebrow: widget.eyebrow,
                     title: _titleController.text.trim().isEmpty
-                        ? 'New Corrective Action'
+                        ? l10n.caNew
                         : _titleController.text.trim(),
                     icon: Icons.build_circle,
                     color: AppColors.correctiveActions,
@@ -155,14 +157,14 @@ class _CorrectiveActionFormScreenState
                       FeatureChip(
                         icon: Icons.event,
                         label: _dueDate == null
-                            ? 'No due date yet'
-                            : 'Due ${_formatDate(_dueDate!)}',
+                            ? l10n.caNoDueDate
+                            : l10n.caDueChip(_formatDate(_dueDate!)),
                       ),
                     ],
                   ),
                   const SizedBox(height: AppSpacing.md),
                   FormSection(
-                    title: 'What needs doing',
+                    title: l10n.caWhatNeedsDoing,
                     icon: Icons.edit_note,
                     color: AppColors.correctiveActions,
                     child: Column(
@@ -170,14 +172,16 @@ class _CorrectiveActionFormScreenState
                       children: [
                         TextField(
                           controller: _titleController,
-                          decoration: const InputDecoration(labelText: 'Title'),
+                          decoration: InputDecoration(
+                            labelText: l10n.caTitleLabel,
+                          ),
                           onChanged: (_) => setState(() {}),
                         ),
                         const SizedBox(height: AppSpacing.sm),
                         TextField(
                           controller: _descriptionController,
-                          decoration: const InputDecoration(
-                            labelText: 'Description',
+                          decoration: InputDecoration(
+                            labelText: l10n.caDescriptionLabel,
                           ),
                           minLines: 2,
                           maxLines: 4,
@@ -189,15 +193,15 @@ class _CorrectiveActionFormScreenState
                   const SizedBox(height: AppSpacing.md),
                   const SizedBox(height: AppSpacing.sm),
                   FormSection(
-                    title: 'Who and when',
+                    title: l10n.caWhoAndWhen,
                     icon: Icons.event,
                     color: AppColors.meetings,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         if (widget.candidateAssignees.isEmpty)
-                          const Text(
-                            'No eligible worker is assigned to this site yet.',
+                          Text(
+                            l10n.caNoEligible,
                             style: AppTextStyles.bodyMedium,
                           )
                         else
@@ -214,8 +218,8 @@ class _CorrectiveActionFormScreenState
                           contentPadding: EdgeInsets.zero,
                           title: Text(
                             dueDate == null
-                                ? 'Choose a due date'
-                                : 'Due: ${_formatDate(dueDate)}',
+                                ? l10n.caChooseDueDate
+                                : l10n.incDueLine(_formatDate(dueDate)),
                           ),
                           trailing: const Icon(Icons.calendar_today_outlined),
                           onTap: _pickDueDate,

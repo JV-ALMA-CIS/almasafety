@@ -18,6 +18,8 @@ import 'package:jva_safety/features/organizations/data/organization_repository.d
 import 'package:jva_safety/features/organizations/data/project_repository.dart';
 import 'package:jva_safety/features/organizations/data/site_repository.dart';
 
+import '../../helpers/test_locale.dart';
+
 class _FakeApprovalService extends AccountApprovalService {
   @override
   Future<List<OrganizationUser>> listUsers({
@@ -104,6 +106,10 @@ void main() {
         siteIds: siteIds,
       ),
       child: MaterialApp(
+        locale: TestLocale.locale,
+        supportedLocales: TestLocale.supported,
+        localizationsDelegates: TestLocale.delegates,
+        builder: TestLocale.builder,
         home: Scaffold(
           body: DailySafetyMeetingsRouterScreen(
             organizationRepository: OrganizationRepository(
@@ -176,10 +182,14 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Workers do not record meetings; the retired manual-activity
-    // workspace is gone (2026-12-02).
     expect(
-      find.textContaining('Your Foreman records the Daily Safety Meeting'),
+      find.textContaining(
+        'Your Safety Officer leads the Daily Safety Meeting for today',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('Your Foreman records attendance and the outcome'),
       findsOneWidget,
     );
   });
@@ -217,4 +227,85 @@ void main() {
       expect(find.textContaining('Your Foreman records'), findsNothing);
     },
   );
+
+  group('Kiswahili (PHASE 3c), 320px phone, large text', () {
+    final sw = TestLocale.sw;
+
+    void swPhone(WidgetTester tester) {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+    }
+
+    testWidgets('Admin: told in Kiswahili this is not their role', (
+      tester,
+    ) async {
+      swPhone(tester);
+      await tester.pumpWidget(wrap(role: AppRole.admin, organizationId: null));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.mtgAdminNotRole), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Worker: told in Kiswahili who leads and records it', (
+      tester,
+    ) async {
+      swPhone(tester);
+      await tester.pumpWidget(
+        wrap(role: AppRole.worker, organizationId: 'org-alpha'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(sw.mtgWorkerInfo), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Foreman: still the field day, titled in Kiswahili', (
+      tester,
+    ) async {
+      swPhone(tester);
+      await tester.pumpWidget(
+        wrap(role: AppRole.foreman, organizationId: 'org-alpha'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(ScheduledFieldDayScreen), findsOneWidget);
+      expect(find.text(sw.fdTodaysWork), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Site Manager and Safety Officer: the review list in '
+        'Kiswahili', (tester) async {
+      swPhone(tester);
+      await seedOrganization('org-alpha', name: 'JV Alma CIS');
+      for (final role in [AppRole.siteManager, AppRole.safetyOfficer]) {
+        await tester.pumpWidget(wrap(role: role, organizationId: 'org-alpha'));
+        await tester.pumpAndSettle();
+        expect(find.text(sw.navDailySafetyMeetings), findsOneWidget);
+        expect(find.text('JV Alma CIS'), findsOneWidget);
+        expect(find.byType(ScheduledFieldDayScreen), findsNothing);
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a reviewer before set-up sees a Kiswahili message', (
+      tester,
+    ) async {
+      swPhone(tester);
+      await tester.pumpWidget(
+        wrap(role: AppRole.siteManager, organizationId: null),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(sw.mtgOrgNotSetUp), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a reviewer whose organization record is missing sees a '
+        'Kiswahili message', (tester) async {
+      swPhone(tester);
+      await tester.pumpWidget(
+        wrap(role: AppRole.siteManager, organizationId: 'org-missing'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(sw.mtgOrgLoadFailed), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
 }

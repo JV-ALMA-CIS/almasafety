@@ -136,6 +136,7 @@ class HazardService {
           'safetyPlanReference': {
             'planId': safetyPlanReference.planId,
             'versionId': safetyPlanReference.versionId,
+            'activityItemId': safetyPlanReference.activityItemId,
             'hazardItemId': safetyPlanReference.hazardItemId,
           },
       },
@@ -181,6 +182,7 @@ class HazardService {
         'safetyPlanReference': {
           'planId': safetyPlanReference.planId,
           'versionId': safetyPlanReference.versionId,
+          'activityItemId': safetyPlanReference.activityItemId,
           'hazardItemId': safetyPlanReference.hazardItemId,
         },
     });

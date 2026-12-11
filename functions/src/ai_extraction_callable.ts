@@ -19,8 +19,10 @@
  * raises an ordinary review issue (origin "ai", raised by the Admin). The
  * Admin may also REJECT a proposal (optional reason) or DEFER it (a reason
  * is required; it stays undecided and can later be adopted or rejected). A
- * version cannot be submitted for review while any proposal is undecided —
- * proposed or deferred.
+ * version cannot be submitted for review while any ITEM proposal is
+ * undecided — proposed or deferred. Findings are advisory (extraction
+ * uncertainty, source inconsistency, source-stated incompleteness) and
+ * never block adoption, submission or review unless a person raises one.
  *
  * TRANSMISSION: only through `ai_extraction_provider.ts`, behind its gate
  * (G6/G7 not cleared ⇒ nothing is sent).
@@ -66,6 +68,7 @@ import {
   requireStatus,
 } from "./safety_plan_callable";
 import {
+  PARENT_TYPES,
   PlanItemType,
   requiredString,
   validateCitations,
@@ -252,6 +255,7 @@ export const getSafetyPlanAiExtraction = onCall(async (request) => {
         return {
           proposalId: d.id, runId: p.runId, order: p.order, kind: p.kind,
           type: p.type ?? null, issueType: p.issueType ?? null,
+          category: p.category ?? null,
           fields: p.fields ?? null, description: p.description ?? null,
           sourceText: p.sourceText ?? null, citation: p.citation,
           flags: p.flags ?? [], parentProposalId: p.parentProposalId ?? null,
@@ -402,6 +406,14 @@ async function runExtraction(request: CallableRequest) {
     for (const r of revisions) {
       const base = {documentId: r.documentId,
         documentRevisionId: r.documentRevisionId, title: r.title};
+      // Gantt files are read only by the dedicated schedule extraction
+      // path; never send programme tables through the safety-content schema.
+      if (r.role === "gantt") {
+        skipped.push({...base, reason: "dedicatedGanttExtraction",
+          note: "Run Gantt schedule extraction from the Work Schedule " +
+            "review queue."});
+        continue;
+      }
       // Scope first: a document of a role that may not be sent is never
       // even read from Storage (approval evidence, drawings, other and
       // unknown roles).
@@ -496,7 +508,8 @@ async function runExtraction(request: CallableRequest) {
       promptVersion: PROMPT_VERSION, createdAt: FieldValue.serverTimestamp(),
     }]));
     normalized.findings.forEach((f, i) => writes.push([idOf(i, "f"), {
-      runId, order: 100000 + i, kind: "finding", issueType: f.issueType,
+      runId, order: 100000 + i, kind: "finding", category: f.category,
+      issueType: f.issueType,
       description: f.description, citation: f.citation,
       relatedProposalIds: f.relatedRefs.map((r) => idByRef.get(r))
         .filter((x): x is string => typeof x === "string"),
@@ -535,7 +548,12 @@ async function runExtraction(request: CallableRequest) {
     return {runId, status: "completed", counts};
   } catch (e) {
     logger.error("AI extraction failed", e);
-    return await fail("internal", "The extraction could not be completed.");
+    const code = e instanceof ProviderError ? e.code : "internal";
+    const message = code === "internal" ?
+      "An unexpected server error interrupted extraction. An administrator " +
+        "can review the secure diagnostic for this run." :
+      PROVIDER_ERROR_CODES[code] ?? PROVIDER_ERROR_CODES.unavailable;
+    return await fail(code, message);
   }
 }
 
@@ -591,7 +609,8 @@ async function undecidedProposal(
  * ADOPTS one proposal. Admin only, draft only. An item proposal becomes an
  * ordinary UNVERIFIED item authored by the Admin (the Admin may correct its
  * fields, citations and source text first, and must choose a parent when
- * none is resolved); a finding proposal becomes an open review issue.
+ * none is resolved). For a finding proposal, adopting is a PERSON'S
+ * decision to raise the advisory note as an open (blocking) review issue.
  */
 export const adoptSafetyPlanAiProposal = onCall(async (request) => {
   const organizationId = arg(request, "organizationId");
@@ -642,8 +661,11 @@ async function adoptProposal(a: {organizationId: string; planId: string;
       const issueRef = refs.version.collection("issues").doc();
       const valid = validateCitations(citations,
         version.documentRevisionIds ?? [], true);
+      // A person chose to raise this note: that decision makes it a
+      // blocking review issue (the AI alone never does).
       createIssue(tx, issueRef, {type: proposal.issueType, description,
-        itemIds, citations: valid, origin: "ai", raisedBy: uid});
+        itemIds, citations: valid, origin: "ai", raisedBy: uid,
+        blocking: true});
       tx.update(proposalRef, {status: "adopted", adoptedIssueId: issueRef.id,
         decidedBy: uid, decidedAt: FieldValue.serverTimestamp()});
       planAudit(tx, {organizationId, planId, versionId, actorUid: uid,
@@ -693,9 +715,32 @@ async function adoptProposal(a: {organizationId: string; planId: string;
       }
       parent = active[0].id;
     }
+    const parentUnresolved = (proposal.flags ?? []).some(
+      (flag: {type?: string}) => flag.type === "parentUnresolved");
+    if (!parent && !proposal.parentProposalId && !parentUnresolved &&
+      type !== "site") {
+      const parentTypes = PARENT_TYPES[type as PlanItemType];
+      const candidateGroups = await Promise.all(parentTypes.map(
+        async (parentType) => {
+          const items = await tx.get(refs.version.collection("items")
+            .where("type", "==", parentType));
+          return items.docs.filter((item) =>
+            item.data().status === "active");
+        }));
+      const candidates = candidateGroups.flat();
+      if (parentTypes.length === 1 && candidates.length === 1) {
+        parent = candidates[0].id;
+      } else if (candidates.length > 1 ||
+        (parentTypes.length > 1 && candidates.length > 0)) {
+        throw new HttpsError("failed-precondition",
+          `This ${type} could belong to more than one active ` +
+          `${parentTypes.join(" or ")}. Choose the correct parent.`);
+      }
+    }
     if (!parent && type !== "site") {
       throw new HttpsError("failed-precondition",
-        "Adopt its parent proposal first, or choose an existing parent item.");
+        "No active parent can be determined. Adopt its parent proposal or " +
+        "create the required parent item first.");
     }
 
     const itemId = await addPlanItemInTx(tx, {organizationId, planId,
@@ -723,7 +768,8 @@ const ADOPT_ORDER = ["site", "emergencyInfo", "workPackage", "activity",
  * ADOPTS EVERY UNDECIDED PROPOSAL of the version's completed runs, as
  * proposed — Admin only, draft only, with exactly the rules of adopting one
  * (parents first: site, work packages, activities, AHAs, hazards,
- * controls; then findings, which become open review issues). Deferred
+ * controls). AI findings are NOT adopted in bulk: they stay advisory
+ * notes that never block, unless a person raises one. Deferred
  * proposals are left for the Admin. What cannot be adopted (no resolvable
  * parent, a second site, …) is skipped and reported, never forced. Adopted
  * items stay UNVERIFIED until the Safety Officer verifies them.
@@ -734,6 +780,13 @@ export const adoptAllSafetyPlanAiProposals = onCall(
     const organizationId = arg(request, "organizationId");
     const planId = arg(request, "planId");
     const versionId = arg(request, "versionId");
+    const itemType = optionalArg(request, "type", 64);
+    if (
+      itemType &&
+      !(EXTRACTED_TYPES as readonly string[]).includes(itemType)
+    ) {
+      throw new HttpsError("invalid-argument", "Unknown proposal type.");
+    }
     const uid = await requireAdmin(request);
     const refs = aiRefs(organizationId, planId, versionId);
     const version = (await refs.version.get()).data();
@@ -743,8 +796,32 @@ export const adoptAllSafetyPlanAiProposals = onCall(
     }
     const completed = new Set((await refs.runs
       .where("status", "==", "completed").get()).docs.map((d) => d.id));
-    const open = (await refs.proposals.where("status", "==", "proposed")
+    const allOpen = (await refs.proposals.where("status", "==", "proposed")
       .get()).docs.filter((d) => completed.has(d.data().runId));
+    const byId = new Map(allOpen.map((doc) => [doc.id, doc]));
+    // AI findings are advisory notes: bulk adoption never turns them into
+    // review issues. A person raises one individually if it matters.
+    const itemsOnly = allOpen.filter((doc) => doc.data().kind !== "finding");
+    const selected = itemType ? itemsOnly.filter((doc) =>
+      doc.data().type === itemType) : itemsOnly;
+    // Include only the proposal ancestors needed by selected proposals. This
+    // lets an AHA bulk action adopt its linked activity/work-package parents
+    // first without adopting unrelated Safety Plan proposals.
+    const selectedIds = new Set(selected.map((doc) => doc.id));
+    const addAncestors = (doc: FirebaseFirestore.QueryDocumentSnapshot) => {
+      let parentId = doc.data().parentProposalId as string | null;
+      while (parentId && !selectedIds.has(parentId)) {
+        const parent = byId.get(parentId);
+        if (!parent) break;
+        selectedIds.add(parent.id);
+        parentId = parent.data().parentProposalId as string | null;
+      }
+    };
+    for (const doc of selected) addAncestors(doc);
+    const open = [...selectedIds].flatMap((id) => {
+      const proposal = byId.get(id);
+      return proposal?.data().status === "proposed" ? [proposal] : [];
+    });
     const rank = (d: FirebaseFirestore.QueryDocumentSnapshot) =>
       d.data().kind === "finding" ? ADOPT_ORDER.length :
         Math.max(0, ADOPT_ORDER.indexOf(d.data().type));
@@ -790,9 +867,10 @@ export const rejectSafetyPlanAiProposal = onCall(async (request) => {
 
 /**
  * DEFERS one proposal: the Admin needs more information before deciding
- * (a reason is required). It stays undecided — still blocking submission
- * — and can be adopted or rejected later. Admin only, draft only. Deferring
- * an already deferred proposal updates the reason (audited).
+ * (a reason is required). It stays undecided — a deferred ITEM proposal
+ * still blocks submission — and can be adopted or rejected later. Admin
+ * only, draft only. Deferring an already deferred proposal updates the
+ * reason (audited).
  */
 export const deferSafetyPlanAiProposal = onCall(async (request) => {
   const organizationId = arg(request, "organizationId");

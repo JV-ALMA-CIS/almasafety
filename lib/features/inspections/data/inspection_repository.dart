@@ -1,6 +1,7 @@
 import '../../../core/constants/firestore_paths.dart';
 import '../../../core/services/firestore_repository.dart';
 import '../../../core/services/firestore_service.dart';
+import '../../../core/utils/merge_streams.dart';
 import '../domain/inspection.dart';
 
 /// Reads inspections and their templates for one organization. Read-only:
@@ -34,9 +35,26 @@ class InspectionRepository {
   String get organizationId => _organizationId;
 
   /// Every inspection, newest first.
-  Stream<List<Inspection>> watchInspections() => _inspections.watchCollection(
-    queryBuilder: (query) => query.orderBy('startedAt', descending: true),
-  );
+  ///
+  /// [siteIds] null reads the whole organization; a Foreman passes their
+  /// own `siteIds` (per-site queries, sorted on the client).
+  Stream<List<Inspection>> watchInspections({List<String>? siteIds}) {
+    if (siteIds != null) {
+      return combineLatestLists(
+        [
+          for (final siteId in siteIds)
+            _inspections.watchCollection(
+              queryBuilder: (query) => query.where('siteId', isEqualTo: siteId),
+            ),
+        ],
+        keyOf: (inspection) => inspection.id,
+        compare: (a, b) => newestFirst(a.startedAt, b.startedAt),
+      );
+    }
+    return _inspections.watchCollection(
+      queryBuilder: (query) => query.orderBy('startedAt', descending: true),
+    );
+  }
 
   Stream<Inspection?> watchInspection(String id) => _inspections.watchById(id);
 

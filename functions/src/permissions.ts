@@ -22,10 +22,7 @@
  *    inspection or other site action). Its content-governance duties, held
  *    by EVERY active Admin through the role itself (no extra permission,
  *    no narrower variant):
- *      - publishes an original Safety Plan after the Safety Officer has
- *        completed review; substantive amendments also need external joint
- *        CEO/Project Manager and Quality Analyst approval evidence
- *        ([amendmentActivation]);
+ *      - creates and prepares Safety Plan versions and source documents;
  *      - formally approves and publishes (or rejects) a video version,
  *        after its MANDATORY in-person review by the CEO/Project Manager
  *        or Quality Analyst ([validateVideoApprovalDecision]) — even if
@@ -33,13 +30,12 @@
  *        Admin may do so; anyone else who must approve videos is given the
  *        existing Admin role.
  *  - Safety Plan AMENDMENTS: a Safety Officer independently determines
- *    materiality (AI flags are advisory only); a substantive amendment
- *    needs external joint approval evidence before activation
- *    ([amendmentActivation]).
+ *    materiality (AI flags are advisory only); no CEO/Project Manager or
+ *    Quality Analyst approval is required.
  *
  * There is NO other approval role or permission: the CEO/Project Manager
- * and Quality Analyst are not platform approvers. Their external approval
- * evidence is required only for substantive Safety Plan amendments.
+ * and Quality Analyst are not Safety Plan approvers. Video review follows
+ * its separate in-person approval workflow.
  *
  * CONFLICT OF INTEREST: nobody verifies their own work
  * ([assertIndependentVerifier]).
@@ -249,7 +245,8 @@ export function isContentGovernanceAdmin(
 
 /**
  * Refuses anyone but an active Admin for a content-governance action
- * (Safety Plan upload, video approval/publication).
+ * (Safety Plan authoring and video approval/publication). Verified Safety
+ * Plan publication belongs to the Site Manager.
  *
  * @param {Record<string, unknown> | undefined} profile the caller's profile.
  */
@@ -362,11 +359,9 @@ function pastOrTodayDate(raw: unknown, field: string, now: Date): string {
 }
 
 /**
- * Validates and normalises evidence of an EXTERNAL JOINT approval by the
- * CEO/Project Manager AND the Quality Analyst. Evidence for an original
- * plan is optional historical context; evidence for a substantive
- * amendment is required before activation. No platform user approves the
- * plan.
+ * Validates and normalises legacy EXTERNAL JOINT approval evidence by the
+ * CEO/Project Manager AND the Quality Analyst. No such evidence is required
+ * to publish a Safety Plan.
  *
  * Requires: `kind` (`original` | `substantiveAmendment`, identical rules);
  * exactly two approvers — one `ceoOrProjectManager` and one
@@ -678,25 +673,16 @@ export interface AmendmentActivation {
  *
  *  - Until a Safety Officer has determined its impact it cannot be
  *    activated, whatever AI has flagged.
- *  - An amendment the Safety Officer determined to MATERIALLY affect
- *    safety requirements, activities, hazards, controls or required
- *    learning is SUBSTANTIVE: it needs valid external joint CEO/Project
- *    Manager AND Quality Analyst approval evidence of kind
- *    `substantiveAmendment` before activation.
- *  - An amendment the Safety Officer determined NOT material needs no
- *    external approval evidence to be activated.
+ *  - Once the Safety Officer has determined the amendment's impact, it may
+ *    be activated. Materiality is recorded for the audit trail; no separate
+ *    CEO/Project Manager or Quality Analyst approval is required.
  *
  * @param {object} params the inputs.
  * @param {AmendmentImpactStatus} params.impact from [amendmentImpactStatus].
- * @param {unknown} [params.approvalEvidence] the recorded external
- * approval evidence, if any.
- * @param {Date} [params.now] the current time, for evidence dates.
  * @return {AmendmentActivation} the activation decision.
  */
 export function amendmentActivation(params: {
   impact: AmendmentImpactStatus;
-  approvalEvidence?: unknown;
-  now?: Date;
 }): AmendmentActivation {
   const {impact} = params;
   if (!impact.determined) {
@@ -708,32 +694,8 @@ export function amendmentActivation(params: {
         "materially affects safety.",
     };
   }
-  if (!impact.materiallyAffectsSafety) {
-    return {canActivate: true, substantive: false, reason: null};
-  }
-  if (params.approvalEvidence === undefined ||
-    params.approvalEvidence === null) {
-    return {
-      canActivate: false,
-      substantive: true,
-      reason:
-        "A substantive amendment needs the CEO/Project Manager and " +
-        "Quality Analyst's external joint approval before activation.",
-    };
-  }
-  const evidence = validateExternalApprovalEvidence(
-    params.approvalEvidence, params.now
-  );
-  if (evidence.kind !== "substantiveAmendment") {
-    return {
-      canActivate: false,
-      substantive: true,
-      reason:
-        "The recorded approval evidence must be for this substantive " +
-        "amendment, not the original plan.",
-    };
-  }
-  return {canActivate: true, substantive: true, reason: null};
+  return {canActivate: true,
+    substantive: impact.materiallyAffectsSafety, reason: null};
 }
 
 /**

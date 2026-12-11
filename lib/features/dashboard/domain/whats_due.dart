@@ -27,14 +27,45 @@ enum DueKind {
 
 /// One thing that needs doing, e.g. "Daily inspection not done today" at
 /// two sites.
+///
+/// [title] and [detail] are the English wording. PHASE 3b/3c: the
+/// structured fields below let the card word the line in the reader's
+/// language (see `localizedDueText`); site names and incident reporting
+/// step labels are shown as recorded.
 class DueItem {
-  const DueItem({required this.kind, required this.title, this.detail});
+  const DueItem({
+    required this.kind,
+    required this.title,
+    this.detail,
+    this.count = 0,
+    this.month,
+    this.dueDate,
+    this.overdue = false,
+    this.siteNames = const [],
+    this.stepLabels = const [],
+  });
 
   final DueKind kind;
   final String title;
 
   /// e.g. the sites it applies to.
   final String? detail;
+
+  /// How many records the line counts (0 when it counts nothing).
+  final int count;
+
+  /// The man-hours reporting month, `yyyy-MM`.
+  final String? month;
+
+  /// When the man-hours are due, and whether that has passed.
+  final DateTime? dueDate;
+  final bool overdue;
+
+  /// The sites the line applies to, by name.
+  final List<String> siteNames;
+
+  /// Incident reporting steps named in the line.
+  final List<String> stepLabels;
 }
 
 String _plural(int n, String one, String many) => n == 1 ? one : many;
@@ -87,13 +118,16 @@ List<DueItem> computeDueItems({
       for (final i in open) ...i.reportingSteps.where((s) => s.isOverdue(now)),
     ];
     if (overdue.isNotEmpty) {
+      final labels = overdue.map((s) => s.label).toSet().toList();
       items.add(
         DueItem(
           kind: DueKind.incidentReportsOverdue,
           title:
               '${overdue.length} incident reporting '
               '${_plural(overdue.length, 'step', 'steps')} OVERDUE',
-          detail: overdue.map((s) => s.label).toSet().join('; '),
+          detail: labels.join('; '),
+          count: overdue.length,
+          stepLabels: labels,
         ),
       );
     }
@@ -106,6 +140,7 @@ List<DueItem> computeDueItems({
               '$notSet ${_plural(notSet, 'incident needs', 'incidents need')} '
               'a reporting level',
           detail: 'Decide who must be told and by when.',
+          count: notSet,
         ),
       );
     }
@@ -113,13 +148,16 @@ List<DueItem> computeDueItems({
       for (final i in open) ...i.reportingSteps.where((s) => s.isDueSoon(now)),
     ];
     if (soon.isNotEmpty) {
+      final labels = soon.map((s) => s.label).toSet().toList();
       items.add(
         DueItem(
           kind: DueKind.incidentReportsDueSoon,
           title:
               '${soon.length} incident reporting '
               '${_plural(soon.length, 'step', 'steps')} due within 24 hours',
-          detail: soon.map((s) => s.label).toSet().join('; '),
+          detail: labels.join('; '),
+          count: soon.length,
+          stepLabels: labels,
         ),
       );
     }
@@ -144,6 +182,10 @@ List<DueItem> computeDueItems({
           kind: DueKind.manHoursNotEntered,
           title: 'Man-hours for ${monthLabel(month)} not entered',
           detail: '${names(missing)} · $dueText',
+          month: month,
+          dueDate: due,
+          overdue: overdue,
+          siteNames: [for (final s in missing) s.name],
         ),
       );
     } else if (isManager && manHoursReport == null) {
@@ -154,22 +196,19 @@ List<DueItem> computeDueItems({
               '${monthLabel(month)} man-hours not yet reported to the Safety '
               'Office',
           detail: dueText,
+          month: month,
+          dueDate: due,
+          overdue: overdue,
         ),
       );
     }
   }
 
-  // ---- Inspections ----
+  // Inspections are generated from each site's scheduled activities and
+  // adopted controls in its published Safety Plan. They do not depend on
+  // organization-wide manual inspection templates; reporting that no
+  // checklist is installed here is therefore misleading.
   final activeTemplates = templates.where((t) => t.isActive).toList();
-  if (isManager && activeTemplates.isEmpty) {
-    items.add(
-      const DueItem(
-        kind: DueKind.noChecklists,
-        title: 'No inspection checklists set up yet',
-        detail: 'Install the standard checklists under Inspections.',
-      ),
-    );
-  }
 
   if (isManager) {
     final toSignOff = inspections
@@ -187,6 +226,7 @@ List<DueItem> computeDueItems({
           title:
               '$toSignOff ${_plural(toSignOff, 'inspection', 'inspections')} '
               'awaiting your sign-off',
+          count: toSignOff,
         ),
       );
     }
@@ -204,6 +244,7 @@ List<DueItem> computeDueItems({
         title:
             'You have $mine ${_plural(mine, 'inspection', 'inspections')} '
             'still in progress',
+        count: mine,
       ),
     );
   }
@@ -228,6 +269,7 @@ List<DueItem> computeDueItems({
         kind: DueKind.dailyInspectionNotDone,
         title: 'Daily inspection not done today',
         detail: names(dailyNotDone),
+        siteNames: [for (final s in dailyNotDone) s.name],
       ),
     );
   }
@@ -251,6 +293,7 @@ List<DueItem> computeDueItems({
         detail:
             '${names(weeklyNotHeld)} · '
             '${SafetyMeetingKind.weeklyEmployee.schedule}',
+        siteNames: [for (final s in weeklyNotHeld) s.name],
       ),
     );
   }
@@ -285,6 +328,7 @@ List<DueItem> computeDueItems({
           title:
               '$toAccept risk ${_plural(toAccept, 'assessment', 'assessments')} '
               '(AHA) waiting for your acceptance',
+          count: toAccept,
         ),
       );
     }
@@ -299,6 +343,7 @@ List<DueItem> computeDueItems({
               '$deficiencies open inspection '
               '${_plural(deficiencies, 'deficiency', 'deficiencies')}',
           detail: 'Track them in the Deficiency Log.',
+          count: deficiencies,
         ),
       );
     }

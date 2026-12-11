@@ -463,6 +463,93 @@ async function notifyAll(
 }
 
 /**
+ * Creates the site-wide Stop Work automatically for a dangerous occurrence
+ * or an incident classified serious. The deterministic id makes reporting
+ * and later classification idempotent for the same incident.
+ * @param {object} input the incident and authorized actor.
+ * @return {Promise<string>} the Stop Work id.
+ */
+export async function recordIncidentStopWork(input: {
+  organizationId: string;
+  incidentId: string;
+  siteId: string;
+  description: string;
+  actorUid: string;
+  actorRole: "incidentReporter" | "incidentReviewer";
+}): Promise<string> {
+  const db = getFirestore();
+  const site = (await db.doc(
+    `organizations/${input.organizationId}/sites/${input.siteId}`
+  ).get()).data();
+  if (!site || site.organizationId !== input.organizationId) {
+    throw new HttpsError("failed-precondition",
+      "The incident site could not be loaded for Stop Work.");
+  }
+  const stopWorkId = `incident_${input.incidentId}`;
+  const ref = db.doc(`organizations/${input.organizationId}/` +
+    `${COLLECTION}/${stopWorkId}`);
+  const actor = (await db.doc(`users/${input.actorUid}`).get()).data();
+  const name = typeof actor?.name === "string" ? actor.name : null;
+  const created = await db.runTransaction(async (tx) => {
+    if ((await tx.get(ref)).exists) return false;
+    const now = FieldValue.serverTimestamp();
+    tx.create(ref, {
+      organizationId: input.organizationId,
+      projectId: typeof site.projectId === "string" ? site.projectId : null,
+      siteId: input.siteId,
+      siteName: typeof site.name === "string" ? site.name : null,
+      activityId: null,
+      baselineActivityItemId: null,
+      location: null,
+      description: `Serious or dangerous incident ${input.incidentId}: ` +
+        input.description.slice(0, 1500),
+      severity: "high",
+      status: "stopped",
+      recordedBy: input.actorUid,
+      recordedByName: name,
+      recordedByRole: input.actorRole,
+      recordedAt: now,
+      clientSubmissionId: null,
+      reportedBy: null,
+      source: "incident",
+      incidentId: input.incidentId,
+      responseMeetingRequired: true,
+      responseMeetingPurpose: "Foreman-led headcount and emergency response",
+      blockingCorrectiveActionIds: [],
+      resumedBy: null,
+      resumedByName: null,
+      resumedAt: null,
+      resumptionNote: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    const audit = auditEntry({
+      organizationId: input.organizationId,
+      stopWorkId,
+      actorUid: input.actorUid,
+      action: "stopWork.recorded",
+      metadata: {siteId: input.siteId, severity: "high",
+        source: "incident", incidentId: input.incidentId},
+    });
+    tx.set(audit.ref, audit.data);
+    return true;
+  });
+  if (created) {
+    await notifyAll(
+      input.organizationId,
+      await stopWorkRecipients(input.organizationId, input.siteId),
+      stopWorkId,
+      `STOP WORK — ${site.name ?? "site"}`,
+      "A serious or dangerous incident requires work to stop. The Foreman " +
+        "must assemble the crew, confirm everyone's headcount and arrange " +
+        "evacuation or emergency services if needed. Incident: " +
+        input.description.slice(0, 140),
+    );
+  }
+  return stopWorkId;
+}
+
+/**
  * Loads a Stop Work event inside [transaction], or throws.
  *
  * @param {FirebaseFirestore.Transaction} transaction the transaction.

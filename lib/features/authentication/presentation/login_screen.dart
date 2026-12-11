@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -60,7 +62,7 @@ class _LoginScreenState extends State<LoginScreen> {
       // Message is already user-safe; raw Firebase details stay in
       // AppException.cause and are never surfaced here.
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      setState(() => _errorMessage = localizedAccountError(context.l10n, e));
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -69,7 +71,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return AuthScaffold(
-      subtitle: 'Sign in to continue',
+      subtitle: context.l10n.authSignInSubtitle,
       child: Form(
         key: _formKey,
         child: Column(
@@ -83,16 +85,16 @@ class _LoginScreenState extends State<LoginScreen> {
               autocorrect: false,
               autofillHints: const [AutofillHints.email],
               enabled: !_isSubmitting,
-              decoration: const InputDecoration(
-                labelText: 'Email',
+              decoration: InputDecoration(
+                labelText: context.l10n.authEmail,
                 prefixIcon: Icon(Icons.mail_outline),
               ),
               validator: (value) {
                 if (value == null || value.trim().isEmpty) {
-                  return 'Enter your email address.';
+                  return context.l10n.authEnterEmail;
                 }
                 if (!value.contains('@')) {
-                  return 'Enter a valid email address.';
+                  return context.l10n.authInvalidEmail;
                 }
                 return null;
               },
@@ -105,10 +107,12 @@ class _LoginScreenState extends State<LoginScreen> {
               autofillHints: const [AutofillHints.password],
               enabled: !_isSubmitting,
               decoration: InputDecoration(
-                labelText: 'Password',
+                labelText: context.l10n.authPassword,
                 prefixIcon: const Icon(Icons.lock_outline),
                 suffixIcon: IconButton(
-                  tooltip: _obscurePassword ? 'Show password' : 'Hide password',
+                  tooltip: _obscurePassword
+                      ? context.l10n.authShowPassword
+                      : context.l10n.authHidePassword,
                   icon: Icon(
                     _obscurePassword
                         ? Icons.visibility_outlined
@@ -124,7 +128,7 @@ class _LoginScreenState extends State<LoginScreen> {
               onFieldSubmitted: (_) => _submit(),
               validator: (value) {
                 if (value == null || value.isEmpty) {
-                  return 'Enter your password.';
+                  return context.l10n.authEnterPassword;
                 }
                 return null;
               },
@@ -148,7 +152,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         height: 20,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Text('Sign in'),
+                    : Text(context.l10n.authSignIn),
               ),
             ),
             const SizedBox(height: AppSpacing.md),
@@ -156,7 +160,7 @@ class _LoginScreenState extends State<LoginScreen> {
               onPressed: _isSubmitting
                   ? null
                   : () => context.go(AppRoutes.register),
-              child: const Text('Create account'),
+              child: Text(context.l10n.authCreateAccount),
             ),
           ],
         ),

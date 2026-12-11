@@ -1,3 +1,4 @@
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_spacing.dart';
@@ -14,14 +15,16 @@ class ScheduleForm {
     required this.days,
     required this.foremanUid,
     required this.crewUids,
+    this.activityItemIds = const [],
     this.activityItemId,
     this.makeSafe = false,
     this.reason,
   });
 
   final String? activityItemId;
+  final List<String> activityItemIds;
   final List<String> days;
-  final String foremanUid;
+  final String? foremanUid;
   final List<String> crewUids;
   final bool makeSafe;
   final String? reason;
@@ -35,6 +38,8 @@ Future<ScheduleForm?> showScheduleForm(
   required String today,
   required bool weekIssued,
   ScheduleEntry? existing,
+  String? initialActivityItemId,
+  List<String> initialDays = const [],
 }) => showDialog<ScheduleForm>(
   context: context,
   builder: (_) => _ScheduleDialog(
@@ -43,6 +48,8 @@ Future<ScheduleForm?> showScheduleForm(
     today: today,
     weekIssued: weekIssued,
     existing: existing,
+    initialActivityItemId: initialActivityItemId,
+    initialDays: initialDays,
   ),
 );
 
@@ -53,6 +60,8 @@ class _ScheduleDialog extends StatefulWidget {
     required this.today,
     required this.weekIssued,
     this.existing,
+    this.initialActivityItemId,
+    this.initialDays = const [],
   });
 
   final ScheduleCatalogue catalogue;
@@ -60,20 +69,35 @@ class _ScheduleDialog extends StatefulWidget {
   final String today;
   final bool weekIssued;
   final ScheduleEntry? existing;
+  final String? initialActivityItemId;
+  final List<String> initialDays;
 
   @override
   State<_ScheduleDialog> createState() => _ScheduleDialogState();
 }
 
 class _ScheduleDialogState extends State<_ScheduleDialog> {
-  late String? _activityId = widget.existing?.activityItemId;
-  late Set<String> _days = {...?widget.existing?.days};
-  late String? _foremanUid = widget.existing?.foremanUid;
+  late String? _activityId =
+      widget.existing?.activityItemId ?? widget.initialActivityItemId;
+  late Set<String> _activityIds = {
+    if (widget.existing == null && widget.initialActivityItemId != null)
+      widget.initialActivityItemId!,
+  };
+  late Set<String> _days = {
+    ...?widget.existing?.days,
+    if (widget.existing == null) ...widget.initialDays,
+  };
+  late String? _foremanUid = widget.existing?.foremanUid.isNotEmpty == true
+      ? widget.existing!.foremanUid
+      : null;
   late Set<String> _crew = {...?widget.existing?.crewUids};
   bool _makeSafe = false;
   final _reason = TextEditingController();
 
   bool get _changing => widget.existing != null;
+
+  List<String> get _availableDays =>
+      widget.weekDays.where((day) => day.compareTo(widget.today) >= 0).toList();
 
   @override
   void dispose() {
@@ -83,17 +107,30 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final activity = widget.catalogue.activities
-        .where((a) => a.activityItemId == _activityId)
-        .firstOrNull;
+    final selectedActivities = widget.existing != null
+        ? widget.catalogue.activities
+              .where((a) => a.activityItemId == _activityId)
+              .toList()
+        : widget.catalogue.activities
+              .where((a) => _activityIds.contains(a.activityItemId))
+              .toList();
     final needsReason = widget.weekIssued || _makeSafe;
+    final l10n = context.l10n;
     final ready =
-        _activityId != null &&
+        selectedActivities.isNotEmpty &&
+        (!_makeSafe || selectedActivities.length == 1) &&
+        (!_makeSafe || _days.length == 1) &&
+        (_makeSafe || selectedActivities.every((a) => !a.blocked)) &&
         _days.isNotEmpty &&
-        _foremanUid != null &&
         (!needsReason || _reason.text.trim().isNotEmpty);
     return AlertDialog(
-      title: Text(_changing ? 'Change scheduled work' : 'Schedule an activity'),
+      title: Text(
+        _changing
+            ? l10n.sdChangeTitle
+            : selectedActivities.length > 1
+            ? l10n.sdScheduleN(selectedActivities.length)
+            : l10n.sdScheduleWork,
+      ),
       content: SizedBox(
         width: 560,
         child: SingleChildScrollView(
@@ -102,8 +139,8 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (!_changing) ...[
-                ChoiceList<String>(
-                  label: 'Activity (from the published baseline)',
+                MultiChoiceList<String>(
+                  label: l10n.sdActivities,
                   items: [
                     for (final a in widget.catalogue.activities)
                       ChoiceItem(
@@ -115,16 +152,14 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
                                   a.requirements.workPackageName),
                       ),
                   ],
-                  selected: _activityId,
-                  onChanged: (v) => setState(() => _activityId = v),
+                  selected: _activityIds,
+                  onChanged: (v) => setState(() => _activityIds = v),
                 ),
-                if (activity != null && activity.blocked)
+                if (selectedActivities.any((activity) => activity.blocked))
                   Padding(
                     padding: const EdgeInsets.only(top: AppSpacing.sm),
                     child: Text(
-                      'This activity is blocked and cannot be scheduled as '
-                      'normal work. Only an urgent make-safe record is '
-                      'possible, and it never authorises normal work.',
+                      l10n.sdBlockedNote,
                       style: AppTextStyles.bodyMedium.copyWith(
                         color: Theme.of(context).colorScheme.error,
                       ),
@@ -132,46 +167,117 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
                   ),
                 const SizedBox(height: AppSpacing.md),
                 ChoiceList<bool>(
-                  label: 'Type of entry',
+                  label: l10n.sdEntryType,
                   allowDeselect: false,
-                  items: const [
+                  items: [
                     ChoiceItem(
                       value: false,
-                      title: 'Normal work',
-                      subtitle: 'Only for activities that are not blocked',
+                      title: l10n.sdNormal,
+                      subtitle: l10n.sdNormalSub,
                     ),
                     ChoiceItem(
                       value: true,
-                      title: 'Urgent make-safe',
-                      subtitle:
-                          'One day, with a reason. Never authorises normal '
-                          'work; the Safety Officer reviews it.',
+                      title: l10n.sdMakeSafe,
+                      subtitle: l10n.sdMakeSafeSub,
                     ),
                   ],
                   selected: _makeSafe,
                   onChanged: (v) => setState(() {
                     _makeSafe = v ?? false;
-                    if (_makeSafe && _days.length > 1) {
-                      _days = {_days.first};
-                    }
                   }),
                 ),
               ],
-              MultiChoiceList<String>(
-                label: _makeSafe ? 'Day (one only)' : 'Days',
-                items: [
-                  for (final d in widget.weekDays)
-                    if (d.compareTo(widget.today) >= 0)
-                      ChoiceItem(value: d, title: d),
+              if (_makeSafe && selectedActivities.length > 1)
+                Padding(
+                  padding: EdgeInsets.only(top: AppSpacing.xs),
+                  child: Text(l10n.sdOneActivity),
+                ),
+              if (_makeSafe && _days.length > 1)
+                Padding(
+                  padding: EdgeInsets.only(top: AppSpacing.xs),
+                  child: Text(l10n.sdOneDate),
+                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _makeSafe ? l10n.sdWorkDateOne : l10n.sdWorkDates,
+                      style: AppTextStyles.titleLarge,
+                    ),
+                  ),
                 ],
-                selected: _days,
-                onChanged: (v) => setState(() {
-                  _days = _makeSafe && v.length > 1 ? {v.last} : v;
-                }),
               ),
+              if (!_makeSafe)
+                Padding(
+                  padding: EdgeInsets.only(bottom: AppSpacing.xs),
+                  child: Text(l10n.sdChooseDates),
+                ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                child: Text(
+                  l10n.sdSelectedWeek(
+                    widget.weekDays.first,
+                    widget.weekDays.last,
+                  ),
+                  style: AppTextStyles.label,
+                ),
+              ),
+              if (_availableDays.length == 1 &&
+                  _availableDays.single == widget.today)
+                Padding(
+                  padding: EdgeInsets.only(bottom: AppSpacing.xs),
+                  child: Text(l10n.sdOnlyToday),
+                ),
+              if (_availableDays.isEmpty)
+                Padding(
+                  padding: EdgeInsets.only(bottom: AppSpacing.xs),
+                  child: Text(l10n.sdNoFutureDates),
+                ),
+              if (_availableDays.isNotEmpty)
+                Wrap(
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xs,
+                  children: [
+                    for (final day in _availableDays)
+                      FilterChip(
+                        key: ValueKey('schedule-day-$day'),
+                        label: Text(day),
+                        selected: _days.contains(day),
+                        onSelected: (selected) => setState(() {
+                          if (_makeSafe) {
+                            _days = {day};
+                          } else if (selected) {
+                            _days.add(day);
+                          } else {
+                            _days.remove(day);
+                          }
+                        }),
+                      ),
+                  ],
+                ),
+              if (_days.isEmpty)
+                Padding(
+                  padding: EdgeInsets.only(top: AppSpacing.xs),
+                  child: Text(l10n.sdSelectDate),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.xs),
+                  child: Wrap(
+                    spacing: AppSpacing.xs,
+                    runSpacing: AppSpacing.xs,
+                    children: [
+                      for (final day in (_days.toList()..sort()))
+                        InputChip(
+                          label: Text(day),
+                          onDeleted: () => setState(() => _days.remove(day)),
+                        ),
+                    ],
+                  ),
+                ),
               const SizedBox(height: AppSpacing.md),
               ChoiceList<String>(
-                label: 'Foreman',
+                label: l10n.sdForeman,
                 items: [
                   for (final p in widget.catalogue.foremen)
                     ChoiceItem(value: p.uid, title: p.name),
@@ -179,9 +285,21 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
                 selected: _foremanUid,
                 onChanged: (v) => setState(() => _foremanUid = v),
               ),
+              if (_foremanUid == null)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.xs),
+                  child: Text(
+                    widget.catalogue.foremen.isEmpty
+                        ? l10n.sdNoForemen
+                        : l10n.sdAssignForeman,
+                    style: AppTextStyles.bodyMedium.copyWith(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
               const SizedBox(height: AppSpacing.md),
               MultiChoiceList<String>(
-                label: 'Crew',
+                label: l10n.sdCrew,
                 items: [
                   for (final p in widget.catalogue.workers)
                     ChoiceItem(value: p.uid, title: p.name),
@@ -195,8 +313,8 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
                   maxLines: 2,
                   decoration: InputDecoration(
                     labelText: _makeSafe
-                        ? 'Why this make-safe work is urgent'
-                        : 'Reason for the change (the week is issued)',
+                        ? l10n.sdUrgentReason
+                        : l10n.sdChangeReason,
                   ),
                   onChanged: (_) => setState(() {}),
                 ),
@@ -207,7 +325,7 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.commonCancel),
         ),
         ElevatedButton(
           onPressed: !ready
@@ -215,14 +333,23 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
               : () => Navigator.of(context).pop(
                   ScheduleForm(
                     activityItemId: _activityId,
+                    activityItemIds: _changing
+                        ? const []
+                        : (_activityIds.toList()..sort()),
                     days: _days.toList()..sort(),
-                    foremanUid: _foremanUid!,
+                    foremanUid: _foremanUid,
                     crewUids: _crew.toList(),
                     makeSafe: _makeSafe,
                     reason: needsReason ? _reason.text.trim() : null,
                   ),
                 ),
-          child: Text(_changing ? 'Save change' : 'Schedule'),
+          child: Text(
+            _changing
+                ? l10n.sdSaveChange
+                : _activityIds.length > 1
+                ? l10n.sdScheduleN(_activityIds.length)
+                : l10n.sdSchedule,
+          ),
         ),
       ],
     );
@@ -258,7 +385,7 @@ class _ReviewDialogState extends State<_ReviewDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Review the make-safe record'),
+    title: Text(context.l10n.sdReviewTitle),
     content: SizedBox(
       width: 520,
       child: SingleChildScrollView(
@@ -272,17 +399,13 @@ class _ReviewDialogState extends State<_ReviewDialog> {
             ),
             Text(widget.record.reason, style: AppTextStyles.bodyMedium),
             const SizedBox(height: AppSpacing.sm),
-            const Text(
-              'Your review is recorded. It authorises nothing: it does not '
-              'make this normal work and does not resume any Stop Work.',
-              style: AppTextStyles.bodyMedium,
-            ),
+            Text(context.l10n.sdReviewNote, style: AppTextStyles.bodyMedium),
             const SizedBox(height: AppSpacing.md),
             ChoiceList<bool>(
-              label: 'Outcome',
-              items: const [
-                ChoiceItem(value: false, title: 'Acknowledged'),
-                ChoiceItem(value: true, title: 'Concern raised'),
+              label: context.l10n.sdOutcome,
+              items: [
+                ChoiceItem(value: false, title: context.l10n.sdAcknowledged),
+                ChoiceItem(value: true, title: context.l10n.sdConcern),
               ],
               selected: _concern,
               onChanged: (v) => setState(() => _concern = v),
@@ -290,7 +413,7 @@ class _ReviewDialogState extends State<_ReviewDialog> {
             TextField(
               controller: _note,
               maxLines: 3,
-              decoration: const InputDecoration(labelText: 'Note'),
+              decoration: InputDecoration(labelText: context.l10n.sdNote),
               onChanged: (_) => setState(() {}),
             ),
           ],
@@ -300,7 +423,7 @@ class _ReviewDialogState extends State<_ReviewDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
+        child: Text(context.l10n.commonCancel),
       ),
       ElevatedButton(
         onPressed: _concern == null || _note.text.trim().isEmpty
@@ -308,7 +431,7 @@ class _ReviewDialogState extends State<_ReviewDialog> {
             : () => Navigator.of(
                 context,
               ).pop((concern: _concern!, note: _note.text.trim())),
-        child: const Text('Record review'),
+        child: Text(context.l10n.sdRecordReview),
       ),
     ],
   );

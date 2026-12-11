@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 
@@ -16,51 +18,50 @@ import '../domain/safety_plan_models.dart';
 /// the version citing it is verified by the Safety Officer and published.
 ({String label, Color color}) revisionStatus(
   PlanDocumentRevision revision,
-  List<PlanVersion> versions,
-) {
+  List<PlanVersion> versions, [
+  AppLocalizations? l10n,
+]) {
+  final words = l10n ?? lookupAppLocalizations(const Locale('en'));
   final version = versions
       .where((v) => v.id == revision.planVersionId)
       .firstOrNull;
   if (version == null) {
-    return (label: 'Uploaded', color: AppColors.textSecondary);
+    return (label: words.docUploaded, color: AppColors.textSecondary);
   }
   final n = version.versionNumber;
   if (!version.documentRevisionIds.contains(revision.revisionId)) {
-    return (
-      label: 'Replaced by a later revision',
-      color: AppColors.textSecondary,
-    );
+    return (label: words.docReplaced, color: AppColors.textSecondary);
   }
   return switch (version.status) {
     PlanVersionStatus.draft => (
-      label: 'Uploaded — being transcribed (draft v$n)',
+      label: words.docDraft(n),
       color: AppColors.warning,
     ),
     PlanVersionStatus.inReview => (
-      label: 'Under Safety Officer review (v$n)',
+      label: words.docInReview(n),
       color: AppColors.primaryBright,
     ),
     PlanVersionStatus.reviewed => (
-      label: 'Reviewed — awaiting publication (v$n)',
+      label: words.docReviewed(n),
       color: AppColors.primaryBright,
     ),
     PlanVersionStatus.published => (
-      label: 'Adopted — published baseline v$n',
+      label: words.docAdopted(n),
       color: AppColors.success,
     ),
     PlanVersionStatus.superseded => (
-      label: 'Superseded (was baseline v$n)',
+      label: words.docSuperseded(n),
       color: AppColors.textSecondary,
     ),
     PlanVersionStatus.withdrawn => (
-      label: 'Withdrawn (v$n)',
+      label: words.docWithdrawn(n),
       color: AppColors.textSecondary,
     ),
   };
 }
 
-String _date(DateTime? d) {
-  if (d == null) return 'date pending';
+String _date(AppLocalizations l10n, DateTime? d) {
+  if (d == null) return l10n.docDatePending;
   final l = d.toLocal();
   String two(int v) => v.toString().padLeft(2, '0');
   return '${l.year}-${two(l.month)}-${two(l.day)} '
@@ -115,9 +116,9 @@ class _PlanDocumentsPanelState extends State<PlanDocumentsPanel> {
       await Printing.sharePdf(bytes: bytes, filename: r.fileName);
     } on AppException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.message)));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(localizedError(context.l10n, e))),
+        );
       }
     }
   }
@@ -128,13 +129,9 @@ class _PlanDocumentsPanelState extends State<PlanDocumentsPanel> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (!widget.compact) ...[
-          const Text('Documents', style: AppTextStyles.titleLarge),
+          Text(context.l10n.docDocuments, style: AppTextStyles.titleLarge),
           const SizedBox(height: AppSpacing.xs),
-          const Text(
-            'Documents are grouped by type within this plan. Add an AHA to the '
-            'existing plan version; do not upload it as a new Safety Plan.',
-            style: AppTextStyles.bodyMedium,
-          ),
+          Text(context.l10n.docGroupedHelp, style: AppTextStyles.bodyMedium),
         ],
         if (widget.uploadHint != null || widget.onUpload != null) ...[
           const SizedBox(height: AppSpacing.sm),
@@ -148,7 +145,7 @@ class _PlanDocumentsPanelState extends State<PlanDocumentsPanel> {
                   key: const ValueKey('upload-documents'),
                   onPressed: widget.onUpload,
                   icon: const Icon(Icons.upload_file),
-                  label: const Text('Add AHA document'),
+                  label: Text(context.l10n.docAddAha),
                 ),
               if (widget.uploadHint != null)
                 Text(widget.uploadHint!, style: AppTextStyles.bodyMedium),
@@ -171,8 +168,8 @@ class _PlanDocumentsPanelState extends State<PlanDocumentsPanel> {
             final all = snapshot.data;
             if (all == null) return const LinearProgressIndicator();
             if (all.isEmpty) {
-              return const Text(
-                'No document uploaded yet.',
+              return Text(
+                context.l10n.docNone,
                 key: ValueKey('no-documents'),
                 style: AppTextStyles.bodyMedium,
               );
@@ -192,7 +189,7 @@ class _PlanDocumentsPanelState extends State<PlanDocumentsPanel> {
                         bottom: AppSpacing.xs,
                       ),
                       child: Text(
-                        documentRoleLabel(role),
+                        localizedDocumentRole(context.l10n, role),
                         key: ValueKey('documents-$role'),
                         style: AppTextStyles.label,
                       ),
@@ -216,8 +213,9 @@ class _PlanDocumentsPanelState extends State<PlanDocumentsPanel> {
   }
 
   Widget _document(List<PlanDocumentRevision> revisions) {
+    final l10n = context.l10n;
     final latest = revisions.first;
-    final status = revisionStatus(latest, widget.versions);
+    final status = revisionStatus(latest, widget.versions, l10n);
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.sm),
       child: AccentCard(
@@ -229,7 +227,7 @@ class _PlanDocumentsPanelState extends State<PlanDocumentsPanel> {
         title: latest.title,
         badges: [
           AccentBadge(
-            label: 'Rev ${latest.revisionNumber}',
+            label: l10n.docRev(latest.revisionNumber),
             color: status.color,
           ),
           AccentBadge(label: status.label, color: status.color),
@@ -239,10 +237,10 @@ class _PlanDocumentsPanelState extends State<PlanDocumentsPanel> {
             AccentDetail(
               icon: r == latest ? Icons.star : Icons.history,
               text:
-                  'Rev ${r.revisionNumber} · ${r.fileName} · '
-                  '${_date(r.uploadedAt)} · '
-                  '${r.uploadedByName ?? 'Admin'} · '
-                  '${revisionStatus(r, widget.versions).label}',
+                  '${l10n.docRev(r.revisionNumber)} · ${r.fileName} · '
+                  '${_date(l10n, r.uploadedAt)} · '
+                  '${r.uploadedByName ?? l10n.roleAdmin} · '
+                  '${revisionStatus(r, widget.versions, l10n).label}',
             ),
         ],
         actions: [
@@ -251,7 +249,7 @@ class _PlanDocumentsPanelState extends State<PlanDocumentsPanel> {
               key: ValueKey('download-${r.revisionId}'),
               onPressed: () => _download(r),
               icon: const Icon(Icons.download),
-              label: Text('Rev ${r.revisionNumber}'),
+              label: Text(l10n.docRev(r.revisionNumber)),
             ),
         ],
       ),

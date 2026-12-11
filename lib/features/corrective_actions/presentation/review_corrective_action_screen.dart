@@ -1,3 +1,5 @@
+import '../../../l10n/l10n.dart';
+import '../../../l10n/safety_labels.dart';
 import 'package:flutter/material.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/theme/app_colors.dart';
@@ -88,7 +90,7 @@ class _ReviewCorrectiveActionScreenState
       Navigator.of(context).pop(true);
     } on AppException catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      setState(() => _errorMessage = localizedError(context.l10n, e));
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -131,15 +133,15 @@ class _ReviewCorrectiveActionScreenState
     Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute<void>(
         builder: (_) => Scaffold(
-          appBar: AppBar(title: const MobileTitle('Review Action')),
+          appBar: AppBar(title: MobileTitle(context.l10n.caReviewTitle)),
           backgroundColor: Colors.black,
           body: InteractiveViewer(
             child: Center(
               child: Image.network(
                 url,
-                errorBuilder: (context, error, stackTrace) => const Text(
-                  'Could not load the photo.',
-                  style: TextStyle(color: Colors.white),
+                errorBuilder: (context, error, stackTrace) => Text(
+                  context.l10n.caPhotoLoadFailed,
+                  style: const TextStyle(color: Colors.white),
                 ),
               ),
             ),
@@ -151,22 +153,28 @@ class _ReviewCorrectiveActionScreenState
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final action = widget.action;
     final awaitingReview =
         action.status == CorrectiveActionStatus.submittedForReview;
     return Scaffold(
-      appBar: AppBar(title: const MobileTitle('Review Action')),
+      appBar: AppBar(title: MobileTitle(l10n.caReviewTitle)),
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.md),
         children: [
           FeatureHeader(
-            eyebrow: awaitingReview ? 'Review submission' : 'Corrective action',
+            eyebrow: awaitingReview
+                ? l10n.caReviewSubmissionEyebrow
+                : l10n.caEyebrow,
             title: action.title,
             subtitle: action.description,
             icon: awaitingReview ? Icons.fact_check : Icons.build_circle,
             color: AppColors.correctiveActions,
             chips: [
-              FeatureChip(icon: Icons.flag, label: action.status.label),
+              FeatureChip(
+                icon: Icons.flag,
+                label: localizedCorrectiveActionStatus(l10n, action.status),
+              ),
               FeatureChip(icon: Icons.person, label: widget.assignedToName),
               if (widget.siteName.isNotEmpty)
                 FeatureChip(icon: Icons.place, label: widget.siteName),
@@ -177,38 +185,40 @@ class _ReviewCorrectiveActionScreenState
             AuthErrorBanner(message: _errorMessage!),
             const SizedBox(height: AppSpacing.md),
           ],
-          const FeatureSectionTitle(
-            title: 'Details',
+          FeatureSectionTitle(
+            title: l10n.commonDetails,
             icon: Icons.list_alt,
             color: AppColors.correctiveActions,
           ),
           const SizedBox(height: AppSpacing.sm),
-          _Row('Assigned to', widget.assignedToName),
-          _Row('Assigned by', action.assignedByName ?? 'A supervisor'),
-          _Row('Due', _formatDate(action.dueDate)),
+          _Row(l10n.caAssignedTo, widget.assignedToName),
           _Row(
-            'Evidence required',
+            l10n.caAssignedBy,
+            action.assignedByName ?? l10n.caASupervisorCap,
+          ),
+          _Row(l10n.caDue, _formatDate(action.dueDate)),
+          _Row(
+            l10n.caEvidenceRequired,
             action.requiredEvidence.isEmpty
-                ? 'None'
-                : action.requiredEvidence.map((k) => k.label).join(', '),
+                ? l10n.caNone
+                : action.requiredEvidence
+                      .map((k) => localizedEvidenceKind(l10n, k))
+                      .join(', '),
           ),
           if (action.evidenceInstructions != null)
-            _Row('Instructions', action.evidenceInstructions!),
+            _Row(l10n.caInstructions, action.evidenceInstructions!),
           if (action.completedByName != null)
-            _Row('Verified by', action.completedByName!),
+            _Row(l10n.caVerifiedBy, action.completedByName!),
           const SizedBox(height: AppSpacing.md),
-          const FeatureSectionTitle(
-            title: 'Submitted evidence',
+          FeatureSectionTitle(
+            title: l10n.caSubmittedEvidence,
             icon: Icons.verified,
             color: AppColors.analytics,
           ),
           const SizedBox(height: AppSpacing.sm),
           if (action.submittedAt == null) ...[
             Text(
-              _canSubmit
-                  ? 'This is assigned to you. Do the work, then submit your '
-                        'evidence here.'
-                  : 'Nothing has been submitted yet.',
+              _canSubmit ? l10n.caAssignedDoWork : l10n.caNothingSubmitted,
               style: AppTextStyles.bodyMedium,
             ),
             if (_canSubmit) ...[
@@ -224,16 +234,16 @@ class _ReviewCorrectiveActionScreenState
                   ),
                   onPressed: _openSubmit,
                   icon: const Icon(Icons.task_alt),
-                  label: const Text('Complete & Submit'),
+                  label: Text(l10n.incCompleteSubmit),
                 ),
               ),
             ],
           ] else ...[
-            _Row('Submitted', _formatDateTime(action.submittedAt!)),
-            _Row('What was done', action.completionNote ?? '(no note)'),
+            _Row(l10n.caSubmitted, _formatDateTime(action.submittedAt!)),
+            _Row(l10n.caWhatWasDone, action.completionNote ?? l10n.caNoNote),
             const SizedBox(height: AppSpacing.sm),
             if (action.evidencePhotos.isEmpty)
-              const Text('No photos attached.', style: AppTextStyles.bodyMedium)
+              Text(l10n.caNoPhotos, style: AppTextStyles.bodyMedium)
             else
               Wrap(
                 spacing: AppSpacing.sm,
@@ -269,24 +279,17 @@ class _ReviewCorrectiveActionScreenState
               child: FilledButton.icon(
                 onPressed: _openSubmit,
                 icon: const Icon(Icons.task_alt),
-                label: const Text('Resubmit evidence'),
+                label: Text(l10n.caResubmit),
               ),
             ),
           ],
           if (awaitingReview && _isMine) ...[
             const SizedBox(height: AppSpacing.lg),
-            const Text(
-              'Submitted. Another reviewer must approve your own work.',
-              style: AppTextStyles.bodyMedium,
-            ),
+            Text(l10n.caSubmittedOwnReview, style: AppTextStyles.bodyMedium),
           ],
           if (awaitingReview && !_isMine && !widget.canReview) ...[
             const SizedBox(height: AppSpacing.lg),
-            const Text(
-              'Awaiting review by a Site Manager. You are viewing this '
-              'record read-only.',
-              style: AppTextStyles.bodyMedium,
-            ),
+            Text(l10n.caAwaitingReadOnly, style: AppTextStyles.bodyMedium),
           ],
           if (awaitingReview && !_isMine && widget.canReview) ...[
             const SizedBox(height: AppSpacing.xl),
@@ -301,7 +304,7 @@ class _ReviewCorrectiveActionScreenState
                     ? null
                     : () => _decide(CorrectiveActionStatus.completed),
                 icon: const Icon(Icons.task_alt),
-                label: const Text('Approve & complete'),
+                label: Text(l10n.caApprove),
               ),
             ),
             const SizedBox(height: AppSpacing.sm),
@@ -310,7 +313,7 @@ class _ReviewCorrectiveActionScreenState
               child: OutlinedButton.icon(
                 onPressed: _isSaving ? null : _sendBack,
                 icon: const Icon(Icons.reply),
-                label: const Text('Send back'),
+                label: Text(l10n.caSendBack),
               ),
             ),
           ],
@@ -338,26 +341,27 @@ class _SendBackDialogState extends State<_SendBackDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return AlertDialog(
-      title: const Text('Send back'),
+      title: Text(l10n.caSendBack),
       content: TextField(
         controller: _controller,
         autofocus: true,
         minLines: 2,
         maxLines: 4,
-        decoration: const InputDecoration(
-          labelText: 'What needs fixing? (shown to the assignee)',
-          hintText: 'e.g. Photo is blurry — please retake',
+        decoration: InputDecoration(
+          labelText: l10n.caWhatNeedsFixing,
+          hintText: l10n.caWhatNeedsFixingHint,
         ),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(l10n.commonCancel),
         ),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
-          child: const Text('Send back'),
+          child: Text(l10n.caSendBack),
         ),
       ],
     );

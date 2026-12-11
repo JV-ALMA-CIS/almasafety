@@ -1,3 +1,4 @@
+import '../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import '../../features/authentication/domain/app_role.dart';
 import '../theme/app_colors.dart';
@@ -41,7 +42,11 @@ class DashboardHeader extends StatelessWidget {
     final name = userName?.trim() ?? '';
     return Container(
       decoration: BoxDecoration(
-        gradient: AppColors.brandGradient,
+        gradient: const LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [AppColors.primaryDark, AppColors.primary],
+        ),
         borderRadius: BorderRadius.circular(16),
       ),
       clipBehavior: Clip.antiAlias,
@@ -86,7 +91,7 @@ class DashboardHeader extends StatelessWidget {
                       const SizedBox(width: AppSpacing.xs),
                       Flexible(
                         child: Text(
-                          role.label,
+                          localizedRole(context.l10n, role),
                           style: AppTextStyles.label.copyWith(
                             color: AppColors.onColor(badgeColor),
                           ),

@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -10,7 +12,6 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/widgets/accent_card.dart';
-import '../../../core/widgets/choice_list.dart';
 import '../../../core/widgets/feature_header.dart';
 import '../../../core/widgets/project_folder_card.dart';
 import '../../../routing/app_routes.dart';
@@ -69,7 +70,7 @@ Future<String?> resolveSafetyPlanOrganization(
 ///    progress (draft, with the Safety Officer, or ready to publish).
 ///  - Safety Officer: the REVIEW QUEUE of versions awaiting their
 ///    verification, and every plan.
-///  - Site Manager: published baselines only.
+///  - Site Manager: reviewed packages awaiting publication and published baselines.
 class SafetyPlansScreen extends StatefulWidget {
   const SafetyPlansScreen({
     super.key,
@@ -125,8 +126,13 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
             ),
       );
 
-  Future<String> _planContext(String organizationId, SafetyPlan plan) {
-    final key = '${plan.id}/${plan.projectId}/${plan.siteId ?? ''}';
+  Future<String> _planContext(
+    String organizationId,
+    SafetyPlan plan,
+    AppLocalizations l10n,
+  ) {
+    final key =
+        '${plan.id}/${plan.projectId}/${plan.siteId ?? ''}/${l10n.localeName}';
     return _planContexts.putIfAbsent(key, () async {
       final sites =
           widget.siteRepository ??
@@ -141,15 +147,15 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
           ? null
           : await sites.getById(plan.siteId!);
       final projectLabel = plan.projectId.isEmpty
-          ? 'Project pending confirmation'
+          ? l10n.spProjectPending
           : project == null
-          ? 'Project details unavailable'
-          : 'Project: ${project.name}';
+          ? l10n.spProjectUnavailable
+          : l10n.spProject(project.name);
       final siteLabel = plan.siteId == null
-          ? 'Site not assigned'
+          ? l10n.spSiteNotAssigned
           : site == null
-          ? 'Site details unavailable'
-          : 'Site: ${site.name}';
+          ? l10n.spSiteUnavailable
+          : l10n.spSite(site.name);
       return '$projectLabel · $siteLabel';
     });
   }
@@ -160,17 +166,19 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
     SafetyPlan plan,
     SafetyPlanViewer viewer,
   ) {
-    final contextFuture = _planContext(organizationId, plan);
-    final key = '${plan.id}/${plan.projectId}/${plan.siteId ?? ''}';
+    final l10n = context.l10n;
+    final contextFuture = _planContext(organizationId, plan, l10n);
+    final key =
+        '${plan.id}/${plan.projectId}/${plan.siteId ?? ''}/${l10n.localeName}';
     final repository = _plansFor(organizationId);
     return FutureBuilder<String>(
       future: contextFuture,
       builder: (context, snapshot) {
         final contextLabel = snapshot.hasError
             ? snapshot.error is AppException
-                  ? (snapshot.error! as AppException).message
-                  : 'Project/site details could not be loaded.'
-            : snapshot.data ?? 'Loading project and site…';
+                  ? localizedError(l10n, snapshot.error! as AppException)
+                  : l10n.spContextFailed
+            : snapshot.data ?? l10n.spContextLoading;
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
           child: Column(
@@ -192,7 +200,9 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
                         Text(contextLabel, style: AppTextStyles.bodyMedium),
                         if (plan.hasPublishedBaseline)
                           Text(
-                            'Current baseline v${plan.currentVersionNumber}',
+                            l10n.spCurrentBaseline(
+                              plan.currentVersionNumber ?? 0,
+                            ),
                             style: AppTextStyles.bodyMedium,
                           ),
                       ],
@@ -200,7 +210,7 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
                   ),
                   if (snapshot.hasError)
                     IconButton(
-                      tooltip: 'Retry project/site details',
+                      tooltip: l10n.spRetryContext,
                       onPressed: () =>
                           setState(() => _planContexts.remove(key)),
                       icon: const Icon(Icons.refresh),
@@ -217,7 +227,7 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
                           },
                         ).toString(),
                       ),
-                      child: const Text('Open workspace'),
+                      child: Text(l10n.spOpenWorkspace),
                     ),
                 ],
               ),
@@ -275,15 +285,20 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
                                 ),
                                 icon: const Icon(Icons.history),
                                 label: Text(
-                                  'v${version.versionNumber} · '
-                                  '${version.status.label}',
+                                  l10n.spVersionChip(
+                                    version.versionNumber,
+                                    localizedPlanVersionStatus(
+                                      l10n,
+                                      version.status,
+                                    ),
+                                  ),
                                 ),
                               ),
                           ],
                         )
                       else
-                        const Text(
-                          'No revision has been started.',
+                        Text(
+                          l10n.spNoRevision,
                           style: AppTextStyles.bodyMedium,
                         ),
                       if (viewer != SafetyPlanViewer.siteManager) ...[
@@ -314,19 +329,16 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
                           uploadHint:
                               viewer == SafetyPlanViewer.admin &&
                                   openDraft != null
-                              ? 'Add the AHA to this existing plan version.'
+                              ? l10n.spHintAddAha
                               : viewer == SafetyPlanViewer.admin &&
                                     plan.hasPublishedBaseline &&
                                     plan.openVersionId == null
-                              ? 'This plan is published. Open its workspace '
-                                    'to start an amendment before adding an AHA.'
+                              ? l10n.spHintPublished
                               : viewer == SafetyPlanViewer.admin &&
                                     plan.openVersionId != null
-                              ? 'This version is with the Safety Officer. '
-                                    'Add the AHA if it is returned for changes.'
+                              ? l10n.spHintWithSo
                               : viewer == SafetyPlanViewer.admin
-                              ? 'Open the plan workspace to start its first '
-                                    'revision, then add the AHA here.'
+                              ? l10n.spHintStart
                               : null,
                         ),
                       ],
@@ -351,19 +363,21 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
   }
 
   void _loadQueue(String organizationId) {
-    _queue = _service.reviewQueue(organizationId);
+    final viewer = safetyPlanViewerOf(context.read<SessionController>());
+    _queue = viewer == SafetyPlanViewer.siteManager
+        ? _service.publicationQueue(organizationId)
+        : _service.reviewQueue(organizationId);
   }
 
   @override
   Widget build(BuildContext context) {
     final viewer = safetyPlanViewerOf(context.watch<SessionController>());
     if (viewer == SafetyPlanViewer.none) {
-      return const Center(
+      return Center(
         child: Padding(
           padding: EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'Safety Plans are managed by the Admin and reviewed by the '
-            'Safety Officer.',
+            context.l10n.spNotRole,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -389,14 +403,14 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
         }
         final organizationId = snapshot.data;
         if (organizationId == null) {
-          return const Center(
+          return Center(
             child: Text(
-              'JV ALMA CIS has not been set up yet.',
+              context.l10n.ptOrgNotSetUp,
               style: AppTextStyles.bodyMedium,
             ),
           );
         }
-        if (viewer != SafetyPlanViewer.siteManager && _queue == null) {
+        if (_queue == null) {
           _loadQueue(organizationId);
         }
         return _buildBody(context, viewer, organizationId);
@@ -427,13 +441,11 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
         padding: const EdgeInsets.all(AppSpacing.md),
         children: [
           FeatureHeader(
-            title: 'Safety Plans',
+            title: context.l10n.navSafetyPlans,
             subtitle: switch (viewer) {
-              SafetyPlanViewer.admin =>
-                'Upload approved plans, transcribe them and publish baselines',
-              SafetyPlanViewer.safetyOfficer =>
-                'Independent review of every plan version',
-              _ => 'Published site baselines',
+              SafetyPlanViewer.admin => context.l10n.spSubAdmin,
+              SafetyPlanViewer.safetyOfficer => context.l10n.spSubSo,
+              _ => context.l10n.spSubSm,
             },
             icon: Icons.menu_book,
             color: AppColors.riskAssessments,
@@ -448,24 +460,7 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
                             ? null
                             : () => _intake(context, organizationId),
                         icon: const Icon(Icons.upload_file),
-                        label: const Text('New plan from documents'),
-                      ),
-                      if (viewer == SafetyPlanViewer.admin) ...[
-                        const SizedBox(height: AppSpacing.xs),
-                        const Text(
-                          'This creates a new plan. To add only an AHA to an existing '
-                          'plan, open its project folder and add the AHA to that plan’s '
-                          'draft or amendment.',
-                          style: AppTextStyles.bodyMedium,
-                        ),
-                      ],
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.white,
-                        ),
-                        onPressed: () => _createPlan(context, organizationId),
-                        icon: const Icon(Icons.add),
-                        label: const Text('New Safety Plan'),
+                        label: Text(context.l10n.spUploadDocs),
                       ),
                     ],
                   )
@@ -479,12 +474,14 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
               value: _intakeFraction,
             ),
           ],
-          if (viewer != SafetyPlanViewer.siteManager) ...[
+          if (viewer != SafetyPlanViewer.none) ...[
             const SizedBox(height: AppSpacing.lg),
             Text(
-              viewer == SafetyPlanViewer.safetyOfficer
-                  ? 'Awaiting your review'
-                  : 'In progress',
+              viewer == SafetyPlanViewer.siteManager
+                  ? context.l10n.spReadyToPublish
+                  : viewer == SafetyPlanViewer.safetyOfficer
+                  ? context.l10n.spAwaitingYourReview
+                  : context.l10n.spInProgress,
               style: AppTextStyles.titleLarge,
             ),
             const SizedBox(height: AppSpacing.sm),
@@ -502,12 +499,11 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
                 if (entries == null) return const LinearProgressIndicator();
                 if (entries.isEmpty) {
                   return Text(
-                    viewer == SafetyPlanViewer.safetyOfficer
-                        ? 'Nothing is waiting for your review. A plan '
-                              'version reaches you when the Admin submits it '
-                              '(plans still being prepared are listed below '
-                              'as "Version in progress").'
-                        : 'No plan version is in progress.',
+                    viewer == SafetyPlanViewer.siteManager
+                        ? context.l10n.spQueueEmptySm
+                        : viewer == SafetyPlanViewer.safetyOfficer
+                        ? context.l10n.spQueueEmptySo
+                        : context.l10n.spQueueEmptyAdmin,
                     style: AppTextStyles.bodyMedium,
                   );
                 }
@@ -529,8 +525,8 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
           const SizedBox(height: AppSpacing.lg),
           Text(
             viewer == SafetyPlanViewer.siteManager
-                ? 'Published plans by contract'
-                : 'Plans by contract',
+                ? context.l10n.spPublishedByContract
+                : context.l10n.spByContract,
             style: AppTextStyles.titleLarge,
           ),
           const SizedBox(height: AppSpacing.sm),
@@ -552,7 +548,7 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
                   : plans;
               if (shown.isEmpty && viewer == SafetyPlanViewer.siteManager) {
                 return Text(
-                  'No baseline has been published yet.',
+                  context.l10n.spNoBaseline,
                   style: AppTextStyles.bodyMedium,
                 );
               }
@@ -603,9 +599,8 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
       if (folderIds.isEmpty && plans.isEmpty) {
         return Text(
           viewer == SafetyPlanViewer.admin
-              ? 'No Safety Plan yet; create the project first on the Projects '
-                    'page, then create its plan.'
-              : 'No Safety Plan yet.',
+              ? context.l10n.spNoPlanAdmin
+              : context.l10n.spNoPlan,
           style: AppTextStyles.bodyMedium,
         );
       }
@@ -616,7 +611,7 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
           ? unassigned
           : plansByProject[selectedFolderId] ?? const <SafetyPlan>[];
       final selectedTitle = selectedFolderId == _unassignedProjectFolderId
-          ? 'Unassigned plans'
+          ? context.l10n.spUnassigned
           : selectedProject?.name;
       if (selectedFolderId != null) {
         return Column(
@@ -631,7 +626,7 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
                     _selectedProjectFolderId = null;
                   }),
                   icon: const Icon(Icons.arrow_back),
-                  label: const Text('Contracts'),
+                  label: Text(context.l10n.spContracts),
                 ),
                 const SizedBox(width: AppSpacing.sm),
                 Icon(
@@ -641,7 +636,7 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Text(
-                    selectedTitle ?? 'Contract folder',
+                    selectedTitle ?? context.l10n.spContractFolder,
                     style: AppTextStyles.titleLarge,
                   ),
                 ),
@@ -649,10 +644,7 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
             ),
             const Divider(),
             if (selectedPlans.isEmpty)
-              const Text(
-                'This contract folder has no Safety Plans yet.',
-                style: AppTextStyles.bodyMedium,
-              )
+              Text(context.l10n.spFolderEmpty, style: AppTextStyles.bodyMedium)
             else
               for (var index = 0; index < selectedPlans.length; index++) ...[
                 if (index > 0) const Divider(height: AppSpacing.lg),
@@ -669,11 +661,7 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
-            'Choose a contract folder to see its Safety Plan, AHA, and '
-            'available revisions.',
-            style: AppTextStyles.bodyMedium,
-          ),
+          Text(context.l10n.spChooseFolder, style: AppTextStyles.bodyMedium),
           const SizedBox(height: AppSpacing.sm),
           Wrap(
             spacing: AppSpacing.sm,
@@ -685,8 +673,7 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
                   title: project.name,
                   subtitle:
                       '${project.code.isEmpty ? '' : '${project.code} · '}'
-                      '${(plansByProject[project.id] ?? const []).length} '
-                      '${(plansByProject[project.id] ?? const []).length == 1 ? 'plan' : 'plans'}',
+                      '${context.l10n.spPlanCount((plansByProject[project.id] ?? const []).length)}',
                   color: AppColors.riskAssessments,
                   selected: false,
                   onTap: () => setState(() {
@@ -697,10 +684,8 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
               if (unassigned.isNotEmpty)
                 ProjectFolderCard(
                   key: const ValueKey('project-plan-folder-unassigned'),
-                  title: 'Unassigned plans',
-                  subtitle:
-                      '${unassigned.length} '
-                      '${unassigned.length == 1 ? 'plan' : 'plans'}',
+                  title: context.l10n.spUnassigned,
+                  subtitle: context.l10n.spPlanCount(unassigned.length),
                   color: AppColors.warning,
                   selected: false,
                   onTap: () => setState(() {
@@ -724,11 +709,12 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
   Future<void> _intake(BuildContext context, String organizationId) async {
     final choice = await pickPlanDocuments(context, picker: widget.picker);
     if (choice == null || !context.mounted) return;
-    setState(() => _intakeStep = 'Starting');
+    setState(() => _intakeStep = context.l10n.spStarting);
     final outcome = await runPlanIntake(
       service: _service,
       organizationId: organizationId,
       choice: choice,
+      l10n: context.l10n,
       onProgress: (step, fraction) {
         if (mounted) {
           setState(() {
@@ -754,8 +740,8 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
         SnackBar(
           content: Text(
             choice.aha == null
-                ? 'Safety Plan stored (no AHA yet). Extracting it now.'
-                : 'Safety Plan and AHA stored. Extracting them now.',
+                ? context.l10n.spStoredNoAha
+                : context.l10n.spStoredWithAha,
           ),
         ),
       );
@@ -778,42 +764,6 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
       ).toString(),
     );
   }
-
-  Future<void> _createPlan(BuildContext context, String organizationId) async {
-    final result = await showDialog<_NewPlan>(
-      context: context,
-      builder: (_) => _NewPlanDialog(
-        projects: _projectsFor(organizationId).watchAll(),
-        sites:
-            (widget.siteRepository ??
-                    SiteRepository(
-                      firestoreService: FirestoreService(),
-                      organizationId: organizationId,
-                    ))
-                .watchAll(),
-      ),
-    );
-    if (result == null || !context.mounted) return;
-    try {
-      await _service.createPlan(
-        organizationId: organizationId,
-        projectId: result.projectId,
-        title: result.title,
-        siteId: result.siteId,
-      );
-      if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Safety Plan created.')));
-      }
-    } on AppException catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.message)));
-      }
-    }
-  }
 }
 
 /// A server-computed version summary as a card: status, counts, and how
@@ -826,6 +776,7 @@ class PlanVersionSummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return AccentCard(
       color: switch (summary.status) {
         PlanVersionStatus.inReview => AppColors.warning,
@@ -834,153 +785,32 @@ class PlanVersionSummaryCard extends StatelessWidget {
       },
       icon: Icons.fact_check,
       title:
-          '${summary.planTitle ?? 'Safety Plan'} · v${summary.versionNumber}'
-          '${summary.isAmendment ? ' (amendment)' : ''}',
-      badges: [AccentBadge(label: summary.status.label, color: AppColors.stop)],
+          '${l10n.spSummaryTitle(summary.planTitle ?? l10n.hzSafetyPlan, summary.versionNumber)}'
+          '${summary.isAmendment ? l10n.spAmendmentSuffix : ''}',
+      badges: [
+        AccentBadge(
+          label: localizedPlanVersionStatus(l10n, summary.status),
+          color: AppColors.stop,
+        ),
+      ],
       details: [
         AccentDetail(
           icon: Icons.checklist,
-          text:
-              '${summary.activeItems} items · ${summary.unverifiedItems} '
-              'unverified · ${summary.disputedItems} disputed',
+          text: l10n.spItemCounts(
+            summary.activeItems,
+            summary.unverifiedItems,
+            summary.disputedItems,
+          ),
         ),
         AccentDetail(
           icon: Icons.report_problem_outlined,
-          text: '${summary.openIssues} open issue(s)',
+          text: l10n.spOpenIssues(summary.openIssues),
         ),
         if (summary.awaitingImpactDetermination)
-          const AccentDetail(
-            icon: Icons.balance,
-            text: 'Amendment impact not yet determined',
-          ),
+          AccentDetail(icon: Icons.balance, text: l10n.spImpactPending),
       ],
       trailing: onTap == null ? null : const Icon(Icons.chevron_right),
       onTap: onTap,
-    );
-  }
-}
-
-class _NewPlan {
-  const _NewPlan(this.title, this.projectId, this.siteId);
-  final String title;
-  final String projectId;
-  final String? siteId;
-}
-
-class _NewPlanDialog extends StatefulWidget {
-  const _NewPlanDialog({required this.projects, required this.sites});
-
-  final Stream<List<Project>> projects;
-  final Stream<List<Site>> sites;
-
-  @override
-  State<_NewPlanDialog> createState() => _NewPlanDialogState();
-}
-
-class _NewPlanDialogState extends State<_NewPlanDialog> {
-  final _title = TextEditingController();
-  String? _projectId;
-  String? _siteId;
-
-  @override
-  void dispose() {
-    _title.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('New Safety Plan'),
-      content: SizedBox(
-        width: 480,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                controller: _title,
-                decoration: const InputDecoration(labelText: 'Title'),
-                onChanged: (_) => setState(() {}),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              StreamBuilder<List<Project>>(
-                stream: widget.projects,
-                builder: (context, snapshot) => snapshot.hasError
-                    ? AsyncErrorView(error: snapshot.error, compact: true)
-                    : snapshot.hasData && snapshot.data!.isEmpty
-                    ? Column(
-                        key: const ValueKey('no-projects'),
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'There is no project yet. Create the project '
-                            "first; the site is created when this plan's "
-                            'first baseline is published.',
-                            style: AppTextStyles.bodyMedium,
-                          ),
-                          TextButton.icon(
-                            onPressed: () {
-                              Navigator.of(context).pop();
-                              GoRouter.of(context).go(AppRoutes.projects);
-                            },
-                            icon: const Icon(Icons.add_business),
-                            label: const Text('Go to Projects'),
-                          ),
-                        ],
-                      )
-                    : ChoiceList<String>(
-                        label: 'Project',
-                        items: [
-                          for (final p in snapshot.data ?? const <Project>[])
-                            ChoiceItem(
-                              value: p.id,
-                              title: p.name,
-                              badge: p.code,
-                            ),
-                        ],
-                        selected: _projectId,
-                        onChanged: (v) => setState(() {
-                          _projectId = v;
-                          _siteId = null;
-                        }),
-                      ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              StreamBuilder<List<Site>>(
-                stream: widget.sites,
-                builder: (context, snapshot) => ChoiceList<String>(
-                  label:
-                      'Existing site to link (optional — otherwise the site '
-                      'is created when the first baseline is published)',
-                  items: [
-                    for (final s in snapshot.data ?? const <Site>[])
-                      if (s.projectId == _projectId)
-                        ChoiceItem(value: s.id, title: s.name),
-                  ],
-                  selected: _siteId,
-                  onChanged: (v) => setState(() => _siteId = v),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        ElevatedButton(
-          onPressed: _projectId == null || _title.text.trim().isEmpty
-              ? null
-              : () => Navigator.of(
-                  context,
-                ).pop(_NewPlan(_title.text.trim(), _projectId!, _siteId)),
-          child: const Text('Create'),
-        ),
-      ],
     );
   }
 }

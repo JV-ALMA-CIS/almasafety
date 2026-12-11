@@ -1,6 +1,7 @@
 import '../../../core/constants/firestore_paths.dart';
 import '../../../core/services/firestore_repository.dart';
 import '../../../core/services/firestore_service.dart';
+import '../../../core/utils/merge_streams.dart';
 import '../domain/corrective_action.dart';
 
 /// Reads corrective actions from
@@ -35,24 +36,57 @@ class CorrectiveActionRepository {
 
   /// Streams every corrective action raised from one meeting — the meeting
   /// workspace's "corrective actions raised from this meeting" view.
-  Stream<List<CorrectiveAction>> watchForMeeting(String meetingId) {
+  ///
+  /// A Foreman must pass the parent record's [siteId]: their read is
+  /// site-scoped, and the query has to say so for the rules to admit it.
+  Stream<List<CorrectiveAction>> watchForMeeting(
+    String meetingId, {
+    String? siteId,
+  }) {
     return _repository.watchCollection(
-      queryBuilder: (query) => query.where('meetingId', isEqualTo: meetingId),
+      queryBuilder: (query) {
+        final byParent = query.where('meetingId', isEqualTo: meetingId);
+        return siteId == null
+            ? byParent
+            : byParent.where('siteId', isEqualTo: siteId);
+      },
     );
   }
 
   /// Streams every corrective action raised from one concern.
-  Stream<List<CorrectiveAction>> watchForConcern(String concernId) {
+  ///
+  /// A Foreman must pass the parent record's [siteId]: their read is
+  /// site-scoped, and the query has to say so for the rules to admit it.
+  Stream<List<CorrectiveAction>> watchForConcern(
+    String concernId, {
+    String? siteId,
+  }) {
     return _repository.watchCollection(
-      queryBuilder: (query) => query.where('concernId', isEqualTo: concernId),
+      queryBuilder: (query) {
+        final byParent = query.where('concernId', isEqualTo: concernId);
+        return siteId == null
+            ? byParent
+            : byParent.where('siteId', isEqualTo: siteId);
+      },
     );
   }
 
   /// Streams every corrective action raised from [incidentId] — an
   /// incident may have several.
-  Stream<List<CorrectiveAction>> watchForIncident(String incidentId) {
+  ///
+  /// A Foreman must pass the parent record's [siteId]: their read is
+  /// site-scoped, and the query has to say so for the rules to admit it.
+  Stream<List<CorrectiveAction>> watchForIncident(
+    String incidentId, {
+    String? siteId,
+  }) {
     return _repository.watchCollection(
-      queryBuilder: (query) => query.where('incidentId', isEqualTo: incidentId),
+      queryBuilder: (query) {
+        final byParent = query.where('incidentId', isEqualTo: incidentId);
+        return siteId == null
+            ? byParent
+            : byParent.where('siteId', isEqualTo: siteId);
+      },
     );
   }
 
@@ -61,9 +95,20 @@ class CorrectiveActionRepository {
   /// (see `Hazard.correctiveActionId`), but this returns a list like every
   /// other `watchFor*` query here rather than special-casing the single-item
   /// case.
-  Stream<List<CorrectiveAction>> watchForHazard(String hazardId) {
+  ///
+  /// A Foreman must pass the parent record's [siteId]: their read is
+  /// site-scoped, and the query has to say so for the rules to admit it.
+  Stream<List<CorrectiveAction>> watchForHazard(
+    String hazardId, {
+    String? siteId,
+  }) {
     return _repository.watchCollection(
-      queryBuilder: (query) => query.where('hazardId', isEqualTo: hazardId),
+      queryBuilder: (query) {
+        final byParent = query.where('hazardId', isEqualTo: hazardId);
+        return siteId == null
+            ? byParent
+            : byParent.where('siteId', isEqualTo: siteId);
+      },
     );
   }
 
@@ -87,8 +132,33 @@ class CorrectiveActionRepository {
   /// Streams every corrective action in this organization, across every
   /// site and meeting — the authorized supervisor/manager's Corrective
   /// Actions list.
-  Stream<List<CorrectiveAction>> watchForOrganization() {
+  ///
+  /// [siteIds] null reads the whole organization; a Foreman passes their
+  /// own `siteIds`.
+  Stream<List<CorrectiveAction>> watchForOrganization({List<String>? siteIds}) {
+    if (siteIds != null) {
+      return combineLatestLists([
+        for (final siteId in siteIds)
+          _repository.watchCollection(
+            queryBuilder: (query) => query.where('siteId', isEqualTo: siteId),
+          ),
+      ], keyOf: (action) => action.id);
+    }
     return _repository.watchCollection();
+  }
+
+  /// What a reviewer sees: every action in the organization when
+  /// [siteIds] is null; for a Foreman, the actions at their own sites plus
+  /// any assigned to [assigneeUid] elsewhere (both readable by the rules).
+  Stream<List<CorrectiveAction>> watchVisible({
+    List<String>? siteIds,
+    String? assigneeUid,
+  }) {
+    if (siteIds == null) return watchForOrganization();
+    return combineLatestLists([
+      watchForOrganization(siteIds: siteIds),
+      if (assigneeUid != null) watchForAssignee(assigneeUid),
+    ], keyOf: (action) => action.id);
   }
 
   /// Streams every corrective action assigned to [uid] within this

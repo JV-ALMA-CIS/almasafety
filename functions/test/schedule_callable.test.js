@@ -196,7 +196,7 @@ describe("published Safety Plan requirements by project", () => {
       const activity = project.activities.find((item) =>
         item.activityItemId === "act-1");
       expect(activity.requirements.ahas).toEqual([
-        {id: "aha-1", title: "SYNTHETIC AHA"},
+        {id: "aha-1", title: "SYNTHETIC AHA", siteWide: false},
       ]);
       expect(activity.requirements.hazards).toContainEqual(
         expect.objectContaining({
@@ -214,6 +214,54 @@ describe("published Safety Plan requirements by project", () => {
       );
     }
   );
+
+  test("site-wide AHAs are included in each activity's requirements",
+    async () => {
+      await db.doc(`${O}/safety_plans/plan-1/versions/v-1/items/aha-site`)
+        .set({
+          type: "aha", parentItemId: "site", fields: {
+            title: "SYNTHETIC site-wide AHA",
+          }, status: "active", verificationStatus: "verified",
+        });
+      await db.doc(`${O}/safety_plans/plan-1/versions/v-1/items/hz-site`)
+        .set({
+          type: "hazard", parentItemId: "aha-site", fields: {
+            description: "SYNTHETIC general site hazard",
+          }, status: "active", verificationStatus: "verified",
+        });
+      await db.doc(`${O}/safety_plans/plan-1/versions/v-1/items/ctl-site`)
+        .set({
+          type: "control", parentItemId: "hz-site", fields: {
+            description: "SYNTHETIC site-wide control",
+          }, status: "active", verificationStatus: "verified",
+        });
+
+      const result = await call(
+        sch.getOrganizationPublishedPlanCatalogues,
+        "sm-1",
+        {}
+      );
+      const project = result.projects.find((item) => item.siteId === "site-1");
+      const act1 = project.activities.find((item) =>
+        item.activityItemId === "act-1");
+      const act2 = project.activities.find((item) =>
+        item.activityItemId === "act-2");
+      expect(act1.requirements.ahas).toContainEqual({
+        id: "aha-site", title: "SYNTHETIC site-wide AHA", siteWide: true,
+      });
+      expect(act2.requirements.hazards).toContainEqual(
+        expect.objectContaining({
+          id: "hz-site",
+          description: "SYNTHETIC general site hazard",
+        })
+      );
+      expect(act2.requirements.controls).toContainEqual(
+        expect.objectContaining({
+          id: "ctl-site",
+          description: "SYNTHETIC site-wide control",
+        })
+      );
+    });
 
   test("crew see only assigned projects while the Safety Officer sees all",
     async () => {
@@ -249,6 +297,59 @@ describe("published Safety Plan requirements by project", () => {
       )).rejects.toThrow(/permission/);
     }
   );
+});
+
+describe("Gantt to operational schedule import", () => {
+  test("stages verified work as unassigned draft entries and is idempotent",
+    async () => {
+      await db.doc(`${O}/sites/site-1`).update({activeGantt: {
+        revisionId: "gantt-r1", predecessorRevisionId: null,
+      }});
+      const runRef = db.doc(`${O}/sites/site-1/gantt_import_runs/run-1`);
+      await runRef.set({organizationId: ORG, siteId: "site-1",
+        status: "completed", documentRevisionId: "gantt-r1"});
+      await runRef.collection("proposals").doc("p-1").set({
+        activity: "SYNTHETIC remove roof", workPackage: "SYNTHETIC roofing",
+        startDate: day(0), endDate: day(1), durationDays: 2,
+        dependencies: [], sourceText: "SYNTHETIC Gantt row",
+        sequenceOrder: 1, documentRevisionId: "gantt-r1",
+      });
+
+      for (const uid of ["admin-1", "so-1", "foreman-1"]) {
+        await expect(call(sch.populateScheduleFromGantt, uid,
+          {siteId: "site-1", runId: "run-1"})).rejects.toThrow(/permission/);
+      }
+      const result = await call(sch.populateScheduleFromGantt, "sm-1",
+        {siteId: "site-1", runId: "run-1"});
+      expect(result).toEqual(expect.objectContaining({createdEntries: 1,
+        pendingAssignments: 1, status: "completed"}));
+      const scheduleId = `site-1_${NEXT}`;
+      const entryDoc = await db.doc(
+        `${O}/work_schedules/${scheduleId}/entries/g_run-1_p-1_${NEXT}`)
+        .get();
+      expect(entryDoc.data()).toEqual(expect.objectContaining({
+        activityItemId: "act-1", status: "scheduled",
+        assignmentStatus: "required", foremanUid: null, crewUids: [],
+        ganttSource: expect.objectContaining({documentRevisionId: "gantt-r1",
+          worksheet: null, row: null}),
+      }));
+      const replay = await call(sch.populateScheduleFromGantt, "sm-1",
+        {siteId: "site-1", runId: "run-1"});
+      expect(replay.alreadyImported).toBe(true);
+      expect((await db.collection(`${O}/work_schedules/${scheduleId}/entries`)
+        .get()).size).toBe(1);
+    });
+
+  test("refuses a superseded Gantt revision", async () => {
+    await db.doc(`${O}/sites/site-1`).update({activeGantt: {
+      revisionId: "gantt-r2", predecessorRevisionId: "gantt-r1",
+    }});
+    await db.doc(`${O}/sites/site-1/gantt_import_runs/run-1`).set({
+      status: "completed", documentRevisionId: "gantt-r1",
+    });
+    await expect(call(sch.populateScheduleFromGantt, "sm-1",
+      {siteId: "site-1", runId: "run-1"})).rejects.toThrow(/current/);
+  });
 });
 
 describe("weeks", () => {
@@ -338,6 +439,33 @@ describe("scheduling baseline activities", () => {
       await add("sm-1");
       await expect(add("sm-1")).rejects.toThrow(/already scheduled/);
     });
+
+  test("different activities can be scheduled in the same week", async () => {
+    const {scheduleId, add} = await schedule();
+    await add("sm-1", {activityItemId: "act-1"});
+    await add("sm-1", {activityItemId: "act-2"});
+    const entries = await db.collection(
+      `${O}/work_schedules/${scheduleId}/entries`).get();
+    expect(entries.size).toBe(2);
+    expect(entries.docs.map((doc) => doc.data().activityItemId).sort())
+      .toEqual(["act-1", "act-2"]);
+  });
+
+  test("a draft activity can be added before a Foreman is assigned, but " +
+    "the week cannot be issued until assignment", async () => {
+    const {scheduleId, add} = await schedule();
+    const result = await add("sm-1", {foremanUid: null, crewUids: []});
+    const record = await entry(scheduleId, result.entryId);
+    expect(record).toMatchObject({foremanUid: null,
+      assignmentStatus: "required"});
+    await expect(call(sch.issueScheduleWeek, "sm-1", {scheduleId}))
+      .rejects.toThrow(/Assign a Foreman/);
+    await call(sch.updateScheduledActivity, "sm-1", {scheduleId,
+      entryId: result.entryId, foremanUid: "foreman-1",
+      crewUids: ["worker-1"]});
+    expect(await entry(scheduleId, result.entryId)).toMatchObject({
+      foremanUid: "foreman-1", assignmentStatus: "assigned"});
+  });
 });
 
 describe("Stop Work restrictions", () => {

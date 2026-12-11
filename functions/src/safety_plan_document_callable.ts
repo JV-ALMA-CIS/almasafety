@@ -170,9 +170,17 @@ export const startSafetyPlanDocumentUpload = onCall(async (request) => {
       "role must be one of: " + DOCUMENT_ROLES.join(", "));
   }
   const uid = await requireAdmin(request);
-
   const db = getFirestore();
   const plan = `organizations/${organizationId}/safety_plans/${planId}`;
+  const existingRole = documentId ? (await db.doc(
+    `${plan}/documents/${documentId}`).get()).data()?.role : null;
+  if (contentType ===
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" &&
+    ((role ?? existingRole) !== "gantt" ||
+      !fileName.toLowerCase().endsWith(".xlsx"))) {
+    throw new HttpsError("invalid-argument",
+      "Excel workbooks are accepted only as .xlsx Gantt documents.");
+  }
   const version = (await db.doc(`${plan}/versions/${versionId}`).get()).data();
   if (!version) {
     throw new HttpsError("not-found", "That plan version does not exist.");
@@ -195,6 +203,7 @@ export const startSafetyPlanDocumentUpload = onCall(async (request) => {
     documentId,
     title,
     role,
+    uploadKind: "planVersion",
     fileName,
     contentType,
     sha256,
@@ -207,6 +216,78 @@ export const startSafetyPlanDocumentUpload = onCall(async (request) => {
     createdAt: FieldValue.serverTimestamp(),
   });
   return {sessionId: ref.id, chunkBytes: CHUNK_BYTES};
+});
+
+/**
+ * Starts an Admin-only Gantt revision for a published site. The Gantt is an
+ * operational programme document; this path never opens or edits a Safety
+ * Plan version and never changes its adopted AHA baseline.
+ */
+export const startSiteGanttRevisionUpload = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  const siteId = arg(request, "siteId");
+  const fileName = arg(request, "fileName", 200);
+  const contentType = arg(request, "contentType", 120);
+  const sha256 = arg(request, "sha256", 64).toLowerCase();
+  const sizeBytes = (request.data ?? {}).sizeBytes;
+  const allowed = new Set([
+    "application/pdf", "image/jpeg", "image/png",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ]);
+  if (!allowed.has(contentType) || !DOCUMENT_CONTENT_TYPES[contentType] ||
+    (contentType.endsWith("spreadsheetml.sheet") &&
+      !fileName.toLowerCase().endsWith(".xlsx"))) {
+    throw new HttpsError("invalid-argument",
+      "Gantt files must be PDF, JPEG, PNG or .xlsx.");
+  }
+  if (!/^[0-9a-f]{64}$/.test(sha256)) {
+    throw new HttpsError("invalid-argument",
+      "sha256 must be 64 hexadecimal characters.");
+  }
+  if (typeof sizeBytes !== "number" || !Number.isInteger(sizeBytes) ||
+    sizeBytes < 1 || sizeBytes > MAX_DOCUMENT_BYTES) {
+    throw new HttpsError("invalid-argument",
+      "sizeBytes must be between 1 byte and 50 MB.");
+  }
+  const uid = await requireAdmin(request);
+  const db = getFirestore();
+  const siteRef = db.doc(`organizations/${organizationId}/sites/${siteId}`);
+  const site = (await siteRef.get()).data();
+  const baseline = site?.activeBaseline;
+  if (!site || typeof baseline?.planId !== "string" ||
+    typeof baseline?.versionId !== "string") {
+    throw new HttpsError("failed-precondition",
+      "The site needs a published Safety Plan baseline before a Gantt " +
+      "revision can be uploaded.");
+  }
+  const plan = db.doc(`organizations/${organizationId}/safety_plans/` +
+    baseline.planId);
+  let documentId = typeof site.activeGantt?.documentId === "string" ?
+    site.activeGantt.documentId : null;
+  if (!documentId) {
+    const candidates = await plan.collection("documents")
+      .where("role", "==", "gantt").get();
+    for (const candidate of candidates.docs) {
+      const revisions = await candidate.ref.collection("revisions").get();
+      if (revisions.docs.some((r) =>
+        (r.data().planVersionId === baseline.versionId) ||
+        (r.data().versionId === baseline.versionId))) {
+        documentId = candidate.id;
+        break;
+      }
+    }
+  }
+  const session = db.collection(
+    `organizations/${organizationId}/safety_plan_upload_sessions`).doc();
+  await session.create({organizationId, planId: baseline.planId,
+    versionId: baseline.versionId, siteId, documentId,
+    title: documentId ? null : `${site.name ?? "Project"} Gantt programme`,
+    role: documentId ? null : "gantt", uploadKind: "activeSiteGantt",
+    fileName, contentType, sha256, sizeBytes, receivedBytes: 0, nextIndex: 0,
+    status: "open", uploaderUid: uid,
+    expiresAt: new Date(Date.now() + SESSION_TTL_MS),
+    createdAt: FieldValue.serverTimestamp()});
+  return {sessionId: session.id, chunkBytes: CHUNK_BYTES};
 });
 
 /**
@@ -335,6 +416,74 @@ export const completeSafetyPlanDocumentUpload = onCall(async (request) => {
 
   // Shown in the document history (other users cannot read profiles).
   const uploaderName = (await db.doc(`users/${uid}`).get()).data()?.name;
+  if (session.uploadKind === "activeSiteGantt") {
+    const siteId = String(session.siteId ?? "");
+    const siteRef = db.doc(`organizations/${organizationId}/sites/${siteId}`);
+    const result = await db.runTransaction(async (tx) => {
+      const fresh = (await tx.get(ref)).data();
+      const site = (await tx.get(siteRef)).data();
+      if (!fresh || fresh.status !== "open" || !site ||
+        site.activeBaseline?.planId !== session.planId ||
+        site.activeBaseline?.versionId !== session.versionId) {
+        throw new HttpsError("failed-precondition",
+          "The upload or active baseline changed. Start a new Gantt upload.");
+      }
+      const planRef = db.doc(`organizations/${organizationId}/safety_plans/` +
+        `${session.planId}`);
+      const plan = (await tx.get(planRef)).data();
+      if (!plan || plan.siteId !== siteId ||
+        plan.projectId !== site.projectId) {
+        throw new HttpsError("failed-precondition",
+          "The active Safety Plan does not belong to this site and project.");
+      }
+      const document = (await tx.get(documentRef)).data();
+      if (document && document.role !== "gantt") {
+        throw new HttpsError("failed-precondition",
+          "The selected source document is not a Gantt programme.");
+      }
+      const replacedRevisionId = site.activeGantt?.revisionId ??
+        document?.latestRevisionId ?? null;
+      const revisionNumber = (document?.revisionCount ?? 0) + 1;
+      if (!document) {
+        tx.create(documentRef, {title: session.title, role: "gantt",
+          latestRevisionId: revisionRef.id, revisionCount: 1,
+          createdBy: uid, createdAt: FieldValue.serverTimestamp()});
+      } else {
+        tx.update(documentRef, {latestRevisionId: revisionRef.id,
+          revisionCount: revisionNumber});
+      }
+      tx.create(revisionRef, {documentId: documentRef.id, revisionNumber,
+        storagePath, sha256, sizeBytes: bytes.length,
+        contentType: session.contentType, fileName: session.fileName,
+        planVersionId: session.versionId, siteId,
+        sourceScope: "activeSiteProgramme",
+        replacesRevisionId: replacedRevisionId,
+        uploadedBy: uid,
+        uploadedByName: typeof uploaderName === "string" && uploaderName ?
+          uploaderName.slice(0, 120) : null,
+        uploadedAt: FieldValue.serverTimestamp()});
+      const activeGantt = {documentId: documentRef.id,
+        revisionId: revisionRef.id, revisionNumber,
+        planId: session.planId, baselineVersionId: session.versionId,
+        replacesRevisionId: replacedRevisionId,
+        updatedAt: FieldValue.serverTimestamp(),
+        updatedBy: uid};
+      tx.update(siteRef, {activeGantt,
+        updatedAt: FieldValue.serverTimestamp(), updatedBy: uid});
+      tx.update(ref, {status: "completed", revisionId: revisionRef.id});
+      planAudit(tx, {organizationId, planId: session.planId,
+        versionId: session.versionId, actorUid: uid,
+        action: "schedule.ganttRevisionUploaded",
+        metadata: {siteId, documentId: documentRef.id,
+          revisionId: revisionRef.id, revisionNumber,
+          replacesRevisionId: replacedRevisionId}});
+      return {revisionNumber, replacesRevisionId: replacedRevisionId};
+    });
+    await cleanUpStaging(organizationId, sessionId, session.nextIndex);
+    return {documentId: documentRef.id, revisionId: revisionRef.id,
+      revisionNumber: result.revisionNumber,
+      replacesRevisionId: result.replacesRevisionId, sha256};
+  }
   const versionRef = db.doc(`${planPath}/versions/${session.versionId}`);
   const result = await db.runTransaction(async (tx) => {
     const fresh = (await tx.get(ref)).data();
@@ -466,7 +615,8 @@ async function cleanUpStaging(
  * Returns one chunk (base64) of a source document revision. Re-checks
  * access on every call: an active Admin or Safety Officer of the
  * organization reads any revision; a Site Manager only revisions of a
- * PUBLISHED or SUPERSEDED baseline. No URL is ever issued.
+ * REVIEWED (for the publication handover), PUBLISHED or SUPERSEDED baseline.
+ * No URL is ever issued.
  */
 export const readSafetyPlanDocumentChunk = onCall(async (request) => {
   const organizationId = arg(request, "organizationId");
@@ -501,7 +651,8 @@ export const readSafetyPlanDocumentChunk = onCall(async (request) => {
     membership?.role === "siteManager") {
     const version = (await db.doc(
       `${planPath}/versions/${revision.planVersionId}`).get()).data();
-    allowed = version?.status === "published" ||
+    allowed = version?.status === "reviewed" ||
+      version?.status === "published" ||
       version?.status === "superseded";
   }
   if (!allowed) throw denied();

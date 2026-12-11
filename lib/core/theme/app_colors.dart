@@ -14,9 +14,9 @@ class AppColors {
   AppColors._();
 
   // Brand
-  static const Color primary = Color(0xFF0B4F6C);
-  static const Color primaryDark = Color(0xFF083B52);
-  static const Color primaryBright = Color(0xFF1287A8);
+  static const Color primary = Color(0xFF12395B);
+  static const Color primaryDark = Color(0xFF0A2742);
+  static const Color primaryBright = Color(0xFF1769C2);
   static const Color secondary = Color(0xFFF2A20C);
 
   /// The brand banner gradient — dashboard headers and the sidebar header.

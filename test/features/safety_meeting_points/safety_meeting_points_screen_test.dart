@@ -15,7 +15,10 @@ import 'package:jva_safety/features/organizations/data/project_repository.dart';
 import 'package:jva_safety/features/organizations/domain/organization_record_status.dart';
 import 'package:jva_safety/features/safety_meeting_points/data/safety_meeting_point_admin_service.dart';
 import 'package:jva_safety/features/safety_meeting_points/data/safety_meeting_point_repository.dart';
+import 'package:jva_safety/features/safety_meeting_points/presentation/my_safety_meeting_points_screen.dart';
 import 'package:jva_safety/features/safety_meeting_points/presentation/safety_meeting_points_screen.dart';
+
+import '../../helpers/test_locale.dart';
 
 /// A fake admin service, subclassing the real one rather than mocking — the
 /// repo's established pattern (see organizations_screen_test.dart's
@@ -91,12 +94,16 @@ void main() {
     });
   }
 
-  Widget wrap(_FakeAdminService adminService) {
+  Widget wrap(_FakeAdminService adminService, {AppRole? role = AppRole.admin}) {
     return ChangeNotifierProvider<SessionController>(
       // The Safety Meeting Point library is admin-only (PROJECT_CONTEXT.md
       // §4, §12) — deliberately not delegated to Site Managers.
-      create: (_) => _FakeSession(role: AppRole.admin),
+      create: (_) => _FakeSession(role: role),
       child: MaterialApp(
+        locale: TestLocale.locale,
+        supportedLocales: TestLocale.supported,
+        localizationsDelegates: TestLocale.delegates,
+        builder: TestLocale.builder,
         home: Scaffold(
           body: SafetyMeetingPointsScreen(
             organizationId: 'org-alpha',
@@ -376,6 +383,179 @@ void main() {
         findsNothing,
       );
       expect(find.text('Safety Meeting Points'), findsOneWidget);
+    });
+  });
+
+  group('Kiswahili (PHASE 3c), 320px phone, large text', () {
+    final sw = TestLocale.sw;
+
+    void swPhone(WidgetTester tester) {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester, height: 4000);
+    }
+
+    Future<void> seedPoint() async {
+      await seedActivity('activity-1', name: 'Roofing');
+      await firestore
+          .doc('organizations/org-alpha/safety_meeting_points/point-1')
+          .set({
+            'organizationId': 'org-alpha',
+            'title': 'Working at Height',
+            'category': 'Safety',
+            'status': 'active',
+            'applicableActivities': ['activity-1'],
+            'applicableRisks': ['Falls'],
+            'createdAt': Timestamp.now(),
+            'updatedAt': Timestamp.now(),
+          });
+    }
+
+    testWidgets('the library list: labels translated, the point as written', (
+      tester,
+    ) async {
+      swPhone(tester);
+      await seedPoint();
+      await tester.pumpWidget(wrap(_FakeAdminService()));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.navSafetyMeetingPoints), findsOneWidget);
+      expect(find.text(sw.ptSubtitle), findsOneWidget);
+      expect(find.text('Working at Height'), findsOneWidget);
+      expect(find.text('Safety'), findsOneWidget);
+      expect(find.text(sw.ptActivities('Roofing')), findsOneWidget);
+      expect(find.text(sw.ptRisks('Falls')), findsOneWidget);
+      expect(find.text(sw.ptActive), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, sw.ptEdit), findsOneWidget);
+      expect(
+        find.widgetWithText(OutlinedButton, sw.ptDeactivate),
+        findsOneWidget,
+      );
+      expect(find.byTooltip(sw.ptAddTooltip), findsOneWidget);
+    });
+
+    testWidgets('the form: validation in Kiswahili; typed values are '
+        'stored exactly as typed', (tester) async {
+      swPhone(tester);
+      await seedActivity('activity-1', name: 'Roofing');
+      final service = _FakeAdminService();
+      await tester.pumpWidget(wrap(service));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip(sw.ptAddTooltip));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.ptNewEyebrow.toUpperCase()), findsOneWidget);
+      expect(find.text(sw.ptDefaultTitle), findsOneWidget);
+      expect(find.text(sw.ptEveryActivity), findsOneWidget);
+      expect(find.text(sw.ptApplicable), findsOneWidget);
+      expect(find.text(sw.ptActive), findsOneWidget);
+      expect(find.text(sw.ptInactive), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(ElevatedButton, sw.ptCreate));
+      await tester.pumpAndSettle();
+      expect(service.createCalls, isEmpty);
+      expect(find.text(sw.ptTitleRequired), findsOneWidget);
+      expect(find.text(sw.ptCategoryRequired), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, sw.ptTitleLabel),
+        'Kufanya kazi juu',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, sw.ptCategory),
+        'Usalama',
+      );
+      final activity = find.widgetWithText(ChoiceTile, 'Roofing');
+      await tester.ensureVisible(activity);
+      await tester.pumpAndSettle();
+      await tester.tap(activity);
+      await tester.pumpAndSettle();
+      expect(find.text(sw.ptActivityCount(1)), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.widgetWithText(ElevatedButton, sw.ptCreate));
+      await tester.pumpAndSettle();
+      expect(service.createCalls.single.title, 'Kufanya kazi juu');
+      expect(service.createCalls.single.category, 'Usalama');
+      expect(service.createCalls.single.applicableActivities, ['activity-1']);
+    });
+
+    testWidgets('someone who may not manage the library is told so', (
+      tester,
+    ) async {
+      swPhone(tester);
+      await tester.pumpWidget(wrap(_FakeAdminService(), role: null));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.ptNoPermission), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets("the crew's read-only list: translated title; long "
+        'categories wrap instead of overflowing', (tester) async {
+      swPhone(tester);
+      await firestore
+          .doc('organizations/org-alpha/safety_meeting_points/point-1')
+          .set({
+            'organizationId': 'org-alpha',
+            'title': 'Working at Height',
+            'category':
+                'Usalama wa kufanya kazi juu ya paa na ngazi ndefu sana kwa '
+                'kikosi kizima',
+            'status': 'active',
+            'applicableActivities': <String>[],
+            'applicableRisks': <String>[],
+            'createdAt': Timestamp.now(),
+            'updatedAt': Timestamp.now(),
+          });
+      await tester.pumpWidget(
+        ChangeNotifierProvider<SessionController>(
+          create: (_) => _FakeSession(role: null),
+          child: MaterialApp(
+            locale: TestLocale.locale,
+            supportedLocales: TestLocale.supported,
+            localizationsDelegates: TestLocale.delegates,
+            builder: TestLocale.builder,
+            home: Scaffold(
+              body: MySafetyMeetingPointsScreen(
+                repository: SafetyMeetingPointRepository(
+                  firestoreService: FirestoreService(firestore: firestore),
+                  organizationId: 'org-alpha',
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(sw.navSafetyMeetingPoints), findsOneWidget);
+      expect(find.text('Working at Height'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets("the crew's list with nothing yet says so in Kiswahili", (
+      tester,
+    ) async {
+      swPhone(tester);
+      await tester.pumpWidget(
+        ChangeNotifierProvider<SessionController>(
+          create: (_) => _FakeSession(role: null),
+          child: MaterialApp(
+            locale: TestLocale.locale,
+            supportedLocales: TestLocale.supported,
+            localizationsDelegates: TestLocale.delegates,
+            builder: TestLocale.builder,
+            home: Scaffold(
+              body: MySafetyMeetingPointsScreen(
+                repository: SafetyMeetingPointRepository(
+                  firestoreService: FirestoreService(firestore: firestore),
+                  organizationId: 'org-alpha',
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(sw.ptNoneAvailable), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

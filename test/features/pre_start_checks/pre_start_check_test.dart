@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jva_safety/core/errors/app_exception.dart';
 import 'package:jva_safety/core/offline/outbox.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:jva_safety/features/daily_safety_meetings/domain/field_day.dart';
 import 'package:jva_safety/features/pre_start_checks/data/pre_start_check_service.dart';
 import 'package:jva_safety/features/pre_start_checks/domain/pre_start_answer.dart';
 import 'package:jva_safety/features/pre_start_checks/domain/pre_start_check.dart';
@@ -10,6 +11,9 @@ import 'package:jva_safety/features/pre_start_checks/domain/pre_start_outcome.da
 import 'package:jva_safety/features/pre_start_checks/presentation/crew_pre_start_card.dart';
 import 'package:jva_safety/features/pre_start_checks/presentation/pre_start_check_screen.dart';
 import 'package:jva_safety/features/pre_start_checks/presentation/worker_pre_start_card.dart';
+import 'package:jva_safety/l10n/safety_labels.dart';
+
+import '../../helpers/test_locale.dart';
 
 const _questions = [
   PreStartQuestion(id: 'std-ppe', prompt: 'I am wearing PPE.', kind: 'std'),
@@ -27,19 +31,25 @@ class _FakeService extends PreStartCheckService {
     this.crew = const [],
     this.outcome = PreStartOutcome.go,
     this.submitError,
+    this.loadError,
   });
 
   MyPreStartCheck? check;
   final List<CrewPreStartRow> crew;
   final PreStartOutcome outcome;
   final AppException? submitError;
+  final AppException? loadError;
   Map<String, PreStartResponse>? submitted;
   String? submittedFor;
 
   @override
   Future<MyPreStartCheck> getMyPreStartCheck({
     required String organizationId,
-  }) async => check!;
+  }) async {
+    final error = loadError;
+    if (error != null) throw error;
+    return check!;
+  }
 
   @override
   Future<PreStartOutcome> submitPreStartCheck({
@@ -61,21 +71,42 @@ class _FakeService extends PreStartCheckService {
   }) async => crew;
 }
 
-Widget _wrap(Widget child) => MaterialApp(home: Scaffold(body: child));
+Widget _wrap(Widget child) => MaterialApp(
+  locale: TestLocale.locale,
+  supportedLocales: TestLocale.supported,
+  localizationsDelegates: TestLocale.delegates,
+  builder: TestLocale.builder,
+  home: Scaffold(body: SingleChildScrollView(child: child)),
+);
 
-Future<void> _pumpScreen(WidgetTester tester, _FakeService service) async {
-  tester.view.physicalSize = const Size(600, 1400);
-  tester.view.devicePixelRatio = 1.0;
-  addTearDown(tester.view.reset);
+const _check = MyPreStartCheck(
+  date: '2026-10-07',
+  siteName: 'Rosslyn Site',
+  questions: _questions,
+);
+
+Future<void> _pumpScreen(
+  WidgetTester tester,
+  _FakeService service, {
+  MyPreStartCheck check = _check,
+  bool narrow = false,
+}) async {
+  if (narrow) {
+    TestLocale.narrowPhone(tester);
+  } else {
+    tester.view.physicalSize = const Size(600, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+  }
   await tester.pumpWidget(
     MaterialApp(
+      locale: TestLocale.locale,
+      supportedLocales: TestLocale.supported,
+      localizationsDelegates: TestLocale.delegates,
+      builder: TestLocale.builder,
       home: PreStartCheckScreen(
         organizationId: 'org-1',
-        check: const MyPreStartCheck(
-          date: '2026-10-07',
-          siteName: 'Rosslyn Site',
-          questions: _questions,
-        ),
+        check: check,
         service: service,
       ),
     ),
@@ -428,6 +459,278 @@ void main() {
       final stopY = tester.getTopLeft(find.text('Chebet — STOP')).dy;
       final notDoneY = tester.getTopLeft(find.text('Brian — Not done yet')).dy;
       expect(stopY, lessThan(notDoneY));
+    });
+  });
+
+  group('Kiswahili (PHASE 3c)', () {
+    final sw = TestLocale.sw;
+
+    Finder swYes(int i) =>
+        find.widgetWithText(OutlinedButton, sw.preStartYes).at(i);
+    Finder swNo(int i) =>
+        find.widgetWithText(OutlinedButton, sw.preStartNo).at(i);
+    Finder swSubmit() => find.widgetWithText(ElevatedButton, sw.preStartSubmit);
+
+    Future<void> scrollTo(WidgetTester tester, Finder f) =>
+        tester.ensureVisible(f.first);
+
+    testWidgets('the form, pictures, answers and online STOP read in '
+        'Kiswahili at 320px and 1.3x text', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      final service = _FakeService(outcome: PreStartOutcome.stop);
+      await _pumpScreen(tester, service, narrow: true);
+      await tester.pumpAndSettle();
+
+      expect(find.text(sw.preStartTitle), findsOneWidget);
+      expect(find.text(sw.preStartBeforeAtSite('Rosslyn Site')), findsOne);
+      expect(find.text(sw.preStartIntro), findsOneWidget);
+      expect(find.text(sw.preStartHighRisk), findsOneWidget);
+      // Server questions are shown exactly as stored.
+      expect(find.text('I am wearing PPE.'), findsOneWidget);
+      expect(find.text('Height controls are in place.'), findsOneWidget);
+      // App-written picture captions are translated.
+      expect(find.text('Kofia ngumu'), findsOneWidget);
+      expect(find.text('Kinga ya macho'), findsOneWidget);
+      expect(find.text('Kazi za juu'), findsOneWidget);
+      expect(find.text('Helmet'), findsNothing);
+      expect(find.text('Submit Check'), findsNothing);
+      expect(find.text(sw.preStartAnswered(0, 2)), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await scrollTo(tester, swYes(0));
+      await tester.tap(swYes(0));
+      await tester.pump();
+      expect(find.text(sw.preStartAnswered(1, 2)), findsOneWidget);
+      await scrollTo(tester, swNo(1));
+      await tester.tap(swNo(1));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.preStartAnswerFixed), findsOneWidget);
+      expect(find.text(sw.preStartAnswerCannotFix), findsOneWidget);
+      await scrollTo(tester, find.text(sw.preStartAnswerCannotFix));
+      await tester.tap(find.text(sw.preStartAnswerCannotFix));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.preStartWhatWrong), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'Hakuna nanga ya mkanda');
+      await tester.pumpAndSettle();
+      expect(find.text(sw.preStartSoFar(sw.preStartOutcomeStop)), findsOne);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(swSubmit());
+      await tester.pumpAndSettle();
+      // The worker's own note is sent exactly as typed.
+      final response = service.submitted!['req-height']!;
+      expect(response.answer, PreStartAnswer.cannotFix);
+      expect(response.note, 'Hakuna nanga ya mkanda');
+      expect(find.text(sw.preStartStopOnline), findsOneWidget);
+      expect(find.text(sw.preStartStopOffline), findsNothing);
+      expect(find.text(sw.commonDone), findsOneWidget);
+      expect(find.textContaining('Foreman'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a STOP with no signal tells the worker in Kiswahili that '
+        'their Foreman has NOT been told', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      final service = _FakeService(submitError: const SavedOfflineException());
+      await _pumpScreen(tester, service, narrow: true);
+      await tester.pumpAndSettle();
+
+      await scrollTo(tester, swYes(0));
+      await tester.tap(swYes(0));
+      await tester.pump();
+      await scrollTo(tester, swNo(1));
+      await tester.tap(swNo(1));
+      await tester.pumpAndSettle();
+      await scrollTo(tester, find.text(sw.preStartAnswerCannotFix));
+      await tester.tap(find.text(sw.preStartAnswerCannotFix));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Hakuna nanga');
+      await tester.pumpAndSettle();
+      await tester.tap(swSubmit());
+      await tester.pumpAndSettle();
+
+      expect(service.submittedFor, '2026-10-07');
+      expect(find.text('STOP'), findsOneWidget);
+      expect(find.text(sw.preStartSavedNote), findsOneWidget);
+      expect(find.text(sw.preStartStopOffline), findsOneWidget);
+      expect(sw.preStartStopOffline, contains('HAJAAMBIWA'));
+      expect(find.text(sw.preStartStopOnline), findsNothing);
+      expect(find.textContaining('NOT been told'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a fixed answer reads in Kiswahili and the server GO '
+        'corrected is shown', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      final service = _FakeService(outcome: PreStartOutcome.goCorrected);
+      await _pumpScreen(tester, service, narrow: true);
+      await tester.pumpAndSettle();
+
+      await scrollTo(tester, swNo(0));
+      await tester.tap(swNo(0));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(sw.preStartAnswerFixed));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.preStartWhatFixed), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'Nimebadilisha glavu');
+      await tester.pumpAndSettle();
+      await scrollTo(tester, swYes(1));
+      await tester.tap(swYes(1));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(sw.preStartSoFar(sw.preStartOutcomeGoCorrected)),
+        findsOneWidget,
+      );
+      await tester.tap(swSubmit());
+      await tester.pumpAndSettle();
+
+      expect(service.submitted!['std-ppe']!.answer, PreStartAnswer.fixed);
+      expect(service.submitted!['std-ppe']!.note, 'Nimebadilisha glavu');
+      expect(find.text(sw.preStartOutcomeGoCorrected), findsOneWidget);
+      expect(find.text(sw.preStartStopOnline), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final (error, expected) in [
+      (
+        const DataException(
+          "You have already completed today's Pre-Start Check.",
+        ),
+        sw.preStartErrorAlreadyDone,
+      ),
+      (
+        const DataException(
+          "This Pre-Start Check was for 2026-10-06 and could not be sent "
+          "that day. Please do today's check.",
+        ),
+        sw.preStartErrorOldCheck('2026-10-06'),
+      ),
+      (
+        const DataException('Unexpected response from the safety service.'),
+        sw.preStartErrorGeneric,
+      ),
+      (const NetworkException('Socket closed by peer.'), sw.errorNetwork),
+    ]) {
+      testWidgets('a refusal is shown in Kiswahili, never raw: '
+          '${error.message}', (tester) async {
+        TestLocale.use(const Locale('sw'), scale: 1.3);
+        final service = _FakeService(submitError: error);
+        await _pumpScreen(tester, service, narrow: true);
+        await tester.pumpAndSettle();
+
+        await scrollTo(tester, swYes(0));
+        await tester.tap(swYes(0));
+        await tester.pump();
+        await scrollTo(tester, swYes(0));
+        await tester.tap(swYes(0));
+        await tester.pumpAndSettle();
+        await tester.tap(swSubmit());
+        await tester.pumpAndSettle();
+
+        expect(find.text(expected), findsOneWidget);
+        expect(find.text(error.message), findsNothing);
+        expect(swSubmit(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('scheduled work reads in Kiswahili; activity names and PPE '
+        'stay as the plan has them', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      await tester.pumpWidget(
+        _wrap(
+          const ScheduledWorkStatusCard(
+            schedule: PreStartSchedule(
+              entries: [
+                PreStartScheduledEntry(
+                  entryId: 'e-roof',
+                  activityName: 'SYNTHETIC Roof sheets',
+                  briefing: 'required',
+                  ppe: ['Harness', 'Gloves'],
+                  stopWorkActive: true,
+                ),
+              ],
+              openHazardsAtSite: 1,
+              myOpenCorrectiveActions: 2,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(sw.preStartScheduleTitle), findsOneWidget);
+      expect(find.text(sw.fdStopWorkActive), findsOneWidget);
+      expect(
+        find.text(
+          'SYNTHETIC Roof sheets · '
+          '${localizedBriefingLabel(sw, 'required')} · '
+          '${sw.preStartStopWorkDoNotStart}',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('PPE: Harness, Gloves'), findsOneWidget);
+      expect(find.text(sw.preStartOpenHazards(1)), findsOneWidget);
+      expect(find.text(sw.preStartMyOpenActions(2)), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the worker card shows a load failure in Kiswahili, not the '
+        'English service text', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      const noSignal = NetworkException(
+        'No signal. Open the app once with signal each morning so the '
+        'Pre-Start questions are on your phone, then you can do today\'s '
+        'check without signal.',
+      );
+      final service = _FakeService(loadError: noSignal);
+      await tester.pumpWidget(
+        _wrap(WorkerPreStartCard(organizationId: 'org-1', service: service)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(sw.preStartErrorNoSignalLoad), findsOneWidget);
+      expect(find.text(noSignal.message), findsNothing);
+      expect(find.text(sw.commonRetry), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('English at 320px and 1.3x text: the "So far" pill wraps '
+        'instead of overflowing', (tester) async {
+      TestLocale.use(const Locale('en'), scale: 1.3);
+      await _pumpScreen(tester, _FakeService(), narrow: true);
+      await tester.pumpAndSettle();
+      expect(find.text('Daily Pre-Start Check'), findsOneWidget);
+      expect(find.text('Before you start work at Rosslyn Site'), findsOne);
+      expect(find.text('Helmet'), findsOneWidget);
+
+      await tester.ensureVisible(_no(0));
+      await tester.tap(_no(0));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('No — I fixed it'));
+      await tester.pumpAndSettle();
+      expect(find.text('What did you fix?'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'Swapped gloves');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(_yes(1));
+      await tester.tap(_yes(1));
+      await tester.pumpAndSettle();
+      expect(find.text('2 of 2 answered'), findsOneWidget);
+      expect(find.text('So far: GO corrected'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('English is unchanged, including the worker card load error', (
+      tester,
+    ) async {
+      const error = DataException('Could not reach the Pre-Start service.');
+      final service = _FakeService(loadError: error);
+      await tester.pumpWidget(
+        _wrap(WorkerPreStartCard(organizationId: 'org-1', service: service)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(error.message), findsOneWidget);
     });
   });
 }

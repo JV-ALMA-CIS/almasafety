@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/live_stream_builder.dart';
 import '../../../core/widgets/choice_list.dart';
@@ -118,7 +120,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
       );
     } on AppException catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      setState(() => _errorMessage = localizedError(context.l10n, e));
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -156,7 +158,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
       await action();
     } on AppException catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      setState(() => _errorMessage = localizedError(context.l10n, e));
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -192,11 +194,11 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
         oversightMembership?.status == MembershipStatus.active;
 
     if (!canManage && !readOnly) {
-      return const Center(
+      return Center(
         child: Padding(
           padding: EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'You do not have permission to manage projects.',
+            context.l10n.prjNoPermission,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -211,7 +213,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
         final projects = snapshot.data ?? const [];
         final isLoading = snapshot.connectionState == ConnectionState.waiting;
         final streamError = snapshot.hasError
-            ? 'Could not load projects. Please try again.'
+            ? context.l10n.prjLoadFailed
             : null;
 
         return ListView(
@@ -219,19 +221,24 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
           padding: const EdgeInsets.all(AppSpacing.md),
           children: [
             FeatureHeader(
-              title: 'Projects',
+              title: context.l10n.navProjects,
               subtitle: widget.organization.name,
               icon: Icons.apartment,
               color: AppColors.projects,
               chips: [
                 FeatureChip(
                   icon: Icons.check_circle,
-                  label:
-                      '${projects.where((p) => p.status == OrganizationRecordStatus.active).length} active',
+                  label: context.l10n.orgActiveCount(
+                    projects
+                        .where(
+                          (p) => p.status == OrganizationRecordStatus.active,
+                        )
+                        .length,
+                  ),
                 ),
                 FeatureChip(
                   icon: Icons.inventory_2,
-                  label: '${projects.length} total',
+                  label: context.l10n.orgTotalCount(projects.length),
                 ),
               ],
               footer: canManage
@@ -243,7 +250,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                       ),
                       onPressed: _isSaving ? null : _openCreateDialog,
                       icon: const Icon(Icons.add),
-                      label: const Text('Add Project'),
+                      label: Text(context.l10n.prjAdd),
                     )
                   : null,
             ),
@@ -260,15 +267,13 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
             if (!isLoading && projects.isEmpty && streamError == null)
               EmptyState(
                 icon: Icons.apartment_outlined,
-                title: 'No projects yet',
-                message: canManage
-                    ? 'Create a project to start adding sites and workers.'
-                    : null,
+                title: context.l10n.prjEmpty,
+                message: canManage ? context.l10n.prjEmptyHint : null,
                 action: canManage
                     ? ElevatedButton.icon(
                         onPressed: _isSaving ? null : _openCreateDialog,
                         icon: const Icon(Icons.add),
-                        label: const Text('Add Project'),
+                        label: Text(context.l10n.prjAdd),
                       )
                     : null,
               ),
@@ -314,7 +319,10 @@ class _ProjectCard extends StatelessWidget {
       dimmed: !active,
       badges: [
         AccentBadge(
-          label: project.status.label,
+          label: localizedOrganizationRecordStatus(
+            context.l10n,
+            project.status,
+          ),
           color: active ? AppColors.success : AppColors.textSecondary,
         ),
       ],
@@ -326,14 +334,14 @@ class _ProjectCard extends StatelessWidget {
       actions: [
         if (onEdit != null)
           AccentButton(
-            label: 'Edit',
+            label: context.l10n.orgEdit,
             icon: Icons.edit,
             color: AppColors.projects,
             outlined: true,
             onPressed: onEdit,
           ),
         AccentButton(
-          label: 'Sites',
+          label: context.l10n.prjSites,
           icon: Icons.location_city,
           color: AppColors.analytics,
           onPressed: onViewSites,
@@ -398,7 +406,7 @@ class _ProjectFormDialogState extends State<_ProjectFormDialog> {
     final actions = <Widget>[
       TextButton(
         onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
+        child: Text(context.l10n.commonCancel),
       ),
       ElevatedButton(
         onPressed: () {
@@ -415,11 +423,11 @@ class _ProjectFormDialogState extends State<_ProjectFormDialog> {
             ),
           );
         },
-        child: Text(isEditing ? 'Save' : 'Create'),
+        child: Text(isEditing ? context.l10n.orgSave : context.l10n.orgCreate),
       ),
     ];
     return Scaffold(
-      appBar: AppBar(title: const MobileTitle('Project')),
+      appBar: AppBar(title: MobileTitle(context.l10n.prjProject)),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.md),
@@ -431,9 +439,11 @@ class _ProjectFormDialogState extends State<_ProjectFormDialog> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   FeatureHeader(
-                    eyebrow: isEditing ? 'Edit' : 'New',
+                    eyebrow: isEditing
+                        ? context.l10n.orgEdit
+                        : context.l10n.orgNew,
                     title: _nameController.text.trim().isEmpty
-                        ? 'Project'
+                        ? context.l10n.prjProject
                         : _nameController.text.trim(),
                     icon: Icons.apartment,
                     color: AppColors.projects,
@@ -441,14 +451,14 @@ class _ProjectFormDialogState extends State<_ProjectFormDialog> {
                       FeatureChip(
                         icon: Icons.qr_code,
                         label: _codeController.text.trim().isEmpty
-                            ? 'No code yet'
+                            ? context.l10n.prjNoCode
                             : _codeController.text.trim(),
                       ),
                     ],
                   ),
                   const SizedBox(height: AppSpacing.md),
                   FormSection(
-                    title: 'About this project',
+                    title: context.l10n.prjAbout,
                     icon: Icons.edit_note,
                     color: AppColors.projects,
                     child: Column(
@@ -457,28 +467,32 @@ class _ProjectFormDialogState extends State<_ProjectFormDialog> {
                         TextFormField(
                           controller: _nameController,
                           onChanged: (_) => setState(() {}),
-                          decoration: const InputDecoration(labelText: 'Name'),
+                          decoration: InputDecoration(
+                            labelText: context.l10n.orgName,
+                          ),
                           autofillHints: const [],
                           validator: (value) =>
                               (value == null || value.trim().isEmpty)
-                              ? 'A name is required.'
+                              ? context.l10n.orgNameRequired
                               : null,
                         ),
                         const SizedBox(height: AppSpacing.sm),
                         TextFormField(
                           controller: _codeController,
-                          decoration: const InputDecoration(labelText: 'Code'),
+                          decoration: InputDecoration(
+                            labelText: context.l10n.orgCode,
+                          ),
                           autofillHints: const [],
                           validator: (value) =>
                               (value == null || value.trim().isEmpty)
-                              ? 'A code is required.'
+                              ? context.l10n.orgCodeRequired
                               : null,
                         ),
                         const SizedBox(height: AppSpacing.sm),
                         TextFormField(
                           controller: _descriptionController,
-                          decoration: const InputDecoration(
-                            labelText: 'Description',
+                          decoration: InputDecoration(
+                            labelText: context.l10n.orgDescription,
                           ),
                           maxLines: 2,
                           autofillHints: const [],
@@ -489,21 +503,21 @@ class _ProjectFormDialogState extends State<_ProjectFormDialog> {
                   const SizedBox(height: AppSpacing.md),
                   const SizedBox(height: AppSpacing.sm),
                   ChoiceList<OrganizationRecordStatus>(
-                    label: 'Status',
+                    label: context.l10n.orgStatus,
                     selected: _status,
                     onChanged: (value) {
                       if (value != null) setState(() => _status = value);
                     },
-                    items: const [
+                    items: [
                       ChoiceItem(
                         value: OrganizationRecordStatus.active,
-                        title: 'Active',
+                        title: context.l10n.orgRecordActive,
                         color: AppColors.success,
                         icon: Icons.check_circle,
                       ),
                       ChoiceItem(
                         value: OrganizationRecordStatus.inactive,
-                        title: 'Inactive',
+                        title: context.l10n.orgRecordInactive,
                         color: AppColors.textSecondary,
                         icon: Icons.pause_circle,
                       ),

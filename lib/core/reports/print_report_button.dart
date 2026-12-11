@@ -1,3 +1,5 @@
+import '../../l10n/l10n.dart';
+
 import 'package:flutter/material.dart';
 import '../theme/app_spacing.dart';
 
@@ -22,11 +24,9 @@ class _PrintReportButtonState extends State<PrintReportButton> {
       await widget.onPrint();
     } on Object {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Could not prepare the PDF. Please try again.'),
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(context.l10n.commonPdfFailed)));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -48,7 +48,7 @@ class _PrintReportButtonState extends State<PrintReportButton> {
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
             : const Icon(Icons.print),
-        label: const Text('Print / PDF'),
+        label: Text(context.l10n.commonPrintPdf),
       ),
     );
   }

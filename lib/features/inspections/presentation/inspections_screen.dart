@@ -1,3 +1,6 @@
+import '../../../l10n/l10n.dart';
+import '../../../l10n/safety_labels.dart';
+
 import 'inspection_pdf.dart';
 import '../../../core/reports/report_context.dart';
 import '../../../core/reports/print_report_button.dart';
@@ -104,9 +107,9 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
           ),
         );
     if (submitted == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Inspection submitted for sign-off.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.l10n.inspSubmittedSnack)));
     }
   }
 
@@ -144,15 +147,16 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
     final readOnly = session.isSafetyOversightReadOnly;
     final seesAll = isManager || readOnly;
     final mySiteIds = session.activeMembership?.siteIds ?? const <String>[];
+    final l10n = context.l10n;
 
     if (organizationId == null ||
         uid == null ||
         !(isManager || isForeman || readOnly)) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(AppSpacing.lg),
+          padding: const EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'Inspections are carried out by Foremen and Site Managers.',
+            l10n.inspUnavailable,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -162,8 +166,10 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
 
     final repository = _repositoryFor(organizationId);
     return LiveStreamBuilder<List<Inspection>>(
-      streamKey: (organizationId, _attempt),
-      stream: () => repository.watchInspections(),
+      streamKey: (organizationId, _attempt, seesAll, mySiteIds.join(',')),
+      // PHASE 3: a Foreman's read is limited to their own sites.
+      stream: () =>
+          repository.watchInspections(siteIds: seesAll ? null : mySiteIds),
       builder: (context, snapshot) {
         final all = [
           for (final inspection in snapshot.data ?? const <Inspection>[])
@@ -197,20 +203,18 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
             ),
             children: [
               FeatureHeader(
-                title: 'Inspections',
-                subtitle:
-                    'Daily site inspections and weekly HSE walk-downs, '
-                    'with deficiencies tracked until fixed.',
+                title: l10n.navInspections,
+                subtitle: l10n.inspSubtitle,
                 icon: Icons.fact_check,
                 color: AppColors.inspections,
                 chips: [
                   FeatureChip(
                     icon: Icons.edit_note,
-                    label: '${mine.length} in progress',
+                    label: l10n.inspInProgressCount(mine.length),
                   ),
                   FeatureChip(
                     icon: Icons.hourglass_top,
-                    label: '${toSignOff.length} awaiting sign-off',
+                    label: l10n.inspAwaitingCount(toSignOff.length),
                   ),
                 ],
               ),
@@ -230,7 +234,7 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
                             ),
                           ),
                       icon: const Icon(Icons.list_alt),
-                      label: const Text('Deficiency Log'),
+                      label: Text(l10n.inspDeficiencyLog),
                     ),
                   ],
                 ),
@@ -241,12 +245,7 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
               ],
               if (!readOnly) ...[
                 const SizedBox(height: AppSpacing.md),
-                const Text(
-                  "Inspections check the controls adopted in the site's "
-                  'Safety Plan for the work scheduled this week — no '
-                  'separate checklist to install or tick.',
-                  style: AppTextStyles.bodyMedium,
-                ),
+                Text(l10n.inspPlanNote, style: AppTextStyles.bodyMedium),
               ],
               if (snapshot.hasError) ...[
                 const SizedBox(height: AppSpacing.md),
@@ -263,7 +262,7 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
               if (mine.isNotEmpty) ...[
                 const SizedBox(height: AppSpacing.md),
                 FeatureSectionTitle(
-                  title: 'Your inspections in progress',
+                  title: l10n.inspYourInProgress,
                   icon: Icons.edit_note,
                   color: AppColors.warning,
                   count: mine.length,
@@ -272,7 +271,7 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
                 for (final inspection in mine) ...[
                   InspectionCard(
                     inspection: inspection,
-                    action: 'Continue',
+                    action: l10n.inspContinue,
                     onTap: () =>
                         _openRun(organizationId, inspection.id, repository),
                   ),
@@ -282,7 +281,7 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
               if (toSignOff.isNotEmpty) ...[
                 const SizedBox(height: AppSpacing.md),
                 FeatureSectionTitle(
-                  title: 'Awaiting sign-off',
+                  title: l10n.inspectionStatusSubmitted,
                   icon: Icons.hourglass_top,
                   color: AppColors.analytics,
                   count: toSignOff.length,
@@ -292,7 +291,7 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
                   InspectionCard(
                     inspection: inspection,
                     action: isManager && inspection.inspectorUid != uid
-                        ? 'Review & sign off'
+                        ? l10n.inspReviewSignOff
                         : null,
                     onTap: () => _openDetail(
                       organizationId,
@@ -305,17 +304,14 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
               ],
               const SizedBox(height: AppSpacing.md),
               FeatureSectionTitle(
-                title: 'Recent inspections',
+                title: l10n.inspRecent,
                 icon: Icons.history,
                 color: AppColors.inspections,
                 count: recent.length,
               ),
               const SizedBox(height: AppSpacing.sm),
               if (!loading && recent.isEmpty)
-                const Text(
-                  'No inspections submitted yet.',
-                  style: AppTextStyles.bodyMedium,
-                ),
+                Text(l10n.inspNoneYet, style: AppTextStyles.bodyMedium),
               for (final inspection in recent) ...[
                 InspectionCard(
                   inspection: inspection,
@@ -336,7 +332,7 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
                   foregroundColor: Colors.white,
                   onPressed: () => _start(organizationId),
                   icon: const Icon(Icons.playlist_add_check),
-                  label: const Text('Start inspection'),
+                  label: Text(l10n.inspStartInspection),
                 )
               : null,
         );
@@ -364,6 +360,7 @@ class InspectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final inProgress = inspection.status == InspectionStatus.inProgress;
+    final l10n = context.l10n;
     return AccentCard(
       color: inspection.kind.color,
       icon: inspection.kind.icon,
@@ -371,40 +368,43 @@ class InspectionCard extends StatelessWidget {
       onTap: onTap,
       badges: [
         AccentBadge(
-          label: inspection.status.label,
+          label: localizedInspectionStatus(l10n, inspection.status),
           color: inspection.status.color,
         ),
         if (!inProgress && inspection.notOkCount > 0)
           AccentBadge(
-            label:
-                '${inspection.notOkCount} '
-                'deficienc${inspection.notOkCount == 1 ? 'y' : 'ies'}',
+            label: l10n.inspDeficiencyCount(inspection.notOkCount),
             color: AppColors.stop,
           ),
       ],
       details: [
         AccentDetail(
           icon: Icons.location_city,
-          text: inspection.siteName ?? 'Site',
+          text: inspection.siteName ?? l10n.commonSite,
         ),
         AccentDetail(
           icon: Icons.person_outline,
           text:
-              '${inspection.inspectorName ?? 'Inspector'} · '
+              '${inspection.inspectorName ?? l10n.inspInspector} · '
               '${formatInspectionDate(inspection.submittedAt ?? inspection.startedAt)}',
         ),
         AccentDetail(
           icon: Icons.checklist,
           text: inProgress
-              ? '${inspection.answeredCount} / ${inspection.items.length} '
-                    'answered'
-              : '${inspection.okCount} OK · ${inspection.notOkCount} Not OK · '
-                    '${inspection.naCount} N/A',
+              ? l10n.inspAnswered(
+                  inspection.answeredCount,
+                  inspection.items.length,
+                )
+              : l10n.inspScore(
+                  inspection.okCount,
+                  inspection.notOkCount,
+                  inspection.naCount,
+                ),
         ),
         if (inspection.signedOffByName != null)
           AccentDetail(
             icon: Icons.verified,
-            text: 'Signed off by ${inspection.signedOffByName}',
+            text: l10n.inspSignedOffBy(inspection.signedOffByName!),
           ),
       ],
       actions: [
@@ -456,7 +456,9 @@ class _StartInspectionScreenState extends State<_StartInspectionScreen> {
       );
       if (mounted) Navigator.of(context).pop(id);
     } on AppException catch (e) {
-      if (mounted) setState(() => _errorMessage = e.message);
+      if (mounted) {
+        setState(() => _errorMessage = localizedError(context.l10n, e));
+      }
     } finally {
       if (mounted) setState(() => _isStarting = false);
     }
@@ -471,16 +473,15 @@ class _StartInspectionScreenState extends State<_StartInspectionScreen> {
       role: session.activeMembership?.role,
       assignedSiteIds: session.activeMembership?.siteIds ?? const [],
     );
+    final l10n = context.l10n;
     return Scaffold(
-      appBar: AppBar(title: const MobileTitle('Start Inspection')),
+      appBar: AppBar(title: MobileTitle(l10n.inspStartPageTitle)),
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.md),
         children: [
-          const FeatureHeader(
-            title: 'Start an inspection',
-            subtitle:
-                'Choose the site. The checklist is the controls adopted in '
-                'its Safety Plan for the work scheduled this week.',
+          FeatureHeader(
+            title: l10n.inspStartHeader,
+            subtitle: l10n.inspStartSubtitle,
             icon: Icons.playlist_add_check,
             color: AppColors.inspections,
           ),
@@ -489,8 +490,8 @@ class _StartInspectionScreenState extends State<_StartInspectionScreen> {
             AuthErrorBanner(message: _errorMessage!),
           ],
           const SizedBox(height: AppSpacing.md),
-          const FeatureSectionTitle(
-            title: 'Site',
+          FeatureSectionTitle(
+            title: l10n.commonSite,
             icon: Icons.location_city,
             color: AppColors.projects,
           ),
@@ -512,7 +513,7 @@ class _StartInspectionScreenState extends State<_StartInspectionScreen> {
               ),
               onPressed: _siteId == null || _isStarting ? null : _start,
               icon: const Icon(Icons.play_arrow),
-              label: const Text('Start'),
+              label: Text(l10n.inspStart),
             ),
           ),
         ],
@@ -571,7 +572,9 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen> {
         note: note.isEmpty ? null : note,
       );
     } on AppException catch (e) {
-      if (mounted) setState(() => _errorMessage = e.message);
+      if (mounted) {
+        setState(() => _errorMessage = localizedError(context.l10n, e));
+      }
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -579,8 +582,9 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return Scaffold(
-      appBar: AppBar(title: const MobileTitle('Inspection Details')),
+      appBar: AppBar(title: MobileTitle(l10n.inspDetailsTitle)),
       body: LiveStreamBuilder<Inspection?>(
         streamKey: widget.inspectionId,
         stream: () => widget.repository.watchInspection(widget.inspectionId),
@@ -599,30 +603,30 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen> {
             padding: const EdgeInsets.all(AppSpacing.md),
             children: [
               FeatureHeader(
-                eyebrow: inspection.kind.label,
+                eyebrow: localizedInspectionKind(l10n, inspection.kind),
                 title: inspection.templateName,
                 subtitle:
-                    '${inspection.siteName ?? 'Site'} · '
-                    '${inspection.inspectorName ?? 'Inspector'} · '
+                    '${inspection.siteName ?? l10n.commonSite} · '
+                    '${inspection.inspectorName ?? l10n.inspInspector} · '
                     '${formatInspectionDate(inspection.submittedAt ?? inspection.startedAt)}',
                 icon: inspection.kind.icon,
                 color: AppColors.inspections,
                 chips: [
                   FeatureChip(
                     icon: inspection.status.icon,
-                    label: inspection.status.label,
+                    label: localizedInspectionStatus(l10n, inspection.status),
                   ),
                   FeatureChip(
                     icon: Icons.check_circle,
-                    label: '${inspection.okCount} OK',
+                    label: l10n.inspOkCount(inspection.okCount),
                   ),
                   FeatureChip(
                     icon: Icons.cancel,
-                    label: '${inspection.notOkCount} Not OK',
+                    label: l10n.inspNotOkCount(inspection.notOkCount),
                   ),
                   FeatureChip(
                     icon: Icons.remove_circle_outline,
-                    label: '${inspection.naCount} N/A',
+                    label: l10n.inspNaCount(inspection.naCount),
                   ),
                 ],
               ),
@@ -654,7 +658,7 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen> {
                 AccentCard(
                   color: AppColors.success,
                   icon: Icons.verified,
-                  title: 'Signed off by ${inspection.signedOffByName}',
+                  title: l10n.inspSignedOffBy(inspection.signedOffByName!),
                   body: inspection.signOffNote,
                   details: [
                     AccentDetail(
@@ -676,23 +680,20 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen> {
                     ),
                     onPressed: _isSaving ? null : _signOff,
                     icon: const Icon(Icons.verified),
-                    label: const Text('Sign off'),
+                    label: Text(l10n.inspSignOff),
                   ),
                 ),
               ],
               const SizedBox(height: AppSpacing.md),
               FeatureSectionTitle(
-                title: 'Deficiencies',
+                title: l10n.inspDeficiencies,
                 icon: Icons.report,
                 color: AppColors.stop,
                 count: failed.length,
               ),
               const SizedBox(height: AppSpacing.sm),
               if (failed.isEmpty)
-                const Text(
-                  'None — everything checked was OK.',
-                  style: AppTextStyles.bodyMedium,
-                ),
+                Text(l10n.inspNoDeficiencies, style: AppTextStyles.bodyMedium),
               for (final item in failed) ...[
                 AccentCard(
                   color: AppColors.stop,
@@ -702,11 +703,9 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen> {
                   details: [
                     AccentDetail(icon: Icons.label_outline, text: item.section),
                     if (item.hazardId != null)
-                      const AccentDetail(
+                      AccentDetail(
                         icon: Icons.build_circle_outlined,
-                        text:
-                            'Tracked in Hazards until fixed (assign a '
-                            'corrective action there).',
+                        text: l10n.inspTrackedInHazards,
                       ),
                   ],
                   actions: [
@@ -724,7 +723,7 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen> {
                       ),
                     if (item.hazardId != null)
                       AccentButton(
-                        label: 'Open Hazards',
+                        label: l10n.inspOpenHazards,
                         icon: Icons.warning_amber,
                         color: AppColors.hazards,
                         outlined: true,
@@ -739,7 +738,7 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen> {
               ],
               const SizedBox(height: AppSpacing.md),
               FeatureSectionTitle(
-                title: 'Full checklist',
+                title: l10n.inspFullChecklist,
                 icon: Icons.checklist,
                 color: AppColors.inspections,
                 count: inspection.items.length,
@@ -782,25 +781,26 @@ class _SignOffDialogState extends State<_SignOffDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return AlertDialog(
-      title: const Text('Sign off inspection'),
+      title: Text(l10n.inspSignOffTitle),
       content: TextField(
         controller: _controller,
         minLines: 1,
         maxLines: 3,
-        decoration: const InputDecoration(
-          labelText: 'Comment (optional)',
-          hintText: 'e.g. Reviewed — deficiencies assigned',
+        decoration: InputDecoration(
+          labelText: l10n.inspCommentOptional,
+          hintText: l10n.inspCommentHint,
         ),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(l10n.commonCancel),
         ),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
-          child: const Text('Sign off'),
+          child: Text(l10n.inspSignOff),
         ),
       ],
     );

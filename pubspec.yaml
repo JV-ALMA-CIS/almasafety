@@ -91,6 +91,12 @@ dependencies:
   # Reads the browser's online/offline state for the offline outbox (see
   # lib/core/offline). Already pulled in by the Firebase web plugins.
   web: ^1.1.1
+  # Phase 3b: English/Kiswahili. Flutter's own localisation (Material and
+  # Cupertino strings for both languages) plus gen-l10n's required intl —
+  # see l10n.yaml and lib/l10n/.
+  flutter_localizations:
+    sdk: flutter
+  intl: any
 
 dev_dependencies:
   flutter_test:
@@ -112,6 +118,8 @@ dev_dependencies:
 
 # The following section is specific to Flutter packages.
 flutter:
+  # Phase 3b: generates lib/l10n/generated from the ARB files (l10n.yaml).
+  generate: true
 
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in

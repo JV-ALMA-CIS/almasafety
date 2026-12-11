@@ -91,15 +91,26 @@ void main() {
   });
 
   group('service workers', () {
-    test('only offline_sw.js is registered by the page; Flutter\'s own is not '
-        'configured; the messaging worker is separate', () {
+    test('the Firebase worker owns the root scope for both push and offline '
+        'support', () {
       final registrations = RegExp(
         r"serviceWorker\.register\('([^']+)'",
       ).allMatches(index).map((m) => m.group(1)).toList();
-      expect(registrations, ['offline_sw.js']);
+      expect(registrations, ['firebase-messaging-sw.js']);
       final bootstrap = File('web/flutter_bootstrap.js').readAsStringSync();
       // Loaded with no configuration: no serviceWorkerSettings.
       expect(bootstrap, contains('_flutter.loader.load();'));
+    });
+
+    test('FCM worker routes actionable taps and handles offline caching', () {
+      final worker = File('web/firebase-messaging-sw.js').readAsStringSync();
+      expect(worker, contains('firebase.messaging()'));
+      expect(worker, contains('dailyBriefing'));
+      expect(worker, contains('safety-plans\\/version'));
+      expect(worker, contains("const CACHE = 'jva-safety-app-v1'"));
+      expect(worker, contains("self.addEventListener('fetch'"));
+      expect(index, contains('dailyBriefing'));
+      expect(index, contains('safety-plans\\/version'));
     });
 
     test('the offline worker never answers Firebase or other third-party '

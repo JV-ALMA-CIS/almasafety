@@ -9,6 +9,8 @@ import 'package:jva_safety/features/corrective_actions/domain/corrective_action_
 import 'package:jva_safety/features/corrective_actions/presentation/review_corrective_action_screen.dart';
 import 'package:jva_safety/features/corrective_actions/presentation/submit_corrective_action_screen.dart';
 
+import '../../helpers/test_locale.dart';
+
 class _FakeService extends CorrectiveActionService {
   final submits = <Map<String, Object?>>[];
   final updates = <Map<String, Object?>>[];
@@ -85,6 +87,10 @@ void main() {
   }
 
   Widget host(Widget child) => MaterialApp(
+    locale: TestLocale.locale,
+    supportedLocales: TestLocale.supported,
+    localizationsDelegates: TestLocale.delegates,
+    builder: TestLocale.builder,
     home: Builder(
       builder: (context) => Scaffold(
         body: TextButton(
@@ -409,6 +415,169 @@ void main() {
       );
       expect(find.text('Approve & complete'), findsOneWidget);
       expect(find.widgetWithText(OutlinedButton, 'Send back'), findsOneWidget);
+    });
+  });
+
+  group('PHASE 3c: in Kiswahili', () {
+    final sw = TestLocale.sw;
+
+    CorrectiveAction submitted() => _action(
+      status: CorrectiveActionStatus.submittedForReview,
+      kinds: [CorrectiveActionEvidenceKind.confirmation],
+      completionNote: 'Rail fitted',
+      submittedAt: DateTime(2026, 10, 12, 9, 30),
+    );
+
+    Widget review(_FakeService service, {bool canReview = true}) => host(
+      ReviewCorrectiveActionScreen(
+        organizationId: 'org-alpha',
+        action: submitted(),
+        assignedToName: 'Peter Otieno',
+        siteName: 'Embassy',
+        service: service,
+        canReview: canReview,
+      ),
+    );
+
+    testWidgets('the submit screen asks for evidence in Kiswahili and keeps '
+        'the recorded instructions as written', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      await tester.pumpWidget(
+        host(
+          SubmitCorrectiveActionScreen(
+            organizationId: 'org-alpha',
+            action: _action(kinds: [CorrectiveActionEvidenceKind.photo]),
+            service: _FakeService(),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(sw.caEvidenceRequired), findsOneWidget);
+      expect(find.textContaining(sw.caEvidencePhoto), findsWidgets);
+      expect(find.textContaining('Photo of the new rail'), findsOneWidget);
+      expect(find.text(sw.caNeedPhoto), findsOneWidget);
+      expect(find.text('Evidence required'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a written confirmation is submitted from the Kiswahili '
+        'screen exactly as written', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      final service = _FakeService();
+      await tester.pumpWidget(
+        host(
+          SubmitCorrectiveActionScreen(
+            organizationId: 'org-alpha',
+            action: _action(kinds: [CorrectiveActionEvidenceKind.confirmation]),
+            service: service,
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(sw.caNeedNote), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'Reli imewekwa');
+      await tester.pump();
+      final submit = find.text(sw.caSubmitForReview);
+      await tester.ensureVisible(submit);
+      await tester.pumpAndSettle();
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+
+      expect(service.submits.single['note'], 'Reli imewekwa');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('sent-back work shows the Kiswahili heading and the '
+        "reviewer's own words", (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      await tester.pumpWidget(
+        host(
+          SubmitCorrectiveActionScreen(
+            organizationId: 'org-alpha',
+            action: _action(
+              status: CorrectiveActionStatus.inProgress,
+              reviewFeedback: 'Photo is blurry — please retake',
+            ),
+            service: _FakeService(),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(sw.caSentBackByReviewer), findsOneWidget);
+      expect(find.text('Photo is blurry — please retake'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('approving from the Kiswahili review screen completes the '
+        'action', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester, height: 3200);
+      final service = _FakeService();
+      await tester.pumpWidget(review(service));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(sw.caReviewTitle), findsWidgets);
+      expect(find.text('Rail fitted'), findsOneWidget);
+      expect(find.text('Approve & complete'), findsNothing);
+      expect(tester.takeException(), isNull);
+      final approve = find.text(sw.caApprove);
+      await tester.ensureVisible(approve);
+      await tester.pumpAndSettle();
+      await tester.tap(approve);
+      await tester.pumpAndSettle();
+
+      expect(service.updates.single, {'status': 'completed', 'feedback': null});
+    });
+
+    testWidgets('sending back asks in Kiswahili and records the reason as '
+        'written', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester, height: 3200);
+      final service = _FakeService();
+      await tester.pumpWidget(review(service));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      final sendBack = find.widgetWithText(OutlinedButton, sw.caSendBack);
+      await tester.ensureVisible(sendBack);
+      await tester.pumpAndSettle();
+      await tester.tap(sendBack);
+      await tester.pumpAndSettle();
+      expect(find.text(sw.caWhatNeedsFixing), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.enterText(find.byType(TextField), 'Onyesha bolti');
+      await tester.tap(find.widgetWithText(FilledButton, sw.caSendBack));
+      await tester.pumpAndSettle();
+
+      expect(service.updates.single, {
+        'status': 'inProgress',
+        'feedback': 'Onyesha bolti',
+      });
+    });
+
+    testWidgets('the read-only Safety Officer view has no review buttons', (
+      tester,
+    ) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester, height: 3200);
+      await tester.pumpWidget(review(_FakeService(), canReview: false));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(sw.caAwaitingReadOnly), findsOneWidget);
+      expect(find.text(sw.caApprove), findsNothing);
+      expect(find.text(sw.caSendBack), findsNothing);
+      expect(tester.takeException(), isNull);
     });
   });
 }

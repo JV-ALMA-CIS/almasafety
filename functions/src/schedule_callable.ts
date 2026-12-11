@@ -77,6 +77,7 @@ import {
   activityRequirements,
   changedActivities,
   mondayOf,
+  parseDay,
   requireDays,
   requireWeekStart,
   scheduleBlocks,
@@ -293,7 +294,7 @@ async function requirePeople(
   tx: Transaction,
   organizationId: string,
   siteId: string,
-  foremanUid: string,
+  foremanUid: string | null,
   crewUids: readonly string[]
 ): Promise<void> {
   const db = getFirestore();
@@ -310,7 +311,7 @@ async function requirePeople(
         `${label} must be an active ${role} assigned to this site.`);
     }
   };
-  await check(foremanUid, "foreman", "The Foreman");
+  if (foremanUid) await check(foremanUid, "foreman", "The Foreman");
   for (const uid of crewUids) await check(uid, "worker", "Each crew member");
 }
 
@@ -506,7 +507,8 @@ async function loadWeek(
 }
 
 /** The fields of a scheduled entry that a change may alter. */
-const TRACKED = ["days", "foremanUid", "crewUids", "status"] as const;
+const TRACKED = ["days", "foremanUid", "crewUids", "status",
+  "ganttSource", "assignmentStatus"] as const;
 
 /**
  * The tracked fields of an entry.
@@ -747,6 +749,11 @@ export const issueScheduleWeek = onCall(async (request) => {
       .where("status", "==", "scheduled"));
     if (entries.empty) throw precondition("Schedule some work first.");
     for (const entry of entries.docs) {
+      if (typeof entry.data().foremanUid !== "string" ||
+        !entry.data().foremanUid) {
+        throw precondition("Assign a Foreman to every imported activity " +
+          "before issuing this week.");
+      }
       if (entry.data().kind !== "normal") continue;
       refuseIfBlocked(scheduleBlocks({activeBaseline: baseline, items,
         activityId: entry.data().activityItemId, activeStops: stops}));
@@ -762,6 +769,279 @@ export const issueScheduleWeek = onCall(async (request) => {
   return {scheduleId, status: "issued"};
 });
 
+/**
+ * Converts a completed, active-site Gantt extraction into unissued weekly
+ * schedule entries. Only exact, fully verified AHA matches are populated;
+ * existing or issued entries are never changed. The Site Manager assigns
+ * people and issues each week through the normal schedule workflow.
+ */
+export const populateScheduleFromGantt = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  const siteId = arg(request, "siteId");
+  const runId = arg(request, "runId", 128);
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(runId)) {
+    throw new HttpsError("invalid-argument", "runId is invalid.");
+  }
+  const uid = await requireScheduler(request, organizationId);
+  const db = getFirestore();
+  const siteRef = db.doc(`organizations/${organizationId}/sites/${siteId}`);
+  const site = (await siteRef.get()).data();
+  const baseline = site?.activeBaseline;
+  if (!site || !baseline?.planId || !baseline?.versionId ||
+    !site.activeGantt?.revisionId) {
+    throw precondition("The site needs an active Safety Plan and Gantt " +
+      "revision before importing work.");
+  }
+  const runRef = siteRef.collection("gantt_import_runs").doc(runId);
+  const run = (await runRef.get()).data();
+  if (!run || run.status !== "completed" ||
+    run.documentRevisionId !== site.activeGantt.revisionId) {
+    throw precondition("Extract the current Gantt revision before importing.");
+  }
+  const importRef = siteRef.collection("schedule_imports").doc(runId);
+  const claim = await db.runTransaction(async (tx) => {
+    const current = (await tx.get(importRef)).data();
+    if (current?.status === "completed") return "completed";
+    if (current?.status === "processing" && current.startedAt?.toDate &&
+      Date.now() - current.startedAt.toDate().getTime() < 10 * 60 * 1000) {
+      return "processing";
+    }
+    tx.set(importRef, {organizationId, siteId, planId: baseline.planId,
+      baselineVersionId: baseline.versionId, ganttRunId: runId,
+      documentRevisionId: run.documentRevisionId, status: "processing",
+      startedBy: uid, startedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()}, {merge: true});
+    return "claimed";
+  });
+  if (claim === "completed") {
+    const saved = (await importRef.get()).data() ?? {};
+    return {...saved, alreadyImported: true};
+  }
+  if (claim === "processing") {
+    throw new HttpsError("aborted", "This Gantt import is already running.");
+  }
+
+  const {items} = await loadBaseline(null, organizationId, siteId);
+  const stops = await loadActiveStops(null, organizationId, siteId);
+  const today = todayInSiteZone(new Date(), siteTimeZone(site));
+  const proposals = await runRef.collection("proposals")
+    .orderBy("sequenceOrder").limit(500).get();
+  const allActive = items.filter((item) => item.status === "active");
+  const outcomes: Array<Record<string, unknown>> = [];
+  let created = 0;
+  let existing = 0;
+  let unresolved = 0;
+  let blocked = 0;
+  let missingDates = 0;
+  let pendingAssignments = 0;
+  try {
+    for (const proposalDoc of proposals.docs) {
+      const proposal = proposalDoc.data();
+      const targetName = String(proposal.subactivity || proposal.activity || "")
+        .trim().toLowerCase();
+      const matches = allActive.filter((item) => {
+        if (item.type !== "activity" ||
+          String(item.fields.name ?? "").trim().toLowerCase() !== targetName) {
+          return false;
+        }
+        if (proposal.workPackage) {
+          const parent = allActive.find((candidate) =>
+            candidate.id === item.parentItemId &&
+            candidate.type === "workPackage");
+          if (String(parent?.fields.name ?? "").trim().toLowerCase() !==
+            String(proposal.workPackage).trim().toLowerCase()) return false;
+        }
+        return true;
+      });
+      let outcome: Record<string, unknown> = {
+        proposalId: proposalDoc.id, activity: proposal.activity,
+      };
+      if (matches.length !== 1) {
+        unresolved++;
+        outcome = {...outcome, status: matches.length ? "ambiguousMatch" :
+          "noAhaMatch"};
+      } else {
+        const activity = matches[0];
+        const requirements = activityRequirements(items, activity.id);
+        const requirementIds = new Set([
+          ...requirements.ahas.map((x) => x.id),
+          ...requirements.hazards.map((x) => x.id),
+          ...requirements.controls.map((x) => x.id),
+        ]);
+        const verified = requirementIds.size > 0 &&
+          allActive.filter((x) => requirementIds.has(x.id))
+            .every((x) => x.verificationStatus === "verified") &&
+          requirements.hazards.length > 0 && requirements.controls.length > 0;
+        const activityBlocks = scheduleBlocks({activeBaseline: baseline,
+          items, activityId: activity.id, activeStops: stops});
+        if (!verified || activityBlocks.length > 0) {
+          blocked++;
+          outcome = {...outcome, activityItemId: activity.id,
+            status: "safetyReviewRequired",
+            reasons: [...(!verified ? ["A verified adopted AHA with hazards " +
+              "and controls is required."] : []),
+            ...activityBlocks.map((b) => BLOCK_MESSAGES[b])]};
+        } else if (typeof proposal.startDate !== "string" ||
+          typeof proposal.endDate !== "string" ||
+          !parseDay(proposal.startDate) || !parseDay(proposal.endDate)) {
+          missingDates++;
+          outcome = {...outcome, activityItemId: activity.id,
+            status: "datesNeedReview"};
+        } else {
+          const start = proposal.startDate as string;
+          const end = proposal.endDate as string;
+          const startDate = parseDay(start) as Date;
+          const endDate = parseDay(end) as Date;
+          if (end < start || endDate.getTime() - startDate.getTime() >
+            3650 * 86400000) {
+            missingDates++;
+            outcome = {...outcome, activityItemId: activity.id,
+              status: "datesNeedReview"};
+          } else {
+            const days: string[] = [];
+            for (let date = startDate; date <= endDate;
+              date = new Date(date.getTime() + 86400000)) {
+              const day = date.toISOString().slice(0, 10);
+              if (day >= today) days.push(day);
+            }
+            const byWeek = new Map<string, string[]>();
+            for (const day of days) {
+              const monday = mondayOf(day);
+              byWeek.set(monday, [...(byWeek.get(monday) ?? []), day]);
+            }
+            let rowCreated = 0;
+            let rowExisting = 0;
+            for (const [weekStart, weekDaysForActivity] of byWeek) {
+              const scheduleId = `${siteId}_${weekStart}`;
+              const scheduleRef = db.doc(`organizations/${organizationId}/` +
+                `work_schedules/${scheduleId}`);
+              const entryId = `g_${runId}_${proposalDoc.id}_${weekStart}`;
+              const result = await db.runTransaction(async (tx) => {
+                const freshSite = (await tx.get(siteRef)).data();
+                const week = (await tx.get(scheduleRef)).data();
+                if (freshSite?.activeBaseline?.versionId !==
+                    baseline.versionId ||
+                  freshSite?.activeGantt?.revisionId !==
+                    run.documentRevisionId) {
+                  throw precondition("The active baseline or Gantt revision " +
+                    "changed; retry against the current source.");
+                }
+                const currentStops = await loadActiveStops(tx, organizationId,
+                  siteId);
+                refuseIfBlocked(scheduleBlocks({activeBaseline: baseline,
+                  items, activityId: activity.id, activeStops: currentStops}));
+                if (week && (week.status !== "draft" ||
+                  week.baselineVersionId !== baseline.versionId)) {
+                  return "reviewExisting";
+                }
+                const targetEntry = scheduleRef.collection("entries")
+                  .doc(entryId);
+                if ((await tx.get(targetEntry)).exists) {
+                  return "alreadyImported";
+                }
+                const duplicate = await tx.get(scheduleRef.collection("entries")
+                  .where("activityItemId", "==", activity.id)
+                  .where("status", "==", "scheduled").limit(1));
+                if (!duplicate.empty) return "reviewExisting";
+                const priorEntryCount = Number(week?.entryCount ?? 0);
+                if (!week) {
+                  tx.create(scheduleRef, {organizationId, siteId, weekStart,
+                    status: "draft", baselinePlanId: baseline.planId,
+                    baselineVersionId: baseline.versionId,
+                    baselineVersionNumber: baseline.versionNumber ?? null,
+                    entryCount: 1, createdBy: uid,
+                    createdAt: FieldValue.serverTimestamp(),
+                    updatedAt: FieldValue.serverTimestamp()});
+                  recordHistory(tx, scheduleRef, {kind: "weekCreated",
+                    entryId: null, actorUid: uid,
+                    reason: "Populated from the reviewed project Gantt.",
+                    before: null,
+                    after: {baselineVersionId: baseline.versionId}});
+                }
+                const entry = {organizationId, siteId, scheduleId, weekStart,
+                  activityItemId: activity.id,
+                  activityName: activity.fields.name ?? "",
+                  kind: "normal", authorizesNormalWork: true,
+                  makeSafeReason: null, makeSafeReview: null,
+                  days: weekDaysForActivity, foremanUid: null, crewUids: [],
+                  trade: requirements.trade, requirements,
+                  ganttSource: {runId, proposalId: proposalDoc.id,
+                    documentRevisionId: proposal.documentRevisionId,
+                    page: proposal.page ?? null,
+                    worksheet: proposal.worksheet ?? null,
+                    row: proposal.row ?? null,
+                    sourceText: proposal.sourceText ?? null,
+                    startDate: start, endDate: end,
+                    durationDays: proposal.durationDays ?? null,
+                    dependencies: proposal.dependencies ?? []},
+                  baselineVersionId: baseline.versionId,
+                  originalBaselineVersionId: baseline.versionId,
+                  sequence: priorEntryCount + 1, status: "scheduled",
+                  assignmentStatus: "required", createdBy: uid,
+                  createdAt: FieldValue.serverTimestamp(),
+                  updatedAt: FieldValue.serverTimestamp()};
+                tx.create(targetEntry, entry);
+                if (week) {
+                  tx.update(scheduleRef, {
+                    entryCount: FieldValue.increment(1),
+                    updatedAt: FieldValue.serverTimestamp()});
+                }
+                recordHistory(tx, scheduleRef, {kind: "ganttEntryImported",
+                  entryId, actorUid: uid, reason: null, before: null,
+                  after: tracked(entry)});
+                audit(tx, {organizationId, scheduleId, actorUid: uid,
+                  action: "schedule.ganttEntryImported",
+                  metadata: {entryId, activityItemId: activity.id,
+                    runId, proposalId: proposalDoc.id}});
+                return "created";
+              });
+              if (result === "created") rowCreated++;
+              else rowExisting++;
+            }
+            created += rowCreated;
+            existing += rowExisting;
+            pendingAssignments += rowCreated;
+            outcome = {...outcome, activityItemId: activity.id,
+              status: rowExisting > 0 ? "existingWorkNeedsReview" :
+                rowCreated > 0 ? "importedNeedsAssignment" : "pastWork",
+              createdEntries: rowCreated, existingEntries: rowExisting};
+          }
+        }
+      }
+      outcomes.push(outcome);
+    }
+    for (let offset = 0; offset < outcomes.length; offset += 400) {
+      const batch = db.batch();
+      outcomes.slice(offset, offset + 400).forEach((outcome) => batch.set(
+        importRef.collection("rows").doc(String(outcome.proposalId)),
+        outcome));
+      await batch.commit();
+    }
+    await importRef.update({status: "completed", createdEntries: created,
+      existingEntries: existing, unresolvedActivities: unresolved,
+      safetyBlockedActivities: blocked, datesNeedReview: missingDates,
+      pendingAssignments, proposalCount: proposals.size,
+      completedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()});
+    await db.collection("audit_logs").add({organizationId, actorUid: uid,
+      action: "schedule.ganttImportCompleted",
+      targetCollection: "schedule_imports", targetDocId: runId,
+      metadata: {siteId, runId, createdEntries: created,
+        existingEntries: existing, unresolvedActivities: unresolved,
+        safetyBlockedActivities: blocked, datesNeedReview: missingDates},
+      createdAt: FieldValue.serverTimestamp()});
+    return {status: "completed", runId, createdEntries: created,
+      existingEntries: existing, unresolvedActivities: unresolved,
+      safetyBlockedActivities: blocked, datesNeedReview: missingDates,
+      pendingAssignments, proposalCount: proposals.size};
+  } catch (error) {
+    await importRef.update({status: "failed",
+      failure: error instanceof Error ? error.message.slice(0, 500) :
+        "Schedule import failed.", failedAt: FieldValue.serverTimestamp()});
+    throw error;
+  }
+});
+
 // ---------------------------------------------------------------- entries
 
 /**
@@ -774,7 +1054,7 @@ export const scheduleActivity = onCall(async (request) => {
   const organizationId = arg(request, "organizationId");
   const scheduleId = arg(request, "scheduleId");
   const activityItemId = arg(request, "activityItemId", 128);
-  const foremanUid = arg(request, "foremanUid", 128);
+  const foremanUid = optionalArg(request, "foremanUid", 128);
   const crewUids = requireCrew((request.data ?? {}).crewUids);
   const kind = (request.data ?? {}).kind ?? "normal";
   if (kind !== "normal" && kind !== "urgentMakeSafe") {
@@ -782,6 +1062,16 @@ export const scheduleActivity = onCall(async (request) => {
       "kind must be normal or urgentMakeSafe.");
   }
   const reason = optionalArg(request, "reason");
+  const ganttRunId = optionalArg(request, "ganttRunId", 128);
+  const ganttProposalId = optionalArg(request, "ganttProposalId", 128);
+  if ((ganttRunId === null) !== (ganttProposalId === null)) {
+    throw new HttpsError("invalid-argument",
+      "Both Gantt source identifiers must be provided together.");
+  }
+  if ((ganttRunId && !/^[A-Za-z0-9_-]{1,128}$/.test(ganttRunId)) ||
+    (ganttProposalId && !/^[A-Za-z0-9_-]{1,128}$/.test(ganttProposalId))) {
+    throw new HttpsError("invalid-argument", "Gantt source id is invalid.");
+  }
   const uid = await requireScheduler(request, organizationId);
   const db = getFirestore();
 
@@ -790,8 +1080,50 @@ export const scheduleActivity = onCall(async (request) => {
       scheduleId);
     const days = requireDays((request.data ?? {}).days, week.weekStart,
       today);
-    const {baseline, items} = await loadBaseline(tx, organizationId,
+    const {site, baseline, items} = await loadBaseline(tx, organizationId,
       week.siteId);
+    let ganttSource: Record<string, unknown> | null = null;
+    if (ganttRunId && ganttProposalId) {
+      if (!baseline?.planId || !baseline.versionId) {
+        throw precondition("The site has no published baseline " +
+          "for Gantt data.");
+      }
+      const siteRunRef = db.doc(`organizations/${organizationId}/sites/` +
+        `${week.siteId}/gantt_import_runs/${ganttRunId}`);
+      const versionRunRef = db.doc(`organizations/${organizationId}/` +
+        `safety_plans/${baseline.planId}/versions/${baseline.versionId}/` +
+        `gantt_import_runs/${ganttRunId}`);
+      const activeGantt = site.activeGantt?.revisionId ?
+        site.activeGantt : null;
+      const runRef = activeGantt ? siteRunRef : versionRunRef;
+      const proposalRef = runRef.collection("proposals").doc(ganttProposalId);
+      const runDoc = (await tx.get(runRef)).data();
+      const proposal = (await tx.get(proposalRef)).data();
+      const activity = items.find((item) => item.id === activityItemId);
+      if (!runDoc || runDoc.status !== "completed" || !proposal ||
+        proposal.status !== "proposed" || !activity ||
+        (activeGantt && runDoc.documentRevisionId !==
+          activeGantt.revisionId) ||
+        String(proposal.activity ?? "").trim().toLowerCase() !==
+          String(activity.fields.name ?? "").trim().toLowerCase()) {
+        throw precondition("That Gantt proposal does not match this " +
+          "published activity.");
+      }
+      const start = typeof proposal.startDate === "string" ?
+        proposal.startDate : null;
+      const end = typeof proposal.endDate === "string" ?
+        proposal.endDate : null;
+      if (!start || !end || days.some((day) => day < start || day > end)) {
+        throw precondition("The selected work dates do not match the " +
+          "Gantt proposal. Review its source dates first.");
+      }
+      ganttSource = {runId: ganttRunId, proposalId: ganttProposalId,
+        documentRevisionId: proposal.documentRevisionId ?? null,
+        page: proposal.page ?? null, worksheet: proposal.worksheet ?? null,
+        row: proposal.row ?? null, durationDays: proposal.durationDays ?? null,
+        dependencies: proposal.dependencies ?? [],
+        sourceText: proposal.sourceText ?? null};
+    }
     const stops = await loadActiveStops(tx, organizationId, week.siteId);
     const blocks = scheduleBlocks({activeBaseline: baseline, items,
       activityId: activityItemId, activeStops: stops});
@@ -801,6 +1133,10 @@ export const scheduleActivity = onCall(async (request) => {
       // Make-safe: never outside the baseline, never unverified content.
       refuseIfBlocked(blocks.filter((b) =>
         b !== "outstandingGap" && b !== "stopWork"));
+      if (!foremanUid) {
+        throw new HttpsError("invalid-argument",
+          "Urgent make-safe work needs an assigned Foreman.");
+      }
       if (!reason) {
         throw new HttpsError("invalid-argument",
           "An urgent make-safe entry needs its reason.");
@@ -825,13 +1161,16 @@ export const scheduleActivity = onCall(async (request) => {
     await requirePeople(tx, organizationId, week.siteId, foremanUid,
       crewUids);
     const entryRef = ref.collection("entries").doc();
-    const writeBriefings = await prepareBriefings(tx, {
-      organizationId, siteId: week.siteId, planId: baseline?.planId,
-      versionId: baseline?.versionId, activityItemId,
-      entryId: entryRef.id,
-      workTypeKeys: workTypesForActivity(items, activityItemId),
-    }, [foremanUid, ...crewUids].map((u) => ({uid: u,
-      reason: "initial" as const})));
+    const assignedPeople = [...(foremanUid ? [foremanUid] : []), ...crewUids];
+    let writeBriefings: (() => void) | undefined;
+    if (assignedPeople.length > 0) {
+      writeBriefings = await prepareBriefings(tx, {
+        organizationId, siteId: week.siteId, planId: baseline?.planId,
+        versionId: baseline?.versionId, activityItemId,
+        entryId: entryRef.id,
+        workTypeKeys: workTypesForActivity(items, activityItemId),
+      }, assignedPeople.map((u) => ({uid: u, reason: "initial" as const})));
+    }
 
     const requirements = activityRequirements(items, activityItemId);
     const activity = items.find((i) => i.id === activityItemId);
@@ -853,8 +1192,10 @@ export const scheduleActivity = onCall(async (request) => {
       days,
       foremanUid,
       crewUids,
+      assignmentStatus: foremanUid ? "assigned" : "required",
       trade: requirements.trade,
       requirements,
+      ganttSource,
       baselineVersionId: baseline?.versionId,
       originalBaselineVersionId: baseline?.versionId,
       sequence: (week.entryCount ?? 0) + 1,
@@ -866,7 +1207,7 @@ export const scheduleActivity = onCall(async (request) => {
     tx.create(entryRef, entry);
     tx.update(ref, {entryCount: FieldValue.increment(1),
       updatedAt: FieldValue.serverTimestamp()});
-    writeBriefings();
+    writeBriefings?.();
     recordHistory(tx, ref, {kind: kind === "normal" ?
       "entryScheduled" : "makeSafeRecorded", entryId: entryRef.id,
     actorUid: uid, reason, before: null, after: tracked(entry)});
@@ -876,7 +1217,7 @@ export const scheduleActivity = onCall(async (request) => {
         "schedule.makeSafeRecorded",
       metadata: {entryId: entryRef.id, activityItemId, kind}});
     return {entryId: entryRef.id, versionId: baseline?.versionId as string,
-      people: [foremanUid, ...crewUids]};
+      people: assignedPeople};
   });
   // R4: settle the new requirements against existing evidence (e.g. a
   // video already acknowledged). Left `required` on failure — the safe side.
@@ -923,28 +1264,39 @@ export const updateScheduledActivity = onCall(async (request) => {
       activityId: entry.activityItemId, activeStops: stops}));
     const days = data.days === undefined ? entry.days :
       requireDays(data.days, week.weekStart, today);
-    const foremanUid = data.foremanUid === undefined ? entry.foremanUid :
-      requiredString(data.foremanUid, "foremanUid", 128);
+    const foremanUid = data.foremanUid === undefined ?
+      (typeof entry.foremanUid === "string" && entry.foremanUid ?
+        entry.foremanUid : null) :
+      (data.foremanUid === null || data.foremanUid === "" ? null :
+        requiredString(data.foremanUid, "foremanUid", 128));
     const crewUids = data.crewUids === undefined ? entry.crewUids :
       requireCrew(data.crewUids);
     await requirePeople(tx, organizationId, week.siteId, foremanUid,
       crewUids);
     const before = tracked(entry);
-    const after = {...before, days, foremanUid, crewUids};
+    const after = {...before, days, foremanUid, crewUids,
+      assignmentStatus: foremanUid ? "assigned" : "required"};
     if (JSON.stringify(before) === JSON.stringify(after)) {
       throw new HttpsError("invalid-argument", "Nothing was changed.");
     }
-    const previous = new Set([entry.foremanUid, ...entry.crewUids]);
-    const added = [foremanUid, ...crewUids].filter((u) => !previous.has(u));
-    const writeBriefings = await prepareBriefings(tx, {
-      organizationId, siteId: week.siteId, planId: baseline?.planId,
-      versionId: entry.baselineVersionId,
-      activityItemId: entry.activityItemId, entryId,
-      workTypeKeys: workTypesForActivity(items, entry.activityItemId),
-    }, added.map((u) => ({uid: u, reason: "initial" as const})));
+    const previous = new Set([entry.foremanUid, ...(entry.crewUids ?? [])]
+      .filter((person): person is string => typeof person === "string" &&
+        person.length > 0));
+    const recipients = [...(foremanUid ? [foremanUid] : []), ...crewUids];
+    const added = recipients.filter((u) => !previous.has(u));
+    let writeBriefings: (() => void) | undefined;
+    if (added.length > 0) {
+      writeBriefings = await prepareBriefings(tx, {
+        organizationId, siteId: week.siteId, planId: baseline?.planId,
+        versionId: entry.baselineVersionId,
+        activityItemId: entry.activityItemId, entryId,
+        workTypeKeys: workTypesForActivity(items, entry.activityItemId),
+      }, added.map((u) => ({uid: u, reason: "initial" as const})));
+    }
     tx.update(entryRef, {days, foremanUid, crewUids,
+      assignmentStatus: foremanUid ? "assigned" : "required",
       updatedAt: FieldValue.serverTimestamp()});
-    writeBriefings();
+    writeBriefings?.();
     recordHistory(tx, ref, {kind: "entryChanged", entryId, actorUid: uid,
       reason, before, after});
     audit(tx, {organizationId, scheduleId, actorUid: uid,
@@ -1088,7 +1440,8 @@ async function entryStatus(
   // calculation; a displayed status, not field enforcement.
   blocks.push(...await entrySafetyBlocks(organizationId, scheduleId,
     entryId, entry, currentMonday));
-  const people: string[] = [entry.foremanUid, ...(entry.crewUids ?? [])];
+  const people: string[] = [entry.foremanUid, ...(entry.crewUids ?? [])]
+    .filter((uid): uid is string => typeof uid === "string" && uid.length > 0);
   const required = await getFirestore()
     .collection(`organizations/${organizationId}/briefing_requirements`)
     .where("baselineVersionId", "==", entry.baselineVersionId)
@@ -1101,6 +1454,8 @@ async function entryStatus(
     .sort();
   const reasons = [
     ...blocks.map((b) => BLOCK_MESSAGES[b]),
+    ...(typeof entry.foremanUid === "string" && entry.foremanUid ? [] :
+      ["A Foreman must be assigned before this week can be issued."]),
     ...(entry.status === "scheduled" ? [] : [`It is ${entry.status}.`]),
     ...(entry.kind === "normal" ? [] :
       ["It is an urgent make-safe entry, not normal work."]),
@@ -1174,7 +1529,9 @@ export async function rebaseSchedulesForBaseline(params: {
       // Idempotent: an entry already moved by an earlier attempt is kept.
       if (entry.baselineVersionId === baseline.versionId) continue;
       await db.runTransaction(async (tx) => {
-        const people: string[] = [entry.foremanUid, ...entry.crewUids];
+        const people: string[] = [entry.foremanUid, ...entry.crewUids]
+          .filter((person): person is string => typeof person === "string" &&
+            person.length > 0);
         if (!activeActivities.has(entry.activityItemId)) {
           tx.update(entryDoc.ref, {status: "needsReplanning",
             updatedAt: FieldValue.serverTimestamp()});
@@ -1224,7 +1581,9 @@ export async function rebaseSchedulesForBaseline(params: {
       await reconcileQuietly(() => reconcileForActivity(organizationId, {
         baselineVersionId: baseline.versionId,
         activityItemId: entry.activityItemId,
-        workerUids: [entry.foremanUid, ...(entry.crewUids ?? [])]},
+        workerUids: [entry.foremanUid, ...(entry.crewUids ?? [])]
+          .filter((person): person is string => typeof person === "string" &&
+            person.length > 0)},
       {cause: "baselineRebased", actorUid: null}),
       {organizationId, siteId});
     }
@@ -1428,7 +1787,9 @@ export const getScheduleWeekView = onCall(async (request) => {
   const people = new Set<string>();
   for (const doc of entryDocs) {
     const e = doc.data();
-    const onIt = [e.foremanUid, ...(e.crewUids ?? [])];
+    const onIt = [e.foremanUid, ...(e.crewUids ?? [])]
+      .filter((person): person is string => typeof person === "string" &&
+        person.length > 0);
     if (crewOnly && !onIt.includes(uid)) continue;
     onIt.forEach((p) => people.add(p));
     const status = await entryStatus(organizationId, weekRef.id, e, doc.id,

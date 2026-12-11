@@ -50,6 +50,7 @@ class NotificationTapHandler {
     AppRoutes.dailySafetyMeetings,
     AppRoutes.safetyAlerts,
     AppRoutes.briefings,
+    AppRoutes.safetyPlans,
     AppRoutes.notifications,
   };
 
@@ -58,12 +59,21 @@ class NotificationTapHandler {
   static final briefingRoute = RegExp(
     r'^/briefings\?requirement=[A-Za-z0-9_-]{1,200}$',
   );
+  static final dailyBriefingRoute = RegExp(
+    r'^/briefings\?dailyBriefing=[A-Za-z0-9_-]{1,200}$',
+  );
+  static final safetyPlanVersionRoute = RegExp(
+    r'^/safety-plans/version\?org=[A-Za-z0-9_-]{1,128}&plan=[A-Za-z0-9_-]{1,128}&version=[A-Za-z0-9_-]{1,128}$',
+  );
 
   /// The page for a push's [data].
   static String routeFor(Map<String, dynamic> data) {
     final route = data['route'];
     if (route is! String) return AppRoutes.notifications;
-    return allowedRoutes.contains(route) || briefingRoute.hasMatch(route)
+    return allowedRoutes.contains(route) ||
+            briefingRoute.hasMatch(route) ||
+            dailyBriefingRoute.hasMatch(route) ||
+            safetyPlanVersionRoute.hasMatch(route)
         ? route
         : AppRoutes.notifications;
   }

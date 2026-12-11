@@ -469,6 +469,49 @@ describe("self-service profile updates", () => {
     );
   });
 
+  test("PHASE 3b: every role may set their own app language to en or sw",
+    async () => {
+      for (const [uid, role] of [["lang-admin", null],
+        ["lang-sm", "siteManager"], ["lang-so", "safetyOfficer"],
+        ["lang-fm", "foreman"], ["lang-wk", "worker"]]) {
+        await seed(async (db) => {
+          await db.doc(userPath(uid)).set(profile(uid, "active",
+            role === null ? {platformRole: "admin"} : {}));
+          if (role !== null) {
+            await db.doc(`users/${uid}/memberships/${ORG_A}`)
+              .set(membership(uid, ORG_A, {role,
+                siteIds: role === "safetyOfficer" ? [] : ["site-1"]}));
+          }
+        });
+        const db = actor(uid, `${uid}@example.com`);
+        for (const code of ["sw", "en"]) {
+          await assertSucceeds(db.doc(userPath(uid)).update({
+            preferredLanguage: code, updatedAt: serverTimestamp()}));
+        }
+      }
+      // A pending user too (it carries no authority).
+      await assertSucceeds(actor("pending-a", "pending-a@example.com")
+        .doc(userPath("pending-a")).update({
+          preferredLanguage: "sw", updatedAt: serverTimestamp()}));
+    });
+
+  test("PHASE 3b: the app language is only en or sw, only your own, and " +
+    "never a way to touch protected fields", async () => {
+    const db = actor("active-a", "active-a@example.com");
+    for (const bad of ["fr", "", "SW", 1, null]) {
+      await assertFails(db.doc(userPath("active-a")).update({
+        preferredLanguage: bad, updatedAt: serverTimestamp()}));
+    }
+    await assertFails(db.doc(userPath("pending-a")).update({
+      preferredLanguage: "sw", updatedAt: serverTimestamp()}));
+    await assertFails(db.doc(userPath("active-a")).update({
+      preferredLanguage: "sw", accountStatus: "active",
+      platformRole: "admin", updatedAt: serverTimestamp()}));
+    // updatedAt must still be the server time.
+    await assertFails(db.doc(userPath("active-a")).update({
+      preferredLanguage: "sw", updatedAt: new Date("2020-01-01")}));
+  });
+
   test("a user may not add a workerType field to their profile", async () => {
     const db = actor("active-a", "active-a@example.com");
 
@@ -919,12 +962,76 @@ describe("the bootstrap Admin", () => {
   });
 });
 
+describe("PHASE 2: no organization-wide catch-all read", () => {
+  test("an unlisted or new organization collection is denied to members",
+    async () => {
+      await seed(async (db) => {
+        await db.doc(`organizations/${ORG_A}/audit_logs/log-1`)
+          .set({organizationId: ORG_A, action: "x"});
+        await db.doc(`organizations/${ORG_A}/some_future_collection/x`)
+          .set({organizationId: ORG_A});
+        await db.doc(`organizations/${ORG_A}/hazards/hazard-1/notes/n1`)
+          .set({organizationId: ORG_A});
+      });
+      const db = actor("active-a", "active-a@example.com");
+      await assertFails(db.doc(`organizations/${ORG_A}/audit_logs/log-1`)
+        .get());
+      await assertFails(db.collection(`organizations/${ORG_A}/audit_logs`)
+        .get());
+      await assertFails(db
+        .doc(`organizations/${ORG_A}/some_future_collection/x`).get());
+      await assertFails(db
+        .doc(`organizations/${ORG_A}/hazards/hazard-1/notes/n1`).get());
+    });
+
+  test("man-hours are read by Foremen and Site Managers, not Workers",
+    async () => {
+      await assertFails(actor("active-a", "active-a@example.com")
+        .collection(`organizations/${ORG_A}/man_hours`).get());
+      await assertFails(actor("active-a", "active-a@example.com")
+        .doc(`organizations/${ORG_A}/man_hours_reports/2026-11`).get());
+      await seed(async (db) => {
+        await db.doc(`users/active-a/memberships/${ORG_A}`)
+          .set(membership("active-a", ORG_A,
+            {role: "foreman", siteIds: ["site-3"]}));
+      });
+      // PHASE 3: a Foreman reads only their own sites' months.
+      await assertSucceeds(actor("active-a", "active-a@example.com")
+        .collection(`organizations/${ORG_A}/man_hours`)
+        .where("siteId", "==", "site-3").get());
+      await assertFails(actor("active-a", "active-a@example.com")
+        .collection(`organizations/${ORG_A}/man_hours`).get());
+      await assertSucceeds(actor("active-a", "active-a@example.com")
+        .doc(`organizations/${ORG_A}/man_hours_reports/2026-11`).get());
+      // Never another organization's.
+      await assertFails(actor("active-a", "active-a@example.com")
+        .collection(`organizations/${ORG_B}/man_hours`).get());
+    });
+});
+
 describe("operational access is gated on accountStatus", () => {
   test("an active member can read their own organization's data", async () => {
     const db = actor("active-a", "active-a@example.com");
 
     await assertSucceeds(db.doc(`organizations/${ORG_A}`).get());
+    // PHASE 3: a Worker reads an AHA only for one of their own sites.
+    await seed(async (admin) => {
+      await admin.doc(`organizations/${ORG_A}/risk_assessments/ra-1`)
+        .set({organizationId: ORG_A, siteId: "site-x"});
+    });
+    await assertFails(
+      db.doc(`organizations/${ORG_A}/risk_assessments/ra-1`).get()
+    );
+    await seed(async (admin) => {
+      await admin.doc(`users/active-a/memberships/${ORG_A}`)
+        .set(membership("active-a", ORG_A, {siteIds: ["site-x"]}));
+    });
     await assertSucceeds(
+      db.doc(`organizations/${ORG_A}/risk_assessments/ra-1`).get()
+    );
+    // PHASE 2: a Worker no longer reads a hazard that is neither theirs
+    // nor at one of their sites.
+    await assertFails(
       db.doc(`organizations/${ORG_A}/hazards/hazard-1`).get()
     );
   });
@@ -1215,13 +1322,17 @@ describe("the Site -> Activity -> Worker Assignment foundation", () => {
     });
   });
 
-  test("an org member (assignments — not site-scoped) can read their own " +
-    "organization's assignments regardless of siteIds", async () => {
-    const db = actor("active-a", "active-a@example.com");
-
-    await assertSucceeds(
-      db.doc(assignmentPath(ORG_A, "activity-1", "active-a")).get()
-    );
+  test("PHASE 2: legacy assignments are read by the organization-wide " +
+    "roles only, never by a Worker", async () => {
+    await assertFails(actor("active-a", "active-a@example.com")
+      .doc(assignmentPath(ORG_A, "activity-1", "active-a")).get());
+    await seed(async (db) => {
+      await db
+        .doc(`users/active-a/memberships/${ORG_A}`)
+        .set(membership("active-a", ORG_A, {role: "siteManager"}));
+    });
+    await assertSucceeds(actor("active-a", "active-a@example.com")
+      .doc(assignmentPath(ORG_A, "activity-1", "active-a")).get());
   });
 
   test("a Site Manager can read an activity in their organization even " +
@@ -2929,10 +3040,49 @@ describe("the Hazards foundation", () => {
     });
   });
 
-  test("an org member can read their own organization's hazards", async () => {
-    const db = actor("active-a", "active-a@example.com");
-
-    await assertSucceeds(db.doc(hazardPath(ORG_A, "hazard-1")).get());
+  test("PHASE 2/3: Workers and Foremen read hazards they reported or at " +
+    "their own sites only; Site Managers read organization-wide",
+  async () => {
+    await seed(async (db) => {
+      await db.doc(hazardPath(ORG_A, "hazard-elsewhere")).set({
+        organizationId: ORG_A, projectId: "project-2", siteId: "site-9",
+        reportedByUid: "someone-else", status: "reported"});
+    });
+    // active-a: a Worker with no sites — sees neither hazard.
+    const stranger = actor("active-a", "active-a@example.com");
+    await assertFails(stranger.doc(hazardPath(ORG_A, "hazard-1")).get());
+    await assertFails(stranger.collection(`organizations/${ORG_A}/hazards`)
+      .get());
+    // worker-a: reported hazard-1 at site-1.
+    const reporter = actor("worker-a", "worker-a@example.com");
+    await assertSucceeds(reporter.doc(hazardPath(ORG_A, "hazard-1")).get());
+    await assertSucceeds(reporter.collection(`organizations/${ORG_A}/hazards`)
+      .where("reportedByUid", "==", "worker-a").get());
+    // ...but not another project's hazard, nor the whole collection.
+    await assertFails(reporter.doc(hazardPath(ORG_A, "hazard-elsewhere"))
+      .get());
+    await assertFails(reporter.collection(`organizations/${ORG_A}/hazards`)
+      .get());
+    // PHASE 3: a Foreman reads their own sites' hazards, one site query at
+    // a time — never another site's, never the whole collection.
+    await seed(async (db) => {
+      await db.doc(userPath("foreman-z")).set(profile("foreman-z", "active"));
+      await db.doc(`users/foreman-z/memberships/${ORG_A}`)
+        .set(membership("foreman-z", ORG_A, {role: "foreman",
+          siteIds: ["site-1"]}));
+      await db.doc(userPath("manager-z")).set(profile("manager-z", "active"));
+      await db.doc(`users/manager-z/memberships/${ORG_A}`)
+        .set(membership("manager-z", ORG_A, {role: "siteManager"}));
+    });
+    const foreman = actor("foreman-z", "foreman-z@example.com");
+    await assertSucceeds(foreman.collection(`organizations/${ORG_A}/hazards`)
+      .where("siteId", "==", "site-1").get());
+    await assertFails(foreman.doc(hazardPath(ORG_A, "hazard-elsewhere"))
+      .get());
+    await assertFails(foreman.collection(`organizations/${ORG_A}/hazards`)
+      .get());
+    await assertSucceeds(actor("manager-z", "manager-z@example.com")
+      .collection(`organizations/${ORG_A}/hazards`).get());
   });
 
   test("an org member cannot read another organization's hazards",
@@ -3098,13 +3248,20 @@ describe("the Incidents foundation", () => {
       );
     });
 
-  test("a Foreman and a Site Manager can read every incident in their " +
-    "organization", async () => {
-    await assertSucceeds(
-      actor("foreman-a", "foreman-a@example.com")
-        .collection(`organizations/${ORG_A}/incidents`)
-        .get()
-    );
+  test("PHASE 3: a Foreman reads incidents at their own sites; a Site " +
+    "Manager reads every incident in the organization", async () => {
+    await seed(async (db) => {
+      await db.doc(incidentPath(ORG_A, "incident-elsewhere")).set({
+        organizationId: ORG_A, siteId: "site-9", reportedByUid: "x"});
+    });
+    const foreman = actor("foreman-a", "foreman-a@example.com");
+    await assertSucceeds(foreman
+      .collection(`organizations/${ORG_A}/incidents`)
+      .where("siteId", "==", "site-1").get());
+    await assertFails(foreman
+      .collection(`organizations/${ORG_A}/incidents`).get());
+    await assertFails(foreman
+      .doc(incidentPath(ORG_A, "incident-elsewhere")).get());
     await assertSucceeds(
       actor("approver-a", "approver-a@example.com")
         .collection(`organizations/${ORG_A}/incidents`)
@@ -3167,16 +3324,29 @@ describe("the Inspections foundation", () => {
     });
   });
 
-  test("Foremen and Site Managers read inspections and templates",
-    async () => {
-      for (const [uid, email] of [["foreman-a", "foreman-a@example.com"],
-        ["approver-a", "approver-a@example.com"]]) {
-        await assertSucceeds(actor(uid, email)
-          .collection(`organizations/${ORG_A}/inspections`).get());
-        await assertSucceeds(actor(uid, email)
-          .collection(`organizations/${ORG_A}/inspection_templates`).get());
-      }
+  test("Site Managers read every inspection; Foremen only their own " +
+    "sites'; both read the organization-wide template library",
+  async () => {
+    await seed(async (db) => {
+      await db.doc(`organizations/${ORG_A}/inspections/i9`).set({
+        organizationId: ORG_A, siteId: "site-9", status: "submitted"});
     });
+    for (const [uid, email] of [["foreman-a", "foreman-a@example.com"],
+      ["approver-a", "approver-a@example.com"]]) {
+      await assertSucceeds(actor(uid, email)
+        .collection(`organizations/${ORG_A}/inspection_templates`).get());
+    }
+    await assertSucceeds(actor("approver-a", "approver-a@example.com")
+      .collection(`organizations/${ORG_A}/inspections`).get());
+    const foreman = actor("foreman-a", "foreman-a@example.com");
+    await assertSucceeds(foreman
+      .collection(`organizations/${ORG_A}/inspections`)
+      .where("siteId", "==", "site-1").get());
+    await assertFails(foreman
+      .collection(`organizations/${ORG_A}/inspections`).get());
+    await assertFails(foreman
+      .doc(`organizations/${ORG_A}/inspections/i9`).get());
+  });
 
   test("a Worker reads neither", async () => {
     const db = actor("worker-a", "worker-a@example.com");
@@ -3210,12 +3380,27 @@ describe("the weekly/monthly Safety Meetings foundation", () => {
     });
   });
 
-  test("Foremen and Site Managers read the meetings", async () => {
-    for (const [uid, email] of [["foreman-a", "foreman-a@example.com"],
-      ["approver-a", "approver-a@example.com"]]) {
-      await assertSucceeds(actor(uid, email)
-        .collection(`organizations/${ORG_A}/safety_meetings`).get());
-    }
+  test("Site Managers read every meeting; Foremen their own sites' and " +
+    "the all-sites monthly meetings", async () => {
+    await seed(async (db) => {
+      await db.doc(`organizations/${ORG_A}/safety_meetings/m9`).set({
+        organizationId: ORG_A, kind: "weeklyEmployee", siteId: "site-9"});
+      await db.doc(`organizations/${ORG_A}/safety_meetings/mAll`).set({
+        organizationId: ORG_A, kind: "monthlySupervisory", siteId: null});
+    });
+    await assertSucceeds(actor("approver-a", "approver-a@example.com")
+      .collection(`organizations/${ORG_A}/safety_meetings`).get());
+    const foreman = actor("foreman-a", "foreman-a@example.com");
+    const meetings = foreman
+      .collection(`organizations/${ORG_A}/safety_meetings`);
+    await assertSucceeds(meetings.where("siteId", "==", "site-1").get());
+    await assertSucceeds(meetings.where("siteId", "==", null).get());
+    await assertFails(meetings.get());
+    await assertFails(foreman
+      .doc(`organizations/${ORG_A}/safety_meetings/m9`).get());
+    // A Worker does not read the all-sites meeting either.
+    await assertFails(actor("worker-a", "worker-a@example.com")
+      .doc(`organizations/${ORG_A}/safety_meetings/mAll`).get());
   });
 
   test("a Worker cannot read them", async () => {
@@ -3317,11 +3502,43 @@ describe("the Corrective Actions foundation", () => {
     });
   });
 
-  test("an org member can read their own organization's corrective actions",
+  test("PHASE 2: a Worker reads only corrective actions assigned to them",
     async () => {
-      const db = actor("active-a", "active-a@example.com");
-
-      await assertSucceeds(db.doc(actionPath(ORG_A, "action-1")).get());
+      // active-a: a Worker, not the assignee.
+      await assertFails(actor("active-a", "active-a@example.com")
+        .doc(actionPath(ORG_A, "action-1")).get());
+      await assertFails(actor("active-a", "active-a@example.com")
+        .collection(`organizations/${ORG_A}/corrective_actions`).get());
+      // worker-a: the assignee, through their "My actions" query.
+      const assignee = actor("worker-a", "worker-a@example.com");
+      await assertSucceeds(assignee.doc(actionPath(ORG_A, "action-1")).get());
+      await assertSucceeds(assignee
+        .collection(`organizations/${ORG_A}/corrective_actions`)
+        .where("assignedTo", "==", "worker-a").get());
+      // PHASE 3: foreman-a reads their own site's actions (and any
+      // assigned to them), not the whole organization; the Site Manager
+      // keeps organization-wide read.
+      await seed(async (db) => {
+        await db.doc(actionPath(ORG_A, "action-9")).set({
+          organizationId: ORG_A, siteId: "site-9", assignedTo: "x",
+          meetingId: "m9", status: "open"});
+        await db.doc(actionPath(ORG_A, "action-mine")).set({
+          organizationId: ORG_A, siteId: "site-9", assignedTo: "foreman-a",
+          status: "open"});
+      });
+      const foreman = actor("foreman-a", "foreman-a@example.com");
+      const actions = foreman
+        .collection(`organizations/${ORG_A}/corrective_actions`);
+      await assertSucceeds(actions.where("siteId", "==", "site-1").get());
+      await assertSucceeds(actions.where("assignedTo", "==", "foreman-a")
+        .get());
+      await assertSucceeds(foreman.doc(actionPath(ORG_A, "action-mine"))
+        .get());
+      await assertFails(actions.get());
+      await assertFails(foreman.doc(actionPath(ORG_A, "action-9")).get());
+      await assertFails(actions.where("meetingId", "==", "m9").get());
+      await assertSucceeds(actor("approver-a", "approver-a@example.com")
+        .collection(`organizations/${ORG_A}/corrective_actions`).get());
     });
 
   test("an org member cannot read another organization's corrective " +
@@ -3481,12 +3698,28 @@ describe("the Safety Alerts foundation", () => {
     });
   });
 
-  test("an org member can read their own organization's safety alerts",
-    async () => {
-      const db = actor("active-a", "active-a@example.com");
-
-      await assertSucceeds(db.doc(alertPath(ORG_A, "alert-1")).get());
+  test("PHASE 3: Workers and Foremen read alerts only for their own " +
+    "sites; a Site Manager reads every alert", async () => {
+    const db = actor("active-a", "active-a@example.com");
+    // active-a: a Worker with no sites.
+    await assertFails(db.doc(alertPath(ORG_A, "alert-1")).get());
+    await assertFails(db.collection(`organizations/${ORG_A}/safety_alerts`)
+      .get());
+    await seed(async (admin) => {
+      await admin.doc(`users/active-a/memberships/${ORG_A}`)
+        .set(membership("active-a", ORG_A, {siteIds: ["site-1"]}));
+      await admin.doc(alertPath(ORG_A, "alert-9")).set({
+        organizationId: ORG_A, siteId: "site-9", status: "active"});
     });
+    await assertSucceeds(db.doc(alertPath(ORG_A, "alert-1")).get());
+    await assertSucceeds(db.collection(`organizations/${ORG_A}/safety_alerts`)
+      .where("siteId", "==", "site-1").get());
+    await assertFails(db.doc(alertPath(ORG_A, "alert-9")).get());
+    await assertFails(db.collection(`organizations/${ORG_A}/safety_alerts`)
+      .get());
+    await assertSucceeds(actor("approver-a", "approver-a@example.com")
+      .collection(`organizations/${ORG_A}/safety_alerts`).get());
+  });
 
   test("an org member cannot read another organization's safety alerts",
     async () => {
@@ -4335,7 +4568,7 @@ describe("the Safety Officer role (Phase 2: org-wide READ access)", () => {
     });
 
   test("the Foreman role (another site) gets none of the site-scoped " +
-    "oversight reads (incidents/inspections excepted — see below)",
+    "oversight reads, incidents and inspections included",
   async () => {
     await seedSafetyOfficer({role: "foreman", siteIds: ["site-1"]});
     const docs = safetyDocs(A);
@@ -4346,12 +4579,11 @@ describe("the Safety Officer role (Phase 2: org-wide READ access)", () => {
       await named(docPath, assertFails(so().doc(docPath).get()));
     }
     await assertFails(so().collection(`${A}/sites`).get());
-    // PRE-EXISTING, unchanged by Phase 2: any Foreman of the organization
-    // reads every incident and inspection (`role in ['admin',
-    // 'siteManager', 'foreman']`, no site check). Pinned here so a future
-    // tightening is a deliberate, visible change.
-    await assertSucceeds(so().doc(docs.incident).get());
-    await assertSucceeds(so().doc(docs.inspection).get());
+    // PHASE 3 (2026-12-09): the deliberate tightening this test used to
+    // pin — a Foreman no longer reads another site's incidents or
+    // inspections.
+    await assertFails(so().doc(docs.incident).get());
+    await assertFails(so().doc(docs.inspection).get());
   });
 
   test("a malformed (non-empty siteIds) Safety Officer membership is not " +
@@ -4609,6 +4841,7 @@ describe("R1 system-only Admin: structure and own notifications", () => {
 describe("R2 Safety Plans (organizations/{org}/safety_plans)", () => {
   const P = `organizations/${ORG_A}/safety_plans/plan-1`;
   const DRAFT = `${P}/versions/v-draft`;
+  const REVIEWED = `${P}/versions/v-reviewed`;
   const PUB = `${P}/versions/v-pub`;
   const OLD = `${P}/versions/v-old`;
 
@@ -4633,9 +4866,10 @@ describe("R2 Safety Plans (organizations/{org}/safety_plans)", () => {
         .set(membership("so-b", ORG_B, {role: "safetyOfficer"}));
       await db.doc(P).set({organizationId: ORG_A, siteId: "site-1"});
       await db.doc(DRAFT).set({status: "draft"});
+      await db.doc(REVIEWED).set({status: "reviewed"});
       await db.doc(PUB).set({status: "published"});
       await db.doc(OLD).set({status: "superseded"});
-      for (const v of [DRAFT, PUB, OLD]) {
+      for (const v of [DRAFT, REVIEWED, PUB, OLD]) {
         await db.doc(`${v}/items/i-1`).set({type: "site"});
         await db.doc(`${v}/items/i-1/corrections/c-1`).set({reason: "x"});
         await db.doc(`${v}/issues/is-1`).set({type: "gap"});
@@ -4649,8 +4883,9 @@ describe("R2 Safety Plans (organizations/{org}/safety_plans)", () => {
   });
 
   const as = (uid) => actor(uid, `${uid}@example.com`);
-  const everything = [P, DRAFT, PUB, OLD, `${DRAFT}/items/i-1`,
-    `${PUB}/items/i-1`, `${DRAFT}/items/i-1/corrections/c-1`,
+  const everything = [P, DRAFT, REVIEWED, PUB, OLD, `${DRAFT}/items/i-1`,
+    `${REVIEWED}/items/i-1`, `${PUB}/items/i-1`,
+    `${DRAFT}/items/i-1/corrections/c-1`,
     `${DRAFT}/issues/is-1`, `${P}/documents/d-1`,
     `${P}/documents/d-1/revisions/r-1`];
 
@@ -4662,10 +4897,11 @@ describe("R2 Safety Plans (organizations/{org}/safety_plans)", () => {
     }
   });
 
-  test("a Site Manager reads only the plan, published/superseded " +
-    "baselines and document metadata", async () => {
+  test("a Site Manager reads reviewed, published/superseded baselines " +
+    "and document metadata", async () => {
     const sm = as("sm-a");
-    for (const path of [P, PUB, OLD, `${PUB}/items/i-1`, `${OLD}/items/i-1`,
+    for (const path of [P, REVIEWED, PUB, OLD, `${REVIEWED}/items/i-1`,
+      `${PUB}/items/i-1`, `${OLD}/items/i-1`,
       `${P}/documents/d-1`, `${P}/documents/d-1/revisions/r-1`]) {
       await assertSucceeds(sm.doc(path).get());
     }

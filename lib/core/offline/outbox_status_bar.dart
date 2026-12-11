@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
 import '../theme/app_text_styles.dart';
+import '../../l10n/l10n.dart';
+import '../../l10n/safety_labels.dart';
 import 'outbox.dart';
 
 /// A slim coloured strip above every page, shown only when it matters:
@@ -33,6 +35,7 @@ class OutboxStatusBar extends StatelessWidget {
     final failed = outbox.failed.length;
     final online = outbox.isOnline;
     if (waiting == 0 && failed == 0 && online) return const SizedBox.shrink();
+    final l10n = context.l10n;
 
     final Color color;
     final IconData icon;
@@ -40,23 +43,17 @@ class OutboxStatusBar extends StatelessWidget {
     if (failed > 0) {
       color = AppColors.danger;
       icon = Icons.error_outline;
-      text = failed == 1
-          ? '1 entry could not be sent - tap to see why'
-          : '$failed entries could not be sent - tap to see why';
+      text = l10n.outboxFailed(failed);
     } else if (waiting > 0) {
       color = AppColors.secondary;
       icon = Icons.cloud_upload_outlined;
-      final entries = waiting == 1 ? '1 entry' : '$waiting entries';
       text = online
-          ? '$entries saved on this phone - sending'
-          : '$entries saved on this phone - will send when the signal '
-                'comes back';
+          ? l10n.outboxWaitingSending(waiting)
+          : l10n.outboxWaitingOffline(waiting);
     } else {
       color = AppColors.secondary;
       icon = Icons.cloud_off;
-      text =
-          'No signal - keep working. Entries are saved on this phone and '
-          'sent later.';
+      text = l10n.outboxNoSignal;
     }
 
     final onColor = failed > 0 ? Colors.white : AppColors.textPrimary;
@@ -100,7 +97,7 @@ class OutboxStatusBar extends StatelessWidget {
                           minimumSize: const Size(0, 40),
                         ),
                         onPressed: outbox.flush,
-                        child: const Text('Send now'),
+                        child: Text(l10n.setSendNow),
                       ),
             ],
           ),
@@ -120,6 +117,7 @@ class OutboxStatusBar extends StatelessWidget {
         listenable: outbox,
         builder: (context, _) {
           final entries = outbox.entries;
+          final l10n = context.l10n;
           return SafeArea(
             child: ListView(
               shrinkWrap: true,
@@ -130,17 +128,13 @@ class OutboxStatusBar extends StatelessWidget {
                 AppSpacing.md,
               ),
               children: [
-                const Text(
-                  'Saved on this phone',
+                Text(
+                  l10n.settingsSavedOnPhone,
                   style: AppTextStyles.titleLarge,
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
-                  entries.isEmpty
-                      ? 'Everything has been sent.'
-                      : 'These are sent automatically, oldest first, as soon '
-                            'as there is signal. Keep the app open or open it '
-                            'again later.',
+                  entries.isEmpty ? l10n.outboxAllSent : l10n.outboxSheetBody,
                   style: AppTextStyles.bodyMedium,
                 ),
                 const SizedBox(height: AppSpacing.sm),
@@ -162,7 +156,11 @@ class _EntryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final color = entry.failed ? AppColors.danger : AppColors.secondary;
+    // The stored label and reason are records: only how they are shown
+    // changes with the language.
+    final label = localizedOutboxLabel(l10n, entry.label);
     final t = entry.createdAt;
     final time =
         '${t.day}/${t.month} ${t.hour.toString().padLeft(2, '0')}:'
@@ -187,7 +185,7 @@ class _EntryTile extends StatelessWidget {
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Text(
-                    '${entry.label}${entry.photo != null ? ' (with photo)' : ''}',
+                    entry.photo != null ? l10n.outboxWithPhoto(label) : label,
                     style: AppTextStyles.bodyLarge.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
@@ -198,17 +196,21 @@ class _EntryTile extends StatelessWidget {
             ),
             if (entry.failed) ...[
               const SizedBox(height: AppSpacing.xs),
-              Text(entry.error!, style: AppTextStyles.bodyMedium),
+              Text(
+                localizedOutboxError(l10n, entry.error!),
+                style: AppTextStyles.bodyMedium,
+              ),
               const SizedBox(height: AppSpacing.xs),
-              Row(
+              // Wraps on a narrow phone with large text.
+              Wrap(
+                spacing: AppSpacing.sm,
                 children: [
                   TextButton.icon(
                     style: TextButton.styleFrom(minimumSize: const Size(0, 40)),
                     onPressed: () => outbox.retry(entry.id),
                     icon: const Icon(Icons.refresh),
-                    label: const Text('Try again'),
+                    label: Text(l10n.actionRetry),
                   ),
-                  const SizedBox(width: AppSpacing.sm),
                   TextButton.icon(
                     style: TextButton.styleFrom(
                       foregroundColor: AppColors.danger,
@@ -216,7 +218,7 @@ class _EntryTile extends StatelessWidget {
                     ),
                     onPressed: () => _confirmRemove(context),
                     icon: const Icon(Icons.delete_outline),
-                    label: const Text('Remove'),
+                    label: Text(l10n.outboxRemove),
                   ),
                 ],
               ),
@@ -228,21 +230,21 @@ class _EntryTile extends StatelessWidget {
   }
 
   Future<void> _confirmRemove(BuildContext context) async {
+    final l10n = context.l10n;
+    final label = localizedOutboxLabel(l10n, entry.label);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        content: Text(
-          'Remove "${entry.label}" from this phone? It will not be sent.',
-        ),
+        content: Text(l10n.outboxRemoveConfirm(label)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Keep'),
+            child: Text(l10n.outboxKeep),
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Remove'),
+            child: Text(l10n.outboxRemove),
           ),
         ],
       ),

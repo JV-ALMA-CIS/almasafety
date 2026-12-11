@@ -1,3 +1,4 @@
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/live_stream_builder.dart';
 import 'package:provider/provider.dart';
@@ -76,13 +77,11 @@ class DailySafetyMeetingsRouterScreen extends StatelessWidget {
     // R1: the system-only Admin has no meeting workspace and reviews no
     // meeting — never fall through to the Foreman's recording screen.
     if (isPlatformAdministrator) {
-      return const Center(
+      return Center(
         child: Padding(
           padding: EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'Daily Safety Meetings are run by Foremen and reviewed by Site '
-            'Managers and Safety Officers. They are not part of the system '
-            'administration role.',
+            context.l10n.mtgAdminNotRole,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -102,13 +101,11 @@ class DailySafetyMeetingsRouterScreen extends StatelessWidget {
       if (role == AppRole.foreman && org != null) {
         return ScheduledFieldDayScreen(organizationId: org);
       }
-      return const Center(
+      return Center(
         child: Padding(
           padding: EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'Your Foreman records the Daily Safety Meeting for your scheduled '
-            'work. Your own Pre-Start Check and briefings are on your home '
-            'screen.',
+            context.l10n.mtgWorkerInfo,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -123,12 +120,11 @@ class DailySafetyMeetingsRouterScreen extends StatelessWidget {
 
     final organizationId = sessionController.activeOrganizationId;
     if (organizationId == null) {
-      return const Center(
+      return Center(
         child: Padding(
           padding: EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'JV ALMA CIS has not been set up yet. Set it up from '
-            'Operations first.',
+            context.l10n.mtgOrgNotSetUp,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -150,11 +146,11 @@ class DailySafetyMeetingsRouterScreen extends StatelessWidget {
           return const Center(child: CircularProgressIndicator());
         }
         if (organization == null) {
-          return const Center(
+          return Center(
             child: Padding(
               padding: EdgeInsets.all(AppSpacing.lg),
               child: Text(
-                'Could not load JV ALMA CIS. Please try again.',
+                context.l10n.mtgOrgLoadFailed,
                 style: AppTextStyles.bodyMedium,
                 textAlign: TextAlign.center,
               ),

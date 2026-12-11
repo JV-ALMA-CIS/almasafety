@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/errors/app_exception.dart';
@@ -117,7 +119,7 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
       setState(() => _users = results.expand((users) => users).toList());
     } on AppException catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      setState(() => _errorMessage = localizedAccountError(context.l10n, e));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -126,13 +128,13 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
   Future<void> _suspend(OrganizationUser user) => _decide(
     user,
     action: () => _service.suspend(user.uid),
-    successMessage: '${user.name} was suspended.',
+    successMessage: context.l10n.ouSuspended(user.name),
   );
 
   Future<void> _reinstate(OrganizationUser user) => _decide(
     user,
     action: () => _service.reinstate(user.uid),
-    successMessage: '${user.name} was reinstated.',
+    successMessage: context.l10n.ouReinstated(user.name),
   );
 
   /// Suspends [user]'s membership in [organizationId] only — ACCOUNT-level
@@ -145,7 +147,7 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
     user,
     action: () =>
         _service.suspendMembership(user.uid, organizationId: organizationId),
-    successMessage: '${user.name} was suspended in this organization.',
+    successMessage: context.l10n.ouSuspendedHere(user.name),
     removeFromList: false,
     newMembershipStatus: MembershipStatus.suspended,
   );
@@ -157,7 +159,7 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
     user,
     action: () =>
         _service.reinstateMembership(user.uid, organizationId: organizationId),
-    successMessage: '${user.name} was reinstated in this organization.',
+    successMessage: context.l10n.ouReinstatedHere(user.name),
     removeFromList: false,
     newMembershipStatus: MembershipStatus.active,
   );
@@ -200,7 +202,10 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
         organizationId: organizationId,
         role: newRole,
       ),
-      successMessage: '${user.name} is now ${newRole.label}.',
+      successMessage: context.l10n.ouRoleChanged(
+        user.name,
+        localizedRole(context.l10n, newRole),
+      ),
       removeFromList: false,
       newRole: newRole,
     );
@@ -271,7 +276,7 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
       _showMessage(successMessage);
     } on AppException catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      setState(() => _errorMessage = localizedAccountError(context.l10n, e));
     } finally {
       if (mounted) setState(() => _busyUids.remove(user.uid));
     }
@@ -295,11 +300,11 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
     if (!canReview) {
       // Defence in depth: the router should never route an unauthorized
       // user here.
-      return const Center(
+      return Center(
         child: Padding(
           padding: EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'You do not have permission to view this list.',
+            context.l10n.ouNoPermission,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -331,12 +336,11 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
           chips: [
             FeatureChip(
               icon: Icons.person,
-              label:
-                  '${_users.length} ${_users.length == 1 ? 'user' : 'users'}',
+              label: context.l10n.ouUsers(_users.length),
             ),
           ],
           trailing: IconButton(
-            tooltip: 'Refresh',
+            tooltip: context.l10n.commonRefresh,
             color: Colors.white,
             onPressed: _isLoading ? null : _load,
             icon: const Icon(Icons.refresh),
@@ -349,10 +353,10 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
         ],
         const SizedBox(height: AppSpacing.md),
         if (_users.isEmpty && _errorMessage == null)
-          const Padding(
+          Padding(
             padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
             child: Text(
-              'No users to show.',
+              context.l10n.ouNone,
               style: AppTextStyles.bodyMedium,
               textAlign: TextAlign.center,
             ),
@@ -432,25 +436,26 @@ class _ChangeRoleDialogState extends State<_ChangeRoleDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text('Change role for ${widget.userName}'),
+      title: Text(context.l10n.ouChangeRoleTitle(widget.userName)),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Currently: ${widget.currentRole.label}. The change is '
-              'recorded in the audit log.',
+              context.l10n.ouCurrently(
+                localizedRole(context.l10n, widget.currentRole),
+              ),
               style: AppTextStyles.bodyMedium,
             ),
             const SizedBox(height: AppSpacing.md),
             ChoiceList<AppRole>(
-              label: 'New role',
+              label: context.l10n.ouNewRole,
               items: [
                 for (final role in widget.targets)
                   ChoiceItem(
                     value: role,
-                    title: role.label,
+                    title: localizedRole(context.l10n, role),
                     color: DashboardHeader.roleColor(role),
                   ),
               ],
@@ -463,13 +468,13 @@ class _ChangeRoleDialogState extends State<_ChangeRoleDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.commonCancel),
         ),
         ElevatedButton(
           onPressed: _selected == null
               ? null
               : () => Navigator.of(context).pop(_selected),
-          child: const Text('Change role'),
+          child: Text(context.l10n.ouChangeRole),
         ),
       ],
     );
@@ -542,7 +547,9 @@ class _OrganizationUserCard extends StatelessWidget {
                     _MembershipStatusChip(status: user.membershipStatus!),
                 ];
                 final name = Text(
-                  user.name.isEmpty ? 'Unnamed account' : user.name,
+                  user.name.isEmpty
+                      ? context.l10n.settingsUnnamedAccount
+                      : user.name,
                   style: AppTextStyles.titleLarge,
                 );
                 if (constraints.maxWidth >= 480) {
@@ -589,14 +596,15 @@ class _OrganizationUserCard extends StatelessWidget {
             if (user.role != null)
               _DetailRow(
                 icon: Icons.badge_outlined,
-                value: user
-                    .role!
-                    .label, // OrganizationUser.role: display DTO field, not the Firestore `platformRole` field.
+                value: localizedRole(
+                  context.l10n,
+                  user.role!,
+                ), // OrganizationUser.role: display DTO field, not the Firestore `platformRole` field.
               ),
             if (user.workerType != null)
               _DetailRow(
                 icon: Icons.engineering_outlined,
-                value: user.workerType!.label,
+                value: localizedWorkerType(context.l10n, user.workerType!),
               ),
             const SizedBox(height: AppSpacing.md),
             Wrap(
@@ -608,7 +616,7 @@ class _OrganizationUserCard extends StatelessWidget {
                     onPressed: isBusy ? null : onSuspend,
                     isBusy: isBusy,
                     icon: Icons.pause_circle_outline,
-                    label: 'Suspend account',
+                    label: context.l10n.ouSuspendAccount,
                     outlined: true,
                     color: AppColors.warning,
                   ),
@@ -617,14 +625,14 @@ class _OrganizationUserCard extends StatelessWidget {
                     onPressed: isBusy ? null : onReinstate,
                     isBusy: isBusy,
                     icon: Icons.check_circle_outline,
-                    label: 'Reinstate account',
+                    label: context.l10n.ouReinstateAccount,
                   ),
                 if (onSuspendMembership != null)
                   _ActionButton(
                     onPressed: isBusy ? null : onSuspendMembership,
                     isBusy: isBusy,
                     icon: Icons.block_outlined,
-                    label: 'Suspend assignment',
+                    label: context.l10n.ouSuspendAssignment,
                     outlined: true,
                     color: AppColors.warning,
                   ),
@@ -633,14 +641,14 @@ class _OrganizationUserCard extends StatelessWidget {
                     onPressed: isBusy ? null : onReinstateMembership,
                     isBusy: isBusy,
                     icon: Icons.how_to_reg_outlined,
-                    label: 'Reinstate assignment',
+                    label: context.l10n.ouReinstateAssignment,
                   ),
                 if (onChangeRole != null)
                   _ActionButton(
                     onPressed: isBusy ? null : onChangeRole,
                     isBusy: isBusy,
                     icon: Icons.swap_horiz,
-                    label: 'Change role',
+                    label: context.l10n.ouChangeRole,
                     outlined: true,
                     color: AppColors.compliance,
                   ),
@@ -717,7 +725,10 @@ class _StatusChip extends StatelessWidget {
       AccountStatus.rejected => AppColors.danger,
       AccountStatus.pending => AppColors.info,
     };
-    return StatusBadge(label: status.label, color: color);
+    return StatusBadge(
+      label: localizedAccountStatus(context.l10n, status),
+      color: color,
+    );
   }
 }
 
@@ -738,8 +749,8 @@ class _MembershipStatusChip extends StatelessWidget {
       MembershipStatus.suspended => AppColors.warning,
     };
     final label = switch (status) {
-      MembershipStatus.active => 'Assignment: Active',
-      MembershipStatus.suspended => 'Assignment: Suspended',
+      MembershipStatus.active => context.l10n.ouAssignmentActive,
+      MembershipStatus.suspended => context.l10n.ouAssignmentSuspended,
     };
     return StatusBadge(label: label, color: color);
   }

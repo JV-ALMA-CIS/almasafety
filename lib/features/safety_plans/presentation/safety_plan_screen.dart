@@ -1,5 +1,9 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mime/mime.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/errors/app_exception.dart';
@@ -40,6 +44,7 @@ class SafetyPlanScreen extends StatefulWidget {
 
 class _SafetyPlanScreenState extends State<SafetyPlanScreen> {
   final ScrollController _scrollController = ScrollController();
+  bool _ganttBusy = false;
 
   @override
   void dispose() {
@@ -55,6 +60,7 @@ class _SafetyPlanScreenState extends State<SafetyPlanScreen> {
         SafetyPlanRepository(organizationId: widget.organizationId);
     final svc = widget.service ?? SafetyPlanService();
     final publishedOnly = viewer == SafetyPlanViewer.siteManager;
+    final l10n = context.l10n;
 
     return StreamBuilder<SafetyPlan?>(
       stream: repo.watchPlan(widget.planId),
@@ -94,11 +100,15 @@ class _SafetyPlanScreenState extends State<SafetyPlanScreen> {
                 FeatureHeader(
                   title: plan.title,
                   subtitle: plan.hasPublishedBaseline
-                      ? 'Active baseline: version '
-                            '${plan.currentVersionNumber}'
-                      : 'No published baseline yet',
+                      ? l10n.psActiveBaseline(plan.currentVersionNumber ?? 0)
+                      : l10n.psNoBaseline,
                   icon: Icons.menu_book,
                   color: AppColors.riskAssessments,
+                  leading: IconButton(
+                    tooltip: l10n.psBack,
+                    onPressed: () => context.go(AppRoutes.safetyPlans),
+                    icon: const Icon(Icons.arrow_back, color: Colors.white),
+                  ),
                   footer: viewer == SafetyPlanViewer.admin
                       ? Wrap(
                           spacing: AppSpacing.sm,
@@ -110,7 +120,7 @@ class _SafetyPlanScreenState extends State<SafetyPlanScreen> {
                                 onPressed: () =>
                                     _openVersion(context, openDraft.id),
                                 icon: const Icon(Icons.upload_file),
-                                label: const Text('Add AHA document'),
+                                label: Text(l10n.docAddAha),
                               ),
                             if (canStartOriginal || canStartAmendment)
                               OutlinedButton.icon(
@@ -122,20 +132,47 @@ class _SafetyPlanScreenState extends State<SafetyPlanScreen> {
                                 icon: const Icon(Icons.add),
                                 label: Text(
                                   canStartAmendment
-                                      ? 'Start amendment to add AHA'
-                                      : 'Start the original version',
+                                      ? l10n.psStartAmendment
+                                      : l10n.psStartOriginal,
                                 ),
                               ),
                           ],
                         )
                       : null,
                 ),
+                if (viewer == SafetyPlanViewer.admin &&
+                    plan.siteId != null &&
+                    plan.hasPublishedBaseline) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  AccentCard(
+                    key: const ValueKey('active-gantt-revision'),
+                    color: AppColors.info,
+                    icon: Icons.calendar_view_week_outlined,
+                    title: l10n.psProgramme,
+                    body: l10n.psProgrammeBody,
+                    actions: [
+                      OutlinedButton.icon(
+                        onPressed: _ganttBusy
+                            ? null
+                            : () =>
+                                  _uploadSiteGantt(context, svc, plan.siteId!),
+                        icon: const Icon(Icons.upload_file),
+                        label: Text(l10n.psUploadGantt),
+                      ),
+                      FilledButton.tonalIcon(
+                        onPressed: _ganttBusy
+                            ? null
+                            : () =>
+                                  _extractSiteGantt(context, svc, plan.siteId!),
+                        icon: const Icon(Icons.auto_awesome),
+                        label: Text(l10n.psExtractGantt),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: AppSpacing.lg),
                 if (snapshot.hasData && versions.isEmpty)
-                  const Text(
-                    'No version yet.',
-                    style: AppTextStyles.bodyMedium,
-                  ),
+                  Text(l10n.psNoVersion, style: AppTextStyles.bodyMedium),
                 if (snapshot.hasError)
                   AsyncErrorView(error: snapshot.error, compact: true),
                 for (final version in versions)
@@ -146,20 +183,21 @@ class _SafetyPlanScreenState extends State<SafetyPlanScreen> {
                           ? AppColors.success
                           : AppColors.riskAssessments,
                       icon: Icons.description,
-                      title: version.label,
+                      title: localizedPlanVersionLabel(l10n, version),
                       dimmed:
                           version.status == PlanVersionStatus.superseded ||
                           version.status == PlanVersionStatus.withdrawn,
                       badges: [
                         AccentBadge(
-                          label: version.status.label,
+                          label: localizedPlanVersionStatus(
+                            l10n,
+                            version.status,
+                          ),
                           color: AppColors.primaryBright,
                         ),
                         if (version.outstandingGapCount > 0)
                           AccentBadge(
-                            label:
-                                '${version.outstandingGapCount} outstanding '
-                                'gap(s)',
+                            label: l10n.psGaps(version.outstandingGapCount),
                             color: AppColors.stop,
                           ),
                       ],
@@ -195,17 +233,12 @@ class _SafetyPlanScreenState extends State<SafetyPlanScreen> {
                     uploadHint: viewer != SafetyPlanViewer.admin
                         ? null
                         : openDraft != null
-                        ? 'Add the AHA to draft v${openDraft.versionNumber}; '
-                              'it stays in this plan.'
+                        ? l10n.psHintDraft(openDraft.versionNumber)
                         : canStartAmendment
-                        ? 'This plan is published. Start an amendment above, '
-                              'then add only the AHA to that version.'
+                        ? l10n.psHintAmend
                         : canStartOriginal
-                        ? 'Start the original version above, then add the '
-                              'Safety Plan and AHA to this plan.'
-                        : 'The open version is with the Safety Officer. '
-                              'If it is returned for correction, add the AHA '
-                              'to that version.',
+                        ? l10n.psHintOriginal
+                        : l10n.psHintWithSo,
                   ),
                 ],
               ],
@@ -251,10 +284,88 @@ class _SafetyPlanScreenState extends State<SafetyPlanScreen> {
       );
     } on AppException catch (e) {
       if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(localizedError(context.l10n, e))),
+        );
+      }
+    }
+  }
+
+  Future<void> _uploadSiteGantt(
+    BuildContext context,
+    SafetyPlanService service,
+    String siteId,
+  ) async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png', 'xlsx'],
+      withData: true,
+    );
+    if (!context.mounted) return;
+    final file = result?.files.single;
+    if (file?.bytes == null) return;
+    final mime = lookupMimeType(file!.name) ?? '';
+    if (!{
+      'application/pdf',
+      'image/jpeg',
+      'image/png',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    }.contains(mime)) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.l10n.psChooseFile)));
+      return;
+    }
+    setState(() => _ganttBusy = true);
+    try {
+      await service.uploadSiteGanttRevision(
+        organizationId: widget.organizationId,
+        siteId: siteId,
+        bytes: file.bytes!,
+        fileName: file.name,
+        contentType: mime,
+      );
+      if (context.mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(e.message)));
+        ).showSnackBar(SnackBar(content: Text(context.l10n.psGanttUploaded)));
       }
+    } on AppException catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(localizedError(context.l10n, e))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _ganttBusy = false);
+    }
+  }
+
+  Future<void> _extractSiteGantt(
+    BuildContext context,
+    SafetyPlanService service,
+    String siteId,
+  ) async {
+    setState(() => _ganttBusy = true);
+    try {
+      final result = await service.runSiteGanttExtraction(
+        organizationId: widget.organizationId,
+        siteId: siteId,
+      );
+      if (context.mounted) {
+        final count = result['activityCount'] ?? 0;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.psGanttExtracted('$count'))),
+        );
+      }
+    } on AppException catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(localizedError(context.l10n, e))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _ganttBusy = false);
     }
   }
 }

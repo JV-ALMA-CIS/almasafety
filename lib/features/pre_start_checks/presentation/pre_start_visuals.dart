@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../l10n/l10n.dart';
+import '../../../l10n/safety_labels.dart';
 import '../domain/pre_start_check.dart';
 
 /// One picture tile under a Pre-Start question: a color emoji and a short
-/// label, e.g. ⛑️ "Helmet".
+/// label, e.g. ⛑️ "Helmet". The label is the English caption; the strip
+/// draws it in the user's language with [localizedPreStartVisual].
 typedef PreStartVisual = ({String emoji, String label});
 
 /// The pictures shown with each Pre-Start question, so a worker sees what
@@ -140,7 +143,7 @@ class PreStartVisualStrip extends StatelessWidget {
                 Text(visual.emoji, style: const TextStyle(fontSize: 30)),
                 const SizedBox(height: 4),
                 Text(
-                  visual.label,
+                  localizedPreStartVisual(context.l10n, visual.label),
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     fontSize: 12,

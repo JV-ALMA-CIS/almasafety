@@ -116,6 +116,20 @@ class UserProfileRepository {
     }
   }
 
+  /// PHASE 3b: saves the person's own app language ([code] `en`/`sw`).
+  /// `updatedAt` is set from the server clock.
+  Future<void> updatePreferredLanguage({
+    required String uid,
+    required String code,
+  }) async {
+    final ref = _requireDocRef(uid);
+    try {
+      await ref.update(UserProfile.preferredLanguagePayload(code));
+    } on FirebaseException catch (e) {
+      throw mapFirestoreError(e);
+    }
+  }
+
   /// Translates Firestore failures into the app exception hierarchy without
   /// leaking Firebase internals into user-facing copy.
   static AppException mapFirestoreError(FirebaseException e) {

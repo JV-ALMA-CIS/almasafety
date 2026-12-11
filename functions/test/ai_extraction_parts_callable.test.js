@@ -29,7 +29,8 @@ function provider(byRole) {
       const key = options && options.mode === "crossCheck" ?
         "crossCheck" : documents[0].role;
       calls.push({key, indexes: documents.map((d) => d.index),
-        pages: options && options.pages});
+        pages: options && options.pages,
+        submittedDocuments: options && options.submittedDocuments});
       const a = byRole[key];
       if (a instanceof Error) throw a;
       return {rawText: JSON.stringify(a ?? {items: [], findings: []}),
@@ -94,6 +95,23 @@ describe("planning the parts", () => {
       "activity 1: synthetic strip sheets")).toBe(true);
     expect(parts.sameName("roof", "roofing works")).toBe(false);
   });
+
+  test("single-document prompts know which companion files were submitted",
+    () => {
+      const planPrompt = providerLib.userPrompt([doc(1, "safetyPlan")],
+        "full", undefined, [{title: "Plan", role: "safetyPlan",
+          fileName: "plan.pdf"}, {title: "AHA", role: "aha",
+          fileName: "aha.pdf"}]);
+      expect(planPrompt).toMatch(/role: aha/);
+      expect(planPrompt).toMatch(
+        /Do not report a companion AHA as not provided/);
+      const crossPrompt = providerLib.userPrompt([
+        doc(1, "safetyPlan"), doc(2, "aha"),
+      ], "crossCheck");
+      expect(crossPrompt).toMatch(/a listed role=aha document is provided/i);
+      expect(providerLib.SYSTEM_PROMPT)
+        .toMatch(/Never report missing risk ratings/);
+    });
 });
 
 describe("extracting in parts", () => {
@@ -128,6 +146,29 @@ describe("extracting in parts", () => {
     expect(o.failure).toBeNull();
     expect(o.normalized.items.map((i) => i.type))
       .toEqual(["activity", "aha", "hazard"]);
+  });
+
+  test("a plan-only false claim that the companion AHA is not provided " +
+    "is withheld when an AHA file was sent; activity findings remain",
+  async () => {
+    const falsePlanFinding = {items: PLAN.items, findings: [{type: "gap",
+      description: "Companion Activity Hazard Analysis document DEMO-AHA-001 " +
+        "is referenced but not provided.", documentIndex: 1, page: 2}]};
+    const p = provider({safetyPlan: falsePlanFinding, aha: AHA,
+      crossCheck: CROSS});
+    const o = await parts.extractInParts(p,
+      [doc(1, "safetyPlan"), doc(2, "aha")], sent);
+    expect(o.normalized.findings.map((f) => f.description)).toEqual([
+      "SYNTHETIC no rescue plan", "SYNTHETIC two anchors vs one",
+    ]);
+    expect(o.warnings.join(" ")).toMatch(/AHA was attached and sent/);
+    expect(o.parts.find((x) => x.label.startsWith("Safety Plan")))
+      .toMatchObject({withheldFindings: 1, findings: 0});
+    expect(p.calls[0].submittedDocuments).toEqual([
+      {title: "SYNTHETIC safetyPlan", role: "safetyPlan",
+        fileName: "safetyPlan.pdf"},
+      {title: "SYNTHETIC aha", role: "aha", fileName: "aha.pdf"},
+    ]);
   });
 
   test("a failed part does not lose the others; all failing fails the " +

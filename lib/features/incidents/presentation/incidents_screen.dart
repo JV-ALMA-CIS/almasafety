@@ -1,3 +1,5 @@
+import '../../../l10n/l10n.dart';
+import '../../../l10n/safety_labels.dart';
 import 'incident_pdf.dart';
 import '../../../core/reports/report_context.dart';
 import '../../../core/reports/print_report_button.dart';
@@ -76,12 +78,12 @@ enum _IncidentFilter {
   closed,
   all;
 
-  String get label => switch (this) {
-    _IncidentFilter.open => 'Open',
-    _IncidentFilter.reported => 'Reported',
-    _IncidentFilter.underInvestigation => 'Investigating',
-    _IncidentFilter.closed => 'Closed',
-    _IncidentFilter.all => 'All',
+  String label(AppLocalizations l10n) => switch (this) {
+    _IncidentFilter.open => l10n.incFilterOpen,
+    _IncidentFilter.reported => l10n.incidentStatusReported,
+    _IncidentFilter.underInvestigation => l10n.incFilterInvestigating,
+    _IncidentFilter.closed => l10n.incidentStatusClosed,
+    _IncidentFilter.all => l10n.hzFilterAll,
   };
 
   Color get color => switch (this) {
@@ -179,6 +181,7 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final session = context.watch<SessionController>();
     final isPlatformAdministrator =
         session.profile?.isPlatformAdministrator ?? false;
@@ -193,6 +196,9 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
     final organizationId = isPlatformAdministrator
         ? _selectedOrganizationId
         : session.activeOrganizationId;
+    // PHASE 3: a Foreman reads incidents (and their actions) only at their
+    // own sites.
+    final scopedSiteIds = session.siteScopedReadIds;
 
     if (organizationId == null || uid == null) {
       if (isPlatformAdministrator) {
@@ -206,11 +212,11 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
           ),
         );
       }
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(AppSpacing.lg),
+          padding: const EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'Your account is not yet assigned to an organization.',
+            l10n.dashNoOrganization,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -220,12 +226,12 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
 
     final repository = _repositoryFor(organizationId);
     final stream = canView
-        ? repository.watchForOrganization()
+        ? repository.watchForOrganization(siteIds: scopedSiteIds)
         : repository.watchReportedBy(uid);
 
     return Scaffold(
       body: LiveStreamBuilder<List<Incident>>(
-        streamKey: (repository, canView, uid),
+        streamKey: (repository, canView, uid, scopedSiteIds?.join(',')),
         stream: () => stream,
         builder: (context, snapshot) {
           final all = snapshot.data ?? const <Incident>[];
@@ -241,20 +247,18 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
             ),
             children: [
               FeatureHeader(
-                title: canView ? 'Incidents' : 'My Incident Reports',
-                subtitle: canView
-                    ? 'Everything that actually happened on site, and its '
-                          'investigation.'
-                    : 'Incidents you have reported and their status.',
+                title: canView ? l10n.incTitleAll : l10n.incTitleMine,
+                subtitle: canView ? l10n.incSubtitleAll : l10n.incSubtitleMine,
                 icon: Icons.personal_injury,
                 color: AppColors.stop,
                 chips: [
                   for (final status in IncidentStatus.values)
                     FeatureChip(
                       icon: status.icon,
-                      label:
-                          '${all.where((i) => i.status == status).length} '
-                          '${status.label.toLowerCase()}',
+                      label: l10n.hzStatusChip(
+                        all.where((i) => i.status == status).length,
+                        localizedIncidentStatus(l10n, status).toLowerCase(),
+                      ),
                     ),
                 ],
               ),
@@ -274,7 +278,7 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
                     for (final filter in _IncidentFilter.values)
                       ColorChoice(
                         value: filter,
-                        label: filter.label,
+                        label: filter.label(l10n),
                         color: filter.color,
                       ),
                   ],
@@ -286,22 +290,17 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
                   padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
                   child: Center(child: CircularProgressIndicator()),
                 ),
-              if (snapshot.hasError)
-                const _Message('Could not load incidents. Please try again.'),
+              if (snapshot.hasError) _Message(l10n.incLoadFailed),
               if (!isLoading && !snapshot.hasError && incidents.isEmpty)
-                _Message(
-                  all.isEmpty
-                      ? 'No incidents have been reported.'
-                      : 'No incidents match this filter.',
-                ),
+                _Message(all.isEmpty ? l10n.incNoneYet : l10n.incNoMatch),
               // Each card's tag follows its corrective actions — see
               // ReportProgress.
               if (incidents.isNotEmpty)
                 LiveStreamBuilder<List<CorrectiveAction>>(
-                  streamKey: organizationId,
+                  streamKey: (organizationId, scopedSiteIds?.join(',')),
                   stream: () => _actionRepositoryFor(
                     organizationId,
-                  ).watchForOrganization(),
+                  ).watchForOrganization(siteIds: scopedSiteIds),
                   builder: (context, actionSnapshot) {
                     final byIncident = actionsByIncident(
                       actionSnapshot.data ?? const <CorrectiveAction>[],
@@ -339,7 +338,7 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
               foregroundColor: AppColors.onColor(AppColors.stop),
               onPressed: _openReport,
               icon: const Icon(Icons.campaign),
-              label: const Text('Report a Safety Issue'),
+              label: Text(l10n.navReportSafetyIssue),
             ),
     );
   }
@@ -368,38 +367,45 @@ class IncidentCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final severity = incident.severity;
     final progress = ReportProgress.forIncident(incident, actions);
     return AccentCard(
       color: incident.type.color,
       icon: incident.type.icon,
-      title: incident.type.label,
+      title: localizedIncidentType(l10n, incident.type),
       onTap: onTap,
       dimmed: incident.isClosed,
       trailing: Text(incident.type.emoji, style: const TextStyle(fontSize: 26)),
       badges: [
-        AccentBadge(label: progress.label, color: progress.color),
+        AccentBadge(
+          label: localizedReportProgress(l10n, progress),
+          color: progress.color,
+        ),
         if (severity != null)
-          AccentBadge(label: severity.label, color: severity.color),
+          AccentBadge(
+            label: localizedIncidentSeverity(l10n, severity),
+            color: severity.color,
+          ),
         if (!showReporting || incident.isClosed)
           ...const <AccentBadge>[]
         else if (incident.reportingLevel == null)
-          const AccentBadge(label: 'Reporting not set', color: AppColors.stop)
+          AccentBadge(label: l10n.incReportingNotSet, color: AppColors.stop)
         else if (incident.overdueSteps(DateTime.now()).isNotEmpty)
-          const AccentBadge(label: 'Report overdue', color: AppColors.stop),
+          AccentBadge(label: l10n.incReportOverdue, color: AppColors.stop),
       ],
       body: incident.description,
       details: [
         AccentDetail(
           icon: Icons.schedule,
-          text: 'Happened: ${_formatDateTime(incident.occurredAt)}',
+          text: l10n.incHappenedOn(_formatDateTime(incident.occurredAt)),
         ),
         if (incident.location != null)
           AccentDetail(icon: Icons.place, text: incident.location!),
         if (incident.correctiveActionIds.isNotEmpty)
           AccentDetail(
             icon: Icons.build_circle,
-            text: '${incident.correctiveActionIds.length} corrective action(s)',
+            text: l10n.incActionCount(incident.correctiveActionIds.length),
           ),
       ],
     );
@@ -461,9 +467,21 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
   late final Stream<Incident?> _incident = widget.repository.watchById(
     widget.incidentId,
   );
-  late final Stream<List<CorrectiveAction>> _actions = widget
-      .correctiveActionRepository
-      .watchForIncident(widget.incidentId);
+  // Constrained to the incident's own site (every action raised from an
+  // incident carries that `siteId`), so a Foreman's site-scoped read is
+  // provable by the rules.
+  late final Stream<List<CorrectiveAction>> _actions = widget.repository
+      .watchById(widget.incidentId)
+      .map((incident) => incident?.siteId)
+      .distinct()
+      .asyncExpand(
+        (siteId) => siteId == null
+            ? Stream.value(const <CorrectiveAction>[])
+            : widget.correctiveActionRepository.watchForIncident(
+                widget.incidentId,
+                siteId: siteId,
+              ),
+      );
 
   bool _isSaving = false;
   String? _errorMessage;
@@ -517,7 +535,7 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
 
   String _personName(String? uid, {String? stored}) {
     final me = context.read<SessionController>().profile?.uid;
-    if (uid != null && uid == me) return 'You';
+    if (uid != null && uid == me) return context.l10n.incYou;
     return nameOf(uid, _names, stored: stored);
   }
 
@@ -532,9 +550,9 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
           ),
         );
     if (submitted == true && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Submitted for review.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.incSubmittedForReview)),
+      );
     }
   }
 
@@ -568,7 +586,7 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
       await action();
     } on AppException catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      setState(() => _errorMessage = localizedError(context.l10n, e));
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -578,7 +596,7 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
     final severity = await showDialog<IncidentSeverity>(
       context: context,
       builder: (context) => SimpleDialog(
-        title: const Text('How serious was it?'),
+        title: Text(context.l10n.incHowSerious),
         children: [
           for (final option in IncidentSeverity.values)
             SimpleDialogOption(
@@ -588,8 +606,10 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
                   backgroundColor: option.color,
                   radius: 10,
                 ),
-                title: Text(option.label),
-                subtitle: Text(option.guidance),
+                title: Text(localizedIncidentSeverity(context.l10n, option)),
+                subtitle: Text(
+                  localizedIncidentSeverityGuidance(context.l10n, option),
+                ),
               ),
             ),
         ],
@@ -657,7 +677,8 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
     if (done) {
       final result = await showDialog<String>(
         context: context,
-        builder: (_) => _StepDoneDialog(label: step.label),
+        builder: (_) =>
+            _StepDoneDialog(label: localizedReportingStep(context.l10n, step)),
       );
       if (result == null) return;
       note = result.isEmpty ? null : result;
@@ -681,7 +702,9 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
         organizationId: widget.organizationId,
       );
     } on AppException catch (e) {
-      if (mounted) setState(() => _errorMessage = e.message);
+      if (mounted) {
+        setState(() => _errorMessage = localizedError(context.l10n, e));
+      }
       return;
     }
     if (!mounted) return;
@@ -697,7 +720,7 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
           MaterialPageRoute(
             fullscreenDialog: true,
             builder: (_) => CorrectiveActionFormScreen(
-              eyebrow: 'From an incident investigation',
+              eyebrow: context.l10n.incFromInvestigation,
               candidateAssignees: candidates,
               people: people,
             ),
@@ -738,14 +761,14 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const MobileTitle('Incident Details')),
+      appBar: AppBar(title: MobileTitle(context.l10n.incDetailsTitle)),
       body: StreamBuilder<Incident?>(
         stream: _incident,
         builder: (context, snapshot) {
           final incident = snapshot.data;
           if (incident == null) {
             return snapshot.hasError
-                ? const _Message('Could not load this incident.')
+                ? _Message(context.l10n.incLoadOneFailed)
                 : const Center(child: CircularProgressIndicator());
           }
           return StreamBuilder<List<CorrectiveAction>>(
@@ -761,24 +784,29 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
   }
 
   Widget _buildBody(Incident incident, List<CorrectiveAction> actions) {
+    final l10n = context.l10n;
     final severity = incident.severity;
+    final progress = ReportProgress.forIncident(incident, actions);
     final incomplete = actions.where((a) => !a.isCompleted).length;
     final investigating = incident.status == IncidentStatus.underInvestigation;
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
         FeatureHeader(
-          eyebrow: 'Incident',
-          title: incident.type.label,
+          eyebrow: l10n.incEyebrow,
+          title: localizedIncidentType(l10n, incident.type),
           icon: incident.type.icon,
           color: incident.type.color,
           chips: [
             FeatureChip(
-              icon: ReportProgress.forIncident(incident, actions).icon,
-              label: ReportProgress.forIncident(incident, actions).label,
+              icon: progress.icon,
+              label: localizedReportProgress(l10n, progress),
             ),
             if (severity != null)
-              FeatureChip(icon: Icons.speed, label: severity.label),
+              FeatureChip(
+                icon: Icons.speed,
+                label: localizedIncidentSeverity(l10n, severity),
+              ),
           ],
         ),
         const SizedBox(height: AppSpacing.sm),
@@ -803,38 +831,38 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
               incident.photoUrl!,
               fit: BoxFit.cover,
               errorBuilder: (context, error, stackTrace) =>
-                  const _Message('Could not load the incident photo.'),
+                  _Message(l10n.incPhotoLoadFailed),
             ),
           ),
           const SizedBox(height: AppSpacing.md),
         ],
-        const FeatureSectionTitle(
-          title: 'Details',
+        FeatureSectionTitle(
+          title: l10n.commonDetails,
           icon: Icons.list_alt,
           color: AppColors.stop,
         ),
         const SizedBox(height: AppSpacing.sm),
-        _DetailRow('Happened', _formatDateTime(incident.occurredAt)),
+        _DetailRow(l10n.incHappened, _formatDateTime(incident.occurredAt)),
         if (incident.createdAt != null)
-          _DetailRow('Reported', _formatDateTime(incident.createdAt!)),
+          _DetailRow(l10n.incReported, _formatDateTime(incident.createdAt!)),
         FutureBuilder<String?>(
           future: _siteNameFor(incident.siteId),
           builder: (context, snapshot) =>
-              _DetailRow('Site', snapshot.data ?? 'Loading…'),
+              _DetailRow(l10n.commonSite, snapshot.data ?? l10n.commonLoading),
         ),
         if (incident.location != null)
-          _DetailRow('Location', incident.location!),
+          _DetailRow(l10n.commonLocation, incident.location!),
         if (incident.injuredPersonName != null)
-          _DetailRow('Person hurt', incident.injuredPersonName!),
+          _DetailRow(l10n.incPersonHurt, incident.injuredPersonName!),
         if (incident.immediateAction != null)
-          _DetailRow('Done straight away', incident.immediateAction!),
-        _DetailRow('Reported by', _personName(incident.reportedByUid)),
+          _DetailRow(l10n.incDoneStraightAwayLabel, incident.immediateAction!),
+        _DetailRow(l10n.hzReportedBy, _personName(incident.reportedByUid)),
         if (incident.rootCause != null)
-          _DetailRow('Root cause', incident.rootCause!),
+          _DetailRow(l10n.incRootCause, incident.rootCause!),
         if (incident.closingNotes != null)
-          _DetailRow('Closing notes', incident.closingNotes!),
+          _DetailRow(l10n.incClosingNotes, incident.closingNotes!),
         if (incident.closedAt != null)
-          _DetailRow('Closed', _formatDateTime(incident.closedAt!)),
+          _DetailRow(l10n.incClosed, _formatDateTime(incident.closedAt!)),
         const SizedBox(height: AppSpacing.md),
         if (widget._canView || incident.reportingLevel != null) ...[
           IncidentReportingSection(
@@ -847,8 +875,8 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
           const SizedBox(height: AppSpacing.md),
         ],
         if (actions.isNotEmpty) ...[
-          const FeatureSectionTitle(
-            title: 'Corrective Actions',
+          FeatureSectionTitle(
+            title: l10n.incCorrectiveActions,
             icon: Icons.build_circle,
             color: AppColors.correctiveActions,
           ),
@@ -861,27 +889,28 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
               onTap: widget._canView || _isMine(action)
                   ? () async => _openAction(
                       action,
-                      await _siteNameFor(incident.siteId) ?? 'Unknown site',
+                      await _siteNameFor(incident.siteId) ??
+                          l10n.commonUnknownSite,
                     )
                   : null,
               dimmed: action.isCompleted,
               badges: [
                 AccentBadge(
-                  label: action.status.label,
+                  label: localizedCorrectiveActionStatus(l10n, action.status),
                   color: action.isCompleted
                       ? AppColors.success
                       : AppColors.correctiveActions,
                 ),
                 if (_isMine(action))
-                  const AccentBadge(
-                    label: 'Assigned to you',
+                  AccentBadge(
+                    label: l10n.incAssignedToYou,
                     color: AppColors.correctiveActions,
                   ),
               ],
               actions: [
                 if (_canSubmit(action))
                   AccentButton(
-                    label: 'Complete & Submit',
+                    label: l10n.incCompleteSubmit,
                     icon: Icons.task_alt,
                     color: AppColors.correctiveActions,
                     onPressed: () => _openSubmit(action),
@@ -891,12 +920,13 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
                     widget.canManage &&
                     !_isMine(action))
                   AccentButton(
-                    label: 'Review submission',
+                    label: l10n.incReviewSubmission,
                     icon: Icons.fact_check,
                     color: AppColors.correctiveActions,
                     onPressed: () async => _openAction(
                       action,
-                      await _siteNameFor(incident.siteId) ?? 'Unknown site',
+                      await _siteNameFor(incident.siteId) ??
+                          l10n.commonUnknownSite,
                     ),
                   ),
               ],
@@ -904,13 +934,16 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
               details: [
                 AccentDetail(
                   icon: Icons.person,
-                  text:
-                      'Assigned: '
-                      '${_personName(action.assignedTo, stored: action.assignedToName)}',
+                  text: l10n.incAssignedLine(
+                    _personName(
+                      action.assignedTo,
+                      stored: action.assignedToName,
+                    ),
+                  ),
                 ),
                 AccentDetail(
                   icon: Icons.event,
-                  text: 'Due: ${_formatDateTime(action.dueDate)}',
+                  text: l10n.incDueLine(_formatDateTime(action.dueDate)),
                 ),
               ],
             ),
@@ -925,14 +958,14 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
             children: [
               if (incident.status == IncidentStatus.reported)
                 AccentButton(
-                  label: 'Start Investigation',
+                  label: l10n.incStartInvestigation,
                   icon: Icons.manage_search,
                   color: AppColors.meetings,
                   onPressed: _isSaving ? null : _startInvestigation,
                 ),
               if (investigating)
                 AccentButton(
-                  label: 'Add Corrective Action',
+                  label: l10n.incAddCa,
                   icon: Icons.build_circle,
                   color: AppColors.correctiveActions,
                   outlined: true,
@@ -942,7 +975,7 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
                 ),
               if (investigating)
                 AccentButton(
-                  label: 'Close Incident',
+                  label: l10n.incClose,
                   icon: Icons.check_circle,
                   color: AppColors.success,
                   onPressed:
@@ -958,19 +991,17 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.sm),
             child: Text(
-              '$incomplete corrective action(s) must be completed before '
-              'this incident can be closed.',
+              l10n.incActionsBeforeClose(incomplete),
               style: AppTextStyles.bodyMedium,
             ),
           ),
         if (widget.canInvestigate &&
             investigating &&
             !incident.isReportingComplete)
-          const Padding(
-            padding: EdgeInsets.only(top: AppSpacing.sm),
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.sm),
             child: Text(
-              'Every reporting deadline must be done before this incident '
-              'can be closed.',
+              l10n.incReportingBeforeClose,
               style: AppTextStyles.bodyMedium,
             ),
           ),
@@ -1000,9 +1031,10 @@ class _CloseIncidentDialogState extends State<_CloseIncidentDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final rootCause = _rootCause.text.trim();
     return AlertDialog(
-      title: const Text('Close Incident'),
+      title: Text(l10n.incClose),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1011,9 +1043,9 @@ class _CloseIncidentDialogState extends State<_CloseIncidentDialog> {
               controller: _rootCause,
               minLines: 2,
               maxLines: 4,
-              decoration: const InputDecoration(
-                labelText: 'Root cause',
-                hintText: 'Why did it happen?',
+              decoration: InputDecoration(
+                labelText: l10n.incRootCause,
+                hintText: l10n.incRootCauseHint,
               ),
               onChanged: (_) => setState(() {}),
             ),
@@ -1022,22 +1054,19 @@ class _CloseIncidentDialogState extends State<_CloseIncidentDialog> {
               controller: _notes,
               minLines: 1,
               maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'Closing notes (optional)',
+              decoration: InputDecoration(
+                labelText: l10n.incClosingNotesOptional,
               ),
             ),
             const SizedBox(height: AppSpacing.sm),
-            const Text(
-              'Closing cannot be undone.',
-              style: AppTextStyles.bodyMedium,
-            ),
+            Text(l10n.incCloseCannotUndo, style: AppTextStyles.bodyMedium),
           ],
         ),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(l10n.commonCancel),
         ),
         FilledButton(
           onPressed: rootCause.isEmpty
@@ -1048,7 +1077,7 @@ class _CloseIncidentDialogState extends State<_CloseIncidentDialog> {
                     context,
                   ).pop((rootCause, notes.isEmpty ? null : notes));
                 },
-          child: const Text('Close Incident'),
+          child: Text(l10n.incClose),
         ),
       ],
     );
@@ -1122,8 +1151,9 @@ class _StepDoneDialogState extends State<_StepDoneDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return AlertDialog(
-      title: const Text('Mark as done?'),
+      title: Text(l10n.incMarkDoneTitle),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1133,9 +1163,9 @@ class _StepDoneDialogState extends State<_StepDoneDialog> {
           TextField(
             controller: _note,
             maxLength: 500,
-            decoration: const InputDecoration(
-              labelText: 'Note (optional)',
-              hintText: 'e.g. who was told, reference number',
+            decoration: InputDecoration(
+              labelText: l10n.incNoteOptional,
+              hintText: l10n.incNoteHint,
             ),
           ),
         ],
@@ -1143,11 +1173,11 @@ class _StepDoneDialogState extends State<_StepDoneDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(l10n.commonCancel),
         ),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(_note.text.trim()),
-          child: const Text('Mark done'),
+          child: Text(l10n.incMarkDone),
         ),
       ],
     );

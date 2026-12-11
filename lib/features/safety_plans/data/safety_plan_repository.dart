@@ -41,7 +41,10 @@ class SafetyPlanRepository {
         .doc(planId)
         .collection('versions');
     if (publishedOnly) {
-      query = query.where('status', whereIn: ['published', 'superseded']);
+      query = query.where(
+        'status',
+        whereIn: ['reviewed', 'published', 'superseded'],
+      );
     }
     return query.snapshots().map(
       (s) =>

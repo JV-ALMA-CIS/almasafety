@@ -1,3 +1,4 @@
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/services/firestore_service.dart';
@@ -22,6 +23,7 @@ import '../../incidents/domain/incident.dart';
 import '../../organizations/data/site_repository.dart';
 import '../../organizations/domain/organization_record_status.dart';
 import '../../organizations/domain/site.dart';
+import '../../organizations/presentation/site_emergency_contacts.dart';
 import '../../pre_start_checks/data/pre_start_check_service.dart';
 import '../../pre_start_checks/presentation/crew_pre_start_card.dart';
 import '../../safety_alerts/data/safety_alert_repository.dart';
@@ -140,28 +142,28 @@ class _SafetyOfficerDashboardScreenState
     final organizationId = widget.organizationId;
     final now = (widget.now ?? DateTime.now)();
 
+    final l10n = context.l10n;
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
         DashboardHeader(
-          title: 'Dashboard',
+          title: l10n.navDashboard,
           role: AppRole.safetyOfficer,
           userName: widget.userName,
-          subtitle:
-              'Read-only safety oversight across every JV project '
-              'and site',
+          subtitle: l10n.dashSoSubtitle,
           icon: Icons.health_and_safety,
         ),
         const SizedBox(height: AppSpacing.lg),
         if (organizationId == null)
-          const Text(
-            'Your Safety Officer membership is not linked to an '
-            'organization yet.',
-            style: AppTextStyles.bodyMedium,
-          )
+          Text(l10n.dashSoNoOrganization, style: AppTextStyles.bodyMedium)
         else ...[
+          SiteEmergencyContactsSection(
+            organizationId: organizationId,
+            siteRepository: widget.siteRepository,
+          ),
+          const SizedBox(height: AppSpacing.lg),
           DashboardSection(
-            title: 'Safety overview',
+            title: l10n.dashSafetyOverview,
             color: AppColors.dashboard,
             icon: Icons.insights,
             child: DashboardGrid(
@@ -169,7 +171,7 @@ class _SafetyOfficerDashboardScreenState
                 _CountKpi<Hazard>(
                   stream: _hazards,
                   count: (all) => all.where((h) => !h.isClosed).length,
-                  label: 'open hazards',
+                  label: l10n.dashKpiOpenHazards,
                   icon: Icons.warning_amber,
                   color: AppColors.hazards,
                   route: AppRoutes.hazards,
@@ -177,7 +179,7 @@ class _SafetyOfficerDashboardScreenState
                 _CountKpi<Incident>(
                   stream: _incidents,
                   count: (all) => all.where((i) => !i.isClosed).length,
-                  label: 'open incidents',
+                  label: l10n.dashKpiOpenIncidents,
                   icon: Icons.personal_injury,
                   color: AppColors.stop,
                   route: AppRoutes.incidents,
@@ -185,7 +187,7 @@ class _SafetyOfficerDashboardScreenState
                 _CountKpi<CorrectiveAction>(
                   stream: _openActions,
                   count: (all) => all.where((a) => !a.isCompleted).length,
-                  label: 'open corrective actions',
+                  label: l10n.dashKpiOpenCorrectiveActions,
                   icon: Icons.build_circle,
                   color: AppColors.correctiveActions,
                   route: AppRoutes.correctiveActions,
@@ -195,7 +197,7 @@ class _SafetyOfficerDashboardScreenState
                   count: (all) => all
                       .where((a) => !a.isCompleted && a.dueDate.isBefore(now))
                       .length,
-                  label: 'overdue actions',
+                  label: l10n.dashKpiOverdueActions,
                   icon: Icons.event_busy,
                   color: AppColors.warning,
                   route: AppRoutes.correctiveActions,
@@ -209,7 +211,7 @@ class _SafetyOfficerDashboardScreenState
                             CorrectiveActionStatus.submittedForReview,
                       )
                       .length,
-                  label: 'awaiting verification',
+                  label: l10n.dashKpiAwaitingVerification,
                   icon: Icons.fact_check,
                   color: AppColors.analytics,
                   route: AppRoutes.correctiveActions,
@@ -217,7 +219,7 @@ class _SafetyOfficerDashboardScreenState
                 _CountKpi<SafetyAlert>(
                   stream: _alerts,
                   count: (all) => all.where((a) => a.isActive).length,
-                  label: 'active alerts',
+                  label: l10n.dashKpiActiveAlerts,
                   icon: Icons.campaign,
                   color: AppColors.safetyAlerts,
                   route: AppRoutes.safetyAlerts,
@@ -227,7 +229,7 @@ class _SafetyOfficerDashboardScreenState
           ),
           const SizedBox(height: AppSpacing.lg),
           DashboardSection(
-            title: "Today's Pre-Start",
+            title: l10n.dashTodaysPreStart,
             color: AppColors.go,
             icon: Icons.how_to_reg,
             child: StreamBuilder<List<Site>>(
@@ -238,8 +240,8 @@ class _SafetyOfficerDashboardScreenState
                     if (site.status == OrganizationRecordStatus.active) site,
                 ]..sort((a, b) => a.name.compareTo(b.name));
                 if (snapshot.hasError) {
-                  return const Text(
-                    'Could not load sites.',
+                  return Text(
+                    l10n.dashCouldNotLoadSites,
                     style: AppTextStyles.bodyMedium,
                   );
                 }
@@ -247,8 +249,8 @@ class _SafetyOfficerDashboardScreenState
                   return const Center(child: CircularProgressIndicator());
                 }
                 if (sites.isEmpty) {
-                  return const Text(
-                    'No active sites yet.',
+                  return Text(
+                    l10n.dashNoActiveSitesYet,
                     style: AppTextStyles.bodyMedium,
                   );
                 }
@@ -259,7 +261,7 @@ class _SafetyOfficerDashboardScreenState
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     ChoiceList<String>(
-                      label: 'Site',
+                      label: l10n.dashSite,
                       items: [
                         for (final site in sites)
                           ChoiceItem(
@@ -288,17 +290,15 @@ class _SafetyOfficerDashboardScreenState
           ),
           const SizedBox(height: AppSpacing.lg),
           DashboardSection(
-            title: 'Projects & sites',
+            title: l10n.dashProjectsSites,
             color: AppColors.projects,
             icon: Icons.apartment,
             child: Card(
               margin: EdgeInsets.zero,
               child: ListTile(
                 leading: const Icon(Icons.apartment, color: AppColors.projects),
-                title: const Text('Browse every JV project and site'),
-                subtitle: const Text(
-                  'Sites, activities and their safety records — read only.',
-                ),
+                title: Text(l10n.dashBrowseProjects),
+                subtitle: Text(l10n.dashBrowseProjectsHint),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => context.go(AppRoutes.projects),
               ),
@@ -356,12 +356,11 @@ class _SuspendedNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: Padding(
-        padding: EdgeInsets.all(AppSpacing.lg),
+        padding: const EdgeInsets.all(AppSpacing.lg),
         child: Text(
-          'Your Safety Officer access is currently suspended. Please '
-          'contact an administrator.',
+          context.l10n.dashSoSuspended,
           style: AppTextStyles.bodyMedium,
           textAlign: TextAlign.center,
         ),

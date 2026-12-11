@@ -1,4 +1,7 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/errors/app_exception.dart';
@@ -9,6 +12,7 @@ import '../../../core/theme/app_text_styles.dart';
 import '../../../core/widgets/accent_card.dart';
 import '../../../core/widgets/feature_header.dart';
 import '../../authentication/domain/app_role.dart';
+import '../../../routing/app_routes.dart';
 import '../../safety_plans/presentation/safety_plan_dialogs.dart';
 import '../data/video_service.dart';
 import '../domain/video_models.dart';
@@ -48,13 +52,11 @@ class _LearningConcernsScreenState extends State<LearningConcernsScreen> {
     final org = session.activeOrganizationId;
     final role = session.activeMembership?.role;
     if (session.profile?.isPlatformAdministrator == true || org == null) {
-      return const Center(
+      return Center(
         child: Padding(
           padding: EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'Learning concerns are operational records about workers, '
-            'reviewed by the Safety Officer. They are not part of the system '
-            'administration role.',
+            context.l10n.lcAdminOnly,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -62,22 +64,24 @@ class _LearningConcernsScreenState extends State<LearningConcernsScreen> {
       );
     }
     if (role == AppRole.worker) {
-      return const Center(
-        child: Text(
-          'Your own questions and concerns are on the Briefings screen.',
-          style: AppTextStyles.bodyMedium,
-        ),
+      return Center(
+        child: Text(context.l10n.lcWorker, style: AppTextStyles.bodyMedium),
       );
     }
     _data ??= _service.concerns(org);
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
-        const FeatureHeader(
-          title: 'Learning Concerns',
-          subtitle: 'About safety videos and in-person briefings',
+        FeatureHeader(
+          title: context.l10n.navLearningConcerns,
+          subtitle: context.l10n.lcSubtitle,
           icon: Icons.forum,
           color: AppColors.videos,
+          leading: IconButton(
+            tooltip: context.l10n.lcBack,
+            onPressed: () => context.go(AppRoutes.briefings),
+            icon: const Icon(Icons.arrow_back, color: Colors.white),
+          ),
         ),
         const SizedBox(height: AppSpacing.md),
         FutureBuilder(
@@ -86,14 +90,16 @@ class _LearningConcernsScreenState extends State<LearningConcernsScreen> {
             if (snapshot.hasError) {
               final e = snapshot.error;
               return Text(
-                e is AppException ? e.message : 'Could not load concerns.',
+                e is AppException
+                    ? localizedError(context.l10n, e)
+                    : context.l10n.lcLoadFailed,
               );
             }
             final data = snapshot.data;
             if (data == null) return const LinearProgressIndicator();
             if (data.concerns.isEmpty) {
-              return const Text(
-                'No questions or concerns.',
+              return Text(
+                context.l10n.lcEmpty,
                 style: AppTextStyles.bodyMedium,
               );
             }
@@ -133,19 +139,21 @@ class _LearningConcernsScreenState extends State<LearningConcernsScreen> {
     body: c.text,
     badges: [
       AccentBadge(
-        label: c.open ? 'Open' : 'Answered',
+        label: c.open ? context.l10n.srOpen : context.l10n.lcAnswered,
         color: c.open ? AppColors.warning : AppColors.success,
       ),
       if (c.requestedLanguage != null)
         AccentBadge(
-          label: 'Needs ${videoLanguageNames[c.requestedLanguage]}',
+          label: context.l10n.lcNeeds(
+            localizedVideoLanguage(context.l10n, c.requestedLanguage),
+          ),
           color: AppColors.videos,
         ),
     ],
     details: [
       AccentDetail(
         icon: Icons.person,
-        text: 'From ${data.names[c.raisedBy] ?? c.raisedBy}',
+        text: context.l10n.lcFrom(data.names[c.raisedBy] ?? c.raisedBy),
       ),
       if (c.response != null)
         AccentDetail(
@@ -159,9 +167,9 @@ class _LearningConcernsScreenState extends State<LearningConcernsScreen> {
           onPressed: () async {
             final text = await promptForText(
               context,
-              title: 'Answer',
-              label: 'Your answer',
-              action: 'Send',
+              title: context.l10n.lcAnswer,
+              label: context.l10n.lcYourAnswer,
+              action: context.l10n.srSend,
             );
             if (text == null) return;
             try {
@@ -169,10 +177,10 @@ class _LearningConcernsScreenState extends State<LearningConcernsScreen> {
               if (!mounted) return;
               setState(() => _data = _service.concerns(org));
             } on AppException catch (e) {
-              if (mounted) _toast(e.message);
+              if (mounted) _toast(localizedError(context.l10n, e));
             }
           },
-          child: const Text('Answer'),
+          child: Text(context.l10n.lcAnswer),
         ),
     ],
   );

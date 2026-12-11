@@ -1,3 +1,6 @@
+import '../../pre_start_checks/presentation/pre_start_outcome_style.dart';
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/errors/app_exception.dart';
@@ -100,15 +103,11 @@ Future<bool> _attempt(
     return true;
   } on SavedOfflineException {
     if (context.mounted) {
-      _snack(
-        context,
-        'Saved on this phone — it will be sent when the '
-        'signal is back.',
-      );
+      _snack(context, context.l10n.fdSavedOffline);
     }
     return true;
   } on AppException catch (e) {
-    if (context.mounted) _snack(context, e.message);
+    if (context.mounted) _snack(context, localizedError(context.l10n, e));
     return false;
   }
 }
@@ -222,11 +221,7 @@ class _ScheduledFieldDayScreenState extends State<ScheduledFieldDayScreen> {
       );
       if (!mounted) return;
       if (started.savedOffline) {
-        _snack(
-          context,
-          'No signal: the meeting is saved on this phone and will be sent '
-          'when the signal is back. You can record it now.',
-        );
+        _snack(context, context.l10n.fdStartedOffline);
       }
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
@@ -240,7 +235,7 @@ class _ScheduledFieldDayScreenState extends State<ScheduledFieldDayScreen> {
         ),
       );
     } on AppException catch (e) {
-      if (mounted) _snack(context, e.message);
+      if (mounted) _snack(context, localizedError(context.l10n, e));
     } finally {
       if (mounted) {
         setState(() {
@@ -254,7 +249,7 @@ class _ScheduledFieldDayScreenState extends State<ScheduledFieldDayScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text("Today's scheduled work")),
+      appBar: AppBar(title: Text(context.l10n.fdTodaysWork)),
       body: FutureBuilder<FieldDay>(
         future: _day,
         builder: (context, snapshot) {
@@ -262,8 +257,11 @@ class _ScheduledFieldDayScreenState extends State<ScheduledFieldDayScreen> {
             return Center(
               child: Text(
                 snapshot.error is AppException
-                    ? (snapshot.error as AppException).message
-                    : 'Could not load today\'s schedule.',
+                    ? localizedError(
+                        context.l10n,
+                        snapshot.error as AppException,
+                      )
+                    : context.l10n.fdLoadFailed,
               ),
             );
           }
@@ -275,14 +273,14 @@ class _ScheduledFieldDayScreenState extends State<ScheduledFieldDayScreen> {
             padding: const EdgeInsets.all(AppSpacing.md),
             children: [
               FeatureHeader(
-                title: "Today's scheduled work",
+                title: context.l10n.fdTodaysWork,
                 subtitle: day.date,
                 icon: Icons.event_available,
                 color: AppColors.meetings,
               ),
               if (day.isEmpty) ...[
                 const SizedBox(height: AppSpacing.md),
-                const Text('Nothing is scheduled for you today.'),
+                Text(context.l10n.fdNothingToday),
               ],
               for (final site in day.sites) ...[
                 const SizedBox(height: AppSpacing.md),
@@ -293,7 +291,7 @@ class _ScheduledFieldDayScreenState extends State<ScheduledFieldDayScreen> {
                   details: [
                     AccentDetail(
                       icon: Icons.report_problem_outlined,
-                      text: '${site.openHazards} open hazard(s) at this site',
+                      text: context.l10n.fdOpenHazards(site.openHazards),
                     ),
                   ],
                   actions: [
@@ -302,10 +300,10 @@ class _ScheduledFieldDayScreenState extends State<ScheduledFieldDayScreen> {
                       icon: const Icon(Icons.record_voice_over),
                       label: Text(
                         site.meeting == null
-                            ? "Start today's meeting"
+                            ? context.l10n.fdStartMeeting
                             : site.meeting!.inProgress
-                            ? 'Continue the meeting'
-                            : 'View the meeting',
+                            ? context.l10n.fdContinueMeeting
+                            : context.l10n.fdViewMeeting,
                       ),
                     ),
                   ],
@@ -332,6 +330,15 @@ class FieldEntryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final e = entry;
+    final l10n = context.l10n;
+    String preStart(String? id) {
+      if (id == null) return l10n.fdPreStartNotDone;
+      final outcome = PreStartOutcome.tryFromId(id);
+      return l10n.fdPreStart(
+        outcome == null ? id : localizedOutcomeLabel(l10n, outcome),
+      );
+    }
+
     return AccentCard(
       color: e.stopWorkActive
           ? AppColors.stop
@@ -342,21 +349,21 @@ class FieldEntryCard extends StatelessWidget {
       title: e.activityName,
       badges: [
         if (e.stopWorkActive)
-          const AccentBadge(label: 'Stop Work active', color: AppColors.stop),
+          AccentBadge(label: l10n.fdStopWorkActive, color: AppColors.stop),
         if (e.isMakeSafe)
-          const AccentBadge(label: 'Make-safe only', color: AppColors.hazards),
+          AccentBadge(label: l10n.fdMakeSafeOnly, color: AppColors.hazards),
       ],
       details: [
         for (final a in e.ahas)
-          AccentDetail(icon: Icons.assignment, text: 'AHA: ${a.title}'),
+          AccentDetail(icon: Icons.assignment, text: l10n.fdAha(a.title)),
         if (e.ppe.isNotEmpty)
-          AccentDetail(icon: Icons.masks, text: 'PPE: ${e.ppe.join(', ')}'),
+          AccentDetail(icon: Icons.masks, text: l10n.fdPpe(e.ppe.join(', '))),
         for (final c in e.crew)
           AccentDetail(
             icon: Icons.person,
             text:
-                '${c.name} · ${briefingLabel(c.briefing)} · '
-                '${c.preStartOutcome == null ? 'Pre-Start not done' : 'Pre-Start ${PreStartOutcome.tryFromId(c.preStartOutcome)?.label ?? c.preStartOutcome}'}',
+                '${c.name} · ${localizedBriefingLabel(l10n, c.briefing)} · '
+                '${preStart(c.preStartOutcome)}',
           ),
       ],
     );
@@ -440,8 +447,9 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return Scaffold(
-      appBar: AppBar(title: const Text("Today's meeting")),
+      appBar: AppBar(title: Text(l10n.fdTodaysMeeting)),
       body: StreamBuilder<DailySafetyMeeting?>(
         stream: _meeting,
         builder: (context, snapshot) {
@@ -458,29 +466,32 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
             padding: const EdgeInsets.all(AppSpacing.md),
             children: [
               FeatureHeader(
-                title: "Today's meeting — ${widget.site.siteName}",
+                title: l10n.fdTodaysMeetingAt(widget.site.siteName),
                 subtitle: waiting
-                    ? 'Saved on this phone — waiting for signal'
+                    ? l10n.fdWaitingSignal
                     : m.isReturned
-                    ? 'Returned for correction'
+                    ? l10n.fdReturned
                     : open
-                    ? 'In progress${m.startedLocalTime == null ? '' : ' · started ${m.startedLocalTime}'}'
-                    : 'Completed${m.submissionCount > 1 ? ' · submission ${m.submissionCount}' : ''}'
-                          '${m.reviewState == 'accepted' ? ' · accepted' : ''}',
+                    ? '${l10n.fdInProgress}${m.startedLocalTime == null ? '' : ' · ${l10n.fdStartedAt(m.startedLocalTime!)}'}'
+                    : '${l10n.fdCompletedState}${m.submissionCount > 1 ? ' · ${l10n.fdSubmission(m.submissionCount)}' : ''}'
+                          '${m.reviewState == 'accepted' ? ' · ${l10n.fdAccepted}' : ''}',
                 icon: Icons.record_voice_over,
                 color: AppColors.meetings,
               ),
+              const SizedBox(height: AppSpacing.sm),
+              AccentCard(
+                color: AppColors.info,
+                icon: Icons.groups_outlined,
+                title: l10n.fdLedTitle,
+                body: l10n.fdLedBody,
+              ),
               if (waiting) ...[
                 const SizedBox(height: AppSpacing.md),
-                const AccentCard(
+                AccentCard(
                   color: AppColors.warning,
                   icon: Icons.cloud_off,
-                  title: 'Not yet sent',
-                  body:
-                      'Everything you record is kept on this phone and sent '
-                      'in order when the signal is back. If it only reaches '
-                      'the server on a later day it is refused and shown as '
-                      'failed — never recorded against the wrong day.',
+                  title: l10n.fdNotYetSent,
+                  body: l10n.fdNotYetSentBody,
                 ),
               ],
               if (m.isReturned) ...[
@@ -489,15 +500,12 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
                   key: const ValueKey('correction'),
                   color: AppColors.stop,
                   icon: Icons.undo,
-                  title: 'Returned for correction',
+                  title: l10n.fdReturned,
                   body: m.correction!.reason,
                   details: [
                     AccentDetail(
                       icon: Icons.history,
-                      text:
-                          'Your submission ${m.correction!.submissionNumber} '
-                          'is kept as it was. Correct the record and '
-                          'complete it again to resubmit.',
+                      text: l10n.fdResubmitNote(m.correction!.submissionNumber),
                     ),
                   ],
                 ),
@@ -522,12 +530,12 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
               AccentCard(
                 color: AppColors.hazards,
                 icon: Icons.report,
-                title: 'Concerns',
-                body: '${m.concernCount ?? 0} recorded',
+                title: l10n.fdConcerns,
+                body: l10n.fdConcernsRecorded(m.concernCount ?? 0),
                 actions: [
                   TextButton(
                     onPressed: () => _addConcern(m),
-                    child: const Text('Add concern'),
+                    child: Text(l10n.fdAddConcern),
                   ),
                 ],
               ),
@@ -536,7 +544,7 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
                 FilledButton.icon(
                   onPressed: () => _complete(m),
                   icon: const Icon(Icons.check_circle),
-                  label: const Text('Complete the meeting'),
+                  label: Text(context.l10n.fdCompleteMeeting),
                 ),
               ],
             ],
@@ -549,8 +557,8 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
   Widget _summaryCard(DailySafetyMeeting m, bool open) => AccentCard(
     color: AppColors.meetings,
     icon: Icons.notes,
-    title: 'Summary',
-    body: m.summary ?? 'What was discussed and decided — not added yet.',
+    title: context.l10n.fdSummary,
+    body: m.summary ?? context.l10n.fdSummaryEmpty,
     actions: [
       if (open)
         TextButton(
@@ -562,7 +570,7 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
             if (text == null || !mounted) return;
             await _attempt(
               context,
-              'Summary saved.',
+              context.l10n.fdSummarySaved,
               () => _s.meeting.setMeetingSummary(
                 organizationId: _org,
                 meetingId: _id,
@@ -570,7 +578,11 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
               ),
             );
           },
-          child: Text(m.summary == null ? 'Add summary' : 'Edit summary'),
+          child: Text(
+            m.summary == null
+                ? context.l10n.fdAddSummary
+                : context.l10n.fdEditSummary,
+          ),
         ),
     ],
   );
@@ -580,10 +592,8 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
     return AccentCard(
       color: AppColors.riskAssessments,
       icon: Icons.assignment_turned_in,
-      title: 'Plan AHAs covered with the crew',
-      body:
-          'Cover at least one AHA of each scheduled activity before '
-          'completing.',
+      title: context.l10n.fdAhaTitle,
+      body: context.l10n.fdAhaBody,
       details: [
         for (final l in m.scheduleLinks)
           AccentDetail(icon: Icons.construction, text: l.activityName),
@@ -601,7 +611,7 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
                       next.contains(a.id) ? next.remove(a.id) : next.add(a.id);
                       _attempt(
                         context,
-                        'AHA coverage saved.',
+                        context.l10n.fdAhaSaved,
                         () => _s.fieldDay.setAhaCoverage(
                           organizationId: _org,
                           meetingId: _id,
@@ -624,10 +634,11 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
     return AccentCard(
       color: AppColors.people,
       icon: Icons.groups,
-      title: 'Crew attendance',
-      body:
-          '${records.where((r) => r.attended).length} of ${crew.length} '
-          'attended',
+      title: context.l10n.fdCrew,
+      body: context.l10n.fdCrewAttended(
+        records.where((r) => r.attended).length,
+        crew.length,
+      ),
       details: [
         for (final uid in crew)
           AccentDetail(
@@ -638,7 +649,7 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
                 : Icons.cancel,
             text:
                 '${_names[uid] ?? uid}: '
-                '${byWorker[uid]?.status.label ?? 'not recorded'}'
+                '${byWorker[uid] == null ? context.l10n.fdNotRecorded : localizedAttendanceStatus(context.l10n, byWorker[uid]!.status)}'
                 '${byWorker[uid]?.note == null ? '' : ' — ${byWorker[uid]!.note}'}',
           ),
       ],
@@ -648,7 +659,7 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
             TextButton(
               onPressed: () =>
                   _recordAttendance(uid, byWorker[uid]?.status.id ?? 'none'),
-              child: Text('Record ${_names[uid] ?? uid}'),
+              child: Text(context.l10n.fdRecordPerson(_names[uid] ?? uid)),
             ),
         if (open &&
             records.any((r) => r.status == MeetingAttendanceStatus.late))
@@ -658,7 +669,7 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
                 if (r.status == MeetingAttendanceStatus.late) r.workerId,
             }),
             icon: const Icon(Icons.schedule),
-            label: const Text('Brief late arrivals'),
+            label: Text(context.l10n.fdBriefLate),
           ),
       ],
     );
@@ -669,7 +680,7 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
     return AccentCard(
       color: AppColors.learning,
       icon: Icons.topic,
-      title: 'Topics discussed',
+      title: context.l10n.fdTopics,
       details: [
         for (final p in points)
           AccentDetail(
@@ -682,7 +693,7 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
       actions: [
         TextButton(
           onPressed: () => _addTopic(m),
-          child: const Text('Add topic'),
+          child: Text(context.l10n.fdAddTopic),
         ),
       ],
     );
@@ -692,16 +703,14 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
     return AccentCard(
       color: AppColors.teamMeetings,
       icon: Icons.campaign,
-      title: 'Supplementary briefings',
-      body:
-          'A record of extra briefings given at this meeting. It does not '
-          'count as watching a video or as a learning acknowledgement.',
+      title: context.l10n.fdSupp,
+      body: context.l10n.fdSuppBody,
       details: [
         for (final b in m.supplementaryBriefings)
           AccentDetail(
             icon: Icons.campaign_outlined,
             text:
-                '${b.lateArrival ? 'Late arrivals · ' : ''}'
+                '${b.lateArrival ? '${context.l10n.fdLateArrivals} · ' : ''}'
                 '${b.activityName}: ${b.topic} — '
                 '${b.workerUids.map((u) => _names[u] ?? u).join(', ')}',
           ),
@@ -709,7 +718,7 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
       actions: [
         TextButton(
           onPressed: () => _addBriefing(m),
-          child: const Text('Record briefing'),
+          child: Text(context.l10n.fdRecordBriefing),
         ),
       ],
     );
@@ -723,7 +732,7 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
     if (result == null || !mounted) return;
     await _attempt(
       context,
-      'Attendance recorded.',
+      context.l10n.fdAttendanceRecorded,
       () => _s.attendance.recordMeetingAttendance(
         organizationId: _org,
         meetingId: _id,
@@ -739,16 +748,16 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
     final r = await showDialog<_TextChoice>(
       context: context,
       builder: (_) => _TextChoiceDialog(
-        title: 'Add a topic',
-        textLabel: 'Topic',
-        noteLabel: 'What was discussed (optional)',
+        title: context.l10n.fdAddATopic,
+        textLabel: context.l10n.fdTopic,
+        noteLabel: context.l10n.fdTopicNote,
         links: m.scheduleLinks,
       ),
     );
     if (r == null || !mounted) return;
     await _attempt(
       context,
-      'Topic added.',
+      context.l10n.fdTopicAdded,
       () => _s.meeting.saveMeetingForemanPoint(
         organizationId: _org,
         meetingId: _id,
@@ -764,8 +773,8 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
     final r = await showDialog<_TextChoice>(
       context: context,
       builder: (_) => _TextChoiceDialog(
-        title: 'Add a concern',
-        textLabel: 'Concern',
+        title: context.l10n.fdAddAConcern,
+        textLabel: context.l10n.fdConcern,
         links: m.scheduleLinks,
         withCategory: true,
       ),
@@ -773,7 +782,7 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
     if (r == null || !mounted) return;
     await _attempt(
       context,
-      'Concern added.',
+      context.l10n.fdConcernAdded,
       () => _s.concerns.addMeetingConcernOffline(
         organizationId: _org,
         meetingId: _id,
@@ -788,9 +797,9 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
     final r = await showDialog<_TextChoice>(
       context: context,
       builder: (_) => _TextChoiceDialog(
-        title: 'Record a supplementary briefing',
-        textLabel: 'What was briefed',
-        noteLabel: 'Notes (optional)',
+        title: context.l10n.fdRecordSupp,
+        textLabel: context.l10n.fdWhatBriefed,
+        noteLabel: context.l10n.mtgNotesOptional,
         links: m.scheduleLinks,
         requireLink: true,
         crewNames: _names,
@@ -799,7 +808,7 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
     if (r == null || r.entryId == null || !mounted) return;
     await _attempt(
       context,
-      'Briefing recorded.',
+      context.l10n.fdBriefingRecorded,
       () => _s.fieldDay.recordSupplementaryBriefing(
         organizationId: _org,
         meetingId: _id,
@@ -832,9 +841,9 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
     final r = await showDialog<_TextChoice>(
       context: context,
       builder: (_) => _TextChoiceDialog(
-        title: 'Brief late arrivals',
-        textLabel: 'What they missed and were briefed on',
-        noteLabel: 'Notes (optional)',
+        title: context.l10n.fdBriefLate,
+        textLabel: context.l10n.fdWhatMissed,
+        noteLabel: context.l10n.mtgNotesOptional,
         links: links,
         requireLink: true,
         crewNames: _names,
@@ -843,7 +852,7 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
     if (r == null || r.entryId == null || !mounted) return;
     await _attempt(
       context,
-      'Late-arrival briefing recorded.',
+      context.l10n.fdLateRecorded,
       () => _s.fieldDay.recordSupplementaryBriefing(
         organizationId: _org,
         meetingId: _id,
@@ -864,7 +873,7 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
     if (r == null || !mounted) return;
     await _attempt(
       context,
-      'Meeting completed.',
+      context.l10n.fdMeetingCompleted,
       () => _s.meeting.completeDailySafetyMeeting(
         _org,
         _id,
@@ -895,29 +904,27 @@ class _SummaryDialogState extends State<_SummaryDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Meeting summary'),
+    title: Text(context.l10n.fdSummaryTitle),
     content: SizedBox(
       width: 480,
       child: TextField(
         controller: _text,
         maxLines: 6,
         maxLength: 2000,
-        decoration: const InputDecoration(
-          labelText: 'What was discussed and decided',
-        ),
+        decoration: InputDecoration(labelText: context.l10n.fdSummaryLabel),
         onChanged: (_) => setState(() {}),
       ),
     ),
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
+        child: Text(context.l10n.commonCancel),
       ),
       FilledButton(
         onPressed: _text.text.trim().isEmpty
             ? null
             : () => Navigator.pop(context, _text.text.trim()),
-        child: const Text('Save'),
+        child: Text(context.l10n.actionSave),
       ),
     ],
   );
@@ -974,7 +981,7 @@ class _AttendanceDialogState extends State<_AttendanceDialog> {
                 for (final s in MeetingAttendanceStatus.values)
                   ChoiceItem(
                     value: s,
-                    title: s.label,
+                    title: localizedAttendanceStatus(context.l10n, s),
                     color: switch (s) {
                       MeetingAttendanceStatus.present => AppColors.go,
                       MeetingAttendanceStatus.late => AppColors.warning,
@@ -994,8 +1001,8 @@ class _AttendanceDialogState extends State<_AttendanceDialog> {
                 maxLength: 300,
                 decoration: InputDecoration(
                   labelText: _status == MeetingAttendanceStatus.late
-                      ? 'How late (optional)'
-                      : 'Why absent (optional)',
+                      ? context.l10n.fdHowLate
+                      : context.l10n.fdWhyAbsent,
                 ),
               ),
             ],
@@ -1006,7 +1013,7 @@ class _AttendanceDialogState extends State<_AttendanceDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
+        child: Text(context.l10n.commonCancel),
       ),
       FilledButton(
         onPressed: _status == null
@@ -1015,7 +1022,7 @@ class _AttendanceDialogState extends State<_AttendanceDialog> {
                 _status!,
                 _note.text.trim().isEmpty ? null : _note.text.trim(),
               )),
-        child: const Text('Save'),
+        child: Text(context.l10n.actionSave),
       ),
     ],
   );
@@ -1112,8 +1119,8 @@ class _TextChoiceDialogState extends State<_TextChoiceDialog> {
             const SizedBox(height: AppSpacing.sm),
             ChoiceList<String>(
               label: widget.requireLink
-                  ? 'Which activity?'
-                  : 'Activity (optional)',
+                  ? context.l10n.fdWhichActivity
+                  : context.l10n.fdActivityOptional,
               items: [
                 for (final l in widget.links)
                   ChoiceItem(value: l.entryId, title: l.activityName),
@@ -1127,10 +1134,13 @@ class _TextChoiceDialogState extends State<_TextChoiceDialog> {
             if (widget.withCategory) ...[
               const SizedBox(height: AppSpacing.sm),
               ChoiceList<String>(
-                label: 'Category',
+                label: context.l10n.ptCategory,
                 items: [
                   for (final c in MeetingConcernCategory.values)
-                    ChoiceItem(value: c.name, title: c.name),
+                    ChoiceItem(
+                      value: c.name,
+                      title: localizedConcernCategory(context.l10n, c),
+                    ),
                 ],
                 selected: _category,
                 onChanged: (v) => setState(() => _category = v),
@@ -1138,7 +1148,7 @@ class _TextChoiceDialogState extends State<_TextChoiceDialog> {
             ],
             if (widget.crewNames != null && _link != null) ...[
               const SizedBox(height: AppSpacing.sm),
-              const Text('Who was briefed?'),
+              Text(context.l10n.fdWhoBriefed),
               Wrap(
                 spacing: AppSpacing.xs,
                 children: [
@@ -1162,7 +1172,7 @@ class _TextChoiceDialogState extends State<_TextChoiceDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
+        child: Text(context.l10n.commonCancel),
       ),
       FilledButton(
         onPressed: !_ready
@@ -1177,7 +1187,7 @@ class _TextChoiceDialogState extends State<_TextChoiceDialog> {
                   workers: _workers.toList(),
                 ),
               ),
-        child: const Text('Save'),
+        child: Text(context.l10n.actionSave),
       ),
     ],
   );
@@ -1202,7 +1212,7 @@ class _CompleteDialogState extends State<_CompleteDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Complete the meeting'),
+    title: Text(context.l10n.fdCompleteMeeting),
     content: SizedBox(
       width: 420,
       child: SingleChildScrollView(
@@ -1210,13 +1220,13 @@ class _CompleteDialogState extends State<_CompleteDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ChoiceList<PreStartOutcome>(
-              label: 'Crew outcome',
+              label: context.l10n.fdCrewOutcome,
               items: [
                 for (final o in PreStartOutcome.values)
                   ChoiceItem(
                     value: o,
-                    title: o.label,
-                    subtitle: o.description,
+                    title: localizedOutcomeLabel(context.l10n, o),
+                    subtitle: localizedOutcomeDescription(context.l10n, o),
                     color: switch (o) {
                       PreStartOutcome.go => AppColors.go,
                       PreStartOutcome.goCorrected => AppColors.goCorrected,
@@ -1231,7 +1241,9 @@ class _CompleteDialogState extends State<_CompleteDialog> {
             if (_outcome != null && _outcome != PreStartOutcome.go)
               TextField(
                 controller: _note,
-                decoration: const InputDecoration(labelText: 'What happened'),
+                decoration: InputDecoration(
+                  labelText: context.l10n.fdWhatHappened,
+                ),
                 onChanged: (_) => setState(() {}),
               ),
           ],
@@ -1241,7 +1253,7 @@ class _CompleteDialogState extends State<_CompleteDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
+        child: Text(context.l10n.commonCancel),
       ),
       FilledButton(
         onPressed:
@@ -1252,7 +1264,7 @@ class _CompleteDialogState extends State<_CompleteDialog> {
                 _outcome!,
                 _note.text.trim().isEmpty ? null : _note.text.trim(),
               )),
-        child: const Text('Complete'),
+        child: Text(context.l10n.fdComplete),
       ),
     ],
   );

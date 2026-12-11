@@ -117,6 +117,7 @@ async function seedPublishedPlanHazard(overrides = {}) {
   const versionSiteId = overrides.versionSiteId ?? planSiteId;
   const hazardStatus = overrides.hazardStatus ?? "active";
   const verificationStatus = overrides.verificationStatus ?? "verified";
+  const siteWideAha = overrides.siteWideAha === true;
   const root = `organizations/${ORG_A}/safety_plans/${planId}`;
   await db.doc(root).set({
     organizationId: ORG_A,
@@ -136,12 +137,19 @@ async function seedPublishedPlanHazard(overrides = {}) {
     ...extra,
   });
   const items = db.collection(`${root}/versions/${versionId}/items`);
+  await items.doc("site-1").set(item("site", null, {
+    name: "SYNTHETIC site",
+  }));
+  await items.doc("package-1").set(item("workPackage", "site-1", {
+    name: "SYNTHETIC package",
+  }));
   await items.doc("activity-1").set(item("activity", "package-1", {
     name: "SYNTHETIC install roof sheets",
   }));
-  await items.doc("aha-1").set(item("aha", "activity-1", {
-    title: "SYNTHETIC roof AHA",
-  }));
+  await items.doc("aha-1").set(item("aha",
+    siteWideAha ? "site-1" : "activity-1", {
+      title: "SYNTHETIC roof AHA",
+    }));
   await items.doc("hazard-1").set(item("hazard", "aha-1", {
     description: "SYNTHETIC fall from roof",
     riskRating: "High",
@@ -273,6 +281,34 @@ describe("createHazard", () => {
           hazardItemId: "hazard-1",
           hazardDescription: "SYNTHETIC fall from roof",
           riskRating: "High",
+        }));
+    }
+  );
+
+  test("a site-wide plan hazard can be linked to a selected activity",
+    async () => {
+      const {planId, versionId} = await seedPublishedPlanHazard({
+        siteWideAha: true,
+      });
+      await createHazard.run(
+        callRequest("worker-1", {
+          organizationId: ORG_A,
+          siteId: "site-1",
+          hazardId: "hazard-1",
+          category: "workingAtHeight",
+          description: "SYNTHETIC worker observed an unsecured edge",
+          safetyPlanReference: {
+            planId,
+            versionId,
+            activityItemId: "activity-1",
+            hazardItemId: "hazard-1",
+          },
+        })
+      );
+      expect((await getHazard("hazard-1")).safetyPlanContext)
+        .toEqual(expect.objectContaining({
+          activityItemId: "activity-1",
+          ahaItemId: "aha-1",
         }));
     }
   );

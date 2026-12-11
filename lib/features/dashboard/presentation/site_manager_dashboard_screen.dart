@@ -1,3 +1,5 @@
+import '../../../l10n/l10n.dart';
+import '../../../l10n/safety_labels.dart';
 import 'package:flutter/material.dart';
 import '../../incidents/domain/incident_enums.dart';
 import 'safety_reports_card.dart';
@@ -24,6 +26,7 @@ import '../../hazards/data/hazard_repository.dart';
 import '../../hazards/domain/hazard.dart';
 import '../../hazards/domain/hazard_status.dart';
 import '../../organizations/data/site_repository.dart';
+import '../../organizations/presentation/site_emergency_contacts.dart';
 
 /// A Site Manager's dashboard: Site KPIs, Learning compliance, Hazards,
 /// Corrective Actions, Meetings, and Attention Required — every number
@@ -78,7 +81,7 @@ class _SiteManagerDashboardScreenState
     extends State<SiteManagerDashboardScreen> {
   String? _loadedForOrganizationId;
   bool _isLoading = false;
-  String? _errorMessage;
+  AppException? _error;
   AnalyticsDashboard? _dashboard;
   List<Hazard> _hazards = const [];
   List<Incident> _incidents = const [];
@@ -86,7 +89,7 @@ class _SiteManagerDashboardScreenState
   Future<void> _load(String organizationId) async {
     setState(() {
       _isLoading = true;
-      _errorMessage = null;
+      _error = null;
       _loadedForOrganizationId = organizationId;
     });
     final firestoreService = FirestoreService();
@@ -124,7 +127,7 @@ class _SiteManagerDashboardScreenState
       });
     } on AppException catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      setState(() => _error = e);
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -135,12 +138,13 @@ class _SiteManagerDashboardScreenState
     final sessionController = context.watch<SessionController>();
     final organizationId = sessionController.activeOrganizationId;
 
+    final l10n = context.l10n;
     if (organizationId == null) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(AppSpacing.lg),
+          padding: const EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'Your account is not yet assigned to an organization.',
+            l10n.dashNoOrganization,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -166,15 +170,20 @@ class _SiteManagerDashboardScreenState
         padding: const EdgeInsets.all(AppSpacing.md),
         children: [
           DashboardHeader(
-            title: 'Dashboard',
+            title: l10n.navDashboard,
             role: AppRole.siteManager,
             userName: sessionController.profile?.name,
             icon: Icons.engineering,
           ),
+          const SizedBox(height: AppSpacing.md),
+          SiteEmergencyContactsSection(
+            organizationId: organizationId,
+            siteRepository: widget.siteRepository,
+          ),
           const SizedBox(height: AppSpacing.lg),
           if (sessionController.profile?.uid != null) ...[
             DashboardSection(
-              title: "What's Due",
+              title: l10n.dashWhatsDue,
               color: AppColors.warning,
               icon: Icons.event_available,
               child: WhatsDueCard(
@@ -185,9 +194,9 @@ class _SiteManagerDashboardScreenState
             ),
             const SizedBox(height: AppSpacing.lg),
           ],
-          if (_errorMessage != null) ...[
+          if (_error != null) ...[
             Text(
-              _errorMessage!,
+              localizedReportError(l10n, _error!),
               style: AppTextStyles.bodyMedium.copyWith(color: AppColors.danger),
             ),
             const SizedBox(height: AppSpacing.md),
@@ -199,27 +208,27 @@ class _SiteManagerDashboardScreenState
             )
           else if (dashboard != null) ...[
             DashboardSection(
-              title: 'Site KPIs',
+              title: l10n.dashSiteKpis,
               color: AppColors.dashboard,
               icon: Icons.insights,
               child: DashboardGrid(
                 children: [
                   KpiCard(
                     value: '${dashboard.meetings.totalCount}',
-                    label: 'meetings',
+                    label: l10n.dashKpiMeetings,
                     icon: Icons.fact_check_outlined,
                     color: AppColors.meetings,
                     onTap: () => context.go(AppRoutes.dailySafetyMeetings),
                   ),
                   KpiCard(
                     value: '${dashboard.attendance.presentCount}',
-                    label: 'present',
+                    label: l10n.dashKpiPresent,
                     icon: Icons.groups_outlined,
                     color: AppColors.success,
                   ),
                   KpiCard(
                     value: '${dashboard.concerns.openCount}',
-                    label: 'open concerns',
+                    label: l10n.dashKpiOpenConcerns,
                     icon: Icons.report_problem_outlined,
                     color: dashboard.concerns.openCount > 0
                         ? AppColors.warning
@@ -230,7 +239,7 @@ class _SiteManagerDashboardScreenState
             ),
             const SizedBox(height: AppSpacing.lg),
             DashboardSection(
-              title: 'Briefing Compliance',
+              title: l10n.dashBriefingCompliance,
               color: AppColors.compliance,
               icon: Icons.verified_user_outlined,
               child: Card(
@@ -247,11 +256,8 @@ class _SiteManagerDashboardScreenState
                       color: Colors.white,
                     ),
                   ),
-                  title: const Text('View briefing compliance'),
-                  subtitle: const Text(
-                    'Video and in-person briefings by site, activity and '
-                    'person.',
-                  ),
+                  title: Text(l10n.dashViewBriefingCompliance),
+                  subtitle: Text(l10n.dashBriefingComplianceHint),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => context.go(AppRoutes.briefings),
                 ),
@@ -259,7 +265,7 @@ class _SiteManagerDashboardScreenState
             ),
             const SizedBox(height: AppSpacing.lg),
             DashboardSection(
-              title: 'Safety Reports',
+              title: l10n.dashSafetyReports,
               color: AppColors.stop,
               icon: Icons.campaign_outlined,
               child: SafetyReportsCard(
@@ -270,25 +276,25 @@ class _SiteManagerDashboardScreenState
             ),
             const SizedBox(height: AppSpacing.lg),
             DashboardSection(
-              title: 'Corrective Actions',
+              title: l10n.dashCorrectiveActions,
               color: AppColors.correctiveActions,
               icon: Icons.build_outlined,
               trailing: TextButton(
                 onPressed: () => context.go(AppRoutes.correctiveActions),
-                child: const Text('See all'),
+                child: Text(l10n.commonSeeAll),
               ),
               child: DashboardGrid(
                 children: [
                   KpiCard(
                     value: '${dashboard.correctiveActions.openCount}',
-                    label: 'open',
+                    label: l10n.dashKpiOpen,
                     icon: Icons.build_outlined,
                     color: AppColors.correctiveActions,
                     onTap: () => context.go(AppRoutes.correctiveActions),
                   ),
                   KpiCard(
                     value: '${dashboard.correctiveActions.overdueCount}',
-                    label: 'overdue',
+                    label: l10n.dashKpiOverdue,
                     icon: Icons.schedule_outlined,
                     color: dashboard.correctiveActions.overdueCount > 0
                         ? AppColors.danger
@@ -298,7 +304,7 @@ class _SiteManagerDashboardScreenState
                   KpiCard(
                     value:
                         '${dashboard.correctiveActions.completionRate.round()}%',
-                    label: 'completed',
+                    label: l10n.dashKpiCompleted,
                     icon: Icons.task_alt_outlined,
                     color: AppColors.success,
                   ),
@@ -307,24 +313,24 @@ class _SiteManagerDashboardScreenState
             ),
             const SizedBox(height: AppSpacing.lg),
             DashboardSection(
-              title: 'Meetings',
+              title: l10n.dashMeetings,
               color: AppColors.meetings,
               icon: Icons.fact_check_outlined,
               trailing: TextButton(
                 onPressed: () => context.go(AppRoutes.dailySafetyMeetings),
-                child: const Text('See all'),
+                child: Text(l10n.commonSeeAll),
               ),
               child: DashboardGrid(
                 children: [
                   KpiCard(
                     value: '${dashboard.meetings.completedCount}',
-                    label: 'completed',
+                    label: l10n.dashKpiCompleted,
                     icon: Icons.check_circle_outline,
                     color: AppColors.success,
                   ),
                   KpiCard(
                     value: '${dashboard.meetings.inProgressCount}',
-                    label: 'in progress',
+                    label: l10n.dashKpiInProgress,
                     icon: Icons.pending_outlined,
                     color: AppColors.warning,
                   ),
@@ -333,7 +339,7 @@ class _SiteManagerDashboardScreenState
             ),
             const SizedBox(height: AppSpacing.lg),
             DashboardSection(
-              title: 'Attention Required',
+              title: l10n.dashAttentionRequired,
               color: AppColors.danger,
               icon: Icons.priority_high,
               child: _AttentionRequired(
@@ -380,48 +386,40 @@ class _AttentionRequired extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final items = [
       if (incidentsToInvestigate > 0)
         _AttentionItem(
           icon: Icons.personal_injury_outlined,
-          message: incidentsToInvestigate == 1
-              ? '1 incident is waiting for investigation.'
-              : '$incidentsToInvestigate incidents are waiting for '
-                    'investigation.',
+          message: l10n.dashIncidentsToInvestigate(incidentsToInvestigate),
           onTap: onIncidentsTap,
         ),
       if (overdueActionCount > 0)
         _AttentionItem(
           icon: Icons.schedule_outlined,
-          message: overdueActionCount == 1
-              ? '1 corrective action is overdue.'
-              : '$overdueActionCount corrective actions are overdue.',
+          message: l10n.dashActionsOverdue(overdueActionCount),
           onTap: onOverdueActionsTap,
         ),
       if (openHazardCount > 0)
         _AttentionItem(
           icon: Icons.warning_amber_outlined,
-          message: openHazardCount == 1
-              ? '1 hazard is still open.'
-              : '$openHazardCount hazards are still open.',
+          message: l10n.dashHazardsOpen(openHazardCount),
           onTap: onHazardsTap,
         ),
       if (openConcernCount > 0)
         _AttentionItem(
           icon: Icons.report_problem_outlined,
-          message: openConcernCount == 1
-              ? '1 meeting concern is still open.'
-              : '$openConcernCount meeting concerns are still open.',
+          message: l10n.dashConcernsOpen(openConcernCount),
         ),
     ];
 
     if (items.isEmpty) {
-      return const Card(
+      return Card(
         margin: EdgeInsets.zero,
         child: Padding(
-          padding: EdgeInsets.all(AppSpacing.md),
+          padding: const EdgeInsets.all(AppSpacing.md),
           child: Text(
-            'Nothing needs attention right now.',
+            l10n.dashNothingNeedsAttention,
             style: AppTextStyles.bodyMedium,
           ),
         ),

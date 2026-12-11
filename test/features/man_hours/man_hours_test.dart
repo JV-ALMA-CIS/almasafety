@@ -20,6 +20,8 @@ import 'package:jva_safety/features/man_hours/presentation/man_hours_pdf.dart';
 import 'package:jva_safety/features/man_hours/presentation/man_hours_screen.dart';
 import 'package:jva_safety/features/organizations/data/site_repository.dart';
 
+import '../../helpers/test_locale.dart';
+
 class _Session extends SessionController {
   _Session(this.role);
 
@@ -152,15 +154,27 @@ void main() {
       }
     });
 
-    Future<void> open(WidgetTester tester, AppRole role) async {
-      tester.view.physicalSize = const Size(900, 2600);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+    Future<void> open(
+      WidgetTester tester,
+      AppRole role, {
+      bool narrow = false,
+    }) async {
+      if (narrow) {
+        TestLocale.narrowPhone(tester, height: 4000);
+      } else {
+        tester.view.physicalSize = const Size(900, 2600);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+      }
       final fs = FirestoreService(firestore: firestore);
       await tester.pumpWidget(
         ChangeNotifierProvider<SessionController>(
           create: (_) => _Session(role),
           child: MaterialApp(
+            locale: TestLocale.locale,
+            supportedLocales: TestLocale.supported,
+            localizationsDelegates: TestLocale.delegates,
+            builder: TestLocale.builder,
             home: Scaffold(
               body: ManHoursScreen(
                 repository: ManHoursRepository(
@@ -231,6 +245,79 @@ void main() {
       await tester.tap(find.text('Mark reported'));
       await tester.pumpAndSettle();
       expect(service.reported, ['2026-09']);
+    });
+
+    group('in Kiswahili at 320px with larger text', () {
+      final sw = TestLocale.sw;
+
+      testWidgets('a Site Manager sees the page, the due banner and the '
+          'month chips, and marks the month reported', (tester) async {
+        TestLocale.use(const Locale('sw'), scale: 1.3);
+        await firestore.doc('organizations/org/man_hours/rosslyn_2026-09').set({
+          'siteId': 'rosslyn',
+          'month': '2026-09',
+          'hours': 880,
+          'workers': 6,
+        });
+        await open(tester, AppRole.siteManager, narrow: true);
+        expect(tester.takeException(), isNull);
+        expect(find.text(sw.mhTitle), findsOneWidget);
+        expect(find.text(sw.mhSitesEntered(1, 2)), findsOneWidget);
+        expect(find.textContaining('Inatakiwa'), findsOneWidget);
+        expect(find.text(sw.mhEntered), findsOneWidget);
+        expect(find.text(sw.mhNotEntered), findsOneWidget);
+        // Site names stay as recorded.
+        expect(find.text('Rosslyn Ridge'), findsOneWidget);
+        expect(find.textContaining('Septemba'), findsWidgets);
+        expect(find.text('Monthly Man-Hours'), findsNothing);
+
+        await tester.tap(find.text(sw.mhMarkAction));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text(sw.mhMarkBody), findsOneWidget);
+        await tester.tap(find.text(sw.mhMarkReported));
+        await tester.pumpAndSettle();
+        expect(service.reported, ['2026-09']);
+      });
+
+      testWidgets('a Foreman fills in the suggestion and saves; the stored '
+          'values are unchanged', (tester) async {
+        TestLocale.use(const Locale('sw'), scale: 1.3);
+        await open(tester, AppRole.foreman, narrow: true);
+        expect(tester.takeException(), isNull);
+        expect(find.text(sw.mhMarkAction), findsNothing);
+
+        await tester.tap(find.text(sw.mhSave));
+        await tester.pumpAndSettle();
+        expect(find.text(sw.mhEnterBoth), findsOneWidget);
+
+        await tester.tap(find.text(sw.mhSuggest));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.textContaining('Siku-za-mfanyakazi 110'), findsOneWidget);
+        expect(find.textContaining('= saa 880'), findsOneWidget);
+
+        await tester.enterText(
+          find.widgetWithText(TextField, sw.mhWorkers),
+          '6',
+        );
+        await tester.tap(find.text(sw.mhSave));
+        await tester.pumpAndSettle();
+        expect(service.saved, ['rosslyn|2026-09|880.0|6|null']);
+        expect(find.text(sw.mhSaved), findsOneWidget);
+      });
+
+      for (final role in [AppRole.worker, AppRole.safetyOfficer]) {
+        testWidgets('a ${role.label} is told who enters man-hours', (
+          tester,
+        ) async {
+          TestLocale.use(const Locale('sw'), scale: 1.3);
+          await open(tester, role, narrow: true);
+          expect(tester.takeException(), isNull);
+          expect(find.text(sw.mhNotYourRole), findsOneWidget);
+          expect(find.text(sw.mhSave), findsNothing);
+        });
+      }
     });
   });
 }

@@ -16,6 +16,8 @@ import 'package:jva_safety/features/safety_alerts/data/safety_alert_service.dart
 import 'package:jva_safety/features/safety_alerts/presentation/safety_alerts_screen.dart';
 import 'package:jva_safety/features/organizations/domain/site.dart';
 
+import '../../helpers/test_locale.dart';
+
 class _FakeSession extends SessionController {
   _FakeSession({
     required AppRole? role,
@@ -124,6 +126,10 @@ void main() {
         siteIds: siteIds,
       ),
       child: MaterialApp(
+        locale: TestLocale.locale,
+        supportedLocales: TestLocale.supported,
+        localizationsDelegates: TestLocale.delegates,
+        builder: TestLocale.builder,
         home: Scaffold(
           body: SafetyAlertsScreen(
             repository: SafetyAlertRepository(
@@ -333,5 +339,77 @@ void main() {
       expect(find.text('Acknowledge'), findsNothing);
       expect(find.text('Resolve'), findsNothing);
     });
+  });
+
+  group('SafetyAlertsScreen in Kiswahili at 320px with larger text', () {
+    final sw = TestLocale.sw;
+
+    Future<void> open(
+      WidgetTester tester,
+      AppRole role, {
+      List<String> siteIds = const ['site-1'],
+    }) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester, height: 3000);
+      await seedOrg('alpha');
+      await seedSite('alpha', 'site-1');
+      await seedAlert('alpha', 'x1');
+      await tester.pumpWidget(
+        wrap(role: role, organizationId: 'alpha', siteIds: siteIds),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+
+    testWidgets('a Site Manager sees the list translated and can acknowledge, '
+        'resolve and create; what was written is unchanged', (tester) async {
+      await open(tester, AppRole.siteManager);
+      expect(find.text(sw.alTitle), findsWidgets);
+      expect(find.text('Alert x1'), findsOneWidget);
+      expect(find.text('Description x1'), findsOneWidget);
+      expect(find.text(sw.alertSeverityHigh), findsWidgets);
+      expect(find.text(sw.alAcknowledge), findsOneWidget);
+      expect(find.text(sw.alResolve), findsOneWidget);
+      expect(find.text(sw.alNew), findsOneWidget);
+      expect(find.text('Acknowledge'), findsNothing);
+
+      await tester.tap(find.text(sw.alNew));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.alFormNew), findsWidgets);
+      expect(find.text(sw.alHowSerious), findsOneWidget);
+      expect(find.text(sw.alSend, skipOffstage: false), findsOneWidget);
+
+      final stored = await firestore
+          .doc('organizations/alpha/safety_alerts/x1')
+          .get();
+      expect(stored.data()!['severity'], 'high');
+      expect(stored.data()!['category'], 'safety');
+      expect(stored.data()!['status'], 'active');
+    });
+
+    testWidgets('a Foreman at one site can raise an alert there', (
+      tester,
+    ) async {
+      await open(tester, AppRole.foreman);
+      expect(find.text('Alert x1'), findsOneWidget);
+      expect(find.text(sw.alNew), findsOneWidget);
+      await tester.tap(find.text(sw.alNew));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.alEveryoneAt('Site site-1')), findsOneWidget);
+    });
+
+    for (final role in [AppRole.worker, AppRole.safetyOfficer]) {
+      testWidgets('a ${role.label} reads alerts but cannot create, '
+          'acknowledge or resolve', (tester) async {
+        await open(tester, role);
+        expect(find.text('Alert x1'), findsOneWidget);
+        expect(find.text(sw.alertSeverityHigh), findsWidgets);
+        expect(find.text(sw.alNew), findsNothing);
+        expect(find.text(sw.alAcknowledge), findsNothing);
+        expect(find.text(sw.alResolve), findsNothing);
+      });
+    }
   });
 }

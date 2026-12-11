@@ -193,15 +193,18 @@ void main() {
   });
 
   test('a notification opens the page it is about', () {
-    AppNotification about(String? type) => AppNotification.fromMap('n', {
-      'organizationId': 'org',
-      'recipientUid': 'u',
-      'type': 'incident',
-      'title': 't',
-      'message': 'm',
-      'isRead': false,
-      'relatedEntityType': type,
-    });
+    AppNotification about(String? type, {String? relatedId, String? route}) =>
+        AppNotification.fromMap('n', {
+          'organizationId': 'org',
+          'recipientUid': 'u',
+          'type': 'incident',
+          'title': 't',
+          'message': 'm',
+          'isRead': false,
+          'relatedEntityType': type,
+          'relatedEntityId': relatedId,
+          'route': route,
+        });
     expect(routeForNotification(about('incident')), AppRoutes.incidents);
     expect(
       routeForNotification(about('correctiveAction')),
@@ -211,6 +214,20 @@ void main() {
     // A briefing notice (new briefing, video ready, reminder) opens
     // Briefings — acknowledging happens there, never by opening the notice.
     expect(routeForNotification(about('briefing')), AppRoutes.briefings);
+    expect(routeForNotification(about('safetyPlan')), AppRoutes.safetyPlans);
+    expect(
+      routeForNotification(
+        about(
+          'safetyPlan',
+          route: '/safety-plans/version?org=org-1&plan=plan-1&version=v-1',
+        ),
+      ),
+      '/safety-plans/version?org=org-1&plan=plan-1&version=v-1',
+    );
+    expect(
+      routeForNotification(about('dailyBriefing', relatedId: 'd-1')),
+      '${AppRoutes.briefings}?dailyBriefing=d-1',
+    );
     AppNotification aboutBriefing(String? id) => AppNotification.fromMap('n', {
       'organizationId': 'org',
       'recipientUid': 'u',

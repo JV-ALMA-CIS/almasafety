@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../helpers/test_locale.dart';
 import 'package:jva_safety/features/learning_videos/presentation/learning_content_issues_panel.dart';
 import 'package:jva_safety/features/work_schedule/data/safety_review_service.dart';
 import 'package:jva_safety/features/work_schedule/domain/safety_review_models.dart';
@@ -118,11 +119,27 @@ class _FakeService extends SafetyReviewService {
   );
 }
 
-Future<void> _pump(WidgetTester tester, Widget child) async {
-  tester.view.physicalSize = const Size(1200, 3000);
-  tester.view.devicePixelRatio = 1.0;
-  addTearDown(tester.view.reset);
-  await tester.pumpWidget(MaterialApp(home: Scaffold(body: child)));
+Future<void> _pump(
+  WidgetTester tester,
+  Widget child, {
+  bool narrow = false,
+}) async {
+  if (narrow) {
+    TestLocale.narrowPhone(tester, height: 4000);
+  } else {
+    tester.view.physicalSize = const Size(1200, 3000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+  }
+  await tester.pumpWidget(
+    MaterialApp(
+      locale: TestLocale.locale,
+      supportedLocales: TestLocale.supported,
+      localizationsDelegates: TestLocale.delegates,
+      builder: TestLocale.builder,
+      home: Scaffold(body: child),
+    ),
+  );
   await tester.pumpAndSettle();
 }
 
@@ -361,6 +378,58 @@ void main() {
         'safetyReview': {'status': 'pending', 'applies': false},
       });
       expect(past.safetyReview!.applies, isFalse);
+    });
+  });
+
+  group('Kiswahili (Phase 3c)', () {
+    testWidgets('the Safety Officer reviews in Kiswahili at 320px, large '
+        'text; findings stay as written', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      await _pump(
+        tester,
+        _screen(_FakeService(detailData: _detail(canReview: true))),
+        narrow: true,
+      );
+      final sw = TestLocale.sw;
+      expect(find.text(sw.srTitle), findsOneWidget);
+      expect(find.text(sw.srRecordReview), findsOneWidget);
+      expect(find.text(sw.srRaiseFinding), findsOneWidget);
+      expect(find.text(sw.srClose), findsNWidgets(2));
+      expect(find.text(sw.srRespond), findsNothing);
+      expect(find.text('Record review'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the Site Manager responds in Kiswahili; cannot review', (
+      tester,
+    ) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      await _pump(
+        tester,
+        _screen(_FakeService(detailData: _detail(canRespond: true))),
+        narrow: true,
+      );
+      final sw = TestLocale.sw;
+      expect(find.text(sw.srRespond), findsOneWidget);
+      expect(find.text(sw.srAdminResponds), findsOneWidget);
+      expect(find.text(sw.srRecordReview), findsNothing);
+      expect(find.text(sw.srClose), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the review queue is translated', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      await _pump(
+        tester,
+        SafetyReviewQueue(organizationId: 'org', service: _FakeService()),
+        narrow: true,
+      );
+      final sw = TestLocale.sw;
+      expect(find.text('SYNTHETIC remove roof'), findsOneWidget);
+      expect(find.text(sw.srVideoChanged), findsOneWidget);
+      expect(find.text(sw.srBlockingCount(1)), findsOneWidget);
+      expect(find.text(sw.srResponded(1)), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

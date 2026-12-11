@@ -94,6 +94,7 @@ class EvidenceCache {
   private versions = new Map<string, Promise<Data | undefined>>();
   private videos = new Map<string, Promise<Data[]>>();
   private workTypes = new Map<string, Promise<string[]>>();
+  private daily = new Map<string, Promise<Data[]>>();
 
   /**
    * @param {string} organizationId the organization.
@@ -136,6 +137,39 @@ class EvidenceCache {
       this.alternative.set(uid, found);
     }
     return found;
+  }
+
+  /**
+   * Published daily text briefings for a site and Safety Plan baseline.
+   * @param {string} siteId The site.
+   * @param {string} baselineVersionId The verified Safety Plan baseline.
+   * @return {Promise<Data[]>} The briefings, with their document ids.
+   */
+  dailyBriefings(siteId: string, baselineVersionId: string): Promise<Data[]> {
+    const key = `${siteId}/${baselineVersionId}`;
+    let found = this.daily.get(key);
+    if (!found) {
+      found = getFirestore().collection(
+        `organizations/${this.organizationId}/sites/${siteId}/daily_briefings`)
+        .where("baselineVersionId", "==", baselineVersionId).get()
+        .then((s) => s.docs.map((d) => ({id: d.id, ...d.data()})));
+      this.daily.set(key, found);
+    }
+    return found;
+  }
+
+  /**
+   * Whether [uid] acknowledged [briefingId].
+   * @param {string} siteId The site.
+   * @param {string} briefingId The daily briefing.
+   * @param {string} uid The assigned crew member.
+   * @return {Promise<boolean>} Whether an acknowledgement exists.
+   */
+  async dailyBriefingAcknowledged(siteId: string, briefingId: string,
+    uid: string): Promise<boolean> {
+    return (await getFirestore().doc(`organizations/${this.organizationId}/` +
+      `sites/${siteId}/daily_briefings/${briefingId}/acknowledgements/${uid}`)
+      .get()).exists;
   }
 
   /**
@@ -295,10 +329,26 @@ async function evaluate(
         briefingId: b.id};
     }
   }
+  let dailyBriefing: {acknowledgementId: string; briefingId: string} | null =
+    null;
+  for (const daily of await cache.dailyBriefings(siteId, baselineVersionId)) {
+    if (dailyBriefing) break;
+    if (daily.status === "published" &&
+      daily.activityItemId === activityItemId &&
+      (daily.recipients ?? []).includes(workerUid)) {
+      const acknowledged = (daily.acknowledgedBy ?? []).includes(workerUid) ||
+        await cache.dailyBriefingAcknowledged(siteId, daily.id, workerUid);
+      if (!acknowledged) continue;
+      dailyBriefing = {
+        acknowledgementId: `${daily.id}/${workerUid}`,
+        briefingId: daily.id,
+      };
+    }
+  }
   const videoAvailable = !!publishedVideoFor(
     await cache.siteVideos(siteId), baselineVersionId, activityItemId,
     workTypeKeys, siteId);
-  return requirementOutcome({video, briefing, videoAvailable});
+  return requirementOutcome({video, briefing, dailyBriefing, videoAvailable});
 }
 
 /**

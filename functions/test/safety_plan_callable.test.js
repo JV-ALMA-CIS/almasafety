@@ -154,14 +154,6 @@ async function verifyAll(planId, versionId) {
   }
 }
 
-const evidence = (kind) => ({kind,
-  approvers: [
-    {name: "Synthetic PM", capacity: "ceoOrProjectManager",
-      approvedOn: "2026-11-01"},
-    {name: "Synthetic QA", capacity: "qualityAnalyst",
-      approvedOn: "2026-11-02"},
-  ],
-  reference: "SYNTHETIC-APPROVAL-REF"});
 
 /** An original version transcribed, verified and reviewed. */
 async function reviewedOriginal(extra = {}, siteFields = {}) {
@@ -176,7 +168,7 @@ async function reviewedOriginal(extra = {}, siteFields = {}) {
 
 async function publishedOriginal(extra = {}) {
   const ctx = await reviewedOriginal(extra);
-  const result = await call(plan.publishSafetyPlanVersion, "admin-1",
+  const result = await call(plan.publishSafetyPlanVersion, "sm-1",
     {planId: ctx.planId, versionId: ctx.versionId});
   return {...ctx, siteId: result.siteId};
 }
@@ -298,16 +290,58 @@ describe("immutable, server-mediated source documents (D2)", () => {
     expect(Buffer.from(first.data, "base64").subarray(0, 5).toString())
       .toBe("%PDF-");
     await read("so-1");
-    for (const uid of ["sm-1", "foreman-1", "worker-1"]) {
+    for (const uid of ["foreman-1", "worker-1"]) {
       await expect(read(uid)).rejects.toThrow(/permission/);
     }
-    await call(plan.publishSafetyPlanVersion, "admin-1",
+    await read("sm-1");
+    await call(plan.publishSafetyPlanVersion, "sm-1",
       {planId: ctx.planId, versionId: ctx.versionId});
     await read("sm-1");
     for (const uid of ["foreman-1", "worker-1"]) {
       await expect(read(uid)).rejects.toThrow(/permission/);
     }
   });
+});
+
+describe("independent active-site Gantt revisions", () => {
+  test("Admin can replace the Gantt without changing the published baseline",
+    async () => {
+      const {planId, versionId, siteId} = await publishedOriginal();
+      const baselineBefore = (await db.doc(`${O}/sites/${siteId}`).get())
+        .data().activeBaseline;
+      const pinnedDocs = (await version(planId, versionId)).documentRevisionIds;
+      const uploadGantt = async (bytes, label) => {
+        const {sessionId} = await call(docs.startSiteGanttRevisionUpload,
+          "admin-1", {siteId, fileName: `${label}.pdf`,
+            contentType: "application/pdf", sha256: sha(bytes),
+            sizeBytes: bytes.length});
+        await call(docs.uploadSafetyPlanDocumentChunk, "admin-1",
+          {sessionId, index: 0, data: bytes.toString("base64")});
+        return call(docs.completeSafetyPlanDocumentUpload, "admin-1",
+          {sessionId});
+      };
+      await expect(call(docs.startSiteGanttRevisionUpload, "sm-1", {
+        siteId, fileName: "forbidden.pdf", contentType: "application/pdf",
+        sha256: sha(syntheticPdf()), sizeBytes: 4096,
+      })).rejects.toThrow(/permission/);
+      const first = await uploadGantt(syntheticPdf(4096, "GANTT A"),
+        "programme");
+      const second = await uploadGantt(syntheticPdf(4096, "GANTT B"),
+        "programme");
+      const site = (await db.doc(`${O}/sites/${siteId}`).get()).data();
+      expect(site.activeBaseline).toEqual(baselineBefore);
+      expect(site.activeGantt).toMatchObject({
+        documentId: first.documentId,
+        revisionId: second.revisionId,
+        replacesRevisionId: first.revisionId,
+      });
+      expect((await version(planId, versionId)).documentRevisionIds)
+        .toEqual(pinnedDocs);
+      expect((await db.doc(`${O}/safety_plans/${planId}/documents/` +
+        `${first.documentId}/revisions/${first.revisionId}`).get()).exists)
+        .toBe(true);
+      expect(await audit("schedule.ganttRevisionUploaded")).toHaveLength(2);
+    });
 });
 
 describe("source-grounded transcription and corrections", () => {
@@ -330,6 +364,31 @@ describe("source-grounded transcription and corrections", () => {
       parentItemId: site})).rejects.toThrow(/under an active workPackage/);
     await expect(add({type: "hazard", fields: {description: "H"}}))
       .rejects.toThrow(/must be under a aha/);
+  });
+
+  test("a site-wide AHA and its hazards pass independent review", async () => {
+    const {planId, versionId} = await newPlan();
+    const {revisionId} = await upload(planId, versionId, syntheticPdf());
+    const add = (type, fields, parentItemId) => call(
+      plan.addSafetyPlanItem,
+      "admin-1",
+      {planId, versionId, type, fields, parentItemId,
+        citations: cite(revisionId), sourceText: `SYNTHETIC ${type}`}
+    );
+    const site = (await add("site", {name: "Synthetic Site"})).itemId;
+    const workPackage = (await add("workPackage",
+      {name: "Synthetic work"}, site)).itemId;
+    await add("activity", {name: "Synthetic activity"}, workPackage);
+    const aha = (await add("aha", {title: "Synthetic site-wide AHA"},
+      site)).itemId;
+    const hazard = (await add("hazard", {description: "Synthetic hazard"},
+      aha)).itemId;
+    await add("control", {description: "Synthetic control"}, hazard);
+
+    await submit(planId, versionId);
+    await verifyAll(planId, versionId);
+    await call(plan.completeSafetyPlanReview, "so-1", {planId, versionId});
+    expect((await version(planId, versionId)).status).toBe("reviewed");
   });
 
   test("an item may cite up to ten source pages", async () => {
@@ -445,15 +504,15 @@ describe("project established from the documents", () => {
     return reviewedOriginal({projectId: undefined}, siteFields);
   }
   const publish = (ctx, projectDecision) => call(
-    plan.publishSafetyPlanVersion, "admin-1", {planId: ctx.planId,
+    plan.publishSafetyPlanVersion, "sm-1", {planId: ctx.planId,
       versionId: ctx.versionId, projectDecision});
 
-  test("a plan needs no project to start; the Admin confirms the " +
+  test("a plan needs no project to start; the Site Manager confirms the " +
     "documents' project, which is created on publication", async () => {
     const ctx = await reviewedWithoutProject();
     expect((await db.doc(`${O}/safety_plans/${ctx.planId}`).get()).data()
       .projectId).toBeNull();
-    const identity = await call(plan.getPlanProjectIdentity, "admin-1",
+    const identity = await call(plan.getPlanProjectIdentity, "sm-1",
       {planId: ctx.planId, versionId: ctx.versionId});
     expect(identity).toMatchObject({needsDecision: true,
       identity: {name: "SYNTHETIC Lonetree Compound", code: "SLC-1",
@@ -466,7 +525,7 @@ describe("project established from the documents", () => {
       .get()).data();
     expect(project).toMatchObject({organizationId: ORG,
       name: "SYNTHETIC Lonetree Compound", code: "SLC-1",
-      client: "SYNTHETIC client", status: "active", createdBy: "admin-1",
+      client: "SYNTHETIC client", status: "active", createdBy: "sm-1",
       derivedFrom: {planId: ctx.planId, versionId: ctx.versionId,
         siteItemId: ctx.ids.site}});
     expect((await db.doc(`${O}/sites/${siteId}`).get()).data().projectId)
@@ -479,7 +538,7 @@ describe("project established from the documents", () => {
     await db.doc(`${O}/projects/dup-1`).set({organizationId: ORG,
       name: "synthetic lonetree compound", code: "OTHER", status: "active"});
     const ctx = await reviewedWithoutProject();
-    const identity = await call(plan.getPlanProjectIdentity, "admin-1",
+    const identity = await call(plan.getPlanProjectIdentity, "sm-1",
       {planId: ctx.planId, versionId: ctx.versionId});
     expect(identity.duplicates.map((d) => d.id)).toEqual(["dup-1"]);
     await expect(publish(ctx, {kind: "create"}))
@@ -497,10 +556,10 @@ describe("project established from the documents", () => {
         .rejects.toThrow(/project name is not recorded/);
     });
 
-  test("only the Admin reads the identity; a bad decision is refused",
+  test("the Site Manager reads reviewed identity; bad decisions are refused",
     async () => {
       const ctx = await reviewedWithoutProject();
-      for (const uid of ["so-1", "sm-1"]) {
+      for (const uid of ["so-1"]) {
         await expect(call(plan.getPlanProjectIdentity, uid,
           {planId: ctx.planId, versionId: ctx.versionId})).rejects.toThrow();
       }
@@ -585,6 +644,13 @@ describe("gaps, ambiguities and conflicts", () => {
     expect(issue.origin).toBe("ai");
     expect(issue.raisedBy).toBeNull();
     expect(issue.status).toBe("open");
+    // No person decided it matters: advisory, never a review blocker.
+    expect(issue.blocking).toBe(false);
+    const summary = await call(plan.getSafetyPlanVersionSummary, "admin-1",
+      {planId, versionId});
+    expect(summary.advisoryIssues).toBe(1);
+    expect(summary.openIssues).toBe(0);
+    expect(summary.reviewBlockers.join(" ")).not.toMatch(/finding/);
     await expect(plan.recordAiSafetyPlanFindings({organizationId: ORG,
       planId, versionId, impactAreas: ["hazards"]}))
       .rejects.toThrow(/amendments only/);
@@ -610,7 +676,7 @@ describe("Safety Officer independent review", () => {
     const {issueId} = await call(plan.raiseSafetyPlanIssue, "so-1",
       {planId, versionId, type: "gap", description: "SYNTHETIC gap",
         itemIds: [act]});
-    await expect(complete()).rejects.toThrow(/still open/);
+    await expect(complete()).rejects.toThrow(/SYNTHETIC gap/);
     await call(plan.resolveSafetyPlanIssue, "so-1", {planId, versionId,
       issueId, resolution: "deferredToAmendment",
       note: "Needs an approved amendment"});
@@ -631,22 +697,21 @@ describe("Safety Officer independent review", () => {
 
 describe("original publication — Safety Officer review, one baseline",
   () => {
-    test("Admin publishes after Safety Officer review without CEO/QA evidence",
+    test("Site Manager publishes only after Safety Officer review",
       async () => {
         const {planId, versionId} = await reviewedOriginal();
         const publish = (uid) => call(plan.publishSafetyPlanVersion, uid,
           {planId, versionId});
-        await expect(call(plan.recordSafetyPlanApprovalEvidence, "admin-1",
-          {planId, versionId, evidence: evidence("substantiveAmendment")}))
-          .rejects.toThrow(/kind original/);
-        await expect(call(plan.recordSafetyPlanApprovalEvidence, "so-1",
-          {planId, versionId, evidence: evidence("original")}))
-          .rejects.toThrow(/permission/);
-        for (const uid of ["so-1", "sm-1"]) {
+        expect((await version(planId, versionId)).approvalEvidence)
+          .toBeNull();
+        for (const uid of ["admin-1", "so-1", "foreman-1"]) {
           await expect(publish(uid)).rejects.toThrow(/permission/);
         }
-        await publish("admin-1");
-        expect((await version(planId, versionId)).status).toBe("published");
+        await publish("sm-1");
+        expect(await version(planId, versionId)).toEqual(
+          expect.objectContaining({
+            status: "published", approvalEvidence: null,
+          }));
       });
 
     test("publishing derives the site, records outstanding gaps and the " +
@@ -710,7 +775,7 @@ describe("amendments — Safety Officer materiality, activation rules", () => {
     await submit(ctx.planId, ctx.versionId);
     await call(plan.completeSafetyPlanReview, "so-1",
       {planId: ctx.planId, versionId: ctx.versionId});
-    await expect(call(plan.publishSafetyPlanVersion, "admin-1",
+    await expect(call(plan.publishSafetyPlanVersion, "sm-1",
       {planId: ctx.planId, versionId: ctx.versionId}))
       .rejects.toThrow(/Safety Officer must first determine/);
   });
@@ -728,7 +793,7 @@ describe("amendments — Safety Officer materiality, activation rules", () => {
         materiallyAffectsSafety: false})).rejects.toThrow(/Only an amendment/);
   });
 
-  test("a MATERIAL amendment needs specific external joint approval; " +
+  test("a MATERIAL amendment publishes after Safety Officer approval; " +
     "publication supersedes the old baseline", async () => {
     const ctx = await amendment();
     await submit(ctx.planId, ctx.versionId);
@@ -737,17 +802,8 @@ describe("amendments — Safety Officer materiality, activation rules", () => {
         materiallyAffectsSafety: true, affectedAreas: ["hazards"]});
     await call(plan.completeSafetyPlanReview, "so-1",
       {planId: ctx.planId, versionId: ctx.versionId});
-    const publish = () => call(plan.publishSafetyPlanVersion, "admin-1",
+    await call(plan.publishSafetyPlanVersion, "sm-1",
       {planId: ctx.planId, versionId: ctx.versionId});
-    await expect(publish()).rejects.toThrow(/external joint approval/);
-    await expect(call(plan.recordSafetyPlanApprovalEvidence, "admin-1",
-      {planId: ctx.planId, versionId: ctx.versionId,
-        evidence: evidence("original")}))
-      .rejects.toThrow(/kind substantiveAmendment/);
-    await call(plan.recordSafetyPlanApprovalEvidence, "admin-1",
-      {planId: ctx.planId, versionId: ctx.versionId,
-        evidence: evidence("substantiveAmendment")});
-    await publish();
     expect((await version(ctx.planId, ctx.baseVersionId)).status)
       .toBe("superseded");
     expect((await version(ctx.planId, ctx.baseVersionId))
@@ -768,7 +824,7 @@ describe("amendments — Safety Officer materiality, activation rules", () => {
         materiallyAffectsSafety: false});
     await call(plan.completeSafetyPlanReview, "so-1",
       {planId: ctx.planId, versionId: ctx.versionId});
-    await call(plan.publishSafetyPlanVersion, "admin-1",
+    await call(plan.publishSafetyPlanVersion, "sm-1",
       {planId: ctx.planId, versionId: ctx.versionId});
     expect((await version(ctx.planId, ctx.versionId)).status)
       .toBe("published");
@@ -787,7 +843,7 @@ describe("amendments — Safety Officer materiality, activation rules", () => {
       await call(plan.resolveSafetyPlanIssue, "so-1", {planId, versionId,
         issueId, resolution: "deferredToAmendment", note: "Needs amendment"});
       await call(plan.completeSafetyPlanReview, "so-1", {planId, versionId});
-      const {siteId} = await call(plan.publishSafetyPlanVersion, "admin-1",
+      const {siteId} = await call(plan.publishSafetyPlanVersion, "sm-1",
         {planId, versionId});
       expect((await version(planId, versionId)).outstandingGaps)
         .toEqual([expect.objectContaining({issueId})]);
@@ -812,7 +868,7 @@ describe("withdrawal and history", () => {
     expect((await version(planId, versionId)).status).toBe("withdrawn");
     const record = (await db.doc(`${O}/safety_plans/${planId}`).get()).data();
     expect(record.openVersionId).toBeNull();
-    await expect(call(plan.publishSafetyPlanVersion, "admin-1",
+    await expect(call(plan.publishSafetyPlanVersion, "sm-1",
       {planId, versionId})).rejects.toThrow(/withdrawn/);
   });
 });
@@ -922,13 +978,20 @@ describe("R2 governance completion", () => {
   test("the server summary reports counts and blockers for the app",
     async () => {
       const ctx = await reviewedOriginal();
+      const publishQueue = await call(plan.getSafetyPlanPublicationQueue,
+        "sm-1", {});
+      expect(publishQueue.entries).toEqual([expect.objectContaining({
+        planId: ctx.planId, versionId: ctx.versionId, status: "reviewed",
+      })]);
+      await expect(call(plan.getSafetyPlanPublicationQueue, "so-1", {}))
+        .rejects.toThrow(/permission/);
       const summary = await call(plan.getSafetyPlanVersionSummary, "admin-1",
         {planId: ctx.planId, versionId: ctx.versionId});
       expect(summary).toEqual(expect.objectContaining({status: "reviewed",
         documents: 1, openIssues: 0, reviewBlockers: [],
         approvalEvidenceRecorded: false}));
       expect(summary.publishBlockers).toEqual([]);
-      for (const uid of ["sm-1", "foreman-1"]) {
+      for (const uid of ["foreman-1"]) {
         await expect(call(plan.getSafetyPlanVersionSummary, uid,
           {planId: ctx.planId, versionId: ctx.versionId}))
           .rejects.toThrow(/permission/);
@@ -1013,7 +1076,7 @@ describe("R2 governance completion", () => {
     await submit(planId, versionId);
     await verifyAll(planId, versionId);
     await call(plan.completeSafetyPlanReview, "so-1", {planId, versionId});
-    await call(plan.publishSafetyPlanVersion, "admin-1", {planId, versionId});
+    await call(plan.publishSafetyPlanVersion, "sm-1", {planId, versionId});
     const site = (await db.doc(`${O}/sites/site-old`).get()).data();
     expect(site.emergency).toEqual(expect.objectContaining({
       clinicName: "Synthetic Clinic",

@@ -1,6 +1,7 @@
 import '../../../core/constants/firestore_paths.dart';
 import '../../../core/services/firestore_repository.dart';
 import '../../../core/services/firestore_service.dart';
+import '../../../core/utils/merge_streams.dart';
 import '../domain/man_hours.dart';
 
 /// Reads the monthly man-hours of one organization. Read-only: entries are
@@ -34,10 +35,27 @@ class ManHoursRepository {
   String get organizationId => _organizationId;
 
   /// Every site's entry for [month].
-  Stream<List<ManHoursEntry>> watchMonth(String month) =>
-      _entries.watchCollection(
-        queryBuilder: (query) => query.where('month', isEqualTo: month),
-      );
+  ///
+  /// [siteIds] null reads every site; a Foreman passes their own
+  /// `siteIds` and gets only those sites' entries.
+  Stream<List<ManHoursEntry>> watchMonth(
+    String month, {
+    List<String>? siteIds,
+  }) {
+    if (siteIds != null) {
+      return combineLatestLists([
+        for (final siteId in siteIds)
+          _entries.watchCollection(
+            queryBuilder: (query) => query
+                .where('siteId', isEqualTo: siteId)
+                .where('month', isEqualTo: month),
+          ),
+      ]);
+    }
+    return _entries.watchCollection(
+      queryBuilder: (query) => query.where('month', isEqualTo: month),
+    );
+  }
 
   /// [month] as reported to the Safety Office, or null if not yet.
   Stream<ManHoursReport?> watchReport(String month) =>

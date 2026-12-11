@@ -9,6 +9,8 @@ import 'package:jva_safety/features/organizations/domain/site.dart';
 import 'package:jva_safety/features/organizations/domain/site_emergency_info.dart';
 import 'package:jva_safety/features/organizations/presentation/site_emergency_contacts.dart';
 
+import '../../helpers/test_locale.dart';
+
 class _FakeAdminService extends OrganizationAdminService {
   final saved = <SiteEmergencyInfo>[];
 
@@ -152,5 +154,141 @@ void main() {
     ]);
     expect(saved.firstAiders, ['Eston', 'Fred']);
     expect(saved.clinicName, isNull);
+  });
+
+  group('in Kiswahili at 320px with larger text', () {
+    final sw = TestLocale.sw;
+
+    Widget app(Widget child) => MaterialApp(
+      locale: TestLocale.locale,
+      supportedLocales: TestLocale.supported,
+      localizationsDelegates: TestLocale.delegates,
+      builder: TestLocale.builder,
+      home: Scaffold(body: SingleChildScrollView(child: child)),
+    );
+
+    void kiswahili(WidgetTester tester) {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester, height: 2000);
+    }
+
+    testWidgets('the card: built-in labels translated, entered names and '
+        'numbers as entered, tap to call', (tester) async {
+      kiswahili(tester);
+      final called = <String>[];
+      await tester.pumpWidget(
+        app(
+          EmergencyContactsCard(
+            siteName: 'Italian Embassy',
+            info: _info,
+            call: (number) async => called.add(number),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.emergencyTitle('Italian Embassy')), findsOneWidget);
+      expect(find.text('${sw.emergencyAmbulance}: 999'), findsOneWidget);
+      expect(find.text('Nairobi Hospital: +254 700 000000'), findsOneWidget);
+      expect(find.text('Fire: 998'), findsOneWidget);
+      expect(find.text(sw.emergencyAssemblyPoint('Main gate')), findsOneWidget);
+      expect(
+        find.text(sw.emergencyFirstAiders('Eston K Gikonyo, Fred')),
+        findsOneWidget,
+      );
+      expect(find.text('Ambulance: 999'), findsNothing);
+      await tester.tap(find.text('${sw.emergencyAmbulance}: 999'));
+      expect(called, ['999']);
+    });
+
+    testWidgets('a clinic with no name is labelled in Kiswahili', (
+      tester,
+    ) async {
+      kiswahili(tester);
+      await tester.pumpWidget(
+        app(
+          const EmergencyContactsCard(
+            siteName: 'New Site',
+            info: SiteEmergencyInfo(clinicPhones: ['0711 000000']),
+          ),
+        ),
+      );
+      expect(find.text('${sw.emergencyClinic}: 0711 000000'), findsOneWidget);
+    });
+
+    testWidgets('with nothing set, a worker is told to ask', (tester) async {
+      kiswahili(tester);
+      await tester.pumpWidget(
+        app(const EmergencyContactsCard(siteName: 'New Site', info: null)),
+      );
+      expect(find.text(sw.emergencyNoneWorker), findsOneWidget);
+      expect(find.text(sw.emergencyAdd), findsNothing);
+    });
+
+    testWidgets('oversight roles pick a site and read its contacts', (
+      tester,
+    ) async {
+      kiswahili(tester);
+      final firestore = FakeFirebaseFirestore();
+      await firestore.doc('organizations/org/sites/s1').set({
+        'organizationId': 'org',
+        'projectId': 'p',
+        'name': 'Rosslyn Ridge',
+        'code': 'RR',
+        'status': 'active',
+        'emergency': _info.toJson(),
+      });
+      await tester.pumpWidget(
+        app(
+          SiteEmergencyContactsSection(
+            organizationId: 'org',
+            siteRepository: SiteRepository(
+              firestoreService: FirestoreService(firestore: firestore),
+              organizationId: 'org',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.emergencyBySite), findsOneWidget);
+      expect(find.text(sw.emergencyProjectSite), findsOneWidget);
+      expect(find.text(sw.emergencyTitle('Rosslyn Ridge')), findsOneWidget);
+      expect(find.text('${sw.emergencyAmbulance}: 999'), findsOneWidget);
+    });
+
+    testWidgets('no active sites says so', (tester) async {
+      kiswahili(tester);
+      await tester.pumpWidget(
+        app(
+          SiteEmergencyContactsSection(
+            organizationId: 'org',
+            siteRepository: SiteRepository(
+              firestoreService: FirestoreService(
+                firestore: FakeFirebaseFirestore(),
+              ),
+              organizationId: 'org',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(sw.emergencyNoSites), findsOneWidget);
+    });
+  });
+
+  testWidgets('in English a clinic with no name is still "Clinic"', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: EmergencyContactsCard(
+            siteName: 'New Site',
+            info: SiteEmergencyInfo(clinicPhones: ['0711 000000']),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Clinic: 0711 000000'), findsOneWidget);
   });
 }

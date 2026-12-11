@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../l10n/generated/app_localizations.dart';
 import '../domain/safety_meeting.dart';
 
 /// How each meeting type looks everywhere.
@@ -35,3 +37,13 @@ const _months = [
 String formatMeetingDay(DateTime day) =>
     '${_weekdays[day.weekday - 1]} ${day.day} ${_months[day.month - 1]} '
     '${day.year}';
+
+/// [formatMeetingDay] in the reader's language; English is unchanged.
+String formatMeetingDayFor(AppLocalizations l10n, DateTime day) {
+  if (l10n.localeName.startsWith('en')) return formatMeetingDay(day);
+  try {
+    return DateFormat('EEE d MMM y', l10n.localeName).format(day);
+  } on Object {
+    return formatMeetingDay(day);
+  }
+}

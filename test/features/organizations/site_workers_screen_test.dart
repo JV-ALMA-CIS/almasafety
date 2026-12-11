@@ -18,6 +18,8 @@ import 'package:jva_safety/features/organizations/domain/project.dart';
 import 'package:jva_safety/features/organizations/domain/site.dart';
 import 'package:jva_safety/features/organizations/presentation/site_workers_screen.dart';
 
+import '../../helpers/test_locale.dart';
+
 /// A fake user-listing service, subclassing the real one rather than mocking
 /// — the repo's established pattern (see activity_workers_screen tests and
 /// organizations_screen_test.dart's `_FakeAdminService`).
@@ -181,6 +183,10 @@ void main() {
     return ChangeNotifierProvider<SessionController>(
       create: (_) => _FakeSession(role: role, organizationId: organizationId),
       child: MaterialApp(
+        locale: TestLocale.locale,
+        supportedLocales: TestLocale.supported,
+        localizationsDelegates: TestLocale.delegates,
+        builder: TestLocale.builder,
         home: Scaffold(
           body: SiteWorkersScreen(
             organization: org,
@@ -570,6 +576,101 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Could not load users.'), findsOneWidget);
+    });
+  });
+
+  group('SiteWorkersScreen in Kiswahili (320px, larger text)', () {
+    for (final role in AppRole.values) {
+      testWidgets('${role.name}: crews, counts and actions in Kiswahili; '
+          'role permissions unchanged', (tester) async {
+        TestLocale.use(const Locale('sw'), scale: 1.3);
+        TestLocale.narrowPhone(tester);
+        final sw = TestLocale.sw;
+        await tester.pumpWidget(
+          wrap(
+            role: role,
+            organizationId: role == AppRole.admin ? null : 'org-alpha',
+            users: [foreman, crewWorker, unassignedWorker],
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        if (role != AppRole.admin && role != AppRole.siteManager) {
+          expect(find.text(sw.swNoPermission), findsOneWidget);
+          expect(find.text('John Kamau'), findsNothing);
+          return;
+        }
+        expect(find.text(sw.swWorkforce.toUpperCase()), findsOneWidget);
+        expect(find.text('Rosslyn'), findsOneWidget);
+        expect(find.text(sw.swCrews(1)), findsOneWidget);
+        expect(find.text(sw.swPeopleOnSite(2)), findsOneWidget);
+        expect(find.text(sw.swAddPerson), findsOneWidget);
+        expect(find.text('John Kamau'), findsOneWidget);
+        expect(
+          find.text('${sw.roleForeman} · ${sw.orgWorkerCount(1)}'),
+          findsOneWidget,
+        );
+        expect(find.byTooltip(sw.swRemoveFromSite), findsOneWidget);
+      });
+    }
+
+    testWidgets('the crew view and the assign picker are in Kiswahili; names '
+        'and trades stay as entered', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      final sw = TestLocale.sw;
+      await tester.pumpWidget(
+        wrap(
+          role: AppRole.admin,
+          users: [foreman, crewWorker, unassignedWorker],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('John Kamau'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.swCrew), findsOneWidget);
+      expect(find.text(sw.swCrew.toUpperCase()), findsOneWidget);
+      expect(find.text(sw.swCrewMembers(1)), findsOneWidget);
+      expect(find.text(sw.roleForeman), findsOneWidget);
+      expect(find.text(sw.swWorkersHeading(1)), findsOneWidget);
+      expect(find.text('David Otieno'), findsOneWidget);
+      expect(find.text('Electrician'), findsOneWidget);
+      expect(find.byTooltip(sw.swRemove), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(sw.swAddPerson));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.swAssign), findsWidgets);
+      expect(find.text('Mary Wanjiku'), findsOneWidget);
+      expect(find.text(sw.roleWorker), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'zzz');
+      await tester.pumpAndSettle();
+      expect(find.text(sw.swNoMatch), findsOneWidget);
+      await tester.tap(find.text(sw.commonCancel));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('empty site and workers without a Foreman: Kiswahili '
+        'messages', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      final sw = TestLocale.sw;
+      await tester.pumpWidget(wrap(role: AppRole.admin));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.swEmpty), findsOneWidget);
+      expect(find.text(sw.swEmptyHint), findsOneWidget);
+      expect(find.text(sw.swAssign), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(wrap(role: AppRole.admin, users: [crewWorker]));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.swNoForeman), findsOneWidget);
+      expect(find.text('Electrician'), findsOneWidget);
     });
   });
 }

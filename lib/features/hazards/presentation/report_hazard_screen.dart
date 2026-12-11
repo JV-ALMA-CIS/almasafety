@@ -1,3 +1,5 @@
+import '../../../l10n/l10n.dart';
+import '../../../l10n/safety_labels.dart';
 import '../../../core/offline/saved_on_phone_note.dart';
 import 'dart:typed_data';
 import '../../../core/widgets/photo_capture.dart';
@@ -133,9 +135,7 @@ class _ReportHazardScreenState extends State<ReportHazardScreen> {
     } on Object catch (_) {
       if (!mounted) return;
       setState(() {
-        _errorMessage =
-            'Could not capture a photo. You can still submit '
-            'without one.';
+        _errorMessage = context.l10n.hzPhotoFailed;
       });
     } finally {
       if (mounted) setState(() => _isPickingPhoto = false);
@@ -155,7 +155,7 @@ class _ReportHazardScreenState extends State<ReportHazardScreen> {
     if (!(_formKey.currentState?.validate() ?? false) ||
         category == null ||
         siteId == null) {
-      setState(() => _errorMessage = 'Please fill in the required fields.');
+      setState(() => _errorMessage = context.l10n.hzFillRequired);
       return;
     }
 
@@ -187,7 +187,7 @@ class _ReportHazardScreenState extends State<ReportHazardScreen> {
       });
     } on AppException catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      setState(() => _errorMessage = localizedError(context.l10n, e));
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -222,31 +222,29 @@ class _ReportHazardScreenState extends State<ReportHazardScreen> {
   }
 
   Widget _planHazardSection(String organizationId) {
+    final l10n = context.l10n;
     final siteId = _siteId;
     if (siteId == null) {
-      return const Text('Choose a site to load its published plan hazards.');
+      return Text(l10n.hzChooseSiteForPlan);
     }
     return FutureBuilder<ScheduleCatalogue>(
       future: _catalogueFor(organizationId, siteId),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           final message = snapshot.error is AppException
-              ? (snapshot.error as AppException).message
-              : 'Could not load this site’s plan hazards.';
+              ? localizedError(l10n, snapshot.error as AppException)
+              : l10n.hzPlanLoadFailed;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                '$message You can still report without linking a plan '
-                'hazard.',
-              ),
+              Text(l10n.hzPlanErrorContinue(message)),
               TextButton.icon(
                 onPressed: () => setState(() {
                   _catalogueKey = null;
                   _catalogueFuture = null;
                 }),
                 icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
+                label: Text(l10n.commonRetry),
               ),
             ],
           );
@@ -258,8 +256,21 @@ class _ReportHazardScreenState extends State<ReportHazardScreen> {
         final planId = catalogue.baselinePlanId;
         final versionId = catalogue.baselineVersionId;
         if (planId == null || versionId == null) {
-          return const Text(
-            'This site has no published Safety Plan baseline yet.',
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextButton.icon(
+                key: ValueKey('refresh-plan-hazards-$siteId-no-baseline'),
+                onPressed: () => setState(() {
+                  _catalogueKey = null;
+                  _catalogueFuture = null;
+                  _selectedPlanHazard = null;
+                }),
+                icon: const Icon(Icons.refresh),
+                label: Text(l10n.hzRefreshPlan),
+              ),
+              Text(l10n.hzNoBaseline),
+            ],
           );
         }
         final choices = [
@@ -275,34 +286,59 @@ class _ReportHazardScreenState extends State<ReportHazardScreen> {
                     activityName: activity.name,
                     ahaItemId: aha.id,
                     ahaTitle: aha.title,
+                    ahaIsSiteWide: aha.isSiteWide,
                     hazardItemId: hazard.id,
                     hazardDescription: hazard.description,
                     riskRating: hazard.riskRating,
                   ),
         ];
         if (choices.isEmpty) {
-          return const Text(
-            'No verified hazards are available in this site’s published '
-            'plan.',
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextButton.icon(
+                key: ValueKey('refresh-plan-hazards-$siteId-$versionId'),
+                onPressed: () => setState(() {
+                  _catalogueKey = null;
+                  _catalogueFuture = null;
+                  _selectedPlanHazard = null;
+                }),
+                icon: const Icon(Icons.refresh),
+                label: Text(l10n.hzRefreshPlan),
+              ),
+              Text(l10n.hzNoVerifiedHazards),
+            ],
           );
         }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            TextButton.icon(
+              key: ValueKey('refresh-plan-hazards-$siteId-$versionId'),
+              onPressed: () => setState(() {
+                _catalogueKey = null;
+                _catalogueFuture = null;
+                _selectedPlanHazard = null;
+              }),
+              icon: const Icon(Icons.refresh),
+              label: Text(l10n.hzRefreshPlan),
+            ),
             DropdownButtonFormField<String>(
               key: ValueKey('safety-plan-hazard-picker-$siteId-$versionId'),
-              initialValue: _selectedPlanHazard?.hazardItemId,
+              initialValue: _selectedPlanHazard?.selectionKey,
               isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Related Safety Plan hazard (optional)',
-                border: OutlineInputBorder(),
+              decoration: InputDecoration(
+                labelText: l10n.hzRelatedPlanHazard,
+                border: const OutlineInputBorder(),
               ),
               items: [
                 for (final choice in choices)
                   DropdownMenuItem(
-                    value: choice.hazardItemId,
+                    value: choice.selectionKey,
                     child: Text(
-                      '${choice.activityName} · ${choice.ahaTitle} · '
+                      '${choice.activityName} · '
+                      '${choice.ahaTitle}'
+                      '${choice.ahaIsSiteWide ? ' ${l10n.hzSiteWide}' : ''} · '
                       '${choice.hazardDescription}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -312,15 +348,11 @@ class _ReportHazardScreenState extends State<ReportHazardScreen> {
               onChanged: (id) => setState(() {
                 _selectedPlanHazard = id == null
                     ? null
-                    : choices.firstWhere((choice) => choice.hazardItemId == id);
+                    : choices.firstWhere((choice) => choice.selectionKey == id);
               }),
             ),
             const SizedBox(height: AppSpacing.xs),
-            const Text(
-              'This links the report to this project’s verified requirement. '
-              'Describe what you observed below; the plan item itself is not '
-              'changed.',
-            ),
+            Text(l10n.hzPlanLinkHint),
           ],
         );
       },
@@ -329,6 +361,7 @@ class _ReportHazardScreenState extends State<ReportHazardScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final sessionController = context.watch<SessionController>();
     final membership = sessionController.activeMembership;
     final organizationId = sessionController.activeOrganizationId;
@@ -341,13 +374,12 @@ class _ReportHazardScreenState extends State<ReportHazardScreen> {
 
     if (organizationId == null || (siteIds != null && siteIds.isEmpty)) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Report a Hazard')),
-        body: const Center(
+        appBar: AppBar(title: Text(l10n.hzReportTitle)),
+        body: Center(
           child: Padding(
-            padding: EdgeInsets.all(AppSpacing.lg),
+            padding: const EdgeInsets.all(AppSpacing.lg),
             child: Text(
-              'Hazard reporting is available once you are assigned to a '
-              'site.',
+              l10n.hzNoSite,
               style: AppTextStyles.bodyMedium,
               textAlign: TextAlign.center,
             ),
@@ -358,24 +390,18 @@ class _ReportHazardScreenState extends State<ReportHazardScreen> {
 
     if (_submitted) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Report a Hazard')),
+        appBar: AppBar(title: Text(l10n.hzReportTitle)),
         body: Column(
           children: [
             if (_savedOffline)
-              const Padding(
-                padding: EdgeInsets.fromLTRB(
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
                   AppSpacing.md,
                   AppSpacing.md,
                   AppSpacing.md,
                   0,
                 ),
-                child: SavedOnPhoneNote(
-                  text:
-                      'No signal - your report is saved on this phone and '
-                      'will be sent automatically when the signal comes '
-                      'back. If it is dangerous right now, tell your Foreman '
-                      'in person.',
-                ),
+                child: SavedOnPhoneNote(text: l10n.hzSavedOffline),
               ),
             Expanded(
               child: _SuccessView(kind: _kind, onReportAnother: _reportAnother),
@@ -386,7 +412,7 @@ class _ReportHazardScreenState extends State<ReportHazardScreen> {
     }
 
     return Scaffold(
-      appBar: AppBar(title: const MobileTitle('Report a Hazard')),
+      appBar: AppBar(title: MobileTitle(l10n.hzReportTitle)),
       body: _ReportForm(
         siteSection: ReportSitePicker(
           organizationId: organizationId,
@@ -460,15 +486,15 @@ class _ReportForm extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
         FeatureHeader(
-          title: 'Report a Hazard',
+          title: l10n.hzReportTitle,
           subtitle: kind == HazardKind.nearMiss
-              ? 'Tell us what nearly happened. A photo helps but is not '
-                    'required.'
-              : 'Tell us what you saw. A photo helps but is not required.',
+              ? l10n.hzSubtitleNearMiss
+              : l10n.hzSubtitleHazard,
           icon: category?.icon ?? Icons.add_alert,
           color: category?.color ?? AppColors.hazards,
         ),
@@ -483,21 +509,21 @@ class _ReportForm extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               FormSection(
-                title: 'Site',
+                title: l10n.commonSite,
                 icon: Icons.location_city,
                 color: AppColors.projects,
                 child: siteSection,
               ),
               const SizedBox(height: AppSpacing.md),
               FormSection(
-                title: 'Safety Plan requirements',
+                title: l10n.hzSectionPlan,
                 icon: Icons.menu_book,
                 color: AppColors.learning,
                 child: planHazardSection,
               ),
               const SizedBox(height: AppSpacing.md),
               FormSection(
-                title: 'What happened?',
+                title: l10n.hzSectionWhatHappened,
                 icon: kind.icon,
                 color: kind.color,
                 child: Row(
@@ -520,7 +546,7 @@ class _ReportForm extends StatelessWidget {
               const _IncidentLink(),
               const SizedBox(height: AppSpacing.md),
               FormSection(
-                title: 'Category',
+                title: l10n.hzSectionCategory,
                 icon: Icons.category,
                 color: category?.color ?? AppColors.hazards,
                 child: Wrap(
@@ -538,7 +564,7 @@ class _ReportForm extends StatelessWidget {
               ),
               const SizedBox(height: AppSpacing.md),
               FormSection(
-                title: 'Description',
+                title: l10n.hzSectionDescription,
                 icon: Icons.edit_note,
                 color: AppColors.meetings,
                 child: TextFormField(
@@ -547,33 +573,33 @@ class _ReportForm extends StatelessWidget {
                   maxLines: 5,
                   decoration: InputDecoration(
                     hintText: kind == HazardKind.nearMiss
-                        ? 'What nearly happened?'
-                        : 'What is the hazard?',
+                        ? l10n.hzHintNearMiss
+                        : l10n.hzHintHazard,
                     border: const OutlineInputBorder(),
                   ),
                   autofillHints: const [],
                   validator: (value) => (value == null || value.trim().isEmpty)
-                      ? 'A description is required.'
+                      ? l10n.hzDescriptionRequired
                       : null,
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
               FormSection(
-                title: 'Location (optional)',
+                title: l10n.hzSectionLocation,
                 icon: Icons.place,
                 color: AppColors.projects,
                 child: TextFormField(
                   controller: locationController,
-                  decoration: const InputDecoration(
-                    hintText: 'e.g. East wing, 3rd floor',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    hintText: l10n.hzLocationHint,
+                    border: const OutlineInputBorder(),
                   ),
                   autofillHints: const [],
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
               FormSection(
-                title: 'Photo (optional)',
+                title: l10n.hzSectionPhoto,
                 icon: Icons.photo_camera,
                 color: AppColors.analytics,
                 child: _PhotoPicker(
@@ -603,7 +629,7 @@ class _ReportForm extends StatelessWidget {
                     width: 20,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Text('Submit Report'),
+                : Text(l10n.hzSubmit),
           ),
         ),
       ],
@@ -630,20 +656,19 @@ class _IncidentLink extends StatelessWidget {
         onTap: () => Navigator.of(context, rootNavigator: true).pushReplacement(
           MaterialPageRoute<void>(builder: (_) => const ReportIncidentScreen()),
         ),
-        child: const Padding(
-          padding: EdgeInsets.all(AppSpacing.md),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
           child: Row(
             children: [
-              Text('🤕', style: TextStyle(fontSize: 28)),
-              SizedBox(width: AppSpacing.sm),
+              const Text('🤕', style: TextStyle(fontSize: 28)),
+              const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Text(
-                  'Something actually happened — someone hurt or something '
-                  'damaged',
-                  style: TextStyle(fontWeight: FontWeight.w700),
+                  context.l10n.hzIncidentLink,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
               ),
-              Icon(Icons.chevron_right, color: AppColors.stop),
+              const Icon(Icons.chevron_right, color: AppColors.stop),
             ],
           ),
         ),
@@ -689,7 +714,7 @@ class _KindTile extends StatelessWidget {
               Text(kind.emoji, style: const TextStyle(fontSize: 32)),
               const SizedBox(height: 4),
               Text(
-                kind.prompt,
+                localizedHazardPrompt(context.l10n, kind),
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 13,
@@ -743,7 +768,7 @@ class _CategoryTile extends StatelessWidget {
                 Text(category.emoji, style: const TextStyle(fontSize: 28)),
                 const SizedBox(height: 4),
                 Text(
-                  category.label,
+                  localizedHazardCategory(context.l10n, category),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 12,
@@ -788,7 +813,7 @@ class _PhotoPicker extends StatelessWidget {
           TextButton.icon(
             onPressed: onRemove,
             icon: const Icon(Icons.close),
-            label: const Text('Remove photo'),
+            label: Text(context.l10n.hzRemovePhoto),
           ),
         ],
       );
@@ -804,7 +829,7 @@ class _PhotoPicker extends StatelessWidget {
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
             : const Icon(Icons.camera_alt_outlined),
-        label: const Text('Add Photo'),
+        label: Text(context.l10n.hzAddPhoto),
       ),
     );
   }
@@ -839,6 +864,7 @@ class _SuccessView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.lg),
@@ -851,11 +877,14 @@ class _SuccessView extends StatelessWidget {
               child: Icon(Icons.check, color: Colors.white, size: 56),
             ),
             const SizedBox(height: AppSpacing.md),
-            Text('${kind.label} Reported', style: AppTextStyles.headlineMedium),
+            Text(
+              l10n.hzReportedTitle(localizedHazardKind(l10n, kind)),
+              style: AppTextStyles.headlineMedium,
+              textAlign: TextAlign.center,
+            ),
             const SizedBox(height: AppSpacing.sm),
-            const Text(
-              'Thank you. Your report has been submitted and will be '
-              'reviewed.',
+            Text(
+              l10n.hzThanks,
               style: AppTextStyles.bodyMedium,
               textAlign: TextAlign.center,
             ),
@@ -864,7 +893,7 @@ class _SuccessView extends StatelessWidget {
               height: AppSpacing.minTouchTarget,
               child: OutlinedButton(
                 onPressed: onReportAnother,
-                child: const Text('Report Another'),
+                child: Text(l10n.hzReportAnother),
               ),
             ),
           ],

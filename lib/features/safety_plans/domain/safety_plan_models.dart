@@ -149,6 +149,11 @@ enum PlanItemType {
   final String? parentTypeId;
   final List<String> fieldNames;
 
+  List<String> get parentTypeIds => switch (this) {
+    PlanItemType.aha => const ['activity', 'site'],
+    _ => parentTypeId == null ? const [] : [parentTypeId!],
+  };
+
   PlanItemType? get parentType => parentTypeId == null
       ? null
       : PlanItemType.values.firstWhere((t) => t.name == parentTypeId);
@@ -337,6 +342,7 @@ class PlanDocumentRevision {
 String documentRoleLabel(String role) => switch (role) {
   'safetyPlan' => 'Safety Plan',
   'aha' => 'Activity Hazard Analysis (AHA)',
+  'gantt' => 'Project Gantt programme',
   'approvalEvidence' => 'Approval evidence',
   'appendix' => 'Appendices',
   'drawing' => 'Drawings',
@@ -347,6 +353,7 @@ String documentRoleLabel(String role) => switch (role) {
 const documentRoleOrder = [
   'safetyPlan',
   'aha',
+  'gantt',
   'approvalEvidence',
   'appendix',
   'drawing',

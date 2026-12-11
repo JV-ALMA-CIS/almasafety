@@ -10,6 +10,8 @@ import 'package:jva_safety/features/authentication/domain/user_profile.dart';
 import 'package:jva_safety/features/authentication/presentation/administration_screen.dart';
 import 'package:jva_safety/routing/app_routes.dart';
 
+import '../../helpers/test_locale.dart';
+
 /// A session controller reporting a fixed profile/membership, so the
 /// screen's own capability check can be exercised without Firebase. Mirrors
 /// the fake used in pending_approvals_screen_test.dart.
@@ -87,7 +89,13 @@ void main() {
         role: role,
         transientSiteManagerMarker: transientSiteManagerMarker,
       ),
-      child: MaterialApp.router(routerConfig: router),
+      child: MaterialApp.router(
+        locale: TestLocale.locale,
+        supportedLocales: TestLocale.supported,
+        localizationsDelegates: TestLocale.delegates,
+        builder: TestLocale.builder,
+        routerConfig: router,
+      ),
     );
   }
 
@@ -181,5 +189,37 @@ void main() {
         findsOneWidget,
       );
     });
+  });
+
+  group('in Kiswahili at 320px with larger text', () {
+    final sw = TestLocale.sw;
+
+    for (final role in [AppRole.admin, AppRole.siteManager]) {
+      testWidgets('a ${role.label} sees the user-account entries', (
+        tester,
+      ) async {
+        TestLocale.use(const Locale('sw'), scale: 1.3);
+        TestLocale.narrowPhone(tester, height: 1600);
+        await tester.pumpWidget(wrap(role: role));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text(sw.navAdministration), findsOneWidget);
+        expect(find.text(sw.admUserAccounts), findsOneWidget);
+        expect(find.text(sw.navPendingApprovals), findsOneWidget);
+        expect(find.text(sw.navActiveUsers), findsOneWidget);
+        expect(find.text(sw.admSuspendedTitle), findsOneWidget);
+      });
+    }
+
+    for (final role in [AppRole.foreman, AppRole.worker]) {
+      testWidgets('a ${role.label} is told in Kiswahili', (tester) async {
+        TestLocale.use(const Locale('sw'), scale: 1.3);
+        TestLocale.narrowPhone(tester, height: 1600);
+        await tester.pumpWidget(wrap(role: role));
+        await tester.pumpAndSettle();
+        expect(find.text(sw.admNoPermission), findsOneWidget);
+        expect(find.text(sw.navPendingApprovals), findsNothing);
+      });
+    }
   });
 }

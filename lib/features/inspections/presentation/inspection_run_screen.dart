@@ -1,3 +1,6 @@
+import '../../../l10n/l10n.dart';
+import '../../../l10n/safety_labels.dart';
+
 import '../../../core/offline/saved_on_phone_note.dart';
 import 'dart:async';
 
@@ -95,7 +98,9 @@ class _InspectionRunScreenState extends State<InspectionRunScreen> {
     } on SavedOfflineException {
       if (mounted) setState(() => _savedOffline = true);
     } on AppException catch (e) {
-      if (mounted) setState(() => _errorMessage = e.message);
+      if (mounted) {
+        setState(() => _errorMessage = localizedError(context.l10n, e));
+      }
     } finally {
       if (mounted) setState(() => _saving--);
     }
@@ -142,7 +147,9 @@ class _InspectionRunScreenState extends State<InspectionRunScreen> {
       final current = _answerFor(item);
       await _save(item.id, _Answer(current.result, current.note, url));
     } on AppException catch (e) {
-      if (mounted) setState(() => _errorMessage = e.message);
+      if (mounted) {
+        setState(() => _errorMessage = localizedError(context.l10n, e));
+      }
     } finally {
       if (mounted) setState(() => _uploadingItemId = null);
     }
@@ -158,23 +165,20 @@ class _InspectionRunScreenState extends State<InspectionRunScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Submit inspection?'),
+        title: Text(context.l10n.inspSubmitTitle),
         content: Text(
           notOk == 0
-              ? 'Everything was OK. The inspection goes to the Safety '
-                    'Manager for sign-off.'
-              : '$notOk deficiency${notOk == 1 ? '' : 'ies'} will be '
-                    'recorded and tracked until fixed. The inspection goes to '
-                    'the Safety Manager for sign-off.',
+              ? context.l10n.inspSubmitAllOk
+              : context.l10n.inspSubmitWithDeficiencies(notOk),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Keep checking'),
+            child: Text(context.l10n.inspKeepChecking),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Submit'),
+            child: Text(context.l10n.inspSubmit),
           ),
         ],
       ),
@@ -213,14 +217,11 @@ class _InspectionRunScreenState extends State<InspectionRunScreen> {
         await showDialog<void>(
           context: context,
           builder: (context) => AlertDialog(
-            content: const Text(
-              'No signal - this inspection is saved on this phone and will '
-              'be submitted automatically when the signal comes back.',
-            ),
+            content: Text(context.l10n.inspSavedOfflineSubmit),
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(context).pop(),
-                child: const Text('OK'),
+                child: Text(context.l10n.commonOk),
               ),
             ],
           ),
@@ -229,7 +230,9 @@ class _InspectionRunScreenState extends State<InspectionRunScreen> {
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } on AppException catch (e) {
-      if (mounted) setState(() => _errorMessage = e.message);
+      if (mounted) {
+        setState(() => _errorMessage = localizedError(context.l10n, e));
+      }
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -238,7 +241,7 @@ class _InspectionRunScreenState extends State<InspectionRunScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const MobileTitle('Inspection')),
+      appBar: AppBar(title: MobileTitle(context.l10n.inspRunTitle)),
       body: LiveStreamBuilder<Inspection?>(
         streamKey: widget.inspectionId,
         stream: () => widget.repository.watchInspection(widget.inspectionId),
@@ -247,16 +250,16 @@ class _InspectionRunScreenState extends State<InspectionRunScreen> {
           if (inspection == null) {
             return Center(
               child: snapshot.hasError
-                  ? const Text('Could not load this inspection.')
+                  ? Text(context.l10n.inspLoadFailed)
                   : const CircularProgressIndicator(),
             );
           }
           if (inspection.status != InspectionStatus.inProgress) {
-            return const Center(
+            return Center(
               child: Padding(
-                padding: EdgeInsets.all(AppSpacing.lg),
+                padding: const EdgeInsets.all(AppSpacing.lg),
                 child: Text(
-                  'This inspection has been submitted.',
+                  context.l10n.inspAlreadySubmitted,
                   textAlign: TextAlign.center,
                 ),
               ),
@@ -284,6 +287,7 @@ class _InspectionRunScreenState extends State<InspectionRunScreen> {
         )
         .length;
     final total = inspection.items.length;
+    final l10n = context.l10n;
     final canSubmit = answered == total && missingNotes == 0 && !_isSubmitting;
 
     final sections = <String, List<InspectionItem>>{};
@@ -299,11 +303,11 @@ class _InspectionRunScreenState extends State<InspectionRunScreen> {
             padding: const EdgeInsets.all(AppSpacing.md),
             children: [
               FeatureHeader(
-                eyebrow: inspection.kind.label,
+                eyebrow: localizedInspectionKind(l10n, inspection.kind),
                 title: inspection.templateName,
-                subtitle:
-                    '${inspection.siteName ?? 'Site'} · tap ✅ OK, ❌ Not OK '
-                    'or N/A for each item.',
+                subtitle: l10n.inspRunSubtitle(
+                  inspection.siteName ?? l10n.commonSite,
+                ),
                 icon: inspection.kind.icon,
                 color: AppColors.inspections,
               ),
@@ -313,12 +317,7 @@ class _InspectionRunScreenState extends State<InspectionRunScreen> {
               ],
               if (_savedOffline) ...[
                 const SizedBox(height: AppSpacing.md),
-                const SavedOnPhoneNote(
-                  text:
-                      'No signal - your answers are saved on this phone and '
-                      'will be sent when the signal comes back. Keep going. '
-                      'Photos need signal.',
-                ),
+                SavedOnPhoneNote(text: l10n.inspSavedOfflineAnswers),
               ],
               for (final entry in sections.entries) ...[
                 const SizedBox(height: AppSpacing.md),
@@ -363,19 +362,19 @@ class _InspectionRunScreenState extends State<InspectionRunScreen> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        '$answered / $total answered',
+                        l10n.inspAnswered(answered, total),
                         style: AppTextStyles.bodyLarge.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                       Text(
                         missingNotes > 0
-                            ? '$missingNotes Not OK need a note'
+                            ? l10n.inspNotesNeeded(missingNotes)
                             : notOk > 0
-                            ? '$notOk Not OK'
+                            ? l10n.inspNotOkCount(notOk)
                             : _saving > 0
-                            ? 'Saving…'
-                            : 'Saved',
+                            ? l10n.inspSaving
+                            : l10n.inspSaved,
                         style: AppTextStyles.bodyMedium,
                       ),
                     ],
@@ -395,7 +394,7 @@ class _InspectionRunScreenState extends State<InspectionRunScreen> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.send),
-                  label: const Text('Submit'),
+                  label: Text(l10n.inspSubmit),
                 ),
               ],
             ),
@@ -483,12 +482,12 @@ class _ItemCardState extends State<_ItemCard> {
                 maxLines: 3,
                 onChanged: widget.onNote,
                 decoration: InputDecoration(
-                  labelText: 'What is wrong? (required)',
-                  hintText: 'e.g. Two workers not tied off on block 3',
+                  labelText: context.l10n.inspWhatIsWrong,
+                  hintText: context.l10n.inspWhatIsWrongHint,
                   border: const OutlineInputBorder(),
                   isDense: true,
                   errorText: (widget.answer.note ?? '').isEmpty
-                      ? 'Needed to submit'
+                      ? context.l10n.inspNeededToSubmit
                       : null,
                 ),
               ),
@@ -509,19 +508,23 @@ class _ItemCardState extends State<_ItemCard> {
                     ),
                     const SizedBox(width: AppSpacing.sm),
                   ],
-                  OutlinedButton.icon(
-                    onPressed: widget.isUploading ? null : widget.onPhoto,
-                    icon: widget.isUploading
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.photo_camera_outlined),
-                    label: Text(
-                      widget.answer.photoUrl == null
-                          ? 'Add photo'
-                          : 'Replace photo',
+                  // PHASE 3c: a longer label (Kiswahili, large text) wraps
+                  // rather than overflowing a 320px card.
+                  Flexible(
+                    child: OutlinedButton.icon(
+                      onPressed: widget.isUploading ? null : widget.onPhoto,
+                      icon: widget.isUploading
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.photo_camera_outlined),
+                      label: Text(
+                        widget.answer.photoUrl == null
+                            ? context.l10n.inspAddPhoto
+                            : context.l10n.inspReplacePhoto,
+                      ),
                     ),
                   ),
                 ],
@@ -560,11 +563,15 @@ class _ResultButton extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
           onTap: onTap,
-          child: SizedBox(
-            height: AppSpacing.minTouchTarget,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: AppSpacing.minTouchTarget,
+            ),
             child: Center(
               child: Text(
-                '${result.emoji} ${result.label}',
+                '${result.emoji} '
+                '${localizedInspectionResult(context.l10n, result)}',
+                textAlign: TextAlign.center,
                 style: TextStyle(
                   fontWeight: FontWeight.w800,
                   color: selected

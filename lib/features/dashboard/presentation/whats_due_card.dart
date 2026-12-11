@@ -1,3 +1,5 @@
+import '../../../l10n/l10n.dart';
+import 'due_text.dart';
 import '../../man_hours/domain/man_hours.dart';
 import '../../man_hours/data/man_hours_repository.dart';
 import 'dart:async';
@@ -111,10 +113,13 @@ class _WhatsDueCardState extends State<WhatsDueCard> {
       final streams = <Stream<Object?>>[
         ids == null ? sites.watchAll() : sites.watchByIds(ids),
         inspections.watchTemplates(),
-        inspections.watchInspections(),
-        meetings.watchMeetings(),
+        // PHASE 3: a Foreman's reads are limited to their own sites.
+        inspections.watchInspections(siteIds: ids),
+        meetings.watchMeetings(siteIds: ids),
         // Man-hours never hold the card up: a failure reads as "skip".
-        _nullOnError<List<ManHoursEntry>>(manHours.watchMonth(month)),
+        _nullOnError<List<ManHoursEntry>>(
+          manHours.watchMonth(month, siteIds: ids),
+        ),
         _nullOnError<ManHoursReport?>(manHours.watchReport(month)),
         if (widget.isManager) ...[
           (widget.riskAssessmentRepository ??
@@ -197,11 +202,12 @@ class _WhatsDueCardState extends State<WhatsDueCard> {
           manHoursReport: data.manHoursReport,
           now: (widget.now ?? DateTime.now)(),
         );
+        final l10n = context.l10n;
         if (items.isEmpty) {
-          return const _DueRow(
+          return _DueRow(
             icon: Icons.task_alt,
             color: AppColors.go,
-            title: "Nothing due — you're up to date",
+            title: l10n.dueNothing,
           );
         }
         return Column(
@@ -210,8 +216,8 @@ class _WhatsDueCardState extends State<WhatsDueCard> {
               _DueRow(
                 icon: item.kind.icon,
                 color: item.kind.color,
-                title: item.title,
-                detail: item.detail,
+                title: localizedDueText(l10n, item).title,
+                detail: localizedDueText(l10n, item).detail,
                 onTap: () => context.go(item.kind.route),
               ),
               const SizedBox(height: AppSpacing.sm),

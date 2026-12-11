@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import '../utils/responsive.dart';
+import '../../l10n/l10n.dart';
 
 /// A single destination in the app's primary navigation.
 class NavDestinationItem {
@@ -168,7 +169,7 @@ class ResponsiveScaffold extends StatelessWidget {
               NavigationDestination(
                 icon: Icon(d.icon),
                 selectedIcon: Icon(d.selectedIcon),
-                label: d.label,
+                label: localizedNavLabel(context.l10n, d.label),
               ),
           ],
         ),
@@ -193,7 +194,7 @@ class ResponsiveScaffold extends StatelessWidget {
                 NavigationRailDestination(
                   icon: Icon(d.icon),
                   selectedIcon: Icon(d.selectedIcon),
-                  label: Text(d.label),
+                  label: Text(localizedNavLabel(context.l10n, d.label)),
                 ),
             ],
           ),
@@ -234,7 +235,11 @@ class ResponsiveScaffold extends StatelessWidget {
 
     final isMobile = screenSize == ScreenSize.mobile;
     final tabs = isMobile ? mobileTabs : null;
-    final barTitle = isMobile && mobileTitle != null ? mobileTitle : title;
+    final rawTitle = isMobile && mobileTitle != null ? mobileTitle : title;
+    // PHASE 3b: page titles are the menu's names, in the active language.
+    final barTitle = rawTitle == null
+        ? null
+        : localizedNavLabel(context.l10n, rawTitle);
     final appBar = AppBar(
       title: barTitle != null
           ? Semantics(
@@ -342,7 +347,8 @@ class _BottomTabs extends StatelessWidget {
                       brightness,
                     ),
                   ),
-            label: tab.label,
+            label: localizedNavLabel(context.l10n, tab.label),
+            tooltip: localizedNavLabel(context.l10n, tab.label),
           ),
       ],
     );
@@ -364,32 +370,38 @@ class _NavDrawerContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: ListView(
-        padding: EdgeInsets.zero,
-        children: [
-          ?header,
-          for (final section in sections) ...[
-            if (section.title != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-                child: Text(
-                  section.title!.toUpperCase(),
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    letterSpacing: 0.8,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
+    return Container(
+      color: AppColors.primaryDark,
+      child: SafeArea(
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            ?header,
+            for (final section in sections) ...[
+              if (section.title != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+                  child: Text(
+                    localizedNavLabel(
+                      context.l10n,
+                      section.title!,
+                    ).toUpperCase(),
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      letterSpacing: 0.8,
+                      color: Colors.white.withValues(alpha: 0.62),
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
-            for (final entry in section.entries)
-              _NavEntryTile(
-                entry: entry,
-                selected: entry.route == currentRoute,
-                onTap: () => onNavSelected(entry.route),
-              ),
+              for (final entry in section.entries)
+                _NavEntryTile(
+                  entry: entry,
+                  selected: entry.route == currentRoute,
+                  onTap: () => onNavSelected(entry.route),
+                ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -411,13 +423,12 @@ class _NavEntryTile extends StatelessWidget {
     final brightness = Theme.of(context).brightness;
     final accent = entry.color ?? AppColors.primaryBright;
     final textColor = AppColors.readable(accent, brightness);
+    const selectedColor = AppColors.primaryBright;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       child: Material(
         color: selected
-            ? accent.withValues(
-                alpha: brightness == Brightness.dark ? 0.28 : 0.14,
-              )
+            ? selectedColor.withValues(alpha: 0.95)
             : Colors.transparent,
         borderRadius: BorderRadius.circular(10),
         child: ListTile(
@@ -430,20 +441,20 @@ class _NavEntryTile extends StatelessWidget {
           leading: Container(
             padding: const EdgeInsets.all(6),
             decoration: BoxDecoration(
-              color: selected ? accent : accent.withValues(alpha: 0.16),
+              color: selected ? selectedColor : accent.withValues(alpha: 0.2),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Icon(
               selected ? entry.selectedIcon : entry.icon,
               size: 20,
-              color: selected ? AppColors.onColor(accent) : textColor,
+              color: selected ? Colors.white : textColor,
             ),
           ),
           title: Text(
-            entry.label,
+            localizedNavLabel(context.l10n, entry.label),
             style: TextStyle(
-              color: selected ? textColor : null,
-              fontWeight: selected ? FontWeight.w700 : null,
+              color: Colors.white.withValues(alpha: selected ? 1 : 0.88),
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             ),
           ),
           onTap: onTap,

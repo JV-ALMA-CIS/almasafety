@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/errors/app_exception.dart';
@@ -128,7 +130,7 @@ class _SiteWorkersScreenState extends State<SiteWorkersScreen> {
       });
     } on AppException catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      setState(() => _errorMessage = localizedError(context.l10n, e));
     } finally {
       if (mounted) setState(() => _isLoadingMembers = false);
     }
@@ -148,7 +150,7 @@ class _SiteWorkersScreenState extends State<SiteWorkersScreen> {
       await _loadMembers();
     } on AppException catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      setState(() => _errorMessage = localizedError(context.l10n, e));
     } finally {
       if (mounted) setState(() => _isBusy = false);
     }
@@ -182,7 +184,7 @@ class _SiteWorkersScreenState extends State<SiteWorkersScreen> {
       await _loadMembers();
     } on AppException catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      setState(() => _errorMessage = localizedError(context.l10n, e));
     } finally {
       if (mounted) setState(() => _isBusy = false);
     }
@@ -256,11 +258,11 @@ class _SiteWorkersScreenState extends State<SiteWorkersScreen> {
             true;
 
     if (!canManage) {
-      return const Center(
+      return Center(
         child: Padding(
           padding: EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'You do not have permission to manage site workers.',
+            context.l10n.swNoPermission,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -278,7 +280,7 @@ class _SiteWorkersScreenState extends State<SiteWorkersScreen> {
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
         FeatureHeader(
-          eyebrow: 'Workforce',
+          eyebrow: context.l10n.swWorkforce,
           title: widget.site.name,
           subtitle: '${widget.organization.name} · ${widget.project.name}',
           icon: Icons.groups,
@@ -286,19 +288,15 @@ class _SiteWorkersScreenState extends State<SiteWorkersScreen> {
           chips: [
             FeatureChip(
               icon: Icons.engineering,
-              label:
-                  '${grouped.crews.length} '
-                  '${grouped.crews.length == 1 ? 'crew' : 'crews'}',
+              label: context.l10n.swCrews(grouped.crews.length),
             ),
             FeatureChip(
               icon: Icons.person,
-              label:
-                  '${assignedMembers.length} '
-                  '${assignedMembers.length == 1 ? 'person' : 'people'} on site',
+              label: context.l10n.swPeopleOnSite(assignedMembers.length),
             ),
           ],
           footer: Tooltip(
-            message: 'Assign to this site',
+            message: context.l10n.swAssign,
             child: ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.white,
@@ -309,7 +307,7 @@ class _SiteWorkersScreenState extends State<SiteWorkersScreen> {
                   ? null
                   : _openAssignPicker,
               icon: const Icon(Icons.person_add_alt_1),
-              label: const Text('Add Person'),
+              label: Text(context.l10n.swAddPerson),
             ),
           ),
         ),
@@ -327,12 +325,12 @@ class _SiteWorkersScreenState extends State<SiteWorkersScreen> {
         if (!_isLoadingMembers && assignedMembers.isEmpty)
           EmptyState(
             icon: Icons.groups_outlined,
-            title: 'No one assigned yet',
-            message: 'Assign a Foreman, then their crew, to this site.',
+            title: context.l10n.swEmpty,
+            message: context.l10n.swEmptyHint,
             action: ElevatedButton.icon(
               onPressed: _isBusy ? null : _openAssignPicker,
               icon: const Icon(Icons.person_add_alt_1_outlined),
-              label: const Text('Assign to this site'),
+              label: Text(context.l10n.swAssign),
             ),
           ),
         for (final crew in grouped.crews) ...[
@@ -359,8 +357,7 @@ class _SiteWorkersScreenState extends State<SiteWorkersScreen> {
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Text(
-                    'No Foreman assigned — workers below have no supervisor '
-                    'at this site yet',
+                    context.l10n.swNoForeman,
                     style: AppTextStyles.label,
                   ),
                 ),
@@ -423,15 +420,15 @@ class _ForemanCrewCard extends StatelessWidget {
         ),
         subtitle: Text(
           [
-            'Foreman',
-            workerCount == 1 ? '1 worker' : '$workerCount workers',
+            localizedRole(context.l10n, AppRole.foreman),
+            context.l10n.orgWorkerCount(workerCount),
           ].join(' · '),
         ),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             IconButton(
-              tooltip: 'Remove from this site',
+              tooltip: context.l10n.swRemoveFromSite,
               onPressed: isBusy ? null : onRemoveForeman,
               icon: const Icon(
                 Icons.person_remove_outlined,
@@ -476,11 +473,12 @@ class _WorkerCard extends StatelessWidget {
         subtitle: Text(
           [
             if (worker.trade != null) worker.trade!,
-            if (worker.workerType != null) worker.workerType!.label,
+            if (worker.workerType != null)
+              localizedWorkerType(context.l10n, worker.workerType!),
           ].join(' · '),
         ),
         trailing: IconButton(
-          tooltip: 'Remove',
+          tooltip: context.l10n.swRemove,
           onPressed: isBusy ? null : onRemove,
           icon: const Icon(
             Icons.person_remove_outlined,
@@ -508,12 +506,12 @@ class _CrewScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const MobileTitle('Crew')),
+      appBar: AppBar(title: MobileTitle(context.l10n.swCrew)),
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.md),
         children: [
           FeatureHeader(
-            eyebrow: 'Crew',
+            eyebrow: context.l10n.swCrew,
             title: crew.foreman.name,
             subtitle: crew.foreman.email,
             icon: Icons.engineering,
@@ -521,15 +519,13 @@ class _CrewScreen extends StatelessWidget {
             chips: [
               FeatureChip(
                 icon: Icons.groups,
-                label:
-                    '${crew.workers.length} '
-                    '${crew.workers.length == 1 ? 'crew member' : 'crew members'}',
+                label: context.l10n.swCrewMembers(crew.workers.length),
               ),
             ],
           ),
           const SizedBox(height: AppSpacing.lg),
-          const FeatureSectionTitle(
-            title: 'Foreman',
+          FeatureSectionTitle(
+            title: localizedRole(context.l10n, AppRole.foreman),
             icon: Icons.engineering,
             color: AppColors.hazards,
           ),
@@ -551,18 +547,16 @@ class _CrewScreen extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.lg),
           FeatureSectionTitle(
-            title: crew.workers.length == 1
-                ? 'Workers (1)'
-                : 'Workers (${crew.workers.length})',
+            title: context.l10n.swWorkersHeading(crew.workers.length),
             icon: Icons.groups,
             color: AppColors.people,
           ),
           const SizedBox(height: AppSpacing.xs),
           if (crew.workers.isEmpty)
-            const Padding(
+            Padding(
               padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
               child: Text(
-                'No workers assigned to this crew yet.',
+                context.l10n.swNoCrewWorkers,
                 style: AppTextStyles.bodyMedium,
                 textAlign: TextAlign.center,
               ),
@@ -603,7 +597,7 @@ class _WorkerPickerDialogState extends State<_WorkerPickerDialog> {
               .toList(growable: false);
 
     return AlertDialog(
-      title: const Text('Assign to this site'),
+      title: Text(context.l10n.swAssign),
       content: SizedBox(
         width: double.maxFinite,
         child: Column(
@@ -612,24 +606,24 @@ class _WorkerPickerDialogState extends State<_WorkerPickerDialog> {
           children: [
             if (widget.candidates.isNotEmpty)
               TextField(
-                decoration: const InputDecoration(hintText: 'Search...'),
+                decoration: InputDecoration(hintText: context.l10n.swSearch),
                 onChanged: (value) => setState(() => _search = value),
               ),
             if (widget.candidates.isNotEmpty)
               const SizedBox(height: AppSpacing.sm),
             if (widget.candidates.isEmpty)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
                 child: Text(
-                  'No eligible active users in this organization to assign.',
+                  context.l10n.swNoCandidates,
                   style: AppTextStyles.bodyMedium,
                 ),
               )
             else if (filtered.isEmpty)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
                 child: Text(
-                  'No users match that search.',
+                  context.l10n.swNoMatch,
                   style: AppTextStyles.bodyMedium,
                 ),
               )
@@ -642,7 +636,11 @@ class _WorkerPickerDialogState extends State<_WorkerPickerDialog> {
                     final candidate = filtered[index];
                     return ListTile(
                       title: Text(candidate.name),
-                      subtitle: Text(candidate.role?.label ?? candidate.email),
+                      subtitle: Text(
+                        candidate.role == null
+                            ? candidate.email
+                            : localizedRole(context.l10n, candidate.role!),
+                      ),
                       onTap: () => Navigator.of(context).pop(candidate),
                     );
                   },
@@ -654,7 +652,7 @@ class _WorkerPickerDialogState extends State<_WorkerPickerDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.commonCancel),
         ),
       ],
     );

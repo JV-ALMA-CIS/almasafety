@@ -46,6 +46,16 @@ async function tokens(uid) {
 
 beforeEach(clearFirestore);
 
+test("actionable safety notifications route to their workspaces", () => {
+  expect(fns.pushRoute("dailyBriefing", "day_entry_hash"))
+    .toBe("/briefings?dailyBriefing=day_entry_hash");
+  expect(fns.pushRoute("safetyPlan", "plan-1")).toBe("/safety-plans");
+  expect(fns.pushRoute("safetyPlan", "plan-1",
+    "/safety-plans/version?org=org-1&plan=plan-1&version=v-1"))
+    .toBe("/safety-plans/version?org=org-1&plan=plan-1&version=v-1");
+  expect(fns.pushRoute("dailyBriefing", "../bad")).toBe("/briefings");
+});
+
 test("a device registers on the caller's own account, once", async () => {
   await fns.registerPushToken.run(
     call("fred", {token: "token-abc", platform: "web"})
@@ -97,6 +107,10 @@ test("no devices: nothing is pushed", async () => {
 
 test("a push that cannot be sent never stops the inbox notification",
   async () => {
+    // PHASE 2: every recipient must be an active member of the organization.
+    await db.doc("users/fred").set({uid: "fred", accountStatus: "active"});
+    await db.doc("users/fred/memberships/org").set({organizationId: "org",
+      role: "foreman", siteIds: [], status: "active"});
     await fns.registerPushToken.run(call("fred", {token: "not-a-real-token"}));
     const id = await notifications.createNotification({
       organizationId: "org",

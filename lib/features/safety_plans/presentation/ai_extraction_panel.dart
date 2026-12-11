@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -6,6 +8,7 @@ import 'safety_plan_dialogs.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/app_text_styles.dart';
 import '../../../core/widgets/accent_card.dart';
 import '../../../core/widgets/ai_generated_badge.dart';
 import '../../../core/widgets/choice_list.dart';
@@ -31,11 +34,15 @@ class AiExtractionPanel extends StatefulWidget {
     required this.service,
     this.onChanged,
     this.autoStart = false,
+    this.hasGanttDocument = false,
+    this.documents = const [],
   });
 
   /// Start an extraction as soon as the panel loads (after documents were
   /// uploaded) — unless one is running or the gate is closed.
   final bool autoStart;
+  final bool hasGanttDocument;
+  final List<PlanDocumentRevision> documents;
 
   final String organizationId;
   final String planId;
@@ -59,6 +66,8 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
   late Future<AiExtractionState> _state = _load();
   bool _busy = false;
   bool _autoStarted = false;
+  Future<Map<Object?, Object?>>? _ganttState;
+  bool _ganttBusy = false;
   Timer? _poll;
   Timer? _kick;
 
@@ -103,7 +112,7 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
 
   void _start(AiExtractionState state) {
     _act(
-      'Extraction finished. Review the proposals below.',
+      context.l10n.axFinished,
       () => widget.service.runAiExtraction(
         widget.organizationId,
         widget.planId,
@@ -133,7 +142,7 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
       _snack(message?.call() ?? done);
       widget.onChanged?.call();
     } on AppException catch (e) {
-      _snack(e.message);
+      if (mounted) _snack(localizedError(context.l10n, e));
     } finally {
       if (mounted) {
         setState(() {
@@ -144,59 +153,38 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
     }
   }
 
-  Future<void> _adoptAll() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Adopt all proposals?'),
-        content: const Text(
-          'Every undecided proposal is adopted as proposed (deferred ones '
-          'stay for you), and — when nothing is left to decide — the '
-          'version is sent to the Safety Officer. Adopted items stay '
-          'UNVERIFIED until the Safety Officer checks each against its '
-          'cited page. Findings become open review issues.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            key: const ValueKey('confirm-adopt-all'),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Adopt all'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    var message = 'Adopted.';
-    await _act('Adopted.', () async {
+  Future<void> _adoptAll({String? type, String? sectionTitle}) async {
+    final isSection = type != null;
+    final l10n = context.l10n;
+    var message = l10n.axAdopted;
+    await _act(l10n.axAdopted, () async {
       final r = await widget.service.adoptAllAiProposals(
         widget.organizationId,
         widget.planId,
         widget.versionId,
+        type: type,
       );
-      if (r.skipped > 0) {
-        message =
-            'Adopted ${r.adopted}; ${r.skipped} need your decision '
-            '(${r.firstReason ?? 'see below'}).';
+      if (isSection) {
+        message = l10n.axAdoptedSection(r.adopted, sectionTitle ?? '');
         return;
       }
-      // Nothing left to decide: send it to the Safety Officer now.
+      // The officer receives adopted items; any skipped proposals are named
+      // explicitly so the Admin can judge whether they need correction.
       try {
         await widget.service.submitForReview(
           widget.organizationId,
           widget.planId,
           widget.versionId,
         );
-        message =
-            'Adopted ${r.adopted} and sent to the Safety Officer for '
-            'verification.';
+        final skipped = r.skipped == 0
+            ? ''
+            : l10n.axSkippedNote(
+                r.skipped,
+                r.firstReason ?? l10n.axSkippedReview,
+              );
+        message = l10n.axAdoptedSent(r.adopted, skipped);
       } on AppException catch (e) {
-        message =
-            'Adopted ${r.adopted}. Not yet sent to the Safety Officer: '
-            '${e.message}';
+        message = l10n.axAdoptedNotSent(r.adopted, localizedError(l10n, e));
       }
     }, message: () => message);
   }
@@ -215,10 +203,10 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
           return AccentCard(
             color: AppColors.learning,
             icon: Icons.auto_awesome,
-            title: 'AI extraction (Gemini)',
+            title: context.l10n.axTitle,
             body: snapshot.error is AppException
-                ? (snapshot.error as AppException).message
-                : 'AI extraction is not available right now.',
+                ? localizedError(context.l10n, snapshot.error as AppException)
+                : context.l10n.axUnavailable,
           );
         }
         final state = snapshot.data;
@@ -228,6 +216,10 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _header(state),
+            if (widget.editable) ...[
+              const SizedBox(height: AppSpacing.sm),
+              _documentSummary(state),
+            ],
             if (latest != null) ...[
               const SizedBox(height: AppSpacing.sm),
               _runCard(latest),
@@ -236,54 +228,263 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
               const SizedBox(height: AppSpacing.md),
               _proposalReview(state),
             ],
+            if (widget.hasGanttDocument) ...[
+              const SizedBox(height: AppSpacing.md),
+              _ganttPanel(),
+            ],
           ],
         );
       },
     );
   }
 
+  Widget _ganttPanel() {
+    _ganttState ??= widget.service.ganttExtraction(
+      organizationId: widget.organizationId,
+      planId: widget.planId,
+      versionId: widget.versionId,
+    );
+    return FutureBuilder<Map<Object?, Object?>>(
+      future: _ganttState,
+      builder: (context, snapshot) {
+        final result = snapshot.data ?? const <Object?, Object?>{};
+        final activities = (result['activities'] as List?) ?? const [];
+        final findings = (result['findings'] as List?) ?? const [];
+        final l10n = context.l10n;
+        return AccentCard(
+          color: AppColors.projects,
+          icon: Icons.timeline,
+          title: l10n.axGanttTitle,
+          trailing: AiGeneratedBadge(label: l10n.axReviewRequired),
+          body: l10n.axGanttBody,
+          details: [
+            if (snapshot.hasError)
+              AccentDetail(
+                icon: Icons.error_outline,
+                text: snapshot.error is AppException
+                    ? localizedError(l10n, snapshot.error as AppException)
+                    : l10n.axGanttLoadError,
+              ),
+            if (snapshot.connectionState == ConnectionState.waiting)
+              AccentDetail(
+                icon: Icons.hourglass_top,
+                text: l10n.axGanttLoading,
+              ),
+            if (activities.isNotEmpty)
+              AccentDetail(
+                icon: Icons.list_alt,
+                text: l10n.axGanttCounts(activities.length, findings.length),
+              ),
+            for (final raw in activities.take(25))
+              if (raw is Map)
+                AccentDetail(
+                  icon: Icons.event_note,
+                  text:
+                      '${raw['activity'] ?? l10n.axUnnamedActivity} · '
+                      '${raw['startDate'] ?? l10n.axDateUnclear} → '
+                      '${raw['endDate'] ?? l10n.axDateUnclear} · '
+                      '${l10n.axPageRef('${raw['page'] ?? '?'}')}',
+                ),
+            if (activities.length > 25)
+              AccentDetail(
+                icon: Icons.more_horiz,
+                text: l10n.axMoreProposals(activities.length - 25),
+              ),
+          ],
+          actions: [
+            if (widget.editable)
+              FilledButton.icon(
+                onPressed: _ganttBusy || _busy
+                    ? null
+                    : () async {
+                        setState(() => _ganttBusy = true);
+                        try {
+                          await widget.service.runGanttExtraction(
+                            organizationId: widget.organizationId,
+                            planId: widget.planId,
+                            versionId: widget.versionId,
+                          );
+                          if (mounted) {
+                            _ganttState = widget.service.ganttExtraction(
+                              organizationId: widget.organizationId,
+                              planId: widget.planId,
+                              versionId: widget.versionId,
+                            );
+                            setState(() {});
+                          }
+                        } on AppException catch (e) {
+                          if (mounted) _snack(localizedError(l10n, e));
+                        } finally {
+                          if (mounted) setState(() => _ganttBusy = false);
+                        }
+                      },
+                icon: _ganttBusy
+                    ? const SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.auto_awesome),
+                label: Text(
+                  _ganttBusy ? l10n.axExtracting : l10n.axExtractGantt,
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _documentSummary(AiExtractionState state) {
+    final proposalsAwaitingDecision = state.proposals
+        .where((p) => p.isUndecided)
+        .length;
+    final adopted = state.proposals.where((p) => p.status == 'adopted').length;
+    final documentCount = widget.documents
+        .map((document) => document.documentId)
+        .toSet()
+        .length;
+    Widget metric(String label, int value, IconData icon) => Expanded(
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.sm),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, color: AppColors.learning),
+              const SizedBox(height: AppSpacing.xs),
+              Text('$value', style: Theme.of(context).textTheme.titleLarge),
+              Text(label),
+            ],
+          ),
+        ),
+      ),
+    );
+    final l10n = context.l10n;
+    final roleCards = [
+      ('safetyPlan', l10n.axSafetyPlanSource),
+      ('aha', l10n.axAhaSource),
+      ('gantt', l10n.axGanttSource),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(l10n.axSafetyDocuments, style: AppTextStyles.titleLarge),
+        const SizedBox(height: AppSpacing.xs),
+        Text(l10n.axSafetyDocumentsBody),
+        const SizedBox(height: AppSpacing.xs),
+        Row(
+          children: [
+            metric(
+              l10n.axDocumentsUploaded,
+              documentCount,
+              Icons.description_outlined,
+            ),
+            metric(
+              l10n.axExtractedProposals,
+              state.proposals.length,
+              Icons.auto_awesome_outlined,
+            ),
+            metric(
+              l10n.axAwaitingReview,
+              proposalsAwaitingDecision,
+              Icons.rule,
+            ),
+          ],
+        ),
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: [
+            for (final (role, label) in roleCards)
+              _documentRoleCard(role, label),
+          ],
+        ),
+        if (adopted > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.xs),
+            child: Text(l10n.axAdoptedIntoDraft(adopted)),
+          ),
+      ],
+    );
+  }
+
+  Widget _documentRoleCard(String role, String label) {
+    final documents = widget.documents.where((d) => d.role == role).toList()
+      ..sort((a, b) => b.revisionNumber.compareTo(a.revisionNumber));
+    final latest = documents.firstOrNull;
+    return SizedBox(
+      width: 245,
+      child: Card(
+        child: ListTile(
+          leading: Icon(switch (role) {
+            'safetyPlan' => Icons.menu_book,
+            'aha' => Icons.health_and_safety_outlined,
+            _ => Icons.timeline,
+          }),
+          title: Text(label),
+          subtitle: Text(
+            latest == null
+                ? context.l10n.axNoDocument
+                : '${context.l10n.axLatestRevision(latest.title, latest.revisionNumber)}'
+                      '\n${context.l10n.axRevisionsRecorded(documents.length)}',
+          ),
+          isThreeLine: latest != null,
+          trailing: Icon(
+            latest == null ? Icons.error_outline : Icons.check_circle_outline,
+            color: latest == null ? AppColors.warning : AppColors.success,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _header(AiExtractionState state) {
     final gate = state.gate;
+    final pendingFindings = state.openFindings;
+    // Bulk adoption covers items only; findings stay advisory notes.
+    final eligibleToAdopt = state.proposals
+        .where(
+          (p) =>
+              p.isItem &&
+              p.status == 'proposed' &&
+              _bulkParentIsResolvable(state, p),
+        )
+        .length;
+    final l10n = context.l10n;
     return AccentCard(
       color: AppColors.learning,
       icon: Icons.auto_awesome,
-      title: 'AI extraction (Gemini)',
-      trailing: const AiGeneratedBadge(label: 'Proposals only'),
+      title: l10n.axTitle,
+      trailing: AiGeneratedBadge(label: l10n.axProposalsOnly),
       badges: [
         if (state.undecided > 0)
           AccentBadge(
-            label: '${state.undecided} to decide',
+            label: l10n.axToDecide(state.undecided),
             color: AppColors.warning,
           ),
         if (!gate.enabled)
-          const AccentBadge(label: 'switched off', color: AppColors.primary),
+          AccentBadge(label: l10n.axSwitchedOff, color: AppColors.primary),
       ],
-      body: gate.enabled
-          ? 'Gemini proposes work packages, activities, AHAs, hazards, '
-                'controls and PPE with page citations. Check each against '
-                'the cited page, then adopt, reject or defer it. Adopted '
-                'items are '
-                'unverified until the Safety Officer verifies them.'
-          : gate.message ?? 'AI extraction is switched off.',
+      body: gate.enabled ? l10n.axBody : gate.message ?? l10n.axSwitchedOffBody,
       details: [
         if (state.undecided > 0)
-          const AccentDetail(
-            icon: Icons.rule,
-            text:
-                'Every proposal must be adopted or rejected (deferred ones '
-                'too) before the version can be submitted for review.',
+          AccentDetail(icon: Icons.rule, text: l10n.axOnlyAdopted),
+        if (pendingFindings > 0)
+          AccentDetail(
+            icon: Icons.info_outline,
+            text: l10n.axAdvisoryNotes(pendingFindings),
           ),
       ],
       actions: [
-        if (widget.editable && state.undecided > 0)
-          OutlinedButton.icon(
+        if (widget.editable && eligibleToAdopt > 0)
+          FilledButton.icon(
             key: const ValueKey('adopt-all'),
             onPressed: _busy || state.running ? null : _adoptAll,
             icon: const Icon(Icons.done_all),
-            label: Text('Adopt all ${state.undecided}'),
+            label: Text(l10n.axAdoptAllEligible(eligibleToAdopt)),
           ),
         if (widget.editable)
-          FilledButton.icon(
+          OutlinedButton.icon(
             key: const ValueKey('run-ai-extraction'),
             onPressed: _busy || state.running || !gate.enabled
                 ? null
@@ -291,10 +492,10 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
             icon: const Icon(Icons.auto_awesome),
             label: Text(
               state.running
-                  ? 'Extraction running…'
+                  ? l10n.axRunning
                   : state.runs.isEmpty
-                  ? 'Start extraction'
-                  : 'Run extraction again',
+                  ? l10n.axStart
+                  : l10n.axRunAgain,
             ),
           ),
       ],
@@ -302,6 +503,7 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
   }
 
   Widget _runCard(AiExtractionRun run) {
+    final l10n = context.l10n;
     return AccentCard(
       color: run.failed
           ? AppColors.stop
@@ -310,54 +512,48 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
           : AppColors.info,
       icon: Icons.history,
       title: run.failed
-          ? 'Last extraction failed'
+          ? l10n.axLastFailed
           : run.completed
-          ? 'Last extraction: ${run.itemCount} item and '
-                '${run.findingCount} finding proposals'
-          : 'Extraction running',
+          ? l10n.axLastRun(run.itemCount, run.findingCount)
+          : l10n.axRunningTitle,
       body: run.errorMessage,
       details: [
         if (run.model != null)
-          AccentDetail(icon: Icons.memory, text: 'Model: ${run.model}'),
+          AccentDetail(icon: Icons.memory, text: l10n.axModel(run.model!)),
         if (run.documentTitles.isNotEmpty)
           AccentDetail(
             icon: Icons.description,
-            text: 'Read: ${run.documentTitles.join(', ')}',
+            text: l10n.axRead(run.documentTitles.join(', ')),
           ),
         for (final d in run.skipped)
           AccentDetail(
             icon: Icons.block,
-            text: 'Not read: ${d.title} — ${d.note ?? d.reason}',
+            text: l10n.axNotRead(d.title, d.note ?? d.reason),
           ),
         if (run.droppedReasons.isNotEmpty)
           AccentDetail(
             icon: Icons.filter_alt_off,
-            text:
-                '${run.droppedReasons.length} answer(s) discarded as '
-                'invalid (e.g. ${run.droppedReasons.first}).',
+            text: l10n.axDiscarded(
+              run.droppedReasons.length,
+              run.droppedReasons.first,
+            ),
           ),
         if (run.flaggedCount > 0)
           AccentDetail(
             icon: Icons.flag,
-            text: '${run.flaggedCount} proposal(s) flagged for checking.',
+            text: l10n.axFlagged(run.flaggedCount),
           ),
         for (final w in run.warnings)
           AccentDetail(
             icon: Icons.warning_amber,
             text: w == 'noAhaDocument'
-                ? 'No AHA document was uploaded: hazards and controls may be '
-                      'missing. Upload the AHA and run again.'
+                ? l10n.axNoAha
                 : w == 'noSafetyPlanDocument'
-                ? 'No Safety Plan document was uploaded.'
+                ? l10n.axNoSafetyPlan
                 : w,
           ),
         if (run.truncated)
-          const AccentDetail(
-            icon: Icons.content_cut,
-            text:
-                'Too many results: only the first ones were kept. '
-                'Transcribe the rest manually.',
-          ),
+          AccentDetail(icon: Icons.content_cut, text: l10n.axTruncated),
       ],
     );
   }
@@ -387,21 +583,20 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
   Widget _proposalReview(AiExtractionState state) {
     const planTypes = ['site', 'emergencyInfo', 'workPackage', 'activity'];
     const ahaTypes = ['aha', 'hazard', 'control'];
+    final l10n = context.l10n;
     final planColumn = _proposalColumn(
       state,
       key: 'safety-plan-proposals-column',
-      title: 'Safety Plan',
-      subtitle:
-          'Project details, emergency information, work packages and '
-          'site activities.',
+      title: l10n.axPlanColumnTitle,
+      subtitle: l10n.axPlanColumnBody,
       icon: Icons.assignment_outlined,
       types: planTypes,
     );
     final ahaColumn = _proposalColumn(
       state,
       key: 'aha-proposals-column',
-      title: 'AHA',
-      subtitle: 'Activity hazard analyses, hazards and their controls.',
+      title: l10n.axAhaColumnTitle,
+      subtitle: l10n.axAhaColumnBody,
       icon: Icons.health_and_safety_outlined,
       types: ahaTypes,
     );
@@ -436,28 +631,45 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
               _proposalGroup(
                 state,
                 key: 'finding-proposals',
-                title: 'Source findings',
+                title: l10n.axNotes,
                 proposals: findings,
-                emptyLabel: 'No findings',
+                emptyLabel: l10n.axNoNotes,
               ),
             ],
             const SizedBox(height: AppSpacing.sm),
-            const AccentCard(
+            AccentCard(
               color: AppColors.info,
               icon: Icons.info_outline,
-              title: 'When extracted information becomes active',
-              body:
-                  'Adopting an item adds a source-cited, unverified draft '
-                  'item; adopting a finding raises a review issue. The Safety '
-                  'Officer must verify the items, and an Admin must publish '
-                  'the reviewed version before activities and their AHA, '
-                  'hazards and controls can guide schedules or video '
-                  'briefings.',
+              title: l10n.axActiveTitle,
+              body: l10n.axActiveBody,
             ),
           ],
         );
       },
     );
+  }
+
+  bool _bulkParentIsResolvable(
+    AiExtractionState state,
+    AiProposal proposal, [
+    Set<String>? visiting,
+  ]) {
+    if (!proposal.isItem || proposal.type == 'site') return true;
+    final seen = visiting ?? <String>{};
+    if (!seen.add(proposal.proposalId)) return false;
+    final linkedParent = state.byId(proposal.parentProposalId);
+    if (linkedParent?.status == 'adopted') return true;
+    if (linkedParent?.status == 'proposed') {
+      return _bulkParentIsResolvable(state, linkedParent!, seen);
+    }
+    if (proposal.type == 'workPackage' || proposal.type == 'emergencyInfo') {
+      return widget.items
+              .where((i) => i.isActive && i.type.name == 'site')
+              .length ==
+          1;
+    }
+    return PlanItemType.fromId(proposal.type).parentTypeIds.length == 1 &&
+        _availableParents(proposal).length == 1;
   }
 
   Widget _proposalColumn(
@@ -471,8 +683,17 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
     final proposals = state.proposals.where(
       (p) => p.isItem && types.contains(p.type),
     );
-    final undecided = proposals.where((p) => p.isUndecided).length;
     final total = proposals.length;
+    final rows = proposals.toList();
+    final adopted = rows.where((p) => p.status == 'adopted').length;
+    final eligible = rows
+        .where(
+          (p) => p.status == 'proposed' && _bulkParentIsResolvable(state, p),
+        )
+        .length;
+    final unresolved =
+        rows.where((p) => p.status == 'proposed').length - eligible;
+    final l10n = context.l10n;
 
     return Column(
       key: ValueKey(key),
@@ -497,7 +718,21 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
                       const SizedBox(height: AppSpacing.xs),
                       Text(subtitle),
                       const SizedBox(height: AppSpacing.xs),
-                      Text('$total proposals · $undecided to decide'),
+                      Wrap(
+                        spacing: AppSpacing.sm,
+                        runSpacing: AppSpacing.xs,
+                        children: [
+                          Text(l10n.axTotal(total)),
+                          Text(l10n.axReady(eligible)),
+                          Text(l10n.axAdoptedCount(adopted)),
+                          Text(l10n.axNeedParent(unresolved)),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      LinearProgressIndicator(
+                        value: total == 0 ? 0 : adopted / total,
+                        semanticsLabel: l10n.axProgress,
+                      ),
                     ],
                   ),
                 ),
@@ -510,13 +745,17 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
           _proposalGroup(
             state,
             key: 'proposal-type-$type',
-            title: PlanItemType.fromId(type).label,
+            title: localizedPlanItemType(l10n, PlanItemType.fromId(type)),
             proposals: _ordered(
               state.proposals.where((p) => p.isItem && p.type == type).toList(),
             ),
-            emptyLabel:
-                'No ${PlanItemType.fromId(type).label.toLowerCase()} '
-                'proposals in this extraction.',
+            emptyLabel: l10n.axNoTypeProposals(
+              localizedPlanItemType(
+                l10n,
+                PlanItemType.fromId(type),
+              ).toLowerCase(),
+            ),
+            itemType: type,
           ),
         ],
       ],
@@ -529,8 +768,15 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
     required String title,
     required List<AiProposal> proposals,
     required String emptyLabel,
+    String? itemType,
   }) {
     final undecided = proposals.where((p) => p.isUndecided).length;
+    final eligible = proposals
+        .where(
+          (p) => p.status == 'proposed' && _bulkParentIsResolvable(state, p),
+        )
+        .length;
+    final l10n = context.l10n;
     return Card(
       key: ValueKey(key),
       margin: EdgeInsets.zero,
@@ -539,8 +785,10 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
         title: Text(title),
         subtitle: Text(
           proposals.isEmpty
-              ? '0 proposals'
-              : '${proposals.length} proposals · $undecided to decide',
+              ? l10n.axZeroProposals
+              : itemType == null && proposals.every((p) => !p.isItem)
+              ? l10n.axNotesCount(proposals.length)
+              : l10n.axProposalsCount(proposals.length, undecided),
         ),
         childrenPadding: const EdgeInsets.fromLTRB(
           AppSpacing.sm,
@@ -551,6 +799,24 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
         children: proposals.isEmpty
             ? [ListTile(dense: true, title: Text(emptyLabel))]
             : [
+                if (widget.editable && itemType != null && eligible > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppSpacing.sm),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: OutlinedButton.icon(
+                        key: ValueKey('adopt-all-$itemType'),
+                        onPressed: _busy || state.running
+                            ? null
+                            : () => _adoptAll(
+                                type: itemType,
+                                sectionTitle: title,
+                              ),
+                        icon: const Icon(Icons.done_all),
+                        label: Text(l10n.axAdoptAllType(eligible, title)),
+                      ),
+                    ),
+                  ),
                 for (final p in proposals) ...[
                   const SizedBox(height: AppSpacing.xs),
                   _proposalCard(state, p),
@@ -560,17 +826,18 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
     );
   }
 
-  String _typeLabel(AiProposal p) => p.isItem
-      ? PlanItemType.fromId(p.type).label
-      : switch (p.issueType) {
-          'gap' => 'Gap',
-          'ambiguity' => 'Ambiguity',
-          'conflict' => 'Conflict',
-          _ => 'Finding',
+  String _typeLabel(AppLocalizations l10n, AiProposal p) => p.isItem
+      ? localizedPlanItemType(l10n, PlanItemType.fromId(p.type))
+      : switch (p.category ?? p.issueType) {
+          'extractionUncertainty' || 'ambiguity' => l10n.axUnclear,
+          'sourceInconsistency' || 'conflict' => l10n.axDiffer,
+          'sourceStatedIncomplete' || 'gap' => l10n.axPending,
+          _ => l10n.axNote,
         };
 
   Widget _proposalCard(AiExtractionState state, AiProposal p) {
     final flagged = p.flags.isNotEmpty;
+    final l10n = context.l10n;
     return AccentCard(
       color: p.status == 'adopted'
           ? AppColors.success
@@ -582,77 +849,89 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
           ? AppColors.hazards
           : AppColors.learning,
       icon: p.isItem ? Icons.segment : Icons.report_problem_outlined,
-      title: '${_typeLabel(p)}: ${p.title}',
+      title: '${_typeLabel(l10n, p)}: ${p.title}',
       dimmed: p.status == 'rejected',
-      trailing: const AiGeneratedBadge(label: 'Proposed by Gemini'),
+      trailing: AiGeneratedBadge(label: l10n.axProposedBy),
       badges: [
         AccentBadge(
           label: switch (p.status) {
-            'adopted' => 'adopted — unverified',
-            'rejected' => 'rejected',
-            'deferred' => 'deferred — still to decide',
-            _ => 'to decide',
+            'adopted' when !p.isItem => l10n.axRaisedIssue,
+            'rejected' when !p.isItem => l10n.axDismissed,
+            _ when !p.isItem => l10n.axAdvisory,
+            'adopted' => l10n.axAdoptedUnverified,
+            'rejected' => l10n.axRejectedBadge,
+            'deferred' => l10n.axDeferredBadge,
+            _ => l10n.axToDecideBadge,
           },
           color: AppColors.primary,
         ),
         for (final f in p.flags)
-          AccentBadge(label: f.label, color: AppColors.hazards),
+          AccentBadge(
+            label: localizedAiFlag(l10n, f),
+            color: AppColors.hazards,
+          ),
       ],
       details: [
         for (final e in p.fields.entries)
-          AccentDetail(icon: Icons.notes, text: '${e.key}: ${e.value}'),
+          AccentDetail(
+            icon: Icons.notes,
+            // English keeps the stored field name as shown before.
+            text:
+                '${l10n.localeName == 'en' ? e.key : localizedPlanFieldLabel(l10n, e.key)}: '
+                '${e.value}',
+          ),
         if (p.description != null && !p.isItem)
           AccentDetail(icon: Icons.notes, text: p.description!),
-        AccentDetail(icon: Icons.bookmark_border, text: p.citation.label),
+        AccentDetail(
+          icon: Icons.bookmark_border,
+          text: localizedAiCitation(l10n, p.citation),
+        ),
         if (p.sourceText != null)
           AccentDetail(icon: Icons.format_quote, text: p.sourceText!),
         for (final f in p.flags)
           AccentDetail(icon: Icons.flag_outlined, text: f.note),
         if (p.rejectReason != null)
-          AccentDetail(icon: Icons.close, text: 'Rejected: ${p.rejectReason}'),
+          AccentDetail(
+            icon: Icons.close,
+            text: l10n.axRejectedReason(p.rejectReason!),
+          ),
         if (p.isDeferred && p.deferReason != null)
           AccentDetail(
             icon: Icons.schedule,
-            text: 'Deferred: ${p.deferReason}',
+            text: l10n.axDeferredReason(p.deferReason!),
           ),
       ],
       actions: [
         if (widget.editable && p.isUndecided) ...[
           TextButton(
             onPressed: _busy ? null : () => _adopt(state, p, edit: false),
-            child: const Text('Adopt'),
+            child: Text(p.isItem ? l10n.axAdopt : l10n.axRaiseIssue),
           ),
           if (p.isItem)
             TextButton(
               onPressed: _busy ? null : () => _adopt(state, p, edit: true),
-              child: const Text('Correct & adopt'),
+              child: Text(l10n.axCorrectAdopt),
             ),
           TextButton(
             onPressed: _busy ? null : () => _reject(p),
-            child: const Text('Reject'),
+            child: Text(p.isItem ? l10n.axReject : l10n.axDismiss),
           ),
-          if (!p.isDeferred)
+          if (!p.isDeferred && p.isItem)
             TextButton(
               onPressed: _busy ? null : () => _defer(p),
-              child: const Text('Defer'),
+              child: Text(context.l10n.axDefer),
             ),
         ],
       ],
     );
   }
 
-  /// Whether the Admin must choose the parent (none adopted or found).
-  bool _needsParent(AiExtractionState state, AiProposal p) {
-    // The site has no parent; what hangs under the site attaches to the
-    // version's site on the server.
-    if (!p.isItem ||
-        p.type == 'site' ||
-        p.type == 'workPackage' ||
-        p.type == 'emergencyInfo') {
-      return false;
-    }
-    final parent = state.byId(p.parentProposalId);
-    return parent == null || parent.status != 'adopted';
+  List<PlanItem> _availableParents(AiProposal proposal) {
+    if (!proposal.isItem || proposal.type == 'site') return const [];
+    final parentTypes = PlanItemType.fromId(proposal.type).parentTypeIds;
+    return widget.items
+        .where((item) => item.isActive && parentTypes.contains(item.type.name))
+        .toList();
   }
 
   Future<void> _adopt(
@@ -660,34 +939,51 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
     AiProposal p, {
     required bool edit,
   }) async {
-    final needsParent = _needsParent(state, p);
-    if (!edit && !needsParent) {
+    final linkedParent = state.byId(p.parentProposalId);
+    final linkedParentAdopted = linkedParent?.status == 'adopted';
+    final parents = _availableParents(p);
+    final parentTypeIsUnambiguous =
+        PlanItemType.fromId(p.type).parentTypeIds.length == 1;
+    final needsParent =
+        p.isItem &&
+        p.type != 'site' &&
+        p.type != 'workPackage' &&
+        p.type != 'emergencyInfo' &&
+        !linkedParentAdopted;
+    if (!edit &&
+        (!needsParent || (parentTypeIsUnambiguous && parents.length == 1))) {
       return _act(
-        'Adopted. It now awaits the Safety Officer\'s verification.',
+        context.l10n.axAwaitsVerification,
         () => widget.service.adoptAiProposal(
           organizationId: widget.organizationId,
           planId: widget.planId,
           versionId: widget.versionId,
           proposalId: p.proposalId,
+          parentItemId: needsParent && parents.length == 1
+              ? parents.single.id
+              : null,
         ),
       );
     }
-    final parentType = PlanItemType.fromId(p.type).parentType;
-    final parents = [
-      for (final i in widget.items)
-        if (i.isActive && i.type == parentType) i,
-    ];
+    if (!edit && needsParent && parents.isEmpty) {
+      _snack(context.l10n.axNoParent);
+      return;
+    }
     final result = await showDialog<_AdoptChoice>(
       context: context,
       builder: (_) => _AdoptDialog(
         proposal: p,
         edit: edit,
         parents: needsParent ? parents : const [],
+        requiresParentSelection: needsParent,
+        initiallySelectedParentId: needsParent && parents.length == 1
+            ? parents.single.id
+            : null,
       ),
     );
-    if (result == null) return;
+    if (result == null || !mounted) return;
     await _act(
-      'Adopted. It now awaits the Safety Officer\'s verification.',
+      context.l10n.axAwaitsVerification,
       () => widget.service.adoptAiProposal(
         organizationId: widget.organizationId,
         planId: widget.planId,
@@ -703,13 +999,13 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
   Future<void> _defer(AiProposal p) async {
     final reason = await promptForText(
       context,
-      title: 'Defer this proposal',
-      label: 'What must be checked before deciding?',
-      action: 'Defer',
+      title: context.l10n.axDeferTitle,
+      label: context.l10n.axDeferLabel,
+      action: context.l10n.axDefer,
     );
-    if (reason == null) return;
+    if (reason == null || !mounted) return;
     await _act(
-      'Deferred. It still needs a decision before submission.',
+      context.l10n.axDeferred,
       () => widget.service.deferAiProposal(
         organizationId: widget.organizationId,
         planId: widget.planId,
@@ -727,9 +1023,9 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
       context: context,
       builder: (_) => const _RejectDialog(),
     );
-    if (reason == null) return;
+    if (reason == null || !mounted) return;
     await _act(
-      'Rejected.',
+      context.l10n.axRejected,
       () => widget.service.rejectAiProposal(
         organizationId: widget.organizationId,
         planId: widget.planId,
@@ -759,23 +1055,23 @@ class _RejectDialogState extends State<_RejectDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Reject this proposal'),
+    title: Text(context.l10n.axRejectTitle),
     content: TextField(
       controller: _reason,
-      decoration: const InputDecoration(
-        labelText: 'Reason (optional)',
-        hintText: 'e.g. not in the source, duplicate',
+      decoration: InputDecoration(
+        labelText: context.l10n.axReasonOptional,
+        hintText: context.l10n.axRejectHint,
       ),
       maxLines: 2,
     ),
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
+        child: Text(context.l10n.commonCancel),
       ),
       FilledButton(
         onPressed: () => Navigator.pop(context, _reason.text.trim()),
-        child: const Text('Reject'),
+        child: Text(context.l10n.axReject),
       ),
     ],
   );
@@ -805,11 +1101,15 @@ class _AdoptDialog extends StatefulWidget {
     required this.proposal,
     required this.edit,
     required this.parents,
+    this.requiresParentSelection = false,
+    this.initiallySelectedParentId,
   });
 
   final AiProposal proposal;
   final bool edit;
   final List<PlanItem> parents;
+  final bool requiresParentSelection;
+  final String? initiallySelectedParentId;
 
   @override
   State<_AdoptDialog> createState() => _AdoptDialogState();
@@ -826,7 +1126,7 @@ class _AdoptDialogState extends State<_AdoptDialog> {
     text: widget.proposal.sourceText ?? '',
   );
   late String? _controlType = widget.proposal.fields['controlType'];
-  String? _parent;
+  late String? _parent = widget.initiallySelectedParentId;
 
   @override
   void dispose() {
@@ -856,10 +1156,16 @@ class _AdoptDialogState extends State<_AdoptDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final parentLabel = type.parentType?.label.toLowerCase() ?? 'parent';
+    final l10n = context.l10n;
+    final parentType = type.parentType;
+    final parentLabel = type == PlanItemType.aha
+        ? l10n.axAhaParent
+        : parentType == null
+        ? l10n.axParent
+        : localizedPlanItemType(l10n, parentType).toLowerCase();
     return AlertDialog(
       title: Text(
-        widget.edit ? 'Correct & adopt' : 'Adopt: choose the $parentLabel',
+        widget.edit ? l10n.axCorrectAdopt : l10n.axAdoptChoose(parentLabel),
       ),
       content: SizedBox(
         width: 520,
@@ -869,26 +1175,34 @@ class _AdoptDialogState extends State<_AdoptDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Check against ${widget.proposal.citation.label}. Adopted '
-                'items stay unverified until the Safety Officer verifies '
-                'them.',
+                l10n.axCheckAgainst(
+                  localizedAiCitation(l10n, widget.proposal.citation),
+                ),
               ),
               if (widget.edit) ...[
                 for (final e in _fields.entries) ...[
                   const SizedBox(height: AppSpacing.sm),
                   TextField(
                     controller: e.value,
-                    decoration: InputDecoration(labelText: e.key),
+                    decoration: InputDecoration(
+                      // English keeps the stored field name as shown before.
+                      labelText: l10n.localeName == 'en'
+                          ? e.key
+                          : localizedPlanFieldLabel(l10n, e.key),
+                    ),
                     maxLines: e.key == 'description' ? 3 : 1,
                   ),
                 ],
                 if (type == PlanItemType.control) ...[
                   const SizedBox(height: AppSpacing.sm),
                   ChoiceList<String>(
-                    label: 'Control type (as classified in the source)',
+                    label: l10n.axControlTypeLabel,
                     items: [
                       for (final t in _controlTypes)
-                        ChoiceItem(value: t, title: t),
+                        ChoiceItem(
+                          value: t,
+                          title: localizedControlType(l10n, t),
+                        ),
                     ],
                     selected: _controlType,
                     onChanged: (v) => setState(() => _controlType = v),
@@ -897,24 +1211,34 @@ class _AdoptDialogState extends State<_AdoptDialog> {
                 const SizedBox(height: AppSpacing.sm),
                 TextField(
                   controller: _source,
-                  decoration: const InputDecoration(
-                    labelText: 'Source text (word for word from the page)',
-                  ),
+                  decoration: InputDecoration(labelText: l10n.axSourceText),
                   maxLines: 4,
                 ),
               ],
               if (_needsParent) ...[
                 const SizedBox(height: AppSpacing.md),
                 ChoiceList<String>(
-                  label: 'Which $parentLabel does it belong to?',
+                  label: type == PlanItemType.aha
+                      ? l10n.axWhereAha
+                      : l10n.axWhichParent(parentLabel),
                   items: [
                     for (final p in widget.parents)
-                      ChoiceItem(value: p.id, title: p.title),
+                      ChoiceItem(
+                        value: p.id,
+                        title:
+                            type == PlanItemType.aha &&
+                                p.type == PlanItemType.site
+                            ? l10n.axSiteWide(p.title)
+                            : p.title,
+                      ),
                   ],
                   selected: _parent,
                   allowDeselect: false,
                   onChanged: (v) => setState(() => _parent = v),
                 ),
+              ] else if (widget.requiresParentSelection) ...[
+                const SizedBox(height: AppSpacing.md),
+                Text(l10n.axNoActiveParent),
               ],
             ],
           ),
@@ -923,7 +1247,7 @@ class _AdoptDialogState extends State<_AdoptDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.commonCancel),
         ),
         FilledButton(
           onPressed: _needsParent && _parent == null
@@ -941,7 +1265,7 @@ class _AdoptDialogState extends State<_AdoptDialog> {
                     parentItemId: _parent,
                   ),
                 ),
-          child: const Text('Adopt'),
+          child: Text(l10n.axAdopt),
         ),
       ],
     );

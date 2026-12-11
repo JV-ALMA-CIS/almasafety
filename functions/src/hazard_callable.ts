@@ -178,6 +178,9 @@ async function loadSafetyPlanContext(
   const hazardItemId = requireText(
     reference.hazardItemId, "safetyPlanReference.hazardItemId"
   );
+  const requestedActivityItemId = reference.activityItemId == null ? null :
+    requireText(reference.activityItemId,
+      "safetyPlanReference.activityItemId");
   const db = getFirestore();
   const planRef = db.doc(
     `organizations/${organizationId}/safety_plans/${planId}`
@@ -214,8 +217,22 @@ async function loadSafetyPlanContext(
     throw new HttpsError("failed-precondition",
       "That Safety Plan hazard has no active, verified AHA.");
   }
+  const ahaParent = (await versionRef.collection("items")
+    .doc(aha.parentItemId).get()).data();
+  const activityItemId = ahaParent?.type === "activity" ?
+    aha.parentItemId : requestedActivityItemId;
+  if (!activityItemId) {
+    throw new HttpsError("failed-precondition",
+      "Choose an activity for this site-wide Safety Plan hazard.");
+  }
+  if (ahaParent?.type === "activity" &&
+      requestedActivityItemId !== null &&
+      requestedActivityItemId !== aha.parentItemId) {
+    throw new HttpsError("failed-precondition",
+      "That Safety Plan AHA is not linked to this activity.");
+  }
   const activitySnapshot = await versionRef.collection("items")
-    .doc(aha.parentItemId).get();
+    .doc(activityItemId).get();
   const activity = activitySnapshot.data();
   if (!activity || activity.type !== "activity" ||
       activity.status !== "active" ||
@@ -223,12 +240,26 @@ async function loadSafetyPlanContext(
     throw new HttpsError("failed-precondition",
       "That Safety Plan hazard has no active, verified activity.");
   }
+  if (aha.parentItemId !== activityItemId) {
+    const workPackageId = activity.parentItemId;
+    const workPackage = typeof workPackageId === "string" ?
+      (await versionRef.collection("items").doc(workPackageId).get()).data() :
+      null;
+    if (ahaParent?.type !== "site" ||
+        ahaParent.status !== "active" ||
+        aha.parentItemId !== workPackage?.parentItemId ||
+        workPackage?.type !== "workPackage" ||
+        workPackage.status !== "active") {
+      throw new HttpsError("failed-precondition",
+        "That Safety Plan AHA is not linked to this activity.");
+    }
+  }
 
   return {
     planId,
     versionId,
     versionNumber: version.versionNumber ?? null,
-    activityItemId: aha.parentItemId,
+    activityItemId,
     activityName: activity.fields?.name ?? "",
     ahaItemId: hazard.parentItemId,
     ahaTitle: aha.fields?.title ?? "",

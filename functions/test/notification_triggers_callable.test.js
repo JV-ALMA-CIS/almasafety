@@ -6,7 +6,8 @@
  */
 
 const {initializeApp, getApps, deleteApp} = require("firebase-admin/app");
-const {getFirestore, Timestamp} = require("firebase-admin/firestore");
+const {FieldValue, getFirestore, Timestamp} =
+  require("firebase-admin/firestore");
 
 const PROJECT_ID = "jva-safety-rules-test";
 const ORG = "org-alpha";
@@ -72,6 +73,50 @@ beforeEach(async () => {
   await seedMember("fred", "foreman", ["site-1"]);
   await seedMember("other-foreman", "foreman", ["site-2"]);
   await seedMember("wanjiru", "worker", ["site-1"]);
+});
+
+test("Safety Plan transitions notify the next role once", async () => {
+  await seedMember("safety-officer", "safetyOfficer");
+  const planRef = db.doc(`organizations/${ORG}/safety_plans/plan-1`);
+  const versionRef = planRef.collection("versions").doc("version-1");
+  await planRef.set({siteId: "site-1", title: "Synthetic plan"});
+  await versionRef.set({status: "draft", createdBy: "admin-1"});
+  const before = await versionRef.get();
+  await versionRef.update({status: "inReview",
+    submittedForReviewBy: "admin-1"});
+  const after = await versionRef.get();
+  const event = {id: "synthetic-handoff-event", data: {before, after},
+    params: {orgId: ORG, planId: "plan-1", versionId: "version-1"}};
+  await fns.onSafetyPlanVersionTransition.run(event);
+  await fns.onSafetyPlanVersionTransition.run(event);
+  const officerNotifications = await inbox("safety-officer");
+  expect(officerNotifications).toHaveLength(1);
+  expect(officerNotifications[0]).toMatchObject({
+    title: "Action required: verify safety extracts",
+    relatedEntityType: "safetyPlan", relatedEntityId: "plan-1",
+    route: `/safety-plans/version?org=${ORG}&plan=plan-1&version=version-1`,
+  });
+  const eventCollection = db.collection(
+    `organizations/${ORG}/notification_events`);
+  const officerEvent = await eventCollection
+    .where("notificationId", "==", officerNotifications[0].id).get();
+  expect(officerEvent.docs[0].data().urgent).toBe(true);
+
+  // A first publication has no siteId until the Site Manager publishes.
+  // The handover notice must still be sent for this valid reviewed package.
+  await planRef.update({siteId: FieldValue.delete()});
+  await versionRef.update({status: "reviewed", review: {by: "safety-officer"}});
+  const reviewed = await versionRef.get();
+  await fns.onSafetyPlanVersionTransition.run({
+    id: "synthetic-reviewed-event",
+    data: {before: after, after: reviewed}, params: event.params,
+  });
+  const managerNotification = (await inbox("eston")).find((n) =>
+    n.title === "Ready for publication");
+  expect(managerNotification).toBeDefined();
+  const managerEvent = await eventCollection
+    .where("notificationId", "==", managerNotification.id).get();
+  expect(managerEvent.docs[0].data().urgent).toBe(true);
 });
 
 describe("corrective actions", () => {

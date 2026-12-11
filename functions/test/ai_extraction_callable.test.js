@@ -13,6 +13,7 @@ const {createHash} = require("crypto");
 const {initializeApp, getApps, deleteApp} = require("firebase-admin/app");
 const {getFirestore} = require("firebase-admin/firestore");
 const {getStorage} = require("firebase-admin/storage");
+const ExcelJS = require("exceljs");
 
 const PROJECT_ID = "jva-safety-rules-test";
 const BUCKET = `${PROJECT_ID}.appspot.com`;
@@ -29,6 +30,7 @@ let docs;
 let ai;
 let model;
 let provider;
+let gantt;
 
 beforeAll(() => {
   process.env.GCLOUD_PROJECT = PROJECT_ID;
@@ -52,6 +54,7 @@ beforeAll(() => {
   plan = require("../lib/safety_plan_callable");
   docs = require("../lib/safety_plan_document_callable");
   ai = require("../lib/ai_extraction_callable");
+  gantt = require("../lib/gantt_extraction_callable");
   model = require("../lib/ai_extraction_model");
   provider = require("../lib/ai_extraction_provider");
 });
@@ -315,6 +318,18 @@ describe("Gemini on Vertex AI adapter (mocked fetch — nothing sent)", () => {
       .toMatch(/An activity is work performed on site, not a hazard/);
     expect(body.systemInstruction.parts[0].text)
       .toMatch(/explicitly identified risk assessment/);
+    // Authoritative sources: no best-practice "gap" findings.
+    const instruction = body.systemInstruction.parts[0].text;
+    expect(instruction).toMatch(/AUTHORITATIVE/);
+    expect(instruction).toMatch(/Absence is NOT a finding/);
+    expect(instruction).not.toMatch(/- gap:/);
+    expect(instruction).not.toMatch(/report the missing analysis as a gap/);
+    const findingEnum = body.generationConfig.responseSchema.properties
+      .findings.items.properties.type.enum;
+    expect(findingEnum).toEqual(["extractionUncertainty",
+      "sourceInconsistency", "sourceStatedIncomplete"]);
+    expect(provider.userPrompt([pdfDoc], "crossCheck"))
+      .not.toMatch(/a gap where/);
     expect(body.generationConfig).toMatchObject({temperature: 0,
       responseMimeType: "application/json"});
     expect(body.generationConfig.responseSchema.required)
@@ -507,6 +522,120 @@ describe("validation of the model's output", () => {
 
 // ===========================================================================
 describe("running an extraction", () => {
+  test("Gantt extraction stores dated source-cited proposals only",
+    async () => {
+      const v = await draft();
+      await upload(v.planId, v.versionId, syntheticPdf("GANTT"), {
+        fileName: "current-gantt.pdf",
+        title: "SYNTHETIC current programme",
+        role: "gantt",
+      });
+      const answer = {
+        activities: [{workPackage: "SYNTHETIC roof works",
+          activity: "SYNTHETIC remove old roof", subactivity: null,
+          startDate: "2026-12-07", endDate: "2026-12-08", durationDays: 2,
+          dependencies: ["SYNTHETIC scaffold setup"],
+          sourceText: "SYNTHETIC Remove the old roof on 7-8 December.",
+          page: 4, section: "Roofing programme"}],
+        findings: [],
+      };
+      const p = mockProvider(answer);
+      provider.setAiProviderForTesting(p);
+      const result = await call(
+        gantt.runProjectGanttExtraction, "admin-1", {
+          planId: v.planId, versionId: v.versionId,
+          requestId: "gantt-0000001",
+        });
+      expect(result).toMatchObject({status: "completed", activityCount: 1});
+      expect(p.calls).toHaveLength(1);
+      expect(p.calls[0][0].role).toBe("gantt");
+      const stored = await call(gantt.getProjectGanttExtraction, "admin-1", {
+        planId: v.planId, versionId: v.versionId,
+      });
+      expect(stored.activities).toHaveLength(1);
+      expect(stored.activities[0]).toMatchObject({
+        activity: "SYNTHETIC remove old roof",
+        startDate: "2026-12-07", endDate: "2026-12-08",
+        sourceText: "SYNTHETIC Remove the old roof on 7-8 December.",
+        page: 4, status: "proposed",
+      });
+      expect((await db.collection(`${vpath(v)}/items`).get()).size).toBe(1);
+    });
+
+  test("Gantt extraction rejects non-Gemini document formats explicitly",
+    async () => {
+      const v = await draft();
+      await upload(v.planId, v.versionId, syntheticDocx(), {
+        fileName: "programme.docx", title: "SYNTHETIC programme", role: "gantt",
+        contentType: "application/vnd.openxmlformats-officedocument." +
+          "wordprocessingml.document",
+      });
+      const p = mockProvider({activities: [], findings: []});
+      provider.setAiProviderForTesting(p);
+      await expect(call(gantt.runProjectGanttExtraction, "admin-1", {
+        planId: v.planId, versionId: v.versionId, requestId: "gantt-0000002",
+      })).rejects.toMatchObject({code: "failed-precondition"});
+      expect(p.calls).toHaveLength(0);
+    });
+
+  test("Gantt provider authentication errors keep a useful safe category",
+    async () => {
+      const v = await draft();
+      await upload(v.planId, v.versionId, syntheticPdf("GANTT"), {
+        fileName: "current-gantt.pdf", title: "SYNTHETIC current programme",
+        role: "gantt",
+      });
+      provider.setAiProviderForTesting(mockProvider(
+        new provider.ProviderError("auth", "synthetic provider detail")));
+      await expect(call(gantt.runProjectGanttExtraction, "admin-1", {
+        planId: v.planId, versionId: v.versionId,
+        requestId: "gantt-auth-0001",
+      })).rejects.toMatchObject({
+        code: "failed-precondition",
+        message: expect.stringContaining("not authorised"),
+      });
+    });
+
+  test(".xlsx Gantt extraction preserves worksheet/row and ignores formulas",
+    async () => {
+      const v = await draft();
+      const workbook = new ExcelJS.Workbook();
+      const sheet = workbook.addWorksheet("Roof programme");
+      sheet.addRow(["Activity", "Start", "Finish"]);
+      sheet.addRow(["SYNTHETIC replace roof", "2026-12-07", "2026-12-09"]);
+      sheet.getCell("D2").value = {formula: "1+1", result: 2};
+      const bytes = Buffer.from(await workbook.xlsx.writeBuffer());
+      await upload(v.planId, v.versionId, bytes, {
+        fileName: "programme.xlsx", title: "SYNTHETIC programme",
+        role: "gantt", contentType: "application/vnd.openxmlformats-" +
+          "officedocument.spreadsheetml.sheet",
+      });
+      const p = mockProvider({activities: [{
+        workPackage: "SYNTHETIC roofing", activity: "SYNTHETIC replace roof",
+        subactivity: null, startDate: "2026-12-07", endDate: "2026-12-09",
+        durationDays: 3, dependencies: [], sourceText: "model text ignored",
+        page: 1, worksheet: "Roof programme", row: 2,
+      }], findings: []});
+      provider.setAiProviderForTesting(p);
+      const result = await call(gantt.runProjectGanttExtraction, "admin-1", {
+        planId: v.planId, versionId: v.versionId,
+        requestId: "gantt-xlsx-0001",
+      });
+      expect(result.activityCount).toBe(1);
+      expect(p.calls[0]).toHaveLength(0);
+      const stored = await call(gantt.getProjectGanttExtraction, "admin-1", {
+        planId: v.planId, versionId: v.versionId,
+      });
+      expect(stored.activities[0]).toMatchObject({
+        worksheet: "Roof programme", row: 2, page: 1,
+        sourceText: "A=SYNTHETIC replace roof | B=2026-12-07 | C=2026-12-09",
+      });
+      expect(stored.findings).toEqual(expect.arrayContaining([
+        expect.objectContaining({worksheet: "Roof programme", row: 2,
+          description: expect.stringContaining("Formula cells were excluded")}),
+      ]));
+    });
+
   test("only an active Admin; never the Safety Officer, Site Manager or a " +
     "Worker", async () => {
     const v = await draft();
@@ -746,61 +875,55 @@ describe("adopting and rejecting proposals", () => {
     const {issueId} = await adopt(x.v, x.finding);
     const issue = (await db.doc(`${vpath(x.v)}/issues/${issueId}`).get())
       .data();
+    // A person chose to raise it, so it blocks the review until resolved.
     expect(issue).toMatchObject({type: "gap", status: "open", origin: "ai",
       raisedBy: "admin-1", itemIds: [ahaItem], resolution: null,
-      description: "No rescue plan for work at height."});
+      blocking: true, description: "No rescue plan for work at height."});
+    const proposal = (await view(x.v)).proposals
+      .find((q) => q.proposalId === x.finding);
+    // A legacy "gap" response is read as a source-stated incompleteness.
+    expect(proposal.category).toBe("sourceStatedIncomplete");
   });
 
-  test("Admin submit still requires every proposal decided", async () => {
-    const x = await extracted();
-    await expect(call(plan.submitSafetyPlanForReview, "admin-1", {
-      planId: x.v.planId, versionId: x.v.versionId}))
-      .rejects.toMatchObject({code: "failed-precondition",
-        message: expect.stringMatching(/AI proposal/)});
-    const {itemId: wpItem} = await adopt(x.v, x.wp);
-    for (const p of x.proposals) {
-      if (p.proposalId !== x.wp) await reject(x.v, p.proposalId);
-    }
-    await call(plan.submitSafetyPlanForReview, "admin-1", {
-      planId: x.v.planId, versionId: x.v.versionId});
-    // Decisions are draft-only.
-    await expect(reject(x.v, x.act)).rejects.toMatchObject(
-      {code: "failed-precondition"});
-    expect((await item(x.v, wpItem)).verificationStatus).toBe("unverified");
-    await call(plan.verifySafetyPlanItem, "so-1", {planId: x.v.planId,
-      versionId: x.v.versionId, itemId: wpItem, decision: "verified"});
-    expect(await item(x.v, wpItem)).toMatchObject({
-      verificationStatus: "verified", verifiedBy: "so-1"});
-  });
+  test("Admin submits adopted items while unresolved proposals stay separate",
+    async () => {
+      const x = await extracted();
+      const {itemId: wpItem} = await adopt(x.v, x.wp);
+      await call(plan.submitSafetyPlanForReview, "admin-1", {
+        planId: x.v.planId, versionId: x.v.versionId});
+      expect((await db.collection(`${vpath(x.v)}/ai_proposals`)
+        .where("status", "==", "proposed").get()).size).toBeGreaterThan(0);
+      expect((await item(x.v, wpItem)).verificationStatus).toBe("unverified");
+      await call(plan.verifySafetyPlanItem, "so-1", {planId: x.v.planId,
+        versionId: x.v.versionId, itemId: wpItem, decision: "verified"});
+      expect(await item(x.v, wpItem)).toMatchObject({
+        verificationStatus: "verified", verifiedBy: "so-1"});
+    });
 
-  test("the Safety Officer can review adopted items while proposals remain " +
-    "undecided; Admin submit remains blocked, then the officer verifies",
-  async () => {
-    const x = await extracted();
-    const ids = {planId: x.v.planId, versionId: x.v.versionId};
-    const {itemId: wpItem} = await adopt(x.v, x.wp);
-    await expect(call(plan.submitSafetyPlanForReview, "admin-1", ids))
-      .rejects.toMatchObject({code: "failed-precondition",
-        message: expect.stringMatching(/AI proposal/)});
-    for (const uid of ["sm-1", "worker-1", "admin-1"]) {
-      await expect(call(plan.startSafetyPlanReview, uid, ids))
-        .rejects.toMatchObject({code: "permission-denied"});
-    }
-    await call(plan.startSafetyPlanReview, "so-1", ids);
-    const v = (await db.doc(vpath(x.v)).get()).data();
-    expect(v).toMatchObject({status: "inReview",
-      submittedForReviewBy: "so-1"});
-    // Already in review: cannot be started twice.
-    await expect(call(plan.startSafetyPlanReview, "so-1", ids))
-      .rejects.toMatchObject({code: "failed-precondition"});
-    await call(plan.verifySafetyPlanItem, "so-1", {...ids,
-      itemId: wpItem, decision: "verified"});
-    expect(await item(x.v, wpItem)).toMatchObject({
-      verificationStatus: "verified", verifiedBy: "so-1"});
-    const pending = await db.collection(`${vpath(x.v)}/ai_proposals`)
-      .where("status", "in", ["proposed", "deferred"]).get();
-    expect(pending.size).toBeGreaterThan(0);
-  });
+  test("Admin handoff permits verification while unresolved proposals remain",
+    async () => {
+      const x = await extracted();
+      const ids = {planId: x.v.planId, versionId: x.v.versionId};
+      const {itemId: wpItem} = await adopt(x.v, x.wp);
+      await call(plan.submitSafetyPlanForReview, "admin-1", ids);
+      for (const uid of ["sm-1", "worker-1", "admin-1"]) {
+        await expect(call(plan.startSafetyPlanReview, uid, ids))
+          .rejects.toMatchObject({code: "permission-denied"});
+      }
+      const v = (await db.doc(vpath(x.v)).get()).data();
+      expect(v).toMatchObject({status: "inReview",
+        submittedForReviewBy: "admin-1"});
+      // Already in review: the officer cannot start a second workflow.
+      await expect(call(plan.startSafetyPlanReview, "so-1", ids))
+        .rejects.toMatchObject({code: "failed-precondition"});
+      await call(plan.verifySafetyPlanItem, "so-1", {...ids,
+        itemId: wpItem, decision: "verified"});
+      expect(await item(x.v, wpItem)).toMatchObject({
+        verificationStatus: "verified", verifiedBy: "so-1"});
+      const pending = await db.collection(`${vpath(x.v)}/ai_proposals`)
+        .where("status", "in", ["proposed", "deferred"]).get();
+      expect(pending.size).toBeGreaterThan(0);
+    });
 
   test("proposals of a run that did not complete are neither shown nor " +
     "adoptable", async () => {
@@ -1188,8 +1311,8 @@ describe("deferring a proposal", () => {
     call(ai.deferSafetyPlanAiProposal, uid, {planId: v.planId,
       versionId: v.versionId, proposalId, ...extra});
 
-  test("a reason is required; a deferred proposal stays undecided, blocks " +
-    "submission, and can later be adopted; every step is audited",
+  test("a deferred proposal stays unresolved while eligible work is handed " +
+    "to verification; every decision is audited",
   async () => {
     const v = await draft();
     provider.setAiProviderForTesting(mockProvider(FIXTURE));
@@ -1209,20 +1332,15 @@ describe("deferring a proposal", () => {
     for (const q of proposals) {
       if (q.proposalId !== wp) await reject(v, q.proposalId);
     }
-    await expect(call(plan.submitSafetyPlanForReview, "admin-1", {
-      planId: v.planId, versionId: v.versionId})).rejects.toMatchObject(
-      {message: expect.stringMatching(/deferred/)});
-    const {itemId} = await adopt(v, wp);
-    p = (await view(v)).proposals.find((q) => q.proposalId === wp);
-    expect(p).toMatchObject({status: "adopted", adoptedItemId: itemId,
-      decidedBy: "admin-1"});
     await call(plan.submitSafetyPlanForReview, "admin-1", {
       planId: v.planId, versionId: v.versionId});
+    p = (await view(v)).proposals.find((q) => q.proposalId === wp);
+    expect(p).toMatchObject({status: "deferred",
+      deferReason: "SYNTHETIC check the trade on page 3"});
     const actions = (await db.collection("audit_logs").get()).docs
       .map((d) => d.data().action);
     expect(actions).toEqual(expect.arrayContaining([
-      "safetyPlan.aiProposalDeferred", "safetyPlan.aiProposalAdopted",
-      "safetyPlan.aiProposalRejected"]));
+      "safetyPlan.aiProposalDeferred", "safetyPlan.aiProposalRejected"]));
   });
 });
 
@@ -1491,7 +1609,11 @@ describe("the whole operational structure from the Safety Plan and AHA " +
       {planId: v.planId, versionId: v.versionId});
     expect(all.skippedCount).toBe(0);
     const state = await view(v);
-    expect(state.proposals.every((q) => q.status === "adopted")).toBe(true);
+    // Items are adopted; AI findings stay advisory and undecided.
+    expect(state.proposals.filter((q) => q.kind === "item")
+      .every((q) => q.status === "adopted")).toBe(true);
+    expect(state.proposals.filter((q) => q.kind === "finding")
+      .every((q) => q.status === "proposed")).toBe(true);
     const items = (await db.collection(`${vpath(v)}/items`).get()).docs
       .map((d) => ({id: d.id, ...d.data()}));
     const byType = (t) => items.filter((x) => x.type === t);
@@ -1501,9 +1623,9 @@ describe("the whole operational structure from the Safety Plan and AHA " +
     expect(byType("control")).toHaveLength(4);
     expect(items.every((x) => x.verificationStatus === "unverified"))
       .toBe(true);
-    // The finding became an open review issue.
+    // Bulk adoption never turns an AI finding into a review issue.
     expect((await db.collection(`${vpath(v)}/issues`).get()).size)
-      .toBe(1);
+      .toBe(0);
 
     await call(plan.submitSafetyPlanForReview, "admin-1",
       {planId: v.planId, versionId: v.versionId});
@@ -1526,6 +1648,30 @@ describe("the whole operational structure from the Safety Plan and AHA " +
     const reviewed = (await db.collection("audit_logs")
       .where("action", "==", "safetyPlan.itemReviewed").get()).size;
     expect(reviewed).toBe(items.length);
+  });
+
+  test("AHA bulk adoption adopts only its linked parent chain before the " +
+    "AHA and leaves unrelated proposals for their own review", async () => {
+    const v = await draftWithAha();
+    provider.setAiProviderForTesting(mockProvider(splitByDocument(STRUCTURE)));
+    await run(v);
+    const result = await call(ai.adoptAllSafetyPlanAiProposals, "admin-1",
+      {planId: v.planId, versionId: v.versionId, type: "aha"});
+    expect(result.skippedCount).toBe(0);
+    const {proposals} = await view(v);
+    const adoptedTypes = proposals.filter((p) => p.status === "adopted")
+      .map((p) => p.type).filter(Boolean).sort();
+    expect(adoptedTypes).toEqual(["activity", "aha", "site", "workPackage"]);
+    expect(proposals.filter((p) => p.type === "hazard" ||
+      p.type === "control").every((p) => p.status === "proposed"))
+      .toBe(true);
+    const items = (await db.collection(`${vpath(v)}/items`).get()).docs
+      .map((d) => ({id: d.id, ...d.data()}));
+    const activity = items.find((item) => item.type === "activity");
+    const aha = items.find((item) => item.type === "aha");
+    expect(aha.parentItemId).toBe(activity.id);
+    expect(items.every((item) =>
+      item.verificationStatus === "unverified")).toBe(true);
   });
 
   test("Verify all never verifies the officer's own entries", async () => {

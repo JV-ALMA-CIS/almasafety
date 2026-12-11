@@ -6,6 +6,8 @@ import 'package:jva_safety/core/services/session_controller.dart';
 import 'package:jva_safety/features/authentication/presentation/login_screen.dart';
 import 'package:jva_safety/routing/app_routes.dart';
 
+import '../../helpers/test_locale.dart';
+
 void main() {
   Widget wrap(Widget child) {
     // Firebase is not initialized in the test environment, so the session's
@@ -27,7 +29,13 @@ void main() {
     );
     return ChangeNotifierProvider<SessionController>(
       create: (_) => SessionController(),
-      child: MaterialApp.router(routerConfig: router),
+      child: MaterialApp.router(
+        locale: TestLocale.locale,
+        supportedLocales: TestLocale.supported,
+        localizationsDelegates: TestLocale.delegates,
+        builder: TestLocale.builder,
+        routerConfig: router,
+      ),
     );
   }
 
@@ -139,5 +147,48 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.widgetWithText(ElevatedButton, 'Sign in'), findsOneWidget);
+  });
+
+  group('in Kiswahili at 320px with larger text', () {
+    final sw = TestLocale.sw;
+
+    testWidgets('labels, checks and the backend error read in Kiswahili', (
+      tester,
+    ) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester, height: 1400);
+      await tester.pumpWidget(wrap(const LoginScreen()));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.authSignInSubtitle), findsOneWidget);
+      expect(find.text(sw.authCreateAccount), findsOneWidget);
+      expect(find.byTooltip(sw.authShowPassword), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(ElevatedButton, sw.authSignIn));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.authEnterEmail), findsOneWidget);
+      expect(find.text(sw.authEnterPassword), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, sw.authEmail),
+        'not-an-email',
+      );
+      await tester.tap(find.widgetWithText(ElevatedButton, sw.authSignIn));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.authInvalidEmail), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, sw.authEmail),
+        'user@example.com',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, sw.authPassword),
+        'password123',
+      );
+      await tester.tap(find.widgetWithText(ElevatedButton, sw.authSignIn));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.authServiceUnavailable), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

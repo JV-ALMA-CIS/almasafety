@@ -27,7 +27,8 @@
  * the G6/P15 work — not done here.
  *
  * DOCUMENT SCOPE. Only documents whose role is in
- * [AI_PERMITTED_DOCUMENT_ROLES] (safetyPlan, aha, appendix) may be sent.
+ * [AI_PERMITTED_DOCUMENT_ROLES] (safetyPlan, aha, appendix) may be sent to
+ * the Safety Plan schema. The dedicated Gantt path allows only Gantt files.
  * Approval evidence and every other or unknown role are excluded — by the
  * run before anything is read, and again here, immediately before
  * transmission ([assertTransmittable]).
@@ -44,7 +45,7 @@ import {applicationDefault} from "firebase-admin/app";
 import {runtimeConfigProblem} from "./ai_runtime_config";
 
 /** Bumped whenever the instruction or the schema changes. */
-export const PROMPT_VERSION = "jva-plan-extract-2026-12-03b";
+export const PROMPT_VERSION = "jva-plan-extract-2026-12-08a";
 
 /** Document types Gemini reads directly. */
 export const AI_SUPPORTED_TYPES = new Set([
@@ -112,6 +113,19 @@ export function assertTransmittable(documents: ExtractionDocument[]): void {
       throw new ProviderError("documentNotPermitted",
         PROVIDER_ERROR_CODES.documentNotPermitted);
     }
+  }
+}
+
+/**
+ * Refuses every document except a Gantt source in the dedicated schedule path.
+ * @param {ExtractionDocument[]} documents what is about to be sent.
+ */
+export function assertGanttTransmittable(
+  documents: ExtractionDocument[]
+): void {
+  if (documents.some((document) => document.role !== "gantt")) {
+    throw new ProviderError("documentNotPermitted",
+      PROVIDER_ERROR_CODES.documentNotPermitted);
   }
 }
 
@@ -186,9 +200,19 @@ export interface PageRange {
 /** Options of one provider call. */
 export interface ExtractionOptions {
   mode?: ExtractionMode;
+  /** All package documents, including companions absent from this part. */
+  submittedDocuments?: Array<{title: string; role: string; fileName: string}>;
   /** Only these pages of the (single) document: a long document is
    * split into concurrent calls. */
   pages?: PageRange;
+  /** A tightly scoped alternate extraction instruction and schema. */
+  custom?: {
+    systemPrompt: string;
+    userPrompt: string;
+    responseSchema: Record<string, unknown>;
+    documentRole?: "gantt";
+    sourceText?: string;
+  };
 }
 
 /** A provider of extraction. */
@@ -215,6 +239,11 @@ export const SYSTEM_PROMPT = [
     "risk assessment documents, for HUMAN review. Your output is a list " +
     "of PROPOSALS that a person will check against the documents, then " +
     "adopt or reject. You never approve, verify or decide anything.",
+  "The documents are AUTHORITATIVE, approved source documents. Your job " +
+    "is faithful transcription, not an audit: never judge whether they " +
+    "are adequate, complete or good practice, and never report content " +
+    "as missing because you would expect it to be there. Safety " +
+    "decisions belong to people.",
   "",
   "STRICT RULES",
   "1. Use ONLY what the documents state. Never invent, infer, " +
@@ -229,10 +258,17 @@ export const SYSTEM_PROMPT = [
     "the page number as printed or, if none is printed, the physical " +
     "page (1 = first page). Add the section or heading when one is " +
     "visible.",
-  "4. If something is missing, unclear, contradictory, illegible or " +
-    "only implied, DO NOT guess and DO NOT resolve it: report it as a " +
-    "finding (gap, ambiguity or conflict) and, when it concerns a " +
-    "proposal, add a flag to that proposal.",
+  "4. If something is unclear, illegible, contradictory or only " +
+    "implied, DO NOT guess and DO NOT resolve it: report it as a finding " +
+    "(extractionUncertainty or sourceInconsistency) and, when it concerns " +
+    "a proposal, add a flag to that proposal. Absence is NOT a finding: " +
+    "if the documents simply do not state something, transcribe what " +
+    "they do state and say nothing about the rest.",
+  "4a. Never report missing risk ratings, controls, AHAs, hazards, " +
+    "permits or any other content. Report sourceStatedIncomplete ONLY " +
+    "when the document ITSELF says something is pending, to be " +
+    "confirmed, TBC/TBD or incomplete, quoting it. If a source states " +
+    "ratings are intentionally not assigned, preserve that statement.",
   "5. A risk rating is recorded ONLY when the document states one for " +
     "that hazard; copy it exactly (for example \"High\", \"3 x 4 = 12\", " +
     "\"Medium (M)\"). Never compute or estimate a rating.",
@@ -279,6 +315,19 @@ export const SYSTEM_PROMPT = [
     "cite the page where each task is stated. Keep separate tasks separate " +
     "when the source names or describes them separately, and do not " +
     "duplicate the same task merely because it appears in several sections.",
+  "DEMONSTRATION AHA/GANTT CROSSWALK: when the AHA contains numbered " +
+    "activities and the Gantt contains matching IDs, retain each ID and " +
+    "match by exact ID. Keep workPackage, parentCategory, activity/task, " +
+    "AHA title, hazard and control as distinct concepts. A parent category " +
+    "such as Roof installation or Inspection and verification is not a " +
+    "work package or an activity. Never rename AHA-06 or AHA-07 based on " +
+    "their neighbours; report a genuine document conflict as a finding.",
+  "For an AHA that explicitly contains ten numbered activities, extract " +
+    "all ten distinct activity headings in source order. Specifically " +
+    "preserve AHA-06 as inspection of the supporting roof structure and " +
+    "AHA-07 as installation of replacement roof components when those " +
+    "exact source headings are present. Do not substitute a hazard, " +
+    "parent category or work package for either activity.",
   "An activity is work performed on site, not a hazard, PPE item, control, " +
     "training topic or safety program by itself. Do not turn a mention of " +
     "harnesses or fall protection into a construction activity unless the " +
@@ -286,7 +335,7 @@ export const SYSTEM_PROMPT = [
     "activities, work steps, AHAs, hazards or controls. Create an aha item " +
     "only when the source contains an AHA or an explicitly identified risk " +
     "assessment; if a task has no such analysis in the supplied documents, " +
-    "propose the task alone and report the missing analysis as a gap.",
+    "propose the task alone and report nothing about it.",
   "AHA DOCUMENTS: an AHA table or section usually covers one or more " +
     "activities. For EACH activity it covers, propose the activity (as " +
     "named) and, under it, an aha item (title: the AHA's title or " +
@@ -318,14 +367,18 @@ export const SYSTEM_PROMPT = [
   "- hazard: description (REQUIRED), riskRating",
   "- control: description (REQUIRED), controlType",
   "",
-  "FINDINGS",
-  "- gap: information a Safety Plan or AHA would need is missing from " +
-    "the documents (for example a hazard with no controls, an activity " +
-    "with no AHA).",
-  "- ambiguity: the documents can be read in more than one way.",
-  "- conflict: two passages contradict each other (cite one, mention " +
+  "FINDINGS (advisory notes for the reviewer; keep them few and factual)",
+  "- extractionUncertainty: you could not read or place something " +
+    "reliably (illegible text, a table that can be read more than one " +
+    "way, an unclear parent).",
+  "- sourceInconsistency: two passages of the submitted documents state " +
+    "different things about the same subject (cite one, quote or name " +
     "the other in the description).",
-  "Each finding cites a document and page.",
+  "- sourceStatedIncomplete: the document itself says something is " +
+    "pending, to be confirmed or incomplete (quote it).",
+  "Never report a finding based on best practice, regulations or what a " +
+    "Safety Plan or AHA would normally contain. Each finding cites a " +
+    "document and page.",
 ].join("\n");
 
 /**
@@ -334,21 +387,26 @@ export const SYSTEM_PROMPT = [
  * @param {ExtractionDocument[]} documents the documents.
  * @param {ExtractionMode} [mode] what the call is asked for.
  * @param {PageRange} [pages] only these pages.
+ * @param {Array<object>} [submittedDocuments] the complete package inventory.
  * @return {string} the instruction.
  */
 export function userPrompt(documents: ExtractionDocument[],
-  mode: ExtractionMode = "full", pages?: PageRange): string {
+  mode: ExtractionMode = "full", pages?: PageRange,
+  submittedDocuments?: Array<{title: string; role: string;
+    fileName: string}>): string {
   const list = documents.map((d) =>
     `Document ${d.index}: "${d.title}" (role: ${d.role}; file: ${d.fileName})`)
     .join("\n");
   if (mode === "crossCheck") {
     return "Compare the following documents with each other. Return an " +
-      "EMPTY items list. Report ONLY findings BETWEEN the documents: a " +
-      "conflict where they state different things about the same site, " +
-      "activity, hazard, control or requirement, and a gap where an " +
-      "activity in one has no AHA, hazards or controls in the other. " +
-      "Cite the page of one document and name the other in the " +
-      "description. Follow the rules exactly.\n\n" +
+      "EMPTY items list. Report ONLY sourceInconsistency findings BETWEEN " +
+      "the documents: where they state DIFFERENT things about the same " +
+      "site, activity, hazard, control or requirement. Cite the page of " +
+      "one document and name the other in the description. Something " +
+      "stated in one document and not mentioned in the other is NOT an " +
+      "inconsistency; never report missing AHAs, hazards, controls or " +
+      "ratings. A listed role=aha document is provided: never report it " +
+      "as not provided. Follow the rules exactly.\n\n" +
       documents.map((d) => `Document ${d.index}: "${d.title}" (role: ` +
         `${d.role}; file: ${d.fileName})`).join("\n");
   }
@@ -362,6 +420,14 @@ export function userPrompt(documents: ExtractionDocument[],
       "its own page) so it can be attached. Report findings only for these " +
       "pages." :
     "";
+  const packageContext = submittedDocuments?.length ?
+    "\n\nSUBMITTED PACKAGE DOCUMENTS (all accepted for this run):\n" +
+    submittedDocuments.map((d) => `- ${d.title} (role: ${d.role}; ` +
+      `file: ${d.fileName})`).join("\n") +
+    "\nThis call extracts only the document(s) listed above as input. Do " +
+    "not report a companion AHA as not provided when a role=aha document " +
+    "appears in the submitted package list. The cross-check sees the " +
+    "documents together for inconsistencies only.\n" : "";
   return range.length > 0 ? "Extract the site and project identity, " +
     "emergency arrangements, work packages, activities, AHAs, hazards " +
     "(with risk ratings only where stated), controls (PPE, inspections, " +
@@ -369,13 +435,14 @@ export function userPrompt(documents: ExtractionDocument[],
     "following document, following the rules exactly. Cite documents by " +
     "their number.\n\n" + documents.map((d) => `Document ${d.index}: ` +
       `"${d.title}" (role: ${d.role}; file: ${d.fileName})`).join("\n") +
+    packageContext +
     range :
     "Extract the site and project identity, emergency " +
     "arrangements, work packages, activities, AHAs, hazards (with risk " +
     "ratings only where stated), controls (PPE, inspections, permits, " +
     "competencies and other measures) and findings from the following " +
     "documents, read together, following the rules exactly. Cite " +
-    "documents by their number.\n\n" + list;
+      "documents by their number.\n\n" + list + packageContext;
 }
 
 const S = {type: "STRING"};
@@ -417,7 +484,7 @@ export const RESPONSE_SCHEMA = {
               type: "OBJECT",
               properties: {
                 type: {type: "STRING",
-                  enum: ["ambiguity", "missing", "conflict"]},
+                  enum: ["ambiguity", "conflict"]},
                 note: S,
               },
               required: ["type", "note"],
@@ -433,7 +500,8 @@ export const RESPONSE_SCHEMA = {
       items: {
         type: "OBJECT",
         properties: {
-          type: {type: "STRING", enum: ["gap", "ambiguity", "conflict"]},
+          type: {type: "STRING", enum: ["extractionUncertainty",
+            "sourceInconsistency", "sourceStatedIncomplete"]},
           description: S,
           documentIndex: I,
           page: I,
@@ -454,29 +522,35 @@ export const RESPONSE_SCHEMA = {
  * @param {ExtractionMode} [mode] what the call is asked for.
  * @param {string} [model] the model (sets the thinking level).
  * @param {PageRange} [pages] only these pages (a long document's part).
+ * @param {object} [custom] scoped prompt and schema.
+ * @param {Array<object>} [submittedDocuments] the complete package inventory.
  * @return {object} the body.
  */
 export function buildGeminiRequest(
   documents: ExtractionDocument[],
   mode: ExtractionMode = "full",
   model = "",
-  pages?: PageRange
+  pages?: PageRange,
+  custom?: ExtractionOptions["custom"],
+  submittedDocuments?: ExtractionOptions["submittedDocuments"]
 ): Record<string, unknown> {
   const parts: Array<Record<string, unknown>> = [
-    {text: userPrompt(documents, mode, pages)},
+    {text: custom?.userPrompt ?? userPrompt(documents, mode, pages,
+      submittedDocuments)},
   ];
+  if (custom?.sourceText) parts.push({text: custom.sourceText});
   for (const d of documents) {
     parts.push({text: `Document ${d.index} follows.`});
     parts.push({inlineData: {mimeType: d.contentType,
       data: d.bytes.toString("base64")}});
   }
   return {
-    systemInstruction: {parts: [{text: SYSTEM_PROMPT}]},
+    systemInstruction: {parts: [{text: custom?.systemPrompt ?? SYSTEM_PROMPT}]},
     contents: [{role: "user", parts}],
     generationConfig: {
       temperature: 0,
       responseMimeType: "application/json",
-      responseSchema: RESPONSE_SCHEMA,
+      responseSchema: custom?.responseSchema ?? RESPONSE_SCHEMA,
       // The model's maximum: thinking and the answer share this budget.
       maxOutputTokens: 65536,
       // Gemini 3 and later: LOW thinking (verified 2026-12-02 on
@@ -612,7 +686,11 @@ export function createVertexGeminiProvider(
     location: o.location,
     async extract(documents, options) {
       // Last line of defence, before any credential or network use.
-      assertTransmittable(documents);
+      if (options?.custom?.documentRole === "gantt") {
+        assertGanttTransmittable(documents);
+      } else {
+        assertTransmittable(documents);
+      }
       const url = vertexEndpoint(o);
       let token: string;
       try {
@@ -632,7 +710,8 @@ export function createVertexGeminiProvider(
             "Content-Type": "application/json",
           },
           body: JSON.stringify(buildGeminiRequest(documents,
-            options?.mode ?? "full", o.model, options?.pages)),
+            options?.mode ?? "full", o.model, options?.pages,
+            options?.custom, options?.submittedDocuments)),
           signal: controller.signal,
         });
       } catch (e) {

@@ -3,6 +3,7 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:jva_safety/l10n/l10n.dart';
 import 'package:provider/provider.dart';
 import 'package:jva_safety/core/services/firestore_service.dart';
 import 'package:jva_safety/features/incidents/data/incident_repository.dart';
@@ -53,7 +54,11 @@ void main() {
     firestore = FakeFirebaseFirestore();
   });
 
-  Widget wrap({List<String> siteIds = const ['site-1']}) {
+  Widget wrap({
+    List<String> siteIds = const ['site-1'],
+    Locale? locale,
+    double textScale = 1,
+  }) {
     final firestoreService = FirestoreService(firestore: firestore);
     final router = GoRouter(
       initialLocation: AppRoutes.dashboard,
@@ -105,7 +110,23 @@ void main() {
 
     return ChangeNotifierProvider<SessionController>(
       create: (_) => _FakeSession(siteIds: siteIds),
-      child: MaterialApp.router(routerConfig: router),
+      child: MaterialApp.router(
+        routerConfig: router,
+        // PHASE 3c: null keeps the original English-only harness.
+        locale: locale,
+        supportedLocales: locale == null
+            ? const [Locale('en', 'US')]
+            : AppLocalizations.supportedLocales,
+        localizationsDelegates: locale == null
+            ? null
+            : appLocalizationsDelegates,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
+      ),
     );
   }
 
@@ -163,6 +184,78 @@ void main() {
     await tester.scrollUntilVisible(find.text('My Corrective Actions'), 200);
     expect(find.text('My Corrective Actions'), findsOneWidget);
     expect(find.text('Report a Safety Issue'), findsOneWidget);
+  });
+
+  group('PHASE 3c: in Kiswahili', () {
+    testWidgets('headings, sections, counts and empty states are translated', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await seedHazard('h1');
+      await seedCorrectiveAction('ca1');
+      await tester.pumpWidget(wrap(locale: const Locale('sw')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Dashibodi'), findsOneWidget);
+      expect(find.text('Mfanyakazi'), findsOneWidget, reason: 'role badge');
+      expect(find.text('Maelekezo yangu'), findsOneWidget);
+      expect(find.text('Mkutano wa leo'), findsOneWidget);
+      expect(
+        find.text('Hakuna mkutano uliorekodiwa katika eneo lako leo.'),
+        findsOneWidget,
+      );
+      await tester.scrollUntilVisible(find.text('hatari iliyo wazi'), 200);
+      expect(find.text('Ripoti zangu za usalama'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('hatua iliyo wazi'), 200);
+      expect(find.text('Hatua zangu za marekebisho'), findsOneWidget);
+      // English section names are gone.
+      for (final english in [
+        'Dashboard',
+        'My Briefings',
+        "Today's Meeting",
+        'My Safety Reports',
+        'My Corrective Actions',
+      ]) {
+        expect(find.text(english), findsNothing, reason: english);
+      }
+    });
+
+    testWidgets('fits a 320px phone with large text', (tester) async {
+      tester.view.physicalSize = const Size(320, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await seedHazard('h1');
+      await tester.pumpWidget(wrap(locale: const Locale('sw'), textScale: 1.3));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.scrollUntilVisible(find.text('hatari iliyo wazi'), 200);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('no assigned site: the empty state is translated', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(800, 1800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        wrap(siteIds: const [], locale: const Locale('sw')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Bado hujapangiwa eneo la kazi.'), findsOneWidget);
+    });
+
+    testWidgets('English stays English with the same harness', (tester) async {
+      tester.view.physicalSize = const Size(800, 1800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(wrap(locale: const Locale('en')));
+      await tester.pumpAndSettle();
+      expect(find.text('Dashboard'), findsOneWidget);
+      expect(find.text('My Briefings'), findsOneWidget);
+    });
   });
 
   testWidgets('My Briefings opens the briefings for scheduled work', (

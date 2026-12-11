@@ -1,0 +1,28 @@
+--- docs/deploy-review-preferred-language/firestore.rules.production-eaa24898	2026-12-09 11:15:21.846586000 +0300
++++ docs/deploy-review-preferred-language/firestore.rules.language-only	2026-12-09 11:15:21.847583600 +0300
+@@ -348,9 +348,16 @@
+     }
+ 
+     // A user may edit only these fields on their own profile.
++    // PHASE 3b (2026-12-09): plus their own app language.
+     function onlySelfEditableFields() {
+       return request.resource.data.diff(resource.data).affectedKeys()
+-        .hasOnly(['name', 'phone', 'updatedAt']);
++        .hasOnly(['name', 'phone', 'preferredLanguage', 'updatedAt']);
++    }
++
++    // PHASE 3b: an app language, when present, is a supported code only.
++    function hasValidPreferredLanguage() {
++      return !('preferredLanguage' in request.resource.data)
++        || request.resource.data.preferredLanguage in ['en', 'sw'];
+     }
+ 
+     // ---- Deny everything by default ----
+@@ -425,6 +432,7 @@
+       // gains no access from doing so.
+       allow update: if isSelf(userId)
+         && onlySelfEditableFields()
++        && hasValidPreferredLanguage()
+         && !touchesProtectedFields()
+         && request.resource.data.updatedAt == request.time;
+ 

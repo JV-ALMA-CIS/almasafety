@@ -127,9 +127,9 @@ describe("push routes", () => {
 
 describe("new briefing requirement", () => {
   test("notifies only that worker, routed to Briefings", async () => {
-    const id = await seedRequirement("wanjiru");
+    const id = await seedRequirement("wanjiru", "act-1", {entryIds: []});
     expect(await fns.briefingRequirementCreated(ORG, id,
-      requirement("wanjiru"))).toBe(1);
+      requirement("wanjiru", "act-1", {entryIds: []}))).toBe(1);
     const all = await allNotifications();
     expect(all).toHaveLength(1);
     const [n] = all;
@@ -145,22 +145,32 @@ describe("new briefing requirement", () => {
     expect(n.isRead).toBe(false);
   });
 
+  test("scheduled activity waits for its daily notification slot", async () => {
+    const id = await seedRequirement("wanjiru");
+    expect(await fns.briefingRequirementCreated(ORG, id,
+      requirement("wanjiru"))).toBe(0);
+    expect(await allNotifications()).toHaveLength(0);
+  });
+
   test("with a published video: \"watch the assigned video\"", async () => {
     await db.doc(`${org}/learning_videos/vid-1`).set({siteId: SITE,
       title: "Working at height", activityItemIds: ["act-1"],
       published: {versionId: "ver-1", activityItemIds: ["act-1"],
         coveredBaselineVersionIds: [BASE]}});
-    const id = await seedRequirement("wanjiru");
-    await fns.briefingRequirementCreated(ORG, id, requirement("wanjiru"));
+    const id = await seedRequirement("wanjiru", "act-1", {entryIds: []});
+    await fns.briefingRequirementCreated(ORG, id,
+      requirement("wanjiru", "act-1", {entryIds: []}));
     const [n] = await inbox("wanjiru");
     expect(n.message).toBe("Roof sheet removal — House 514. Please watch " +
       "the assigned video before your scheduled work.");
   });
 
   test("a repeated trigger does not duplicate it", async () => {
-    const id = await seedRequirement("wanjiru");
-    await fns.briefingRequirementCreated(ORG, id, requirement("wanjiru"));
-    await fns.briefingRequirementCreated(ORG, id, requirement("wanjiru"));
+    const id = await seedRequirement("wanjiru", "act-1", {entryIds: []});
+    await fns.briefingRequirementCreated(ORG, id,
+      requirement("wanjiru", "act-1", {entryIds: []}));
+    await fns.briefingRequirementCreated(ORG, id,
+      requirement("wanjiru", "act-1", {entryIds: []}));
     expect(await inbox("wanjiru")).toHaveLength(1);
   });
 
@@ -173,8 +183,9 @@ describe("new briefing requirement", () => {
     });
 
   test("never acknowledges the briefing", async () => {
-    const id = await seedRequirement("wanjiru");
-    await fns.briefingRequirementCreated(ORG, id, requirement("wanjiru"));
+    const id = await seedRequirement("wanjiru", "act-1", {entryIds: []});
+    await fns.briefingRequirementCreated(ORG, id,
+      requirement("wanjiru", "act-1", {entryIds: []}));
     const r = (await db.doc(`${org}/briefing_requirements/${id}`).get())
       .data();
     expect(r.status).toBe("required");
@@ -240,30 +251,35 @@ describe("video version published", () => {
 });
 
 describe("daily reminders", () => {
-  test("work today → \"due today\" for that briefing, once a day",
+  test("work today → the scheduled video digest, once a day",
     async () => {
       await seedSchedule();
-      const id = await seedRequirement("wanjiru");
+      await seedRequirement("wanjiru");
       await seedRequirement("otieno"); // not scheduled any more
       await fns.remindBriefingsAndMeetings(ORG, NOW);
       await fns.remindBriefingsAndMeetings(ORG, NOW);
       const mine = (await inbox("wanjiru"))
         .filter((n) => n.type === "safetyLearning");
       expect(mine).toHaveLength(1);
-      expect(mine[0].title).toBe("Safety briefing due today");
-      expect(mine[0].relatedEntityType).toBe("briefingRequirement");
-      expect(mine[0].relatedEntityId).toBe(id);
-      expect(mine[0].message).toContain("Your work starts today.");
+      expect(mine[0].title).toBe("JVA Safety · Videos for this week's work");
+      expect(mine[0].relatedEntityType).toBe("briefing");
+      expect(mine[0].relatedEntityId).toBe(SITE);
+      expect(mine[0].message).toBe("House 514: Roof sheet removal " +
+        "(Thu 3 Dec): Foreman in-person briefing. Open Briefings in JVA " +
+        "Safety to watch before work.");
       expect(await inbox("otieno")).toHaveLength(0);
     });
 
-  test("work tomorrow → \"due tomorrow\"", async () => {
+  test("work tomorrow → video digest carries its scheduled date", async () => {
     await seedSchedule({days: ["2026-12-04"]});
     await seedRequirement("wanjiru");
     await fns.remindBriefingsAndMeetings(ORG, NOW);
     const [n] = (await inbox("wanjiru"))
       .filter((x) => x.type === "safetyLearning");
-    expect(n.title).toBe("Safety briefing due tomorrow");
+    expect(n.title).toBe("JVA Safety · Videos for this week's work");
+    expect(n.relatedEntityType).toBe("briefing");
+    expect(n.relatedEntityId).toBe(SITE);
+    expect(n.message).toContain("Roof sheet removal (Fri 4 Dec)");
   });
 
   test("work later → one general reminder per worker per day", async () => {
@@ -274,10 +290,11 @@ describe("daily reminders", () => {
     const mine = (await inbox("wanjiru"))
       .filter((n) => n.type === "safetyLearning");
     expect(mine).toHaveLength(1);
-    expect(mine[0].title).toBe("Safety briefing still to do");
+    expect(mine[0].title).toBe("JVA Safety · Videos for this week's work");
     expect(mine[0].relatedEntityType).toBe("briefing");
-    expect(mine[0].message).toBe("1 safety briefing at House 514 still " +
-      "needs your acknowledgement before your scheduled work.");
+    expect(mine[0].relatedEntityId).toBe(SITE);
+    expect(mine[0].message).toContain("Roof sheet removal (Sat 5 Dec)");
+    expect(mine[0].message).toContain("Foreman in-person briefing");
   });
 
   test("no briefing reminder for a superseded baseline", async () => {

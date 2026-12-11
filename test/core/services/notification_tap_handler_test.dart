@@ -86,12 +86,30 @@ void main() {
       NotificationTapHandler.routeFor({'route': '/briefings'}),
       AppRoutes.briefings,
     );
+    expect(
+      NotificationTapHandler.routeFor({
+        'route': '/safety-plans/version?org=org-1&plan=plan-1&version=v-1',
+      }),
+      '/safety-plans/version?org=org-1&plan=plan-1&version=v-1',
+    );
+    expect(
+      NotificationTapHandler.routeFor({
+        'route': '/safety-plans/version?org=other/host&plan=p&version=v',
+      }),
+      AppRoutes.notifications,
+    );
     // ONE briefing — the only query a push may carry.
     expect(
       NotificationTapHandler.routeFor({
         'route': '/briefings?requirement=v2_act-1_u',
       }),
       '/briefings?requirement=v2_act-1_u',
+    );
+    expect(
+      NotificationTapHandler.routeFor({
+        'route': '/briefings?dailyBriefing=day-2026-12-06',
+      }),
+      '/briefings?dailyBriefing=day-2026-12-06',
     );
     for (final bad in [
       '/hazards?requirement=x',

@@ -562,6 +562,8 @@ class BriefingItem {
       ? (videoFollowUp == 'videoAvailable'
             ? 'Briefed in person — the video is still due (not blocking)'
             : 'Briefed in person — video not yet available')
+      : satisfiedByKind == 'dailyTextBriefing'
+      ? 'Daily text briefing read and acknowledged'
       : 'Done — video watched and acknowledged';
 
   static BriefingItem fromMap(Map<Object?, Object?> m) {

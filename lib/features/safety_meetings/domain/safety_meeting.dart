@@ -13,8 +13,8 @@ enum SafetyMeetingKind {
   String get id => name;
 
   String get label => switch (this) {
-    SafetyMeetingKind.weeklyEmployee => 'Weekly employee safety meeting',
-    SafetyMeetingKind.monthlySupervisory => 'Monthly supervisory meeting',
+    SafetyMeetingKind.weeklyEmployee => 'Weekly safety meeting',
+    SafetyMeetingKind.monthlySupervisory => 'Monthly project safety meeting',
   };
 
   /// When the Safety Plan schedules it.
@@ -25,9 +25,10 @@ enum SafetyMeetingKind {
 
   /// Who it is for.
   String get audience => switch (this) {
-    SafetyMeetingKind.weeklyEmployee => 'All employees on the site',
+    SafetyMeetingKind.weeklyEmployee =>
+      'Site Manager, Safety Officer (SSHO) and Foreman',
     SafetyMeetingKind.monthlySupervisory =>
-      'Foremen, Site Managers and the Safety Manager',
+      'Project Manager, QA/QC, Site Manager and Safety Officer',
   };
 
   /// The subjects offered as a checklist when recording the meeting — the
@@ -36,28 +37,16 @@ enum SafetyMeetingKind {
   /// subject can be added on the form.
   List<String> get defaultTopics => switch (this) {
     SafetyMeetingKind.weeklyEmployee => const [
-      'PPE: wearing it, its condition, replacing damaged items',
-      "Emergency numbers and the site's clinic / medical provider",
-      'First aid: where the kit is and who the first-aiders are',
-      'Fire extinguishers: where they are and how to use them',
-      'Emergency and evacuation plan, assembly point',
-      'Reporting accidents, near-misses and hazards straight away',
-      'Working at height and fall protection',
-      'Tools, cords and machinery: daily checks, tag out anything faulty',
-      'Housekeeping, access routes and waste',
-      "This week's hazards, incidents and lessons learned",
-      "Next week's work and its hazards",
+      'Incidents reported this week (if any)',
+      'Incident reviews and investigation status',
+      'Corrective actions and lessons learned',
+      'Safety improvements and follow-up actions',
+      'New or recurring site hazards',
     ],
     SafetyMeetingKind.monthlySupervisory => const [
-      "The month's incidents, near-misses and hazards",
-      'Open deficiencies and overdue corrective actions',
-      'Inspection and HSE walk-down findings',
-      'Activity hazard analyses for upcoming work',
-      'Daily safety meetings and Pre-Start Checks: are they happening?',
-      'Training and competence needs',
-      'PPE and first-aid supplies',
-      'Emergency preparedness: drills, extinguishers, contacts',
-      'Subcontractor safety performance',
+      'Incidents reported this month and their review status',
+      'Changes required to the Safety Plan or work controls',
+      'Corrective actions and improvements to approve',
     ],
   };
 

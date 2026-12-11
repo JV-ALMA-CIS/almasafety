@@ -1,3 +1,4 @@
+import '../../l10n/l10n.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -194,17 +195,11 @@ class _PromptCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const color = AppColors.primaryBright;
+    final l10n = context.l10n;
     final text = switch (permission) {
-      PushPermission.blocked =>
-        'Notifications are blocked on this device. Allow them for this app '
-            'in your browser or phone settings so safety alerts reach you.',
-      PushPermission.unsupported =>
-        'To get notifications on this iPhone, add the app to your Home '
-            'Screen: tap Share, then Add to Home Screen, and open it from '
-            'there.',
-      _ =>
-        'Turn on notifications so incidents, actions assigned to you and '
-            'sign-offs reach you even when the app is closed.',
+      PushPermission.blocked => l10n.notifyBlocked,
+      PushPermission.unsupported => l10n.notifyIphone,
+      _ => l10n.notifyTurnOnPrompt,
     };
     return Material(
       elevation: 8,
@@ -243,14 +238,14 @@ class _PromptCard extends StatelessWidget {
                       ),
                       onPressed: onTurnOn,
                       icon: const Icon(Icons.notifications_active, size: 18),
-                      label: const Text('Turn on notifications'),
+                      label: Text(l10n.notifyTurnOn),
                     ),
                   ],
                 ],
               ),
             ),
             IconButton(
-              tooltip: 'Close',
+              tooltip: context.l10n.actionClose,
               onPressed: onClose,
               icon: const Icon(Icons.close),
             ),
@@ -302,13 +297,12 @@ class _DesktopTipCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text(
-                    'Get alerts on this computer',
+                  Text(
+                    context.l10n.notifyDesktopTitle,
                     style: AppTextStyles.titleLarge,
                   ),
-                  const Text(
-                    'Pop-ups like new emails in Outlook, even when you are '
-                    'in another program — three quick settings.',
+                  Text(
+                    context.l10n.notifyDesktopBody,
                     style: AppTextStyles.bodyMedium,
                   ),
                   const SizedBox(height: AppSpacing.xs),
@@ -324,14 +318,14 @@ class _DesktopTipCard extends StatelessWidget {
                         ),
                         onPressed: onShowHow,
                         icon: const Icon(Icons.help_outline, size: 18),
-                        label: const Text('Show me how'),
+                        label: Text(context.l10n.notifyShowMeHow),
                       ),
                       TextButton(
                         style: TextButton.styleFrom(
                           minimumSize: const Size(0, 40),
                         ),
                         onPressed: onGotIt,
-                        child: const Text('Got it'),
+                        child: Text(context.l10n.notifyGotIt),
                       ),
                     ],
                   ),
@@ -339,7 +333,7 @@ class _DesktopTipCard extends StatelessWidget {
               ),
             ),
             IconButton(
-              tooltip: 'Close',
+              tooltip: context.l10n.actionClose,
               onPressed: onClose,
               icon: const Icon(Icons.close),
             ),

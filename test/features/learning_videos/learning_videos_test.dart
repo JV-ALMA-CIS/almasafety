@@ -11,6 +11,7 @@ import 'package:jva_safety/features/authentication/domain/app_role.dart';
 import 'package:jva_safety/features/authentication/domain/membership.dart';
 import 'package:jva_safety/features/authentication/domain/user_profile.dart';
 import 'package:jva_safety/features/learning_videos/data/video_service.dart';
+import 'package:jva_safety/features/learning_videos/data/daily_briefing_service.dart';
 import 'package:jva_safety/features/learning_videos/domain/video_models.dart';
 import 'package:jva_safety/features/learning_videos/presentation/briefings_screen.dart';
 import 'package:jva_safety/features/learning_videos/presentation/learning_concerns_screen.dart';
@@ -23,6 +24,8 @@ import 'package:jva_safety/features/work_schedule/data/safety_review_service.dar
 import 'package:jva_safety/features/work_schedule/domain/safety_review_models.dart';
 import 'package:jva_safety/routing/app_router.dart';
 import 'package:jva_safety/routing/app_routes.dart';
+
+import '../../helpers/test_locale.dart';
 
 /// R4 video and briefing screens. ALL MATERIAL IS SYNTHETIC. The fake
 /// service stands in for the R4 callables; the screens hold no rules, so
@@ -256,6 +259,36 @@ class _FakeService extends VideoService {
   );
 }
 
+class _FakeDailyBriefingService extends DailyBriefingService {
+  _FakeDailyBriefingService(this.items);
+
+  final List<DailyBriefing> items;
+
+  @override
+  Future<List<DailyBriefing>> list(
+    String organizationId,
+    String siteId,
+  ) async => items;
+
+  @override
+  Future<void> review({
+    required String organizationId,
+    required String siteId,
+    required String briefingId,
+    required String decision,
+    String? note,
+    String? english,
+    String? kiswahili,
+  }) async {}
+
+  @override
+  Future<void> acknowledge({
+    required String organizationId,
+    required String siteId,
+    required String briefingId,
+  }) async {}
+}
+
 class _FakeConfirmer extends WorkerCredentialConfirmer {
   const _FakeConfirmer(this.uid);
   final String uid;
@@ -267,14 +300,25 @@ class _FakeConfirmer extends WorkerCredentialConfirmer {
   ) async => (uid: uid, idToken: 'token-$uid');
 }
 
-Future<void> _pump(WidgetTester tester, AppRole role, Widget child) async {
-  tester.view.physicalSize = const Size(1200, 3200);
+Future<void> _pump(
+  WidgetTester tester,
+  AppRole role,
+  Widget child, {
+  Size size = const Size(1200, 3200),
+}) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
     ChangeNotifierProvider<SessionController>.value(
       value: _Session(role),
-      child: MaterialApp(home: Scaffold(body: child)),
+      child: MaterialApp(
+        locale: TestLocale.locale,
+        supportedLocales: TestLocale.supported,
+        localizationsDelegates: TestLocale.delegates,
+        builder: TestLocale.builder,
+        home: Scaffold(body: child),
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -620,244 +664,217 @@ void main() {
   });
 
   group('Briefings screen', () {
-    testWidgets('a notification tap opens and highlights THAT briefing, and '
-        'records nothing', (tester) async {
-      final service = _FakeService(
-        mine: [
-          {
-            ..._briefing(),
-            'requirementId': 'r-1',
-            'activityName': 'SYNTHETIC A',
-          },
-          {
-            ..._briefing(),
-            'requirementId': 'r-2',
-            'activityName': 'SYNTHETIC B',
-          },
-        ],
-      );
-      await _pump(
-        tester,
-        AppRole.worker,
-        BriefingsScreen(
-          service: service,
-          siteRepository: await _sites(),
-          focusRequirementId: 'r-2',
-        ),
-      );
-      final focused = find.byKey(const ValueKey('focused-briefing'));
-      expect(focused, findsOneWidget);
-      expect(
-        find.descendant(of: focused, matching: find.text('SYNTHETIC B')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: focused, matching: find.text('SYNTHETIC A')),
-        findsNothing,
-      );
-      // Opening is not acknowledging.
-      expect(service.calls, isEmpty);
-    });
+    DailyBriefing daily({
+      String status = 'published',
+      List<({String name, bool acknowledged})> recipientStatus = const [],
+      int acknowledgedCount = 0,
+    }) => DailyBriefing(
+      id: 'brief-1',
+      day: '2026-12-07',
+      activityItemId: 'act-site-induction',
+      activityName: 'Site Induction',
+      status: status,
+      english: 'Wear your hard hat and attend the site induction.',
+      kiswahili: 'Vaa kofia ngumu na uhudhurie utangulizi wa eneo.',
+      visualMappings: const [(visualId: 'ppe', control: 'Wear a hard hat')],
+      acknowledged: false,
+      acknowledgedCount: acknowledgedCount,
+      recipientCount: 1,
+      recipientStatus: recipientStatus,
+    );
 
-    testWidgets('a worker sees outstanding, completed, reassigned and '
-        'superseded learning apart; only outstanding is to watch now', (
+    testWidgets('worker sees the activity AHA text without a video status', (
       tester,
     ) async {
-      Map<String, Object?> withState(
-        Map<String, Object?> m,
-        String state,
-        String activity,
-      ) => {
-        ...m,
-        'requirementId': 'r-$state',
-        'learningState': state,
-        'activityName': activity,
-      };
       await _pump(
         tester,
         AppRole.worker,
         BriefingsScreen(
-          service: _FakeService(
-            mine: [
-              withState(_briefing(), 'outstanding', 'SYNTHETIC A'),
-              withState(
-                _briefing(status: 'satisfied', satisfiedBy: {'kind': 'video'}),
-                'completed',
-                'SYNTHETIC B',
-              ),
-              withState(_briefing(), 'reassigned', 'SYNTHETIC C'),
-              withState(_briefing(), 'superseded', 'SYNTHETIC D'),
-            ],
+          siteRepository: await _sites(),
+          dailyBriefingService: _FakeDailyBriefingService([daily()]),
+        ),
+      );
+      expect(find.textContaining('Site Induction'), findsOneWidget);
+      expect(
+        find.text('Wear your hard hat and attend the site induction.'),
+        findsOneWidget,
+      );
+      expect(find.text('No video'), findsNothing);
+      expect(find.text('No approved video yet'), findsNothing);
+      expect(find.text('Acknowledge briefing'), findsOneWidget);
+    });
+
+    testWidgets(
+      'Safety Officer reviews the text briefing; manager sees crew status',
+      (tester) async {
+        await _pump(
+          tester,
+          AppRole.safetyOfficer,
+          BriefingsScreen(
+            siteRepository: await _sites(),
+            dailyBriefingService: _FakeDailyBriefingService([
+              daily(status: 'proposed'),
+            ]),
           ),
-          siteRepository: await _sites(),
-        ),
-      );
-      expect(find.text('To do now (1)'), findsOneWidget);
-      expect(find.text('Done (1)'), findsOneWidget);
-      expect(find.text('No longer assigned (1)'), findsOneWidget);
-      expect(
-        find.text('Replaced by an updated Safety Plan (1)'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('kept for the record'), findsNWidgets(2));
-      // Only the outstanding one offers "Watch and acknowledge".
-      expect(find.text('Watch and acknowledge'), findsOneWidget);
-    });
+        );
+        expect(find.text('Publish briefing'), findsOneWidget);
+        expect(
+          find.text('Wear your hard hat and attend the site induction.'),
+          findsOneWidget,
+        );
+        expect(find.text('No video'), findsNothing);
+      },
+    );
 
-    testWidgets('a worker sees an outstanding briefing to watch', (
-      tester,
-    ) async {
-      await _pump(
-        tester,
-        AppRole.worker,
-        BriefingsScreen(
-          service: _FakeService(mine: [_briefing()]),
-          siteRepository: await _sites(),
-        ),
-      );
-      expect(find.text('SYNTHETIC remove roof'), findsOneWidget);
-      expect(find.text('Watch and acknowledge'), findsOneWidget);
-      expect(find.textContaining('work is blocked'), findsOneWidget);
-      expect(find.text('My crew'), findsNothing);
-      expect(find.text('Record in-person briefing'), findsNothing);
-    });
-
-    testWidgets('an in-person briefing awaiting the worker is shown, and a '
-        'met one is labelled honestly', (tester) async {
-      await _pump(
-        tester,
-        AppRole.worker,
-        BriefingsScreen(
-          service: _FakeService(
-            mine: [
-              _briefing(
-                video: false,
-                pending: [
-                  {'briefingId': 'b-1', 'deliveredBy': 'foreman-1'},
+    testWidgets(
+      'Site Manager sees text and acknowledgement count without video labels',
+      (tester) async {
+        await _pump(
+          tester,
+          AppRole.siteManager,
+          BriefingsScreen(
+            siteRepository: await _sites(),
+            dailyBriefingService: _FakeDailyBriefingService([
+              daily(
+                recipientStatus: [
+                  (name: 'Wanjiru Worker', acknowledged: false),
                 ],
               ),
-              {
-                ..._briefing(
-                  status: 'satisfied',
-                  satisfiedBy: {'kind': 'alternativeBriefing'},
-                  followUp: 'awaitingVideo',
-                  video: false,
-                ),
-                'requirementId': 'other',
-                'activityName': 'SYNTHETIC gutters',
-              },
-            ],
+            ]),
           ),
-          siteRepository: await _sites(),
-        ),
-      );
-      expect(find.text('Acknowledge in-person briefing'), findsOneWidget);
-      expect(
-        find.text('Briefed in person — video not yet available'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('video watched'), findsNothing);
-    });
+        );
+        expect(
+          find.textContaining('Individual acknowledgements (0/1)'),
+          findsOneWidget,
+        );
+        expect(find.text('Wanjiru Worker'), findsOneWidget);
+        expect(find.text('No video'), findsNothing);
+        expect(find.text('Publish briefing'), findsNothing);
+      },
+    );
 
-    testWidgets('a Foreman sees the crew, can record an in-person briefing '
-        'and offer assisted viewing', (tester) async {
-      await _pump(
-        tester,
-        AppRole.foreman,
-        BriefingsScreen(
-          service: _FakeService(
-            mine: const [],
-            crew: {
-              'siteId': 'site-1',
-              'canRecordAlternative': true,
-              'canAssist': true,
-              'names': {'w-1': 'Wanjiru Worker'},
-              'briefings': [
-                // A video exists but w-1 has not watched it: the server
-                // still allows an in-person briefing (the video stays due).
-                _briefing(worker: 'w-1', alternativeAllowed: true),
-              ],
-            },
+    testWidgets(
+      'Foreman gets crew briefing status even with no video assignment',
+      (tester) async {
+        await _pump(
+          tester,
+          AppRole.foreman,
+          BriefingsScreen(
+            siteRepository: await _sites(),
+            dailyBriefingService: _FakeDailyBriefingService([
+              daily(
+                recipientStatus: [(name: 'Crew Member', acknowledged: true)],
+                acknowledgedCount: 1,
+              ),
+            ]),
           ),
-          siteRepository: await _sites(),
-        ),
-      );
-      expect(find.text('My crew'), findsOneWidget);
-      expect(find.text('Assisted viewing: Wanjiru Worker'), findsOneWidget);
-      expect(find.text('Record in-person briefing'), findsOneWidget);
-    });
+        );
+        expect(find.text('My crew briefings'), findsOneWidget);
+        expect(find.textContaining('Site Induction'), findsOneWidget);
+        expect(find.text('Crew Member'), findsOneWidget);
+        expect(find.text('No video'), findsNothing);
+      },
+    );
 
-    testWidgets('while no video exists the Foreman may brief in person', (
-      tester,
-    ) async {
-      await _pump(
-        tester,
-        AppRole.foreman,
-        BriefingsScreen(
-          service: _FakeService(
-            crew: {
-              'siteId': 'site-1',
-              'canRecordAlternative': true,
-              'canAssist': true,
-              'names': {'w-1': 'Wanjiru Worker'},
-              'briefings': [
-                _briefing(
-                  worker: 'w-1',
-                  video: false,
-                  alternativeAllowed: true,
-                ),
-              ],
-            },
+    group('in Kiswahili at 320px with larger text', () {
+      final sw = TestLocale.sw;
+      const phone = Size(320, 3200);
+
+      Future<void> open(
+        WidgetTester tester,
+        AppRole role,
+        List<DailyBriefing> items,
+      ) async {
+        TestLocale.use(const Locale('sw'), scale: 1.3);
+        await _pump(
+          tester,
+          role,
+          BriefingsScreen(
+            siteRepository: await _sites(),
+            dailyBriefingService: _FakeDailyBriefingService(items),
           ),
-          siteRepository: await _sites(),
-        ),
-      );
-      expect(find.text('Record in-person briefing'), findsOneWidget);
-      expect(find.text('No approved video yet'), findsOneWidget);
-    });
+          size: phone,
+        );
+        expect(tester.takeException(), isNull);
+      }
 
-    testWidgets('a Site Manager sees the crew read-only', (tester) async {
-      await _pump(
+      testWidgets('a Worker reads the Kiswahili briefing first and can '
+          'acknowledge it', (tester) async {
+        await open(tester, AppRole.worker, [daily()]);
+        expect(find.text(sw.navBriefings), findsOneWidget);
+        expect(find.text(sw.brSubtitleWorker), findsOneWidget);
+        expect(find.text(sw.brMine), findsOneWidget);
+        expect(find.text(sw.brSiteId('site-1')), findsOneWidget);
+        expect(find.text(sw.brConcerns), findsOneWidget);
+        // The stored Kiswahili wording, exactly as generated and reviewed.
+        expect(
+          find.text('Vaa kofia ngumu na uhudhurie utangulizi wa eneo.'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Wear your hard hat and attend the site induction.'),
+          findsNothing,
+        );
+        expect(find.text(sw.brAcknowledge), findsOneWidget);
+        expect(find.text(sw.brOpenMeetings), findsNothing);
+      });
+
+      testWidgets('a Foreman sees the crew list and who has acknowledged', (
         tester,
-        AppRole.siteManager,
-        BriefingsScreen(
-          service: _FakeService(
-            crew: {
-              'siteId': 'site-1',
-              'canRecordAlternative': false,
-              'canAssist': false,
-              'names': {'w-1': 'Wanjiru Worker'},
-              'briefings': [
-                _briefing(
-                  worker: 'w-1',
-                  video: false,
-                  alternativeAllowed: true,
-                ),
-              ],
-            },
+      ) async {
+        await open(tester, AppRole.foreman, [
+          daily(
+            recipientStatus: [(name: 'Crew Member', acknowledged: true)],
+            acknowledgedCount: 1,
           ),
-          siteRepository: await _sites(),
-        ),
-      );
-      expect(find.text('Crew briefings'), findsOneWidget);
-      expect(find.text('My briefings'), findsNothing);
-      expect(find.text('Record in-person briefing'), findsNothing);
-      expect(find.textContaining('Assisted'), findsNothing);
-    });
+        ]);
+        expect(find.text(sw.brSubtitleForeman), findsOneWidget);
+        expect(find.text(sw.brMyCrew), findsOneWidget);
+        expect(find.text(sw.brAcks(1, 1)), findsOneWidget);
+        expect(find.text(sw.brPersonAcknowledged), findsOneWidget);
+        expect(find.text('Crew Member'), findsOneWidget);
+      });
 
-    testWidgets('the Admin is told briefings are not its role', (tester) async {
-      await _pump(
+      testWidgets('a Site Manager reads crew status, not the review actions', (
         tester,
-        AppRole.admin,
-        BriefingsScreen(
-          service: _FakeService(),
-          siteRepository: await _sites(),
-        ),
-      );
-      expect(find.textContaining('not part of the system'), findsOneWidget);
+      ) async {
+        await open(tester, AppRole.siteManager, [
+          daily(
+            recipientStatus: [(name: 'Wanjiru Worker', acknowledged: false)],
+          ),
+        ]);
+        expect(find.text(sw.brSubtitleSupervisor), findsOneWidget);
+        expect(find.text(sw.brSupervisorNote), findsOneWidget);
+        expect(find.text(sw.brOpenMeetings), findsOneWidget);
+        expect(find.text(sw.brCrewDaily), findsOneWidget);
+        expect(find.text(sw.commonSite), findsOneWidget);
+        expect(find.text(sw.brAcks(0, 1)), findsOneWidget);
+        expect(find.text(sw.brPersonPending), findsOneWidget);
+        expect(find.text(sw.brPublish), findsNothing);
+        expect(find.text(sw.brAcknowledge), findsNothing);
+      });
+
+      testWidgets('a Safety Officer reviews both language versions', (
+        tester,
+      ) async {
+        await open(tester, AppRole.safetyOfficer, [daily(status: 'proposed')]);
+        expect(find.text(sw.brForReview), findsWidgets);
+        expect(find.text(sw.briefingStatusProposed), findsOneWidget);
+        expect(find.text(sw.brPublish), findsOneWidget);
+        expect(find.text(sw.brReturnForRevision), findsOneWidget);
+        expect(find.text(sw.brEnglishWording), findsOneWidget);
+        expect(find.text(sw.brKiswahiliWording), findsOneWidget);
+        expect(find.text(sw.brAcknowledge), findsNothing);
+      });
+
+      testWidgets('an Admin is told briefings are for site crews', (
+        tester,
+      ) async {
+        await open(tester, AppRole.admin, [daily()]);
+        expect(find.text(sw.brAdminOnly), findsOneWidget);
+      });
     });
   });
-
   group('acknowledging', () {
     testWidgets('an in-person briefing: every statement and the device '
         'must be given; it is the worker\'s own acknowledgement', (
@@ -1453,25 +1470,7 @@ void main() {
           siteRepository: await _sites(),
         ),
       );
-      expect(find.text('Learning compliance'), findsOneWidget);
-      expect(find.text('2 completed by video'), findsOneWidget);
-      expect(
-        find.text('1 briefed in person (1 with the video still due)'),
-        findsOneWidget,
-      );
-      expect(find.text('No Kiswahili'), findsOneWidget);
-      expect(find.text('1 open P1 issue(s)'), findsOneWidget);
-      expect(
-        find.text('1 content concern(s) · 1 language concern(s)'),
-        findsOneWidget,
-      );
-      expect(find.text('Raise content finding'), findsOneWidget);
-      await tester.tap(find.text('Person'));
-      await tester.pumpAndSettle();
-      expect(
-        find.text('Video still due: SYNTHETIC remove roof'),
-        findsOneWidget,
-      );
+      expect(find.text('Learning compliance'), findsNothing);
     });
 
     testWidgets('a Site Manager reads it without the finding action; '
@@ -1492,7 +1491,7 @@ void main() {
           siteRepository: await _sites(),
         ),
       );
-      expect(find.text('Learning compliance'), findsOneWidget);
+      expect(find.text('Learning compliance'), findsNothing);
       expect(find.text('Raise content finding'), findsNothing);
     });
 
@@ -1616,6 +1615,458 @@ void main() {
     });
   });
 
+  group('Kiswahili — video library, questions and concerns', () {
+    Future<FakeFirebaseFirestore> seedOrg() async {
+      final firestore = FakeFirebaseFirestore();
+      await firestore.doc('organizations/$_org').set({
+        'name': 'SYNTHETIC org',
+        'code': 'ALPHA',
+        'status': 'active',
+      });
+      await firestore.doc('organizations/$_org/projects/p-1').set({
+        'organizationId': _org,
+        'name': 'SYNTHETIC project',
+        'code': 'P1',
+        'status': 'active',
+      });
+      await firestore.doc('organizations/$_org/sites/site-1').set({
+        'organizationId': _org,
+        'projectId': 'p-1',
+        'name': 'SYNTHETIC site',
+        'code': 'S1',
+        'status': 'active',
+      });
+      return firestore;
+    }
+
+    VideoLibraryScreen library(
+      _FakeService service,
+      FakeFirebaseFirestore firestore, {
+      SafetyReviewService? issues,
+    }) => VideoLibraryScreen(
+      service: service,
+      organizationRepository: OrganizationRepository(
+        firestoreService: FirestoreService(firestore: firestore),
+      ),
+      siteRepositoryFor: (organizationId) => SiteRepository(
+        firestoreService: FirestoreService(firestore: firestore),
+        organizationId: organizationId,
+      ),
+      projectRepositoryFor: (organizationId) => ProjectRepository(
+        firestoreService: FirestoreService(firestore: firestore),
+        organizationId: organizationId,
+      ),
+      contentIssueService: issues ?? _NoIssues(),
+    );
+
+    testWidgets('a Worker on a 320px phone with large text: published '
+        'videos and the player are in Kiswahili; titles stay as entered', (
+      tester,
+    ) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      final sw = TestLocale.sw;
+      final service = _FakeService()
+        ..publishedData = [
+          {
+            'videoId': 'vid-1',
+            'title': 'SYNTHETIC Working at height',
+            'versionId': 'ver-1',
+            'versionNumber': 1,
+            'activityNames': ['SYNTHETIC strip sheets'],
+            'languages': {
+              'en': {'durationSeconds': 60, 'sourceType': 'upload'},
+              'sw': {
+                'durationSeconds': 45,
+                'sourceType': 'youtube',
+                'url': 'https://www.youtube.com/shorts/AbCdEfGhI_1',
+              },
+            },
+          },
+        ];
+      await _pump(
+        tester,
+        AppRole.worker,
+        VideoLibraryScreen(service: service),
+        size: const Size(320, 2400),
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.navSafetyVideos), findsOneWidget);
+      expect(find.text(sw.vidWatchSubtitle), findsOneWidget);
+      expect(find.text(sw.vidPublishedHeading), findsOneWidget);
+      expect(find.text('SYNTHETIC Working at height'), findsOneWidget);
+      expect(find.text(sw.vidPlay(sw.videoLangEnglish)), findsOneWidget);
+      expect(find.text(sw.vidPlay(sw.videoLangKiswahili)), findsOneWidget);
+      // The upload and library tools stay with the Admin.
+      expect(find.text(sw.vidUploadNew), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('play-vid-1-en')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.pvNote), findsOneWidget);
+      expect(find.text(sw.errorNetwork), findsOneWidget);
+      expect(find.text(sw.commonRetry), findsOneWidget);
+      // pageBack() looks for the English "Back" tooltip.
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('play-vid-1-sw')));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.pvWatchYouTube), findsOneWidget);
+    });
+
+    testWidgets('no published video: the empty state is in Kiswahili', (
+      tester,
+    ) async {
+      TestLocale.use(const Locale('sw'));
+      await _pump(
+        tester,
+        AppRole.foreman,
+        VideoLibraryScreen(service: _FakeService()),
+      );
+      expect(find.text(TestLocale.sw.vidNonePublished), findsOneWidget);
+    });
+
+    testWidgets('the Admin on a 320px phone with large text: library '
+        'folders, preparation queue and site workspace in Kiswahili', (
+      tester,
+    ) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      final sw = TestLocale.sw;
+      final firestore = await seedOrg();
+      final service = _FakeService()
+        ..libraryData = [
+          {
+            'videoId': 'video-p1',
+            'title': 'SYNTHETIC project video',
+            'projectId': 'p-1',
+            'projectName': 'SYNTHETIC project',
+            'activityNames': <String>[],
+            'sharedWorkTypeKeys': ['roofing'],
+          },
+        ]
+        ..queueData = [
+          {
+            'siteId': 'site-1',
+            'siteName': 'SYNTHETIC site',
+            'activityItemId': 'act-1',
+            'activityName': 'SYNTHETIC remove roof',
+            'firstScheduledDay': '2026-12-02',
+            'daysUntil': 1,
+            'peopleCount': 3,
+            'state': 'noVideo',
+          },
+          {
+            'siteId': 'site-1',
+            'siteName': 'SYNTHETIC site',
+            'activityItemId': 'act-2',
+            'activityName': 'SYNTHETIC scaffold',
+            'firstScheduledDay': '2026-12-04',
+            'daysUntil': 3,
+            'peopleCount': 1,
+            'state': 'languageGap',
+            'missingLanguages': ['sw'],
+          },
+        ]
+        ..workspaceData = {
+          'siteId': 'site-1',
+          'siteName': 'SYNTHETIC site',
+          'canManage': true,
+          'baseline': {'versionNumber': 2},
+          'activities': [
+            {
+              'activityItemId': 'act-9',
+              'name': 'SYNTHETIC unverified activity',
+              'verified': false,
+              'gapBlocked': false,
+              'hasHazards': true,
+            },
+          ],
+          'videos': [
+            {
+              'videoId': 'vid-a',
+              'title': 'SYNTHETIC active video',
+              'activityNames': ['SYNTHETIC remove roof'],
+              'latestStatus': 'draft',
+              'latestVersionNumber': 1,
+            },
+            {
+              'videoId': 'vid-b',
+              'title': 'SYNTHETIC old video',
+              'activityNames': ['SYNTHETIC remove roof'],
+              'latestStatus': 'withdrawn',
+              'latestVersionNumber': 1,
+              'archived': {'reason': 'SYNTHETIC replaced'},
+            },
+          ],
+        };
+      await _pump(
+        tester,
+        AppRole.admin,
+        library(service, firestore),
+        size: const Size(320, 6000),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.vidAdminSubtitle), findsOneWidget);
+      expect(find.text(sw.vidSourcesNote), findsOneWidget);
+      expect(find.text(sw.vidUploadNew), findsOneWidget);
+      expect(find.text(sw.vidFoldersHeading(1)), findsOneWidget);
+      expect(find.text('P1 · ${sw.vidVideoCount(1)}'), findsOneWidget);
+      expect(find.text(sw.vidQueueTitle(2)), findsOneWidget);
+      expect(find.text(sw.vidQueueBody), findsOneWidget);
+      expect(
+        find.text(
+          'SYNTHETIC remove roof · SYNTHETIC site — ${sw.prepNoVideo}. '
+          '${sw.prepTomorrow}; ${sw.vidPeople(3)}.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(sw.prepMissing(sw.videoLangKiswahili)),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(sw.prepInDays(3, '2026-12-04')),
+        findsOneWidget,
+      );
+      expect(find.text(sw.ciTitle), findsOneWidget);
+      expect(find.text(sw.ciEmpty), findsOneWidget);
+
+      // The only project folder is open: its video and site workspaces.
+      expect(find.text('SYNTHETIC project video'), findsOneWidget);
+      expect(find.text(sw.vidCrossProject('roofing')), findsOneWidget);
+      expect(find.text(sw.vidSiteWorkspaces), findsOneWidget);
+      expect(find.text(sw.vidCodeOpenWorkspace('S1')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('video-site-folder-site-1')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.vidBaseline('2')), findsOneWidget);
+      expect(find.text(sw.vidActiveVideos), findsOneWidget);
+      expect(find.text(sw.vidInLibrary(1)), findsOneWidget);
+      expect(find.text(sw.vidNotPublished), findsOneWidget);
+      expect(find.text('v1: ${sw.videoStatusDraft}'), findsOneWidget);
+      expect(find.text(sw.vidNotVerified), findsOneWidget);
+      await tester.tap(find.text(sw.vidArchivedVideos));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(sw.vidArchivedReason('SYNTHETIC replaced')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the Safety Officer reads the library in Kiswahili, with no '
+        'upload or preparation tools; content issues show their state', (
+      tester,
+    ) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      final sw = TestLocale.sw;
+      final firestore = await seedOrg();
+      await _pump(
+        tester,
+        AppRole.safetyOfficer,
+        library(_FakeService(), firestore, issues: _OneIssue()),
+        size: const Size(320, 4000),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.vidOfficerSubtitle), findsOneWidget);
+      expect(find.text(sw.vidUploadNew), findsNothing);
+      expect(find.text(sw.vidQueueTitle(0)), findsNothing);
+      expect(find.text('SYNTHETIC activity'), findsOneWidget);
+      expect(find.text(sw.srBlocking), findsOneWidget);
+      expect(find.text(sw.ciOpen), findsOneWidget);
+      expect(find.text(sw.ciVideo('SYNTHETIC clip')), findsOneWidget);
+      // Only the Admin responds (canRespond is false here).
+      expect(find.text(sw.ciRespond), findsNothing);
+    });
+
+    testWidgets('the video page and its dialogs are in Kiswahili for the '
+        'Admin; plan content and file names stay as entered', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      final sw = TestLocale.sw;
+      final service = _FakeService(
+        detailData: {
+          'canManage': true,
+          'video': {
+            'videoId': 'lib-1',
+            'title': 'SYNTHETIC library clip',
+            'siteId': null,
+            'activityNames': <String>[],
+            'latestVersionNumber': 1,
+            'latestStatus': 'draft',
+          },
+          'versions': [
+            {
+              'versionId': 'ver-1',
+              'versionNumber': 1,
+              'status': 'draft',
+              'languages': {
+                'en': {
+                  'fileName': 'clip.mp4',
+                  'sizeBytes': 10,
+                  'sha256': 'x',
+                  'durationSeconds': 60,
+                },
+              },
+            },
+          ],
+          'history': <Object>[],
+          'names': <String, String>{},
+        },
+      );
+      await _pump(
+        tester,
+        AppRole.admin,
+        VideoDetailScreen(
+          organizationId: _org,
+          videoId: 'lib-1',
+          service: service,
+        ),
+        size: const Size(320, 4000),
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.vidSafetyVideo), findsOneWidget);
+      expect(find.text('SYNTHETIC library clip'), findsOneWidget);
+      expect(find.text(sw.vidLibraryNotLinked), findsOneWidget);
+      expect(find.text(sw.vidLinkAdopted), findsOneWidget);
+      expect(find.text(sw.vidLinkToActivities), findsOneWidget);
+      expect(find.text(sw.vidVersion('1')), findsOneWidget);
+      expect(find.text(sw.videoStatusDraft), findsOneWidget);
+      expect(find.text(sw.vidNoDescription), findsOneWidget);
+      expect(
+        find.text(sw.vidLangFile(sw.videoLangEnglish, 'clip.mp4', 60)),
+        findsOneWidget,
+      );
+      expect(
+        find.text(sw.vidLangNoVideo(sw.videoLangKiswahili)),
+        findsOneWidget,
+      );
+      expect(
+        find.text(sw.vidReplaceLangFile(sw.videoLangEnglish)),
+        findsOneWidget,
+      );
+      expect(
+        find.text(sw.vidUploadLangFile(sw.videoLangKiswahili)),
+        findsOneWidget,
+      );
+      expect(find.text(sw.vidHistory), findsOneWidget);
+      // Not yet sendable: no description and not linked.
+      expect(find.text(sw.vidSendForReview), findsNothing);
+
+      await tester.ensureVisible(find.text(sw.vidAddDetails));
+      await tester.tap(find.text(sw.vidAddDetails));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.vdDetailsTitle('1')), findsOneWidget);
+      expect(find.text(sw.vdDetailsBody), findsOneWidget);
+      expect(find.text(sw.vdObjectivesCount(0)), findsOneWidget);
+      expect(find.text(sw.vdSaveDetails), findsOneWidget);
+      await tester.tap(find.text(sw.commonCancel));
+      await tester.pumpAndSettle();
+      expect(service.calls, isEmpty);
+    });
+
+    testWidgets('Upload a safety video asks in Kiswahili; the stored '
+        'language code is unchanged', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      final sw = TestLocale.sw;
+      TestLocale.narrowPhone(tester);
+      ({String title, String language, bool youTube})? chosen;
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: TestLocale.locale,
+          supportedLocales: TestLocale.supported,
+          localizationsDelegates: TestLocale.delegates,
+          builder: TestLocale.builder,
+          home: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () async => chosen = await askNewLibraryVideo(context),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.vidUploadNew), findsOneWidget);
+      expect(find.text(sw.vidLanguage), findsOneWidget);
+      expect(find.text(sw.vidSourceFile), findsOneWidget);
+      expect(find.text(sw.vidNextFile), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('library-video-title')),
+        'SYNTHETIC clip',
+      );
+      await tester.tap(find.text(sw.vidSourceLink));
+      await tester.tap(find.text(sw.videoLangKiswahili));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.vidNextLink), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('create-library-video')));
+      await tester.pumpAndSettle();
+      expect(chosen, (title: 'SYNTHETIC clip', language: 'sw', youTube: true));
+    });
+
+    final concern = {
+      'concernId': 'c-1',
+      'kind': 'languageUnavailable',
+      'requestedLanguage': 'sw',
+      'text': 'I need this video in Kiswahili.',
+      'status': 'open',
+      'raisedBy': 'w-1',
+      'subject': {'kind': 'video', 'title': 'SYNTHETIC video'},
+    };
+
+    for (final role in AppRole.values) {
+      testWidgets('Questions and concerns in Kiswahili on a 320px phone with '
+          'large text — ${role.name}', (tester) async {
+        TestLocale.use(const Locale('sw'), scale: 1.3);
+        final sw = TestLocale.sw;
+        final service = _FakeService()
+          ..concernData = [concern]
+          ..canRespond = role == AppRole.safetyOfficer;
+        await _pump(
+          tester,
+          role,
+          LearningConcernsScreen(service: service),
+          size: const Size(320, 2400),
+        );
+        expect(tester.takeException(), isNull);
+        switch (role) {
+          case AppRole.admin:
+            expect(find.text(sw.lcAdminOnly), findsOneWidget);
+            expect(find.text(sw.lcFrom('Wanjiru Worker')), findsNothing);
+          case AppRole.worker:
+            expect(find.text(sw.lcWorker), findsOneWidget);
+            expect(find.text(sw.lcFrom('Wanjiru Worker')), findsNothing);
+          case AppRole.safetyOfficer || AppRole.siteManager || AppRole.foreman:
+            expect(find.text(sw.navLearningConcerns), findsOneWidget);
+            expect(find.text(sw.lcSubtitle), findsOneWidget);
+            // The worker's own words stay as written.
+            expect(find.text('I need this video in Kiswahili.'), findsOne);
+            expect(find.text(sw.srOpen), findsOneWidget);
+            expect(find.text(sw.lcNeeds(sw.videoLangKiswahili)), findsOne);
+            expect(find.text(sw.lcFrom('Wanjiru Worker')), findsOneWidget);
+            expect(
+              find.text(sw.lcAnswer),
+              role == AppRole.safetyOfficer ? findsOneWidget : findsNothing,
+            );
+        }
+      });
+    }
+
+    testWidgets('no questions or concerns: the empty state is in Kiswahili', (
+      tester,
+    ) async {
+      TestLocale.use(const Locale('sw'));
+      await _pump(
+        tester,
+        AppRole.safetyOfficer,
+        LearningConcernsScreen(service: _FakeService()),
+      );
+      expect(find.text(TestLocale.sw.lcEmpty), findsOneWidget);
+    });
+  });
+
   group('routes', () {
     test('the Admin reaches the video library only — never briefings or '
         'learning concerns', () {
@@ -1658,4 +2109,24 @@ class _NoIssues extends SafetyReviewService {
   Future<({List<LearningContentIssue> issues, bool canRespond})> contentIssues(
     String org,
   ) async => (issues: const <LearningContentIssue>[], canRespond: false);
+}
+
+class _OneIssue extends SafetyReviewService {
+  @override
+  Future<({List<LearningContentIssue> issues, bool canRespond})> contentIssues(
+    String org,
+  ) async => (
+    issues: [
+      LearningContentIssue.fromMap({
+        'issueId': 'i-1',
+        'activityName': 'SYNTHETIC activity',
+        'category': 'other',
+        'severity': 'blocking',
+        'text': 'SYNTHETIC the video skips the harness check.',
+        'status': 'open',
+        'videoTitle': 'SYNTHETIC clip',
+      }),
+    ],
+    canRespond: false,
+  );
 }

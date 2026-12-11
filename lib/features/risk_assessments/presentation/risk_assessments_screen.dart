@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'aha_pdf.dart';
 import 'package:go_router/go_router.dart';
 import '../../../routing/app_routes.dart';
@@ -13,13 +15,13 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/widgets/accent_card.dart';
 import '../../../core/widgets/choice_list.dart';
-import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/feature_header.dart';
 import '../../../core/widgets/live_stream_builder.dart';
 import '../../authentication/domain/app_role.dart';
 import '../../activities/domain/activity.dart';
 import '../../authentication/presentation/auth_error_banner.dart';
 import '../../organizations/data/site_repository.dart';
+import '../../organizations/domain/site.dart';
 import '../data/risk_assessment_repository.dart';
 import '../data/risk_assessment_service.dart';
 import '../domain/risk_assessment.dart';
@@ -69,7 +71,12 @@ class _RiskAssessmentsScreenState extends State<RiskAssessmentsScreen> {
   late final ScheduleService _scheduleService =
       widget.scheduleService ?? ScheduleService();
   String? _catalogueOrganizationId;
+  String? _catalogueBaselineSignature;
   Future<List<ProjectPlanCatalogue>>? _catalogues;
+  SiteRepository? _siteRepository;
+  Stream<List<Site>>? _siteStream;
+  String? _siteRepositoryOrganizationId;
+  String? _siteStreamScope;
   bool _showEarlier = false;
 
   RiskAssessmentRepository _repositoryFor(String organizationId) {
@@ -87,55 +94,132 @@ class _RiskAssessmentsScreenState extends State<RiskAssessmentsScreen> {
 
   Future<List<ProjectPlanCatalogue>> _projectCataloguesFor(
     String organizationId,
+    String baselineSignature,
   ) {
-    if (_catalogueOrganizationId != organizationId) {
+    if (_catalogueOrganizationId != organizationId ||
+        _catalogueBaselineSignature != baselineSignature) {
       _catalogueOrganizationId = organizationId;
+      _catalogueBaselineSignature = baselineSignature;
       _catalogues = _scheduleService.projectPlanCatalogues(organizationId);
     }
     return _catalogues!;
   }
 
-  Widget _publishedPlanRequirements(String organizationId) {
+  SiteRepository _siteRepositoryFor(String organizationId) {
+    if (_siteRepositoryOrganizationId != organizationId) {
+      _siteRepositoryOrganizationId = organizationId;
+      _siteStreamScope = null;
+      _siteRepository =
+          widget.siteRepository ??
+          SiteRepository(
+            firestoreService: FirestoreService(),
+            organizationId: organizationId,
+          );
+    }
+    return _siteRepository!;
+  }
+
+  Stream<List<Site>> _siteStreamFor(
+    String organizationId, {
+    required bool organizationWide,
+    required List<String> siteIds,
+  }) {
+    _siteRepositoryFor(organizationId);
+    final ids = [...siteIds]..sort();
+    final scope = organizationWide ? 'all' : ids.join(',');
+    if (_siteStreamScope != scope) {
+      _siteStreamScope = scope;
+      _siteStream = organizationWide
+          ? _siteRepository!.watchAll()
+          : _siteRepository!.watchByIds(ids);
+    }
+    return _siteStream!;
+  }
+
+  void _refreshProjectCatalogues(String organizationId) {
+    setState(() {
+      _catalogueOrganizationId = null;
+      _catalogueBaselineSignature = null;
+      _catalogues = null;
+    });
+  }
+
+  Widget _publishedPlanRequirements(
+    String organizationId, {
+    required bool organizationWide,
+    required List<String> siteIds,
+  }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const FeatureSectionTitle(
-          title: 'Current Safety Plan requirements by project',
-          icon: Icons.menu_book,
-          color: AppColors.learning,
+        Row(
+          children: [
+            Expanded(
+              child: FeatureSectionTitle(
+                title: context.l10n.raRequirementsTitle,
+                icon: Icons.menu_book,
+                color: AppColors.learning,
+              ),
+            ),
+            IconButton(
+              tooltip: context.l10n.raRefresh,
+              onPressed: () => _refreshProjectCatalogues(organizationId),
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
         ),
         const SizedBox(height: AppSpacing.sm),
-        FutureBuilder<List<ProjectPlanCatalogue>>(
-          future: _projectCataloguesFor(organizationId),
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return AsyncErrorView(error: snapshot.error);
-            }
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const LinearProgressIndicator();
-            }
-            final projects = <String, List<ProjectPlanCatalogue>>{};
-            for (final site in snapshot.data ?? const []) {
-              projects.putIfAbsent(site.projectId, () => []).add(site);
-            }
-            if (projects.isEmpty) {
-              return const AccentCard(
-                color: AppColors.info,
-                icon: Icons.info_outline,
-                title: 'No published plan requirements',
-                body:
-                    'Published AHAs, hazards and controls appear here '
-                    'separately for each project.',
-              );
-            }
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final entry in projects.entries) ...[
-                  _projectRequirementsCard(entry.value),
-                  const SizedBox(height: AppSpacing.sm),
-                ],
-              ],
+        StreamBuilder<List<Site>>(
+          stream: _siteStreamFor(
+            organizationId,
+            organizationWide: organizationWide,
+            siteIds: siteIds,
+          ),
+          builder: (context, sitesSnapshot) {
+            final sites = sitesSnapshot.data ?? const <Site>[];
+            final signature =
+                sites
+                    .where((site) => site.status.name == 'active')
+                    .map(
+                      (site) =>
+                          '${site.id}:${site.activeBaselineVersionId ?? ''}',
+                    )
+                    .toList()
+                  ..sort();
+            return FutureBuilder<List<ProjectPlanCatalogue>>(
+              future: _projectCataloguesFor(
+                organizationId,
+                signature.join('|'),
+              ),
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return AsyncErrorView(error: snapshot.error);
+                }
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const LinearProgressIndicator();
+                }
+                final projects = <String, List<ProjectPlanCatalogue>>{};
+                for (final site in snapshot.data ?? const []) {
+                  projects.putIfAbsent(site.projectId, () => []).add(site);
+                }
+                if (projects.isEmpty) {
+                  return AccentCard(
+                    color: AppColors.info,
+                    icon: Icons.info_outline,
+                    title: context.l10n.raNoRequirements,
+                    body: context.l10n.raNoRequirementsBody,
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final entry in projects.entries) ...[
+                      _projectRequirementsCard(entry.value),
+                      const SizedBox(height: AppSpacing.sm),
+                    ],
+                  ],
+                );
+              },
             );
           },
         ),
@@ -155,10 +239,7 @@ class _RiskAssessmentsScreenState extends State<RiskAssessmentsScreen> {
         key: ValueKey('plan-project-${first.projectId}'),
         leading: const Icon(Icons.folder_outlined),
         title: Text(first.projectName),
-        subtitle: Text(
-          '${sites.length} site${sites.length == 1 ? '' : 's'} · '
-          '$activities activities',
-        ),
+        subtitle: Text(context.l10n.raProjectSummary(sites.length, activities)),
         children: [for (final site in sites) _siteRequirementsTile(site)],
       ),
     );
@@ -171,17 +252,14 @@ class _RiskAssessmentsScreenState extends State<RiskAssessmentsScreen> {
       title: Text(site.siteName),
       subtitle: site.hasPublishedBaseline
           ? Text(
-              'Safety Plan v${site.versionNumber ?? '?'} · '
-              '${site.activities.length} activities',
-            )
-          : const Text('No published Safety Plan baseline'),
-      children: site.activities.isEmpty
-          ? [
-              const ListTile(
-                dense: true,
-                title: Text('No published activities for this site.'),
+              context.l10n.raPlanVersion(
+                '${site.versionNumber ?? '?'}',
+                site.activities.length,
               ),
-            ]
+            )
+          : Text(context.l10n.raNoBaseline),
+      children: site.activities.isEmpty
+          ? [ListTile(dense: true, title: Text(context.l10n.raNoActivities))]
           : [
               for (final activity in site.activities)
                 _activityRequirementsTile(activity),
@@ -194,54 +272,66 @@ class _RiskAssessmentsScreenState extends State<RiskAssessmentsScreen> {
     return ExpansionTile(
       key: ValueKey('plan-activity-${activity.activityItemId}'),
       title: Text(activity.name),
-      subtitle: Text(requirements.workPackageName ?? 'Activity requirements'),
-      children: requirements.ahaItems.isEmpty
-          ? [
-              const ListTile(
-                dense: true,
-                title: Text('No AHA recorded for this activity.'),
+      subtitle: Text(
+        requirements.workPackageName ?? context.l10n.raActivityRequirements,
+      ),
+      children: [
+        if (requirements.ppe.isNotEmpty)
+          ListTile(
+            dense: true,
+            leading: const Icon(Icons.masks_outlined),
+            title: Text(context.l10n.raRequiredPpe),
+            subtitle: Text(requirements.ppe.join(', ')),
+          ),
+        if (requirements.ahaItems.isEmpty)
+          ListTile(dense: true, title: Text(context.l10n.raNoAha))
+        else ...[
+          for (final aha in requirements.ahaItems) ...[
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.assignment_outlined),
+              title: Text(
+                aha.isSiteWide
+                    ? context.l10n.raAhaSiteWide(aha.title)
+                    : context.l10n.raAha(aha.title),
               ),
-            ]
-          : [
-              for (final aha in requirements.ahaItems) ...[
+              subtitle: aha.description == null ? null : Text(aha.description!),
+            ),
+            for (final hazard in requirements.hazardItems.where(
+              (item) => item.ahaItemId == aha.id,
+            )) ...[
+              ListTile(
+                dense: true,
+                contentPadding: const EdgeInsets.only(left: 48, right: 16),
+                leading: const Icon(Icons.warning_amber),
+                title: Text(context.l10n.raHazard(hazard.description)),
+                subtitle: hazard.riskRating == null
+                    ? null
+                    : Text(context.l10n.raRiskRating('${hazard.riskRating}')),
+              ),
+              for (final control in requirements.controlItems.where(
+                (item) => item.hazardItemId == hazard.id,
+              ))
                 ListTile(
                   dense: true,
-                  leading: const Icon(Icons.assignment_outlined),
-                  title: Text('AHA: ${aha.title}'),
-                  subtitle: aha.description == null
+                  contentPadding: const EdgeInsets.only(left: 80, right: 16),
+                  leading: const Icon(Icons.verified_user_outlined),
+                  title: Text(context.l10n.raControl(control.description)),
+                  subtitle: control.controlType == null
                       ? null
-                      : Text(aha.description!),
+                      : Text(
+                          context.l10n.raControlType(
+                            localizedControlType(
+                              context.l10n,
+                              control.controlType!,
+                            ),
+                          ),
+                        ),
                 ),
-                for (final hazard in requirements.hazardItems.where(
-                  (item) => item.ahaItemId == aha.id,
-                )) ...[
-                  ListTile(
-                    dense: true,
-                    contentPadding: const EdgeInsets.only(left: 48, right: 16),
-                    leading: const Icon(Icons.warning_amber),
-                    title: Text('Hazard: ${hazard.description}'),
-                    subtitle: hazard.riskRating == null
-                        ? null
-                        : Text('Risk rating: ${hazard.riskRating}'),
-                  ),
-                  for (final control in requirements.controlItems.where(
-                    (item) => item.hazardItemId == hazard.id,
-                  ))
-                    ListTile(
-                      dense: true,
-                      contentPadding: const EdgeInsets.only(
-                        left: 80,
-                        right: 16,
-                      ),
-                      leading: const Icon(Icons.verified_user_outlined),
-                      title: Text('Control: ${control.description}'),
-                      subtitle: control.controlType == null
-                          ? null
-                          : Text('Type: ${control.controlType}'),
-                    ),
-                ],
-              ],
             ],
+          ],
+        ],
+      ],
     );
   }
 
@@ -299,13 +389,14 @@ class _RiskAssessmentsScreenState extends State<RiskAssessmentsScreen> {
     final mySiteIds = session.activeMembership?.siteIds ?? const <String>[];
 
     if (organizationId == null) {
-      return const Center(child: Text('No organization selected.'));
+      return Center(child: Text(context.l10n.raNoOrganization));
     }
 
     final repository = _repositoryFor(organizationId);
     return LiveStreamBuilder<List<RiskAssessment>>(
-      streamKey: organizationId,
-      stream: () => repository.watchAll(),
+      streamKey: (organizationId, seesAll, mySiteIds.join(',')),
+      // PHASE 3: a Foreman/Worker reads only their own sites' AHAs.
+      stream: () => repository.watchAll(siteIds: seesAll ? null : mySiteIds),
       builder: (context, snapshot) {
         final all = [
           for (final aha in snapshot.data ?? const <RiskAssessment>[])
@@ -314,14 +405,15 @@ class _RiskAssessmentsScreenState extends State<RiskAssessmentsScreen> {
                     mySiteIds.contains(aha.siteId)))
               aha,
         ];
-        final inUse = all
-            .where((a) => a.status == RiskAssessmentStatus.accepted)
-            .toList();
         final drafts = all
             .where((a) => a.status == RiskAssessmentStatus.draft)
             .toList();
         final earlier = all
-            .where((a) => a.status == RiskAssessmentStatus.superseded)
+            .where(
+              (a) =>
+                  a.status == RiskAssessmentStatus.superseded ||
+                  a.status == RiskAssessmentStatus.accepted,
+            )
             .toList();
         final loading =
             snapshot.connectionState == ConnectionState.waiting &&
@@ -350,23 +442,15 @@ class _RiskAssessmentsScreenState extends State<RiskAssessmentsScreen> {
             ),
             children: [
               FeatureHeader(
-                title: 'Risk Assessments (AHA)',
-                subtitle:
-                    "Earlier risk assessments, kept for the record. A site's "
-                    'AHA now comes from its adopted Safety Plan.',
+                title: context.l10n.raTitle,
+                subtitle: context.l10n.raSubtitle,
                 icon: Icons.assignment_late,
                 color: AppColors.riskAssessments,
                 chips: [
-                  FeatureChip(
-                    icon: Icons.verified,
-                    label: '${inUse.length} in use',
-                  ),
                   if (seesAll)
                     FeatureChip(
                       icon: Icons.edit_note,
-                      label:
-                          '${drafts.length} draft'
-                          '${drafts.length == 1 ? '' : 's'}',
+                      label: context.l10n.raDrafts(drafts.length),
                     ),
                 ],
               ),
@@ -377,11 +461,15 @@ class _RiskAssessmentsScreenState extends State<RiskAssessmentsScreen> {
                   key: const ValueKey('open-safety-plans'),
                   onPressed: () => context.go(AppRoutes.safetyPlans),
                   icon: const Icon(Icons.menu_book),
-                  label: const Text('Open the Safety Plans'),
+                  label: Text(context.l10n.raOpenSafetyPlans),
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
-              _publishedPlanRequirements(organizationId),
+              _publishedPlanRequirements(
+                organizationId,
+                organizationWide: seesAll,
+                siteIds: mySiteIds,
+              ),
               if (snapshot.hasError) ...[
                 const SizedBox(height: AppSpacing.md),
                 AsyncErrorView(error: snapshot.error),
@@ -391,38 +479,16 @@ class _RiskAssessmentsScreenState extends State<RiskAssessmentsScreen> {
                   padding: EdgeInsets.all(AppSpacing.xl),
                   child: Center(child: CircularProgressIndicator()),
                 ),
-              if (!loading && all.isEmpty) ...[
-                const SizedBox(height: AppSpacing.md),
-                EmptyState(
-                  icon: Icons.assignment_late,
-                  title: 'No risk assessments yet',
-                  message:
-                      "A site's AHA comes from its Safety Plan: the Admin "
-                      'uploads it, the Safety Officer verifies it, and the '
-                      'published baseline is what crews are briefed on.',
-                ),
-              ],
               if (drafts.isNotEmpty) ...[
                 const SizedBox(height: AppSpacing.md),
                 FeatureSectionTitle(
-                  title: 'Drafts — waiting to be accepted',
+                  title: context.l10n.raDraftsSection,
                   icon: Icons.edit_note,
                   color: AppColors.warning,
                   count: drafts.length,
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 cards(drafts),
-              ],
-              if (inUse.isNotEmpty) ...[
-                const SizedBox(height: AppSpacing.md),
-                FeatureSectionTitle(
-                  title: 'In use',
-                  icon: Icons.verified,
-                  color: AppColors.go,
-                  count: inUse.length,
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                cards(inUse),
               ],
               if (earlier.isNotEmpty) ...[
                 const SizedBox(height: AppSpacing.sm),
@@ -436,13 +502,19 @@ class _RiskAssessmentsScreenState extends State<RiskAssessmentsScreen> {
                     ),
                     label: Text(
                       _showEarlier
-                          ? 'Hide earlier revisions'
-                          : 'Show ${earlier.length} earlier '
-                                'revision${earlier.length == 1 ? '' : 's'}',
+                          ? context.l10n.raHideArchived
+                          : context.l10n.raShowArchived(earlier.length),
                     ),
                   ),
                 ),
-                if (_showEarlier) cards(earlier),
+                if (_showEarlier) ...[
+                  Text(
+                    context.l10n.raArchivedNote,
+                    style: AppTextStyles.bodyMedium,
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  cards(earlier),
+                ],
               ],
             ],
           ),
@@ -452,7 +524,7 @@ class _RiskAssessmentsScreenState extends State<RiskAssessmentsScreen> {
                   backgroundColor: AppColors.riskAssessments,
                   foregroundColor: Colors.white,
                   onPressed: () =>
-                      _prepare(organizationId, [...inUse, ...drafts]),
+                      _prepare(organizationId, [...earlier, ...drafts]),
                   icon: const Icon(Icons.add),
                   label: const Text('Prepare AHA'),
                 )
@@ -473,6 +545,7 @@ class RiskAssessmentCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final aha = assessment;
+    final l10n = context.l10n;
     return AccentCard(
       color: AppColors.riskAssessments,
       icon: Icons.assignment_late,
@@ -480,31 +553,38 @@ class RiskAssessmentCard extends StatelessWidget {
       onTap: onTap,
       dimmed: aha.status == RiskAssessmentStatus.superseded,
       badges: [
-        AccentBadge(label: aha.status.label, color: aha.status.color),
         AccentBadge(
-          label: 'Rev ${aha.revision}',
+          label: localizedRiskAssessmentStatus(l10n, aha.status),
+          color: aha.status.color,
+        ),
+        AccentBadge(
+          label: l10n.raRev(aha.revision),
           color: AppColors.textSecondary,
         ),
       ],
       details: [
-        AccentDetail(icon: Icons.location_city, text: aha.siteName ?? 'Site'),
+        AccentDetail(
+          icon: Icons.location_city,
+          text: aha.siteName ?? l10n.commonSite,
+        ),
         AccentDetail(
           icon: Icons.format_list_numbered,
           text:
-              '${aha.steps.length} step${aha.steps.length == 1 ? '' : 's'} · '
-              '${aha.hazardCount} hazard${aha.hazardCount == 1 ? '' : 's'}',
+              '${l10n.raSteps(aha.steps.length)} · '
+              '${l10n.raHazards(aha.hazardCount)}',
         ),
         if (aha.acceptedByName != null)
           AccentDetail(
             icon: Icons.verified,
-            text:
-                'Accepted by ${aha.acceptedByName} · '
-                '${formatAhaDate(aha.acceptedAt)}',
+            text: l10n.raAcceptedBy(
+              aha.acceptedByName!,
+              formatAhaDate(aha.acceptedAt),
+            ),
           )
         else if (aha.preparedByName != null)
           AccentDetail(
             icon: Icons.person_outline,
-            text: 'Prepared by ${aha.preparedByName}',
+            text: l10n.raPreparedBy(aha.preparedByName!),
           ),
       ],
     );
@@ -601,7 +681,7 @@ class _ChooseStartScreenState extends State<_ChooseStartScreen> {
                 ),
             ],
             selected: _choice,
-            searchHint: 'Search AHAs and drafts',
+            searchHint: context.l10n.raSearchAhas,
             onChanged: (i) => setState(() => _choice = i),
           ),
           const SizedBox(height: AppSpacing.lg),
@@ -774,7 +854,7 @@ class _RiskAssessmentDetailScreenState
       );
     } on Object {
       if (mounted) {
-        setState(() => _errorMessage = 'Could not prepare the PDF. Try again.');
+        setState(() => _errorMessage = context.l10n.raPdfFailed);
       }
     } finally {
       if (mounted) setState(() => _isPrinting = false);
@@ -800,9 +880,10 @@ class _RiskAssessmentDetailScreenState
         (session.profile?.isPlatformAdministrator ?? false) ||
         role == AppRole.admin ||
         role == AppRole.siteManager;
+    final l10n = context.l10n;
 
     return Scaffold(
-      appBar: AppBar(title: const MobileTitle('AHA Details')),
+      appBar: AppBar(title: MobileTitle(l10n.raDetailsTitle)),
       body: LiveStreamBuilder<RiskAssessment?>(
         streamKey: _id,
         stream: () => widget.repository.watch(_id),
@@ -815,7 +896,7 @@ class _RiskAssessmentDetailScreenState
             return Center(
               child: snapshot.connectionState == ConnectionState.waiting
                   ? const CircularProgressIndicator()
-                  : const Text('This risk assessment is no longer available.'),
+                  : Text(context.l10n.raNotAvailable),
             );
           }
           final missing = aha.missingForAcceptance;
@@ -830,16 +911,19 @@ class _RiskAssessmentDetailScreenState
             ),
             children: [
               FeatureHeader(
-                eyebrow: 'Activity Hazard Analysis',
+                eyebrow: l10n.raEyebrow,
                 title: aha.featureOfWork,
                 subtitle: aha.activity,
                 icon: Icons.assignment_late,
                 color: AppColors.riskAssessments,
                 chips: [
-                  FeatureChip(icon: aha.status.icon, label: aha.status.label),
+                  FeatureChip(
+                    icon: aha.status.icon,
+                    label: localizedRiskAssessmentStatus(l10n, aha.status),
+                  ),
                   FeatureChip(
                     icon: Icons.history,
-                    label: 'Revision ${aha.revision}',
+                    label: l10n.raRevision(aha.revision),
                   ),
                 ],
               ),
@@ -857,37 +941,34 @@ class _RiskAssessmentDetailScreenState
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.print),
-                  label: const Text('Print / PDF'),
+                  label: Text(l10n.commonPrintPdf),
                 ),
               ),
               const SizedBox(height: AppSpacing.sm),
               AccentCard(
                 color: AppColors.projects,
                 icon: Icons.info_outline,
-                title: 'Details',
+                title: l10n.commonDetails,
                 details: [
                   AccentDetail(
                     icon: Icons.location_city,
-                    text: 'Site: ${aha.siteName ?? '—'}',
+                    text: l10n.raSite(aha.siteName ?? '—'),
                   ),
                   if (aha.activityIds.isEmpty)
-                    const AccentDetail(
-                      icon: Icons.handyman,
-                      text: 'Covers: all work at this site',
-                    ),
+                    AccentDetail(icon: Icons.handyman, text: l10n.raCoversAll),
                   if (aha.location != null)
                     AccentDetail(
                       icon: Icons.place_outlined,
-                      text: 'Location: ${aha.location}',
+                      text: l10n.raLocation(aha.location!),
                     ),
                   if (aha.contractNo != null)
                     AccentDetail(
                       icon: Icons.description_outlined,
-                      text: 'Contract No.: ${aha.contractNo}',
+                      text: l10n.raContractNo(aha.contractNo!),
                     ),
                   AccentDetail(
                     icon: Icons.event,
-                    text: 'Estimated start: ${aha.estimatedStartDate ?? '—'}',
+                    text: l10n.raEstimatedStart(aha.estimatedStartDate ?? '—'),
                   ),
                 ],
               ),
@@ -902,8 +983,11 @@ class _RiskAssessmentDetailScreenState
                     return Padding(
                       padding: const EdgeInsets.only(top: AppSpacing.sm),
                       child: Text(
-                        'Covers: '
-                        '${aha.activityIds.map((id) => names[id] ?? 'an activity').join(', ')}',
+                        l10n.raCovers(
+                          aha.activityIds
+                              .map((id) => names[id] ?? l10n.raAnActivity)
+                              .join(', '),
+                        ),
                         style: AppTextStyles.bodyLarge,
                       ),
                     );
@@ -930,7 +1014,7 @@ class _RiskAssessmentDetailScreenState
               ],
               const SizedBox(height: AppSpacing.lg),
               FeatureSectionTitle(
-                title: 'Principal steps',
+                title: l10n.raPrincipalSteps,
                 icon: Icons.format_list_numbered,
                 color: AppColors.riskAssessments,
                 count: aha.steps.length,
@@ -941,42 +1025,45 @@ class _RiskAssessmentDetailScreenState
               ],
               const SizedBox(height: AppSpacing.lg),
               _ListSection(
-                title: 'Equipment to be used',
+                title: l10n.raEquipment,
                 icon: Icons.handyman,
                 lines: aha.equipment,
               ),
               _ListSection(
-                title: 'Inspection requirements',
+                title: l10n.raInspectionRequirements,
                 icon: Icons.fact_check,
                 lines: aha.inspectionRequirements,
               ),
               _ListSection(
-                title: 'Training requirements',
+                title: l10n.raTrainingRequirements,
                 icon: Icons.school,
                 lines: aha.trainingRequirements,
               ),
               AccentCard(
                 color: aha.status.color,
                 icon: Icons.draw,
-                title: 'Prepared and accepted',
+                title: l10n.raPreparedAccepted,
                 details: [
                   AccentDetail(
                     icon: Icons.person_outline,
-                    text:
-                        'Prepared by ${aha.preparedByName ?? '—'} · '
-                        '${formatAhaDate(aha.updatedAt ?? aha.createdAt)}',
+                    text: l10n.raPreparedByOn(
+                      aha.preparedByName ?? '—',
+                      formatAhaDate(aha.updatedAt ?? aha.createdAt),
+                    ),
                   ),
                   AccentDetail(
                     icon: Icons.verified,
                     text: aha.acceptedByName == null
-                        ? 'Not accepted yet'
-                        : 'Accepted by ${aha.acceptedByName} · '
-                              '${formatAhaDate(aha.acceptedAt)}',
+                        ? l10n.raNotAccepted
+                        : l10n.raAcceptedBy(
+                            aha.acceptedByName!,
+                            formatAhaDate(aha.acceptedAt),
+                          ),
                   ),
                   if (aha.corName != null)
                     AccentDetail(
                       icon: Icons.badge_outlined,
-                      text: 'Reviewed by COR: ${aha.corName}',
+                      text: l10n.raReviewedByCor(aha.corName!),
                     ),
                   if (aha.acceptanceNote != null)
                     AccentDetail(icon: Icons.notes, text: aha.acceptanceNote!),
@@ -1129,14 +1216,14 @@ class _StepView extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.sm),
             _Bullets(
-              label: 'Hazards',
+              label: context.l10n.raHazardsLabel,
               icon: Icons.warning_amber,
               color: ahaHazardColor,
               lines: step.hazards,
             ),
             const SizedBox(height: AppSpacing.sm),
             _Bullets(
-              label: 'Controls',
+              label: context.l10n.raControlsLabel,
               icon: Icons.shield_outlined,
               color: ahaControlColor,
               lines: step.controls,
@@ -1170,19 +1257,24 @@ class _Bullets extends StatelessWidget {
           children: [
             Icon(icon, size: 18, color: color),
             const SizedBox(width: AppSpacing.xs),
-            Text(
-              label,
-              style: AppTextStyles.label.copyWith(
-                color: color,
-                fontWeight: FontWeight.w800,
+            Flexible(
+              child: Text(
+                label,
+                style: AppTextStyles.label.copyWith(
+                  color: color,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
           ],
         ),
         if (lines.isEmpty)
-          const Padding(
+          Padding(
             padding: EdgeInsets.only(top: AppSpacing.xs),
-            child: Text('None listed yet', style: AppTextStyles.bodyMedium),
+            child: Text(
+              context.l10n.raNoneListed,
+              style: AppTextStyles.bodyMedium,
+            ),
           ),
         for (final line in lines)
           Padding(

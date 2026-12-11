@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/widgets/choice_list.dart';
@@ -115,7 +117,7 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
       setState(() => _accounts = accounts);
     } on AppException catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      setState(() => _errorMessage = localizedAccountError(context.l10n, e));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -153,11 +155,7 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
 
     if (reviewerRole != AppRole.admin && reviewerMemberships.isEmpty) {
       if (!mounted) return;
-      setState(
-        () => _errorMessage =
-            'JV ALMA CIS has not been set up yet, so you cannot approve '
-            'accounts. Set it up from Operations first.',
-      );
+      setState(() => _errorMessage = context.l10n.paNotSetUp);
       return;
     }
 
@@ -183,14 +181,17 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
         organizationId: selection.organizationId,
         siteIds: selection.siteIds,
       ),
-      successMessage: '${account.name} approved as ${selection.role.label}.',
+      successMessage: context.l10n.paApproved(
+        account.name,
+        localizedRole(context.l10n, selection.role),
+      ),
     );
   }
 
   Future<void> _reject(PendingAccount account) => _decide(
     account,
     action: () => _service.reject(account.uid),
-    successMessage: '${account.name}’s request was rejected.',
+    successMessage: context.l10n.paRejected(account.name),
   );
 
   Future<void> _decide(
@@ -217,7 +218,7 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
       _showMessage(successMessage);
     } on AppException catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      setState(() => _errorMessage = localizedAccountError(context.l10n, e));
     } finally {
       if (mounted) setState(() => _busyUids.remove(account.uid));
     }
@@ -250,11 +251,11 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
     if (!canReview) {
       // Defence in depth: the router should never route an unauthorized
       // user here.
-      return const Center(
+      return Center(
         child: Padding(
           padding: EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'You do not have permission to review accounts.',
+            context.l10n.paNoPermission,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -277,20 +278,18 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
         FeatureHeader(
-          title: 'Pending Approvals',
-          subtitle:
-              'Approving a request assigns the role and worker type you '
-              'choose, and activates the account.',
+          title: context.l10n.navPendingApprovals,
+          subtitle: context.l10n.paSubtitle,
           icon: Icons.how_to_reg,
           color: AppColors.people,
           chips: [
             FeatureChip(
               icon: Icons.hourglass_top,
-              label: '${_accounts.length} waiting for review',
+              label: context.l10n.paWaiting(_accounts.length),
             ),
           ],
           trailing: IconButton(
-            tooltip: 'Refresh',
+            tooltip: context.l10n.commonRefresh,
             color: Colors.white,
             onPressed: _isLoading ? null : _load,
             icon: const Icon(Icons.refresh),
@@ -302,10 +301,10 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
         ],
         const SizedBox(height: AppSpacing.md),
         if (_accounts.isEmpty && _errorMessage == null)
-          const Padding(
+          Padding(
             padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
             child: Text(
-              'No accounts are waiting for review.',
+              context.l10n.paNone,
               style: AppTextStyles.bodyMedium,
               textAlign: TextAlign.center,
             ),
@@ -358,11 +357,16 @@ class _PendingAccountCard extends StatelessWidget {
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Text(
-                    account.name.isEmpty ? 'Unnamed account' : account.name,
+                    account.name.isEmpty
+                        ? context.l10n.settingsUnnamedAccount
+                        : account.name,
                     style: AppTextStyles.titleLarge,
                   ),
                 ),
-                const StatusBadge(label: 'Pending', color: AppColors.warning),
+                StatusBadge(
+                  label: context.l10n.paPending,
+                  color: AppColors.warning,
+                ),
               ],
             ),
             const SizedBox(height: AppSpacing.sm),
@@ -371,7 +375,9 @@ class _PendingAccountCard extends StatelessWidget {
               _DetailRow(icon: Icons.phone_outlined, value: account.phone!),
             _DetailRow(
               icon: Icons.schedule_outlined,
-              value: 'Submitted ${_formatDate(account.submittedAt)}',
+              value: context.l10n.paSubmitted(
+                _formatDate(context.l10n, account.submittedAt),
+              ),
             ),
             const SizedBox(height: AppSpacing.md),
             Wrap(
@@ -396,7 +402,7 @@ class _PendingAccountCard extends StatelessWidget {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.check),
-                    label: const Text('Approve'),
+                    label: Text(context.l10n.paApprove),
                   ),
                 ),
                 ConstrainedBox(
@@ -411,7 +417,7 @@ class _PendingAccountCard extends StatelessWidget {
                       side: const BorderSide(color: AppColors.danger),
                     ),
                     icon: const Icon(Icons.close),
-                    label: const Text('Reject'),
+                    label: Text(context.l10n.paReject),
                   ),
                 ),
               ],
@@ -422,8 +428,8 @@ class _PendingAccountCard extends StatelessWidget {
     );
   }
 
-  static String _formatDate(DateTime? value) {
-    if (value == null) return 'recently';
+  static String _formatDate(AppLocalizations l10n, DateTime? value) {
+    if (value == null) return l10n.alRecently;
     final local = value.toLocal();
     final month = local.month.toString().padLeft(2, '0');
     final day = local.day.toString().padLeft(2, '0');
@@ -724,11 +730,7 @@ class _RoleAssignmentDialogState extends State<_RoleAssignmentDialog> {
       }
     } catch (_) {
       if (!mounted) return;
-      setState(
-        () => _organizationsError =
-            'Could not load organizations. '
-            'Please try again.',
-      );
+      setState(() => _organizationsError = context.l10n.paOrgLoadFailed);
     } finally {
       if (mounted) setState(() => _isLoadingOrganizations = false);
     }
@@ -767,7 +769,7 @@ class _RoleAssignmentDialogState extends State<_RoleAssignmentDialog> {
       );
     } catch (_) {
       if (!mounted) return;
-      setState(() => _sitesError = 'Could not load sites. Please try again.');
+      setState(() => _sitesError = context.l10n.paSitesLoadFailed);
     } finally {
       if (mounted) setState(() => _isLoadingSites = false);
     }
@@ -802,7 +804,7 @@ class _RoleAssignmentDialogState extends State<_RoleAssignmentDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text('Approve ${widget.account.name}'),
+      title: Text(context.l10n.paApproveTitle(widget.account.name)),
       content: SingleChildScrollView(
         child: Form(
           key: _formKey,
@@ -812,13 +814,8 @@ class _RoleAssignmentDialogState extends State<_RoleAssignmentDialog> {
             children: [
               Text(
                 _isAdminReviewer
-                    ? 'Choose the role and worker type to assign. If you '
-                          'know which organization this person belongs to, '
-                          'you may pick it — otherwise leave it unset and '
-                          'they will create or be assigned to one after '
-                          'being approved.'
-                    : 'Choose the role and worker type to assign. This '
-                          'activates the account.',
+                    ? context.l10n.paAdminHelp
+                    : context.l10n.paHelp,
                 style: AppTextStyles.bodyMedium,
               ),
               const SizedBox(height: AppSpacing.md),
@@ -840,10 +837,10 @@ class _RoleAssignmentDialogState extends State<_RoleAssignmentDialog> {
                   // Optional for a Site Manager (left unselected, they
                   // create their own); required for a Safety Officer.
                   label: _needsOrganization
-                      ? 'Organization'
-                      : 'Organization (optional)',
+                      ? context.l10n.paOrganization
+                      : context.l10n.paOrganizationOptional,
                   validator: (value) => _needsOrganization && value == null
-                      ? 'Choose the organization this Safety Officer covers.'
+                      ? context.l10n.paOrgForSafetyOfficer
                       : null,
                   items: [
                     for (final organization in _organizations)
@@ -872,7 +869,7 @@ class _RoleAssignmentDialogState extends State<_RoleAssignmentDialog> {
               // SessionController.membershipFor's doc comment).
               else if (widget.reviewerMemberships.length > 1)
                 ChoiceList<String>(
-                  label: 'Organization',
+                  label: context.l10n.paOrganization,
                   items: [
                     for (final membership in widget.reviewerMemberships)
                       ChoiceItem(
@@ -890,16 +887,16 @@ class _RoleAssignmentDialogState extends State<_RoleAssignmentDialog> {
                     _onOrganizationChanged();
                   },
                   validator: (value) =>
-                      value == null ? 'Choose an organization.' : null,
+                      value == null ? context.l10n.paChooseOrg : null,
                 ),
               const SizedBox(height: AppSpacing.sm),
               ChoiceList<AppRole>(
-                label: 'Role',
+                label: context.l10n.paRole,
                 items: [
                   for (final role in _grantableRoles)
                     ChoiceItem(
                       value: role,
-                      title: role.label,
+                      title: localizedRole(context.l10n, role),
                       icon: _roleIcon(role),
                       color: DashboardHeader.roleColor(role),
                     ),
@@ -930,12 +927,12 @@ class _RoleAssignmentDialogState extends State<_RoleAssignmentDialog> {
               ],
               const SizedBox(height: AppSpacing.sm),
               ChoiceList<WorkerType>(
-                label: 'Worker type (optional)',
+                label: context.l10n.paWorkerType,
                 items: [
                   for (final type in WorkerType.values)
                     ChoiceItem(
                       value: type,
-                      title: type.label,
+                      title: localizedWorkerType(context.l10n, type),
                       icon: switch (type) {
                         WorkerType.jvaEmployee => Icons.badge,
                         WorkerType.contractor => Icons.handshake,
@@ -954,7 +951,7 @@ class _RoleAssignmentDialogState extends State<_RoleAssignmentDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.commonCancel),
         ),
         ElevatedButton(
           onPressed: () {
@@ -972,7 +969,7 @@ class _RoleAssignmentDialogState extends State<_RoleAssignmentDialog> {
               ),
             );
           },
-          child: const Text('Approve'),
+          child: Text(context.l10n.paApprove),
         ),
       ],
     );
@@ -1033,21 +1030,17 @@ class _SitePicker extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
         child: Text(
           isForemanReviewer
-              ? "You have not been assigned to a site yet, so there is "
-                    "nothing to place this worker at. Ask your Site "
-                    "Manager to assign you a site first, then approve "
-                    "this account."
-              : 'No sites exist yet. You can assign one later from '
-                    'Operations.',
+              ? context.l10n.paForemanNoSite
+              : context.l10n.paNoSites,
           style: AppTextStyles.bodyMedium,
         ),
       );
     }
     return MultiChoiceList<String>(
-      label: 'Site(s) — optional',
+      label: context.l10n.paSitesOptional,
       items: [for (final site in sites) siteChoice(site)],
       selected: selectedSiteIds.toSet(),
-      searchHint: 'Search sites by name, code or location',
+      searchHint: context.l10n.siteSelectSearch,
       onChanged: (next) {
         for (final site in sites) {
           final wasOn = selectedSiteIds.contains(site.id);

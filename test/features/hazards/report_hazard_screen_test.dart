@@ -18,6 +18,8 @@ import 'package:jva_safety/features/organizations/data/site_repository.dart';
 import 'package:jva_safety/features/work_schedule/data/schedule_service.dart';
 import 'package:jva_safety/features/work_schedule/domain/schedule_models.dart';
 
+import '../../helpers/test_locale.dart';
+
 class _FakeSession extends SessionController {
   _FakeSession({required AppRole? role, List<String> siteIds = const []})
     : _profile = UserProfile(
@@ -153,6 +155,10 @@ void main() {
         ChangeNotifierProvider<SessionController>.value(value: session),
       ],
       child: MaterialApp(
+        locale: TestLocale.locale,
+        supportedLocales: TestLocale.supported,
+        localizationsDelegates: TestLocale.delegates,
+        builder: TestLocale.builder,
         home: Scaffold(
           body: ReportHazardScreen(
             hazardService: hazardService,
@@ -174,7 +180,10 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.tap(find.widgetWithText(FilledButton, 'Submit Report'));
+    final submit = find.widgetWithText(FilledButton, 'Submit Report');
+    await tester.ensureVisible(submit);
+    await tester.pumpAndSettle();
+    await tester.tap(submit);
   }
 
   Future<void> fillAndSubmit(WidgetTester tester) async {
@@ -254,6 +263,28 @@ void main() {
               ],
             ),
           ),
+          CatalogueActivity(
+            activityItemId: 'activity-2',
+            name: 'SYNTHETIC remove roof sheets',
+            blockMessages: [],
+            requirements: ActivityRequirements(
+              ahaItems: [
+                ActivityAha(
+                  id: 'aha-1',
+                  title: 'SYNTHETIC site-wide AHA',
+                  isSiteWide: true,
+                ),
+              ],
+              hazardItems: [
+                ActivityPlanHazard(
+                  id: 'hazard-1',
+                  ahaItemId: 'aha-1',
+                  description: 'SYNTHETIC fall from roof',
+                  riskRating: 'High',
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -270,6 +301,7 @@ void main() {
       find.byKey(const ValueKey('safety-plan-hazard-picker-site-1-version-3')),
     );
     await tester.pumpAndSettle();
+    expect(find.textContaining('(site-wide)'), findsOneWidget);
     await tester.tap(find.textContaining('SYNTHETIC fall from roof').last);
     await tester.pumpAndSettle();
     await fillAndSubmit(tester);
@@ -279,6 +311,7 @@ void main() {
             as PlanHazardSelection?;
     expect(reference?.planId, 'plan-1');
     expect(reference?.versionId, 'version-3');
+    expect(reference?.activityItemId, 'activity-2');
     expect(reference?.hazardItemId, 'hazard-1');
     expect(service.reportCalls.single['description'], 'Smoke');
   });
@@ -569,5 +602,135 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
     await tester.pumpAndSettle();
+  });
+  group('PHASE 3c: in Kiswahili', () {
+    final sw = TestLocale.sw;
+
+    Future<void> tapSubmitSw(WidgetTester tester) async {
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text(sw.hzSubmit),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      final submit = find.widgetWithText(FilledButton, sw.hzSubmit);
+      await tester.ensureVisible(submit);
+      await tester.pumpAndSettle();
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the form, its categories and its validation are in '
+        'Kiswahili at 320px and 1.3× text', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester, height: 6000);
+      final service = _FakeHazardService();
+      await tester.pumpWidget(
+        buildApp(
+          session: _FakeSession(
+            role: AppRole.worker,
+            siteIds: const ['site-1'],
+          ),
+          hazardService: service,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(sw.hzReportTitle), findsAtLeastNWidgets(1));
+      expect(find.text(sw.hzSectionCategory), findsOneWidget);
+      expect(find.text(sw.hazardCategoryWorkingAtHeight), findsOneWidget);
+      expect(find.text(sw.hazardCategoryHousekeeping), findsOneWidget);
+      expect(find.text('Report a Hazard'), findsNothing);
+      expect(find.text('Category'), findsNothing);
+
+      await tapSubmitSw(tester);
+      expect(find.text(sw.hzFillRequired), findsOneWidget);
+      expect(find.text(sw.hzDescriptionRequired), findsOneWidget);
+      expect(service.reportCalls, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a near-miss is reported in Kiswahili and the description '
+        'is sent exactly as written', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      final service = _FakeHazardService();
+      await tester.pumpWidget(
+        buildApp(
+          session: _FakeSession(
+            role: AppRole.worker,
+            siteIds: const ['site-1'],
+          ),
+          hazardService: service,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(sw.hazardPromptNearMiss));
+      await tester.pump();
+      await tester.tap(find.text(sw.hazardCategoryWorkingAtHeight));
+      await tester.pump();
+      await tester.enterText(
+        find.byType(TextFormField).first,
+        'Nyundo ilianguka kutoka jukwaani',
+      );
+      await tapSubmitSw(tester);
+
+      expect(service.reportCalls.single['kind'], 'nearMiss');
+      expect(service.reportCalls.single['category'], 'workingAtHeight');
+      expect(
+        service.reportCalls.single['description'],
+        'Nyundo ilianguka kutoka jukwaani',
+      );
+      expect(
+        find.text(sw.hzReportedTitle(sw.hazardKindNearMiss)),
+        findsOneWidget,
+      );
+      expect(find.text(sw.hzThanks), findsOneWidget);
+      expect(find.text(sw.hzReportAnother), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a refused report shows the Kiswahili permission message and '
+        'keeps the form', (tester) async {
+      TestLocale.use(const Locale('sw'));
+      TestLocale.narrowPhone(tester);
+      final service = _FakeHazardService()
+        ..error = const PermissionDeniedException('Not allowed.');
+      await tester.pumpWidget(
+        buildApp(
+          session: _FakeSession(
+            role: AppRole.foreman,
+            siteIds: const ['site-1'],
+          ),
+          hazardService: service,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(sw.hazardCategoryFire));
+      await tester.pump();
+      await tester.enterText(find.byType(TextFormField).first, 'Moshi');
+      await tapSubmitSw(tester);
+
+      expect(find.text(sw.errorPermissionDenied), findsOneWidget);
+      expect(find.text('Not allowed.'), findsNothing);
+      expect(find.text(sw.hzReportTitle), findsAtLeastNWidgets(1));
+    });
+
+    testWidgets('no assigned site: the Kiswahili explanation', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      await tester.pumpWidget(
+        buildApp(
+          session: _FakeSession(role: AppRole.worker, siteIds: const []),
+          hazardService: _FakeHazardService(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(sw.hzNoSite), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

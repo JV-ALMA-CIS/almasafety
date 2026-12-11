@@ -17,12 +17,11 @@
  * - a Safety Alert raised → everyone at its site (Workers, Foremen) and
  *   every Site Manager/Admin.
  *
- * Daily at 06:00 (Nairobi) — `sendDailyReminders`, each at most once a day:
+ * Daily at 06:00 (Nairobi) — `sendDailyReminders`, for corrective-action
+ * and incident-reporting reminders. Safety learning reminders run separately
+ * at 07:00 and 19:00 through `sendBriefingReminders`.
  * - a corrective action due tomorrow or overdue → the assignee;
  * - an incident reporting step overdue → Site Managers/Admins.
- * - outstanding briefings and today's Daily Safety Meeting →
- *   `remindBriefingsAndMeetings` (briefing_notifications.ts), which also
- *   holds the instant new-briefing and video-published notices.
  *
  * Nobody is notified about their own action. The handlers are exported
  * separately from the triggers so they can be tested directly.
@@ -36,7 +35,8 @@ import * as logger from "firebase-functions/logger";
 import {NotificationType, createNotification} from "./notification_callable";
 import {eligibleRecipients, withActiveAccounts} from
   "./notification_pipeline";
-import {remindBriefingsAndMeetings} from "./briefing_notifications";
+import {notifyManagersPackageReady} from
+  "./safety_plan_handover_notifications";
 
 type Data = FirebaseFirestore.DocumentData;
 
@@ -59,6 +59,23 @@ export async function managersOf(organizationId: string): Promise<string[]> {
       return data.status === "active" &&
         data.role === "siteManager";
     })
+    .map((doc) => doc.ref.parent.parent?.id)
+    .filter((uid): uid is string => typeof uid === "string"));
+}
+
+/**
+ * Active organization-wide Safety Officers.
+ * @param {string} organizationId the organization.
+ * @return {Promise<string[]>} their uids.
+ */
+async function safetyOfficersOf(organizationId: string): Promise<string[]> {
+  const memberships = await getFirestore()
+    .collectionGroup("memberships")
+    .where("organizationId", "==", organizationId)
+    .get();
+  return withActiveAccounts(memberships.docs
+    .filter((doc) => doc.data().status === "active" &&
+      doc.data().role === "safetyOfficer")
     .map((doc) => doc.ref.parent.parent?.id)
     .filter((uid): uid is string => typeof uid === "string"));
 }
@@ -128,6 +145,7 @@ async function notify(
     message: string;
     relatedEntityType: string;
     relatedEntityId: string;
+    route?: string;
     idPrefix?: string;
     urgent?: boolean;
   }
@@ -151,6 +169,7 @@ async function notify(
         message: message.message,
         relatedEntityType: message.relatedEntityType,
         relatedEntityId: message.relatedEntityId,
+        route: message.route,
         id: message.idPrefix ?
           `${message.idPrefix}-${recipientUid}` :
           undefined,
@@ -320,8 +339,11 @@ export async function hazardReported(
   const nearMiss = hazard.kind === "nearMiss";
   const fromInspection = typeof hazard.inspectionId === "string";
   return notify(
-    [...await managersOf(organizationId), ...await foremenAt(organizationId,
-      siteId)],
+    [...new Set([
+      ...await managersOf(organizationId),
+      ...await safetyOfficersOf(organizationId),
+      ...await foremenAt(organizationId, siteId),
+    ])],
     hazard.reportedByUid,
     {
       organizationId,
@@ -356,8 +378,11 @@ export async function incidentReported(
   const siteId = String(incident.siteId ?? "");
   const where = await siteName(organizationId, siteId);
   return notify(
-    [...await managersOf(organizationId), ...await foremenAt(organizationId,
-      siteId)],
+    [...new Set([
+      ...await managersOf(organizationId),
+      ...await safetyOfficersOf(organizationId),
+      ...await foremenAt(organizationId, siteId),
+    ])],
     incident.reportedByUid,
     {
       organizationId,
@@ -369,7 +394,8 @@ export async function incidentReported(
       message: from(
         await nameOf(incident.reportedByUid),
         `${String(incident.description ?? "").slice(0, 160)} — tell the ` +
-          "COR now and set the reporting level."
+          "COR now and set the reporting level. The Safety Officer should " +
+          "review whether Stop Work or a safety video is required."
       ),
     }
   );
@@ -641,11 +667,66 @@ export const sendDailyReminders = onSchedule(
       } catch (e) {
         logger.error(`Daily reminders failed for ${org.id}`, e);
       }
-      try {
-        await remindBriefingsAndMeetings(org.id, now);
-      } catch (e) {
-        logger.error(`Briefing/meeting reminders failed for ${org.id}`, e);
-      }
     }
   }
+);
+
+/** Status-based Safety Plan handovers. Notifications are best effort and
+ * deterministic per version/status/recipient. */
+export const onSafetyPlanVersionTransition = onDocumentUpdated(
+  "organizations/{orgId}/safety_plans/{planId}/versions/{versionId}",
+  async (event) => {
+    const before = event.data?.before.data();
+    const after = event.data?.after.data();
+    if (!before || !after || before.status === after.status) return;
+    const {orgId, planId, versionId} = event.params;
+    const plan = (await getFirestore().doc(
+      `organizations/${orgId}/safety_plans/${planId}`
+    ).get()).data();
+    const siteId = typeof plan?.siteId === "string" ? plan.siteId : null;
+    const site = siteId ? await siteName(orgId, siteId) : "the project site";
+    const prefix = `safetyPlan-${versionId}-${after.status}-${
+      typeof event.id === "string" ? event.id : "transition"}`
+      .replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 100);
+    const route = `/safety-plans/version?org=${orgId}&plan=${planId}` +
+      `&version=${versionId}`;
+    const related = {relatedEntityType: "safetyPlan", relatedEntityId: planId,
+      route};
+    if (after.status === "inReview") {
+      await notify(await safetyOfficersOf(orgId), after.submittedForReviewBy, {
+        organizationId: orgId, type: "system",
+        title: "Action required: verify safety extracts",
+        message: `Safety Plan and AHA extracts for ${site} are ready for ` +
+          "independent verification.", ...related, idPrefix: prefix,
+        urgent: true,
+      });
+    } else if (after.status === "reviewed") {
+      await notifyManagersPackageReady({organizationId: orgId,
+        planId, versionId});
+    } else if (after.status === "draft" && before.status === "inReview") {
+      const uid = typeof after.createdBy === "string" ? after.createdBy : null;
+      if (uid && (await getFirestore().doc(`users/${uid}`).get())
+        .data()?.accountStatus === "active") {
+        try {
+          const reason = String(after.returnedReason ??
+            "Review the package.").slice(0, 500);
+          await createNotification({organizationId: orgId, recipientUid: uid,
+            type: "system", title: "Safety package returned for correction",
+            message: `The Safety Officer returned the package for ${site}: ` +
+              reason,
+            ...related, id: `${prefix}-${uid}`, urgent: true});
+        } catch (error) {
+          logger.error("Safety Plan return notification failed", {orgId,
+            planId, versionId, error});
+        }
+      }
+    } else if (after.status === "published" && siteId) {
+      await notify(await siteMembersAt(orgId, siteId, ["foreman", "worker"]),
+        after.publishedBy, {organizationId: orgId, type: "system",
+          title: "Safety package published",
+          message: `The verified Safety Plan and AHA for ${site} are now ` +
+            "available for assigned work.", ...related, idPrefix: prefix,
+          urgent: true});
+    }
+  },
 );

@@ -103,20 +103,22 @@ describe("the deploy switch (Gemini absent unless deliberately enabled)",
 const functions = () => Object.entries(index)
   .filter(([, v]) => v && v.__endpoint);
 
-describe("only the extraction callable gets the dedicated configuration",
+describe("only AI extraction callables get the dedicated configuration",
   () => {
-    test("runSafetyPlanAiExtraction runs as the " +
-      "AI_EXTRACTION_SERVICE_ACCOUNT parameter in the " +
-      "AI_EXTRACTION_FUNCTION_REGION parameter", () => {
-      const e = index.runSafetyPlanAiExtraction.__endpoint;
-      expect(e.serviceAccountEmail).toBeInstanceOf(params.Expression);
-      expect(e.serviceAccountEmail.toCEL())
-        .toBe("{{ params.AI_EXTRACTION_SERVICE_ACCOUNT }}");
-      expect(e.region).toBeInstanceOf(params.Expression);
-      expect(e.region.toCEL())
-        .toBe("{{ params.AI_EXTRACTION_FUNCTION_REGION }}");
-      expect(e.availableMemoryMb).toBe(1024);
-      expect(e.timeoutSeconds).toBe(540);
+    test("proposal extractors reuse the same dedicated identity and " +
+      "pinned region", () => {
+      for (const name of ["runSafetyPlanAiExtraction",
+        "runProjectGanttExtraction"]) {
+        const e = index[name].__endpoint;
+        expect(e.serviceAccountEmail).toBeInstanceOf(params.Expression);
+        expect(e.serviceAccountEmail.toCEL())
+          .toBe("{{ params.AI_EXTRACTION_SERVICE_ACCOUNT }}");
+        expect(e.region).toBeInstanceOf(params.Expression);
+        expect(e.region.toCEL())
+          .toBe("{{ params.AI_EXTRACTION_FUNCTION_REGION }}");
+        expect(e.availableMemoryMb).toBe(1024);
+        expect(e.timeoutSeconds).toBe(540);
+      }
     });
 
     test("get, adopt and reject keep the existing identity and region",
@@ -137,7 +139,9 @@ describe("only the extraction callable gets the dedicated configuration",
         const custom = all.filter(([, v]) =>
           v.__endpoint.serviceAccountEmail !== RESET_VALUE ||
         v.__endpoint.region !== undefined);
-        expect(custom.map(([k]) => k)).toEqual(["runSafetyPlanAiExtraction"]);
+        expect(custom.map(([k]) => k).sort()).toEqual([
+          "runProjectGanttExtraction", "runSafetyPlanAiExtraction",
+        ]);
       });
 
     test("no global option sets an identity or a region", () => {

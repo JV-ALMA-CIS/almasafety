@@ -1,3 +1,4 @@
+import '../../../l10n/l10n.dart';
 import '../../../core/widgets/notification_prompt.dart';
 import 'package:flutter/material.dart';
 import '../../incidents/data/incident_repository.dart';
@@ -151,12 +152,11 @@ class _NoRoleYet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: Padding(
-        padding: EdgeInsets.all(AppSpacing.lg),
+        padding: const EdgeInsets.all(AppSpacing.lg),
         child: Text(
-          'Your dashboard will appear once you are assigned to an '
-          'organization.',
+          context.l10n.dashNoOrganizationYet,
           style: AppTextStyles.bodyMedium,
           textAlign: TextAlign.center,
         ),

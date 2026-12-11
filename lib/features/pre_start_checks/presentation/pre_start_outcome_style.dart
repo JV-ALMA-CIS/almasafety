@@ -1,6 +1,24 @@
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../l10n/l10n.dart';
 import '../domain/pre_start_outcome.dart';
+
+/// PHASE 3c: the outcome's name in the active language. GO and STOP stay
+/// as the site signal words (pending native-speaker review).
+String localizedOutcomeLabel(AppLocalizations l10n, PreStartOutcome o) =>
+    switch (o) {
+      PreStartOutcome.go => l10n.preStartOutcomeGo,
+      PreStartOutcome.goCorrected => l10n.preStartOutcomeGoCorrected,
+      PreStartOutcome.stop => l10n.preStartOutcomeStop,
+    };
+
+/// PHASE 3c: the outcome's plain-language description, translated.
+String localizedOutcomeDescription(AppLocalizations l10n, PreStartOutcome o) =>
+    switch (o) {
+      PreStartOutcome.go => l10n.preStartOutcomeGoDescription,
+      PreStartOutcome.goCorrected => l10n.preStartOutcomeGoCorrectedDescription,
+      PreStartOutcome.stop => l10n.preStartOutcomeStopDescription,
+    };
 
 /// How each [PreStartOutcome] looks everywhere it appears — worker card,
 /// crew card, meeting completion — so GO / GO corrected / STOP are always
@@ -41,7 +59,9 @@ class CrewOutcomeBadge extends StatelessWidget {
           Icon(outcome.icon, size: 16, color: foreground),
           const SizedBox(width: 4),
           Text(
-            'Crew: ${outcome.label}',
+            context.l10n.preStartCrewOutcome(
+              localizedOutcomeLabel(context.l10n, outcome),
+            ),
             style: TextStyle(
               color: foreground,
               fontSize: 13,
@@ -83,7 +103,7 @@ class PreStartOutcomePanel extends StatelessWidget {
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  outcome.label,
+                  localizedOutcomeLabel(context.l10n, outcome),
                   style: TextStyle(
                     color: foreground,
                     fontSize: 30,
@@ -96,7 +116,7 @@ class PreStartOutcomePanel extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            outcome.description,
+            localizedOutcomeDescription(context.l10n, outcome),
             style: TextStyle(color: foreground, fontSize: 16),
           ),
           if (footer != null) ...[const SizedBox(height: 12), footer!],

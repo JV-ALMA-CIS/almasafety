@@ -17,7 +17,7 @@ Future<bool> showSystemNotification({
   try {
     if (web.Notification.permission != 'granted') return false;
     final registration = await web.window.navigator.serviceWorker
-        .getRegistration('/firebase-cloud-messaging-push-scope')
+        .getRegistration()
         .toDart;
     if (registration == null) return false;
     await registration

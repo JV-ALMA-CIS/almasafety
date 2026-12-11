@@ -59,7 +59,10 @@ class DashboardSection extends StatelessWidget {
               ),
             const SizedBox(width: AppSpacing.sm),
             Expanded(child: Text(title, style: AppTextStyles.titleLarge)),
-            ?trailing,
+            // A translated action ("Maelekezo yote") can be wider than the
+            // English one; let it shrink beside the title rather than
+            // overflowing a narrow phone.
+            if (trailing != null) Flexible(child: trailing!),
           ],
         ),
         const SizedBox(height: AppSpacing.sm),

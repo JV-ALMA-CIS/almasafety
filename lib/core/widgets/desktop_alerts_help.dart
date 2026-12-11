@@ -1,3 +1,4 @@
+import '../../l10n/l10n.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../constants/app_constants.dart';
@@ -14,36 +15,19 @@ bool get isDesktopBrowser =>
         defaultTargetPlatform == TargetPlatform.macOS ||
         defaultTargetPlatform == TargetPlatform.linux);
 
-/// The steps, in order: what to do, and where.
-const desktopAlertSteps = <(IconData, String, String)>[
+/// The steps, in order: what to do, and where. Browser and Windows menu
+/// names stay as the browser and Windows show them.
+List<(IconData, String, String)> desktopAlertSteps(AppLocalizations l10n) => [
   (
     Icons.install_desktop,
-    'Install ${AppConstants.appName} as an app',
-    'Edge: click the install icon at the right of the address bar, or '
-        '⋯ menu → Apps → Install this site as an app.\n'
-        'Chrome: click the install icon in the address bar, or ⋮ menu → '
-        'Cast, save and share → Install page as app.\n'
-        'It then opens in its own window with its own taskbar icon. '
-        '(Already opens in its own window? Skip this step.)',
+    l10n.dahInstallTitle(AppConstants.appName),
+    l10n.dahInstallBody,
   ),
-  (
-    Icons.sync,
-    'Let the browser run in the background',
-    'So pop-ups still arrive after you close the window.\n'
-        'Edge: Settings → System and performance → turn on "Continue '
-        'running background extensions and apps when Microsoft Edge is '
-        'closed".\n'
-        'Chrome: Settings → System → turn on "Continue running background '
-        'apps when Google Chrome is closed".',
-  ),
+  (Icons.sync, l10n.dahBackgroundTitle, l10n.dahBackgroundBody),
   (
     Icons.notifications_active,
-    'Let Windows show the pop-ups',
-    'Windows Settings → System → Notifications: Notifications On, and '
-        'your browser (or ${AppConstants.appName}) On. Turn off "Do not '
-        'disturb" when you want alerts.\n'
-        'On a Mac: System Settings → Notifications → your browser → Allow '
-        'notifications.',
+    l10n.dahWindowsTitle,
+    l10n.dahWindowsBody(AppConstants.appName),
   ),
 ];
 
@@ -53,7 +37,7 @@ Future<void> showDesktopAlertsHelp(BuildContext context) {
     context: context,
     builder: (context) => AlertDialog(
       icon: const Icon(Icons.computer, color: AppColors.primaryBright),
-      title: const Text('Get alerts on this computer'),
+      title: Text(context.l10n.notifyDesktopTitle),
       content: SizedBox(
         width: 520,
         child: SingleChildScrollView(
@@ -61,15 +45,11 @@ Future<void> showDesktopAlertsHelp(BuildContext context) {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text(
-                'Safety alerts pop up at the corner of the screen, like new '
-                'emails in Outlook — even when you are working in another '
-                'program. Three settings make sure they always arrive:',
-                style: AppTextStyles.bodyMedium,
-              ),
+              Text(context.l10n.dahIntro, style: AppTextStyles.bodyMedium),
               const SizedBox(height: AppSpacing.md),
-              for (final (index, (icon, title, detail))
-                  in desktopAlertSteps.indexed) ...[
+              for (final (index, (icon, title, detail)) in desktopAlertSteps(
+                context.l10n,
+              ).indexed) ...[
                 _Step(
                   number: index + 1,
                   icon: icon,
@@ -78,11 +58,7 @@ Future<void> showDesktopAlertsHelp(BuildContext context) {
                 ),
                 const SizedBox(height: AppSpacing.md),
               ],
-              const Text(
-                'If the browser is fully closed, alerts wait until it opens '
-                'again — and they are always in Notifications in the app.',
-                style: AppTextStyles.label,
-              ),
+              Text(context.l10n.dahFooter, style: AppTextStyles.label),
             ],
           ),
         ),
@@ -90,7 +66,7 @@ Future<void> showDesktopAlertsHelp(BuildContext context) {
       actions: [
         FilledButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Done'),
+          child: Text(context.l10n.dahDone),
         ),
       ],
     ),

@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/errors/app_exception.dart';
@@ -11,7 +13,11 @@ import '../../safety_plans/presentation/safety_plan_dialogs.dart';
 import '../data/safety_review_service.dart';
 import '../domain/safety_review_models.dart';
 
-const _languageNames = {'en': 'English', 'sw': 'Kiswahili'};
+String _languageName(AppLocalizations l10n, String code) => switch (code) {
+  'en' => l10n.languageEnglish,
+  'sw' => l10n.languageKiswahili,
+  _ => code,
+};
 
 /// P1 — one scheduled entry's weekly safety review.
 ///
@@ -60,7 +66,7 @@ class _SafetyReviewScreenState extends State<SafetyReviewScreen> {
       await action();
       if (mounted) _toast(done);
     } on AppException catch (e) {
-      if (mounted) _toast(e.message);
+      if (mounted) _toast(localizedError(context.l10n, e));
     } finally {
       if (mounted) {
         setState(() {
@@ -73,7 +79,7 @@ class _SafetyReviewScreenState extends State<SafetyReviewScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Safety review')),
+    appBar: AppBar(title: Text(context.l10n.srTitle)),
     body: FutureBuilder<EntrySafetyReviewDetail>(
       future: _detail,
       builder: (context, snapshot) {
@@ -81,7 +87,9 @@ class _SafetyReviewScreenState extends State<SafetyReviewScreen> {
           final e = snapshot.error;
           return Center(
             child: Text(
-              e is AppException ? e.message : 'Could not load the review.',
+              e is AppException
+                  ? localizedError(context.l10n, e)
+                  : context.l10n.srLoadError,
             ),
           );
         }
@@ -92,7 +100,7 @@ class _SafetyReviewScreenState extends State<SafetyReviewScreen> {
           children: [
             FeatureHeader(
               title: d.activityName,
-              subtitle: 'Week of ${d.weekStart}',
+              subtitle: context.l10n.srWeekOf(d.weekStart),
               icon: Icons.fact_check,
               color: AppColors.riskAssessments,
             ),
@@ -110,21 +118,23 @@ class _SafetyReviewScreenState extends State<SafetyReviewScreen> {
                         : () => _review(d),
                     icon: const Icon(Icons.verified),
                     label: Text(
-                      d.status == 'reviewed' ? 'Review again' : 'Record review',
+                      d.status == 'reviewed'
+                          ? context.l10n.srReviewAgain
+                          : context.l10n.srRecordReview,
                     ),
                   ),
                   OutlinedButton.icon(
                     onPressed: _busy ? null : () => _raise(d),
                     icon: const Icon(Icons.flag_outlined),
-                    label: const Text('Raise a finding'),
+                    label: Text(context.l10n.srRaiseFinding),
                   ),
                 ],
               ),
             ],
             const SizedBox(height: AppSpacing.lg),
-            const Text('Findings', style: AppTextStyles.titleLarge),
+            Text(context.l10n.srFindings, style: AppTextStyles.titleLarge),
             if (d.findings.isEmpty)
-              const Text('No findings.', style: AppTextStyles.bodyMedium),
+              Text(context.l10n.srNoFindings, style: AppTextStyles.bodyMedium),
             for (final f in d.findings) _findingCard(d, f),
           ],
         );
@@ -132,52 +142,56 @@ class _SafetyReviewScreenState extends State<SafetyReviewScreen> {
     ),
   );
 
-  Widget _statusCard(EntrySafetyReviewDetail d) => AccentCard(
-    color: !d.applies
-        ? AppColors.primaryBright
-        : d.status == 'reviewed'
-        ? AppColors.success
-        : AppColors.warning,
-    icon: d.status == 'reviewed' ? Icons.verified : Icons.pending_actions,
-    title: d.applies ? reviewStatusLabel(d.status) : reviewNotApplicableLabel,
-    body:
-        'A displayed clearance condition: a normal entry is shown as not '
-        'cleared until reviewed with no open blocking finding. It does not '
-        'stop work in the field.',
-    details: [
-      if (!d.onCurrentBaseline)
-        const AccentDetail(
-          icon: Icons.sync_problem,
-          text:
-              'The schedule switch-over to the current baseline must '
-              'complete before review.',
-        ),
-      if (d.reopenSignals.isNotEmpty)
-        AccentDetail(
-          icon: Icons.history,
-          text:
-              'Reopened by: ${d.reopenSignals.map((s) => s == 'changedActivity' ? 'activity changed (plan)' : 'safety content changed').join(', ')}',
-        ),
-      if (d.confirmationRoute == 'video')
-        AccentDetail(
-          icon: Icons.ondemand_video,
-          text:
-              'Confirmed video v${d.confirmedVersionNumber} '
-              '(${d.confirmedLanguages.map((l) => _languageNames[l] ?? l).join(', ')})'
-              '${d.confirmationStale ? ' — STALE: the video changed; confirm again' : ''}',
-        ),
-      if (d.confirmationRoute == 'inPersonBriefing')
-        AccentDetail(
-          icon: Icons.record_voice_over,
-          text: 'In-person briefing route: ${d.confirmationReason ?? ''}',
-        ),
-      if (d.note != null)
-        AccentDetail(icon: Icons.notes, text: 'Review note: ${d.note}'),
-    ],
-  );
+  Widget _statusCard(EntrySafetyReviewDetail d) {
+    final l10n = context.l10n;
+    return AccentCard(
+      color: !d.applies
+          ? AppColors.primaryBright
+          : d.status == 'reviewed'
+          ? AppColors.success
+          : AppColors.warning,
+      icon: d.status == 'reviewed' ? Icons.verified : Icons.pending_actions,
+      title: d.applies
+          ? localizedReviewStatus(l10n, d.status)
+          : l10n.reviewNotApplicable,
+      body: l10n.srClearanceBody,
+      details: [
+        if (!d.onCurrentBaseline)
+          AccentDetail(icon: Icons.sync_problem, text: l10n.srSwitchOver),
+        if (d.reopenSignals.isNotEmpty)
+          AccentDetail(
+            icon: Icons.history,
+            text: l10n.srReopenedBy(
+              d.reopenSignals
+                  .map(
+                    (s) => s == 'changedActivity'
+                        ? l10n.srActivityChanged
+                        : l10n.srContentChanged,
+                  )
+                  .join(', '),
+            ),
+          ),
+        if (d.confirmationRoute == 'video')
+          AccentDetail(
+            icon: Icons.ondemand_video,
+            text:
+                '${l10n.srConfirmedVideo('${d.confirmedVersionNumber}', d.confirmedLanguages.map((l) => _languageName(l10n, l)).join(', '))}'
+                '${d.confirmationStale ? l10n.srStale : ''}',
+          ),
+        if (d.confirmationRoute == 'inPersonBriefing')
+          AccentDetail(
+            icon: Icons.record_voice_over,
+            text: l10n.srInPersonRoute(d.confirmationReason ?? ''),
+          ),
+        if (d.note != null)
+          AccentDetail(icon: Icons.notes, text: l10n.srReviewNote(d.note!)),
+      ],
+    );
+  }
 
   Widget _findingCard(EntrySafetyReviewDetail d, SafetyFinding f) {
     final canRespond = f.open && f.operational && d.canRespondOperational;
+    final l10n = context.l10n;
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.sm),
       child: AccentCard(
@@ -187,22 +201,20 @@ class _SafetyReviewScreenState extends State<SafetyReviewScreen> {
             ? AppColors.stop
             : AppColors.warning,
         icon: f.operational ? Icons.engineering : Icons.ondemand_video,
-        title: findingCategoryLabel(f.kind, f.category),
+        title: localizedFindingCategory(l10n, f.kind, f.category),
         dimmed: !f.open,
         body: f.text,
         badges: [
           AccentBadge(
-            label: f.blocking ? 'Blocking' : 'Advisory',
+            label: f.blocking ? l10n.srBlocking : l10n.srAdvisory,
             color: f.blocking ? AppColors.stop : AppColors.warning,
           ),
           AccentBadge(
-            label: f.open ? 'Open' : 'Closed',
+            label: f.open ? l10n.srOpen : l10n.srClosed,
             color: f.open ? AppColors.warning : AppColors.success,
           ),
           AccentBadge(
-            label: f.operational
-                ? 'Site Manager responds'
-                : 'Admin responds (content)',
+            label: f.operational ? l10n.srSmResponds : l10n.srAdminResponds,
             color: AppColors.primaryBright,
           ),
         ],
@@ -211,10 +223,14 @@ class _SafetyReviewScreenState extends State<SafetyReviewScreen> {
             AccentDetail(
               icon: Icons.reply,
               text:
-                  '${r.role == 'admin' ? 'Admin' : 'Site Manager'}: ${r.text}',
+                  '${r.role == 'admin' ? l10n.roleAdmin : l10n.roleSiteManager}: '
+                  '${r.text}',
             ),
           if (f.closeNote != null)
-            AccentDetail(icon: Icons.check, text: 'Closed: ${f.closeNote}'),
+            AccentDetail(
+              icon: Icons.check,
+              text: l10n.srClosedNote(f.closeNote!),
+            ),
         ],
         actions: [
           if (canRespond)
@@ -224,13 +240,13 @@ class _SafetyReviewScreenState extends State<SafetyReviewScreen> {
                   : () async {
                       final text = await promptForText(
                         context,
-                        title: 'Respond to the finding',
-                        label: 'What was done',
-                        action: 'Send',
+                        title: context.l10n.srRespondTitle,
+                        label: context.l10n.srWhatDone,
+                        action: context.l10n.srSend,
                       );
-                      if (text == null) return;
+                      if (text == null || !mounted) return;
                       await _run(
-                        'Response sent. The Safety Officer closes it.',
+                        context.l10n.srResponseSent,
                         () => _service.respond(
                           widget.organizationId,
                           widget.scheduleId,
@@ -239,7 +255,7 @@ class _SafetyReviewScreenState extends State<SafetyReviewScreen> {
                         ),
                       );
                     },
-              child: const Text('Respond'),
+              child: Text(context.l10n.srRespond),
             ),
           if (f.open && d.canReview)
             TextButton(
@@ -248,13 +264,13 @@ class _SafetyReviewScreenState extends State<SafetyReviewScreen> {
                   : () async {
                       final note = await promptForText(
                         context,
-                        title: 'Close the finding',
-                        label: 'Closing note',
-                        action: 'Close',
+                        title: context.l10n.srCloseTitle,
+                        label: context.l10n.srClosingNote,
+                        action: context.l10n.srClose,
                       );
-                      if (note == null) return;
+                      if (note == null || !mounted) return;
                       await _run(
-                        'Finding closed.',
+                        context.l10n.srFindingClosed,
                         () => _service.close(
                           widget.organizationId,
                           widget.scheduleId,
@@ -263,7 +279,7 @@ class _SafetyReviewScreenState extends State<SafetyReviewScreen> {
                         ),
                       );
                     },
-              child: const Text('Close'),
+              child: Text(context.l10n.srClose),
             ),
         ],
       ),
@@ -275,9 +291,9 @@ class _SafetyReviewScreenState extends State<SafetyReviewScreen> {
       context: context,
       builder: (_) => _ReviewDialog(detail: d),
     );
-    if (form == null) return;
+    if (form == null || !mounted) return;
     await _run(
-      'Review recorded.',
+      context.l10n.srReviewRecorded,
       () => _service.recordReview(
         organizationId: widget.organizationId,
         scheduleId: widget.scheduleId,
@@ -296,9 +312,9 @@ class _SafetyReviewScreenState extends State<SafetyReviewScreen> {
       context: context,
       builder: (_) => const _FindingDialog(),
     );
-    if (form == null) return;
+    if (form == null || !mounted) return;
     await _run(
-      'Finding raised.',
+      context.l10n.srFindingRaised,
       () => _service.raiseFinding(
         organizationId: widget.organizationId,
         scheduleId: widget.scheduleId,
@@ -350,11 +366,12 @@ class _ReviewDialogState extends State<_ReviewDialog> {
   @override
   Widget build(BuildContext context) {
     final d = widget.detail;
+    final l10n = context.l10n;
     final ready =
         _useVideo != null &&
         (_useVideo! ? _languages.isNotEmpty : _reason.text.trim().isNotEmpty);
     return AlertDialog(
-      title: const Text('Record the safety review'),
+      title: Text(l10n.srRecordTitle),
       content: SizedBox(
         width: 520,
         child: SingleChildScrollView(
@@ -362,27 +379,24 @@ class _ReviewDialogState extends State<_ReviewDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Confirm which APPROVED learning content applies. This never '
-                'approves or changes a video.',
-                style: AppTextStyles.bodyMedium,
-              ),
+              Text(l10n.srConfirmBody, style: AppTextStyles.bodyMedium),
               const SizedBox(height: AppSpacing.md),
               ChoiceList<bool>(
-                label: 'Learning content',
+                label: l10n.srLearningContent,
                 allowDeselect: false,
                 items: [
                   if (d.hasCoveringVideo)
                     ChoiceItem(
                       value: true,
-                      title:
-                          'Approved video: ${d.coveringTitle} '
-                          '(v${d.coveringVersionNumber})',
+                      title: l10n.srApprovedVideo(
+                        '${d.coveringTitle}',
+                        '${d.coveringVersionNumber}',
+                      ),
                     ),
-                  const ChoiceItem(
+                  ChoiceItem(
                     value: false,
-                    title: 'In-person briefing route',
-                    subtitle: 'No suitable approved video — give the reason',
+                    title: l10n.srInPerson,
+                    subtitle: l10n.srInPersonSub,
                   ),
                 ],
                 selected: _useVideo,
@@ -390,10 +404,10 @@ class _ReviewDialogState extends State<_ReviewDialog> {
               ),
               if (_useVideo == true)
                 MultiChoiceList<String>(
-                  label: 'Languages it applies in',
+                  label: l10n.srLanguages,
                   items: [
                     for (final l in d.coveringLanguages)
-                      ChoiceItem(value: l, title: _languageNames[l] ?? l),
+                      ChoiceItem(value: l, title: _languageName(l10n, l)),
                   ],
                   selected: _languages,
                   onChanged: (v) => setState(() => _languages = v),
@@ -402,17 +416,13 @@ class _ReviewDialogState extends State<_ReviewDialog> {
                 TextField(
                   controller: _reason,
                   maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'Why the in-person route',
-                  ),
+                  decoration: InputDecoration(labelText: l10n.srWhyInPerson),
                   onChanged: (_) => setState(() {}),
                 ),
               TextField(
                 controller: _note,
                 maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Review note (Safety Officer only, optional)',
-                ),
+                decoration: InputDecoration(labelText: l10n.srNoteLabel),
               ),
             ],
           ),
@@ -421,7 +431,7 @@ class _ReviewDialogState extends State<_ReviewDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.commonCancel),
         ),
         ElevatedButton(
           onPressed: !ready
@@ -434,7 +444,7 @@ class _ReviewDialogState extends State<_ReviewDialog> {
                     note: _note.text.trim().isEmpty ? null : _note.text.trim(),
                   ),
                 ),
-          child: const Text('Record review'),
+          child: Text(context.l10n.srRecordReview),
         ),
       ],
     );
@@ -481,7 +491,7 @@ class _FindingDialogState extends State<_FindingDialog> {
         _severity != null &&
         _text.text.trim().isNotEmpty;
     return AlertDialog(
-      title: const Text('Raise a finding'),
+      title: Text(context.l10n.srRaiseFinding),
       content: SizedBox(
         width: 520,
         child: SingleChildScrollView(
@@ -490,17 +500,17 @@ class _FindingDialogState extends State<_FindingDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               ChoiceList<String>(
-                label: 'About',
-                items: const [
+                label: context.l10n.srAbout,
+                items: [
                   ChoiceItem(
                     value: 'operational',
-                    title: 'The work or its plan coverage',
-                    subtitle: 'The Site Manager responds',
+                    title: context.l10n.srAboutWork,
+                    subtitle: context.l10n.srAboutWorkSub,
                   ),
                   ChoiceItem(
                     value: 'learningContent',
-                    title: 'The learning content',
-                    subtitle: 'The Admin responds (content only)',
+                    title: context.l10n.srAboutContent,
+                    subtitle: context.l10n.srAboutContentSub,
                   ),
                 ],
                 selected: _kind,
@@ -512,9 +522,12 @@ class _FindingDialogState extends State<_FindingDialog> {
               if (_kind != null) ...[
                 const SizedBox(height: AppSpacing.sm),
                 ChoiceList<String>(
-                  label: 'Category',
+                  label: context.l10n.srCategory,
                   items: [
-                    for (final e in findingCategories[_kind]!.entries)
+                    for (final e in localizedFindingCategories(
+                      context.l10n,
+                      _kind!,
+                    ).entries)
                       ChoiceItem(value: e.key, title: e.value),
                   ],
                   selected: _category,
@@ -523,17 +536,17 @@ class _FindingDialogState extends State<_FindingDialog> {
               ],
               const SizedBox(height: AppSpacing.sm),
               ChoiceList<String>(
-                label: 'Severity',
-                items: const [
+                label: context.l10n.srSeverity,
+                items: [
                   ChoiceItem(
                     value: 'blocking',
-                    title: 'Blocking',
-                    subtitle: 'Shown as not cleared until you close it',
+                    title: context.l10n.srBlocking,
+                    subtitle: context.l10n.srBlockingSub,
                   ),
                   ChoiceItem(
                     value: 'advisory',
-                    title: 'Advisory',
-                    subtitle: 'Never affects clearance',
+                    title: context.l10n.srAdvisory,
+                    subtitle: context.l10n.srAdvisorySub,
                   ),
                 ],
                 selected: _severity,
@@ -542,7 +555,7 @@ class _FindingDialogState extends State<_FindingDialog> {
               TextField(
                 controller: _text,
                 maxLines: 3,
-                decoration: const InputDecoration(labelText: 'Finding'),
+                decoration: InputDecoration(labelText: context.l10n.srFinding),
                 onChanged: (_) => setState(() {}),
               ),
             ],
@@ -552,7 +565,7 @@ class _FindingDialogState extends State<_FindingDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.commonCancel),
         ),
         ElevatedButton(
           onPressed: !ready
@@ -565,7 +578,7 @@ class _FindingDialogState extends State<_FindingDialog> {
                     text: _text.text.trim(),
                   ),
                 ),
-          child: const Text('Raise'),
+          child: Text(context.l10n.srRaise),
         ),
       ],
     );
@@ -602,14 +615,16 @@ class _SafetyReviewQueueState extends State<SafetyReviewQueue> {
       if (snapshot.hasError) {
         final e = snapshot.error;
         return Text(
-          e is AppException ? e.message : 'Could not load the queue.',
+          e is AppException
+              ? localizedError(context.l10n, e)
+              : context.l10n.srQueueError,
         );
       }
       final items = snapshot.data;
       if (items == null) return const LinearProgressIndicator();
       if (items.isEmpty) {
-        return const Text(
-          'Nothing awaits your review.',
+        return Text(
+          context.l10n.srNothingAwaits,
           style: AppTextStyles.bodyMedium,
         );
       }
@@ -645,29 +660,29 @@ class _SafetyReviewQueueState extends State<SafetyReviewQueue> {
                 },
                 badges: [
                   AccentBadge(
-                    label: reviewStatusLabel(i.reviewStatus),
+                    label: localizedReviewStatus(context.l10n, i.reviewStatus),
                     color: AppColors.riskAssessments,
                   ),
                   if (i.confirmationStaleReason != null)
-                    const AccentBadge(
-                      label: 'Confirmed video changed — confirm again',
+                    AccentBadge(
+                      label: context.l10n.srVideoChanged,
                       color: AppColors.warning,
                     ),
                   if (i.openBlocking > 0)
                     AccentBadge(
-                      label: '${i.openBlocking} blocking',
+                      label: context.l10n.srBlockingCount(i.openBlocking),
                       color: AppColors.stop,
                     ),
                   if (i.awaitingClosure > 0)
                     AccentBadge(
-                      label: '${i.awaitingClosure} responded — close?',
+                      label: context.l10n.srResponded(i.awaitingClosure),
                       color: AppColors.success,
                     ),
                 ],
                 details: [
                   AccentDetail(
                     icon: Icons.location_city,
-                    text: '${i.siteName} · week of ${i.weekStart}',
+                    text: context.l10n.srSiteWeek(i.siteName, i.weekStart),
                   ),
                   AccentDetail(icon: Icons.event, text: i.days.join(', ')),
                 ],

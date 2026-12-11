@@ -134,6 +134,58 @@ class SafetyPlanService {
     });
   }
 
+  /// Uploads a new operational Gantt revision for an already published site.
+  /// It does not amend or write the published Safety Plan/AHA version.
+  Future<Map<Object?, Object?>> uploadSiteGanttRevision({
+    required String organizationId,
+    required String siteId,
+    required Uint8List bytes,
+    required String fileName,
+    required String contentType,
+    void Function(double fraction)? onProgress,
+  }) async {
+    final start = await _call('startSiteGanttRevisionUpload', {
+      'organizationId': organizationId,
+      'siteId': siteId,
+      'fileName': fileName,
+      'contentType': contentType,
+      'sha256': sha256Hex(bytes),
+      'sizeBytes': bytes.length,
+    });
+    final sessionId = start['sessionId']! as String;
+    final chunks = base64Chunks(bytes, (start['chunkBytes']! as num).toInt());
+    for (var i = 0; i < chunks.length; i++) {
+      await _call('uploadSafetyPlanDocumentChunk', {
+        'organizationId': organizationId,
+        'sessionId': sessionId,
+        'index': i,
+        'data': chunks[i],
+      });
+      onProgress?.call((i + 1) / chunks.length);
+    }
+    return _call('completeSafetyPlanDocumentUpload', {
+      'organizationId': organizationId,
+      'sessionId': sessionId,
+    });
+  }
+
+  Future<Map<Object?, Object?>> runSiteGanttExtraction({
+    required String organizationId,
+    required String siteId,
+  }) => _call('runProjectGanttExtraction', {
+    'organizationId': organizationId,
+    'siteId': siteId,
+    'requestId': newRequestId(),
+  });
+
+  Future<Map<Object?, Object?>> siteGanttExtraction({
+    required String organizationId,
+    required String siteId,
+  }) => _call('getProjectGanttExtraction', {
+    'organizationId': organizationId,
+    'siteId': siteId,
+  });
+
   /// Downloads a whole revision through `readSafetyPlanDocumentChunk`.
   Future<Uint8List> readDocument({
     required String organizationId,
@@ -331,16 +383,6 @@ class SafetyPlanService {
     'note': ?note,
   });
 
-  Future<void> recordApprovalEvidence({
-    required String organizationId,
-    required String planId,
-    required String versionId,
-    required Map<String, Object?> evidence,
-  }) => _call('recordSafetyPlanApprovalEvidence', {
-    ..._version(organizationId, planId, versionId),
-    'evidence': evidence,
-  });
-
   /// Publishes; [projectDecision] settles the project of a plan created
   /// from its documents (`{kind: create}` or `{kind: link, projectId}`).
   Future<void> publish(
@@ -381,6 +423,18 @@ class SafetyPlanService {
     ];
   }
 
+  Future<List<PlanVersionSummary>> publicationQueue(
+    String organizationId,
+  ) async {
+    final result = await _call('getSafetyPlanPublicationQueue', {
+      'organizationId': organizationId,
+    });
+    return [
+      for (final entry in (result['entries'] as List?) ?? const [])
+        if (entry is Map) PlanVersionSummary.fromMap(entry),
+    ];
+  }
+
   // ------------------------------------------------- P6 AI extraction
 
   /// The version's extraction runs and proposals, and whether extraction
@@ -392,6 +446,45 @@ class SafetyPlanService {
   ) async => AiExtractionState.fromMap(
     await _call('getSafetyPlanAiExtraction', _version(org, plan, version)),
   );
+
+  Future<Map<Object?, Object?>> runGanttExtraction({
+    required String organizationId,
+    required String planId,
+    required String versionId,
+  }) async {
+    try {
+      return await _call('runProjectGanttExtraction', {
+        'organizationId': organizationId,
+        'planId': planId,
+        'versionId': versionId,
+        'requestId': List<int>.generate(
+          16,
+          (_) => Random.secure().nextInt(16),
+        ).map((n) => n.toRadixString(16)).join(),
+      });
+    } on DataException catch (error) {
+      final cause = error.cause;
+      if (cause is FirebaseFunctionsException &&
+          (cause.code == 'internal' || cause.code == 'unknown')) {
+        throw DataException(
+          'Gantt extraction failed unexpectedly. An administrator can '
+          'review the secure server diagnostic.',
+          cause: cause,
+        );
+      }
+      rethrow;
+    }
+  }
+
+  Future<Map<Object?, Object?>> ganttExtraction({
+    required String organizationId,
+    required String planId,
+    required String versionId,
+  }) => _call('getProjectGanttExtraction', {
+    'organizationId': organizationId,
+    'planId': planId,
+    'versionId': versionId,
+  });
 
   /// Runs Gemini extraction on the draft's documents. One request id per
   /// press, so a retried call never starts a second run.
@@ -412,15 +505,64 @@ class SafetyPlanService {
       );
     }
     try {
-      await _regional(
-        region,
-      ).httpsCallable('runSafetyPlanAiExtraction').call<Map<Object?, Object?>>({
-        ..._version(org, plan, version),
-        'requestId': requestId ?? newRequestId(),
-      });
+      final result = await _regional(region)
+          .httpsCallable('runSafetyPlanAiExtraction')
+          .call<Map<Object?, Object?>>({
+            ..._version(org, plan, version),
+            'requestId': requestId ?? newRequestId(),
+          });
+      if (result.data['status'] == 'failed') {
+        throw DataException(
+          _extractionFailureMessage(
+            result.data['errorCode'] as String?,
+            result.data['errorMessage'] as String?,
+          ),
+        );
+      }
     } on FirebaseFunctionsException catch (e) {
+      if (e.code == 'internal' || e.code == 'unknown') {
+        throw DataException(
+          'Gemini extraction failed unexpectedly. An administrator can '
+          'review the secure server diagnostic.',
+          cause: e,
+        );
+      }
       throw OrganizationAdminService.mapCallableError(e);
     }
+  }
+
+  String _extractionFailureMessage(String? code, String? serverMessage) {
+    if (serverMessage != null &&
+        serverMessage.trim().isNotEmpty &&
+        code != 'internal' &&
+        code != 'unavailable') {
+      return serverMessage;
+    }
+    return switch (code) {
+      'auth' =>
+        'Gemini could not authenticate. Ask an administrator to '
+            'check the approved extraction identity and Vertex AI access.',
+      'regionNotApproved' =>
+        'Gemini extraction is blocked by its approved '
+            'region configuration. Ask an administrator to check the deployment.',
+      'unreadableDocument' =>
+        'Gemini could not read this document. Check '
+            'the file and upload a clear PDF or image.',
+      'rateLimited' => 'Gemini is temporarily rate limited. Try again later.',
+      'timeout' || 'network' || 'unavailable' =>
+        'Gemini could not complete '
+            'the request because the service was unavailable. Try again later.',
+      'blocked' =>
+        'Gemini declined this document. Review the source file '
+            'and ask an administrator to inspect the secure diagnostic.',
+      'invalidResponse' || 'truncated' =>
+        'Gemini returned an incomplete '
+            'extraction response. Try a smaller document or ask an administrator '
+            'to inspect the secure diagnostic.',
+      _ =>
+        'Gemini extraction failed unexpectedly. An administrator can '
+            'review the secure server diagnostic.',
+    };
   }
 
   /// The Functions client for [region] (the injected client in tests).
@@ -449,12 +591,13 @@ class SafetyPlanService {
   Future<({int adopted, int skipped, String? firstReason})> adoptAllAiProposals(
     String org,
     String plan,
-    String version,
-  ) async {
-    final m = await _call(
-      'adoptAllSafetyPlanAiProposals',
-      _version(org, plan, version),
-    );
+    String version, {
+    String? type,
+  }) async {
+    final m = await _call('adoptAllSafetyPlanAiProposals', {
+      ..._version(org, plan, version),
+      'type': ?type,
+    });
     final skipped = (m['skipped'] as List?) ?? const [];
     return (
       adopted: (m['adopted'] as num?)?.toInt() ?? 0,

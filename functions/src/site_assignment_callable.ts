@@ -212,13 +212,24 @@ export const assignWorkerToSite = onCall(async (request) => {
   // under the new model, not on the top-level profile — a worker's site
   // access is inherently per-organization, matching every other per-org
   // field (role, workerType, trade, supervisorUid).
-  const membershipRef = getFirestore()
+  const db = getFirestore();
+  const membershipRef = db
     .doc(`users/${uid}/memberships/${organizationId}`);
-  await membershipRef.update({
+  // Site access decides what the person can read: the change and its audit
+  // record are written together (PHASE 2 SECURITY).
+  const batch = db.batch();
+  batch.update(membershipRef, {
     siteIds: FieldValue.arrayUnion(siteId),
     updatedAt: FieldValue.serverTimestamp(),
     updatedBy: actor.uid,
   });
+  batch.set(db.collection("audit_logs").doc(), {
+    organizationId, actorUid: actor.uid, action: "membership.siteAssigned",
+    targetCollection: "users", targetDocId: uid,
+    metadata: {siteId, targetRole},
+    createdAt: FieldValue.serverTimestamp(),
+  });
+  await batch.commit();
 
   return {uid, organizationId, siteId};
 });
@@ -245,13 +256,24 @@ export const removeWorkerFromSite = onCall(async (request) => {
   const targetRole = await requireWorkerInOrganization(uid, organizationId);
   requireForemanCanActOnWorkerAtSite(actor, targetRole, siteId);
 
-  const membershipRef = getFirestore()
+  const db = getFirestore();
+  const membershipRef = db
     .doc(`users/${uid}/memberships/${organizationId}`);
-  await membershipRef.update({
+  // Site access decides what the person can read: the change and its audit
+  // record are written together (PHASE 2 SECURITY).
+  const batch = db.batch();
+  batch.update(membershipRef, {
     siteIds: FieldValue.arrayRemove(siteId),
     updatedAt: FieldValue.serverTimestamp(),
     updatedBy: actor.uid,
   });
+  batch.set(db.collection("audit_logs").doc(), {
+    organizationId, actorUid: actor.uid, action: "membership.siteRemoved",
+    targetCollection: "users", targetDocId: uid,
+    metadata: {siteId, targetRole},
+    createdAt: FieldValue.serverTimestamp(),
+  });
+  await batch.commit();
 
   return {uid, organizationId, siteId};
 });

@@ -1,3 +1,4 @@
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
@@ -49,25 +50,26 @@ class SafetyReportsCard extends StatelessWidget {
         .where((i) => i.status == IncidentStatus.reported)
         .length;
 
+    final l10n = context.l10n;
     return DashboardGrid(
       children: [
         KpiCard(
           value: '$openHazards',
-          label: openHazards == 1 ? 'open hazard' : 'open hazards',
+          label: l10n.reportsOpenHazards(openHazards),
           icon: Icons.warning_amber_outlined,
           color: openHazards > 0 ? AppColors.hazards : AppColors.success,
           onTap: () => context.go(AppRoutes.hazards),
         ),
         KpiCard(
           value: '$openNearMisses',
-          label: openNearMisses == 1 ? 'open near-miss' : 'open near-misses',
+          label: l10n.reportsOpenNearMisses(openNearMisses),
           icon: Icons.flash_on,
           color: openNearMisses > 0 ? AppColors.learning : AppColors.success,
           onTap: () => context.go(AppRoutes.hazards),
         ),
         KpiCard(
           value: '$openIncidents',
-          label: openIncidents == 1 ? 'open incident' : 'open incidents',
+          label: l10n.reportsOpenIncidents(openIncidents),
           icon: Icons.personal_injury_outlined,
           color: openIncidents > 0 ? AppColors.stop : AppColors.success,
           onTap: () => context.go(AppRoutes.incidents),
@@ -75,7 +77,7 @@ class SafetyReportsCard extends StatelessWidget {
         if (showToInvestigate)
           KpiCard(
             value: '$toInvestigate',
-            label: 'to investigate',
+            label: l10n.reportsToInvestigate,
             icon: Icons.manage_search,
             color: toInvestigate > 0 ? AppColors.stop : AppColors.success,
             onTap: () => context.go(AppRoutes.incidents),

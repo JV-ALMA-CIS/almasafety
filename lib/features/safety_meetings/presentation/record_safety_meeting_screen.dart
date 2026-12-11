@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/errors/app_exception.dart';
@@ -85,12 +87,16 @@ class _RecordSafetyMeetingScreenState extends State<RecordSafetyMeetingScreen> {
   int get _attendeeCount => _attendees.length + _otherAttendees.length;
 
   /// What is still needed before the meeting can be recorded.
-  List<String> get _missing => [
-    if (!_hasSite) 'choose the site',
-    if (_topics.isEmpty && _extraTopics.isEmpty) 'tick at least one subject',
-    if (_attendeeCount == 0) 'add who attended',
+  List<String> _missing(AppLocalizations l10n) => [
+    if (!_hasSite) l10n.smMissingSite,
+    if (_topics.isEmpty && _extraTopics.isEmpty) l10n.smMissingSubject,
+    if (_attendeeCount == 0) l10n.smMissingAttendee,
   ];
-  bool get _canSave => _missing.isEmpty && !_isSaving;
+  bool get _canSave =>
+      _hasSite &&
+      (_topics.isNotEmpty || _extraTopics.isNotEmpty) &&
+      _attendeeCount > 0 &&
+      !_isSaving;
 
   static DateTime _dayOf(DateTime t) => DateTime(t.year, t.month, t.day);
 
@@ -114,20 +120,22 @@ class _RecordSafetyMeetingScreenState extends State<RecordSafetyMeetingScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Record this meeting?'),
+        title: Text(context.l10n.smConfirmTitle),
         content: Text(
-          '${widget.kind.label} on ${formatMeetingDay(_date)}, '
-          '$_attendeeCount attended. A recorded meeting is part of the '
-          "safety record and can't be changed afterwards.",
+          context.l10n.smConfirmBody(
+            localizedMeetingKind(context.l10n, widget.kind),
+            formatMeetingDayFor(context.l10n, _date),
+            _attendeeCount,
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Check again'),
+            child: Text(context.l10n.smCheckAgain),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Record'),
+            child: Text(context.l10n.smRecord),
           ),
         ],
       ),
@@ -156,21 +164,27 @@ class _RecordSafetyMeetingScreenState extends State<RecordSafetyMeetingScreen> {
       );
       if (mounted) Navigator.of(context).pop(true);
     } on AppException catch (e) {
-      if (mounted) setState(() => _errorMessage = e.message);
+      if (mounted) {
+        setState(() => _errorMessage = localizedError(context.l10n, e));
+      }
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
   }
 
-  /// Whether [person] is offered as an attendee by default: for the weekly
-  /// meeting, people at the chosen site (plus the org-wide managers); for
-  /// the supervisory one, the supervisory roles.
+  /// Whether [person] is offered as an attendee by default, matching the
+  /// oversight roles defined for weekly and monthly project meetings.
   bool _isSuggested(OrganizationUser person) {
     final role = person.role;
     final isManager = role == AppRole.admin || role == AppRole.siteManager;
-    if (_isMonthly) return isManager || role == AppRole.foreman;
+    final isSafetyOfficer = role == AppRole.safetyOfficer;
+    if (_isMonthly) return isManager || isSafetyOfficer;
     final siteId = _siteId;
-    return isManager || (siteId != null && person.siteIds.contains(siteId));
+    return isManager ||
+        isSafetyOfficer ||
+        (role == AppRole.foreman &&
+            siteId != null &&
+            person.siteIds.contains(siteId));
   }
 
   @override
@@ -178,6 +192,8 @@ class _RecordSafetyMeetingScreenState extends State<RecordSafetyMeetingScreen> {
     final session = context.watch<SessionController>();
     final myUid = session.profile?.uid;
     final color = widget.kind.color;
+    final l10n = context.l10n;
+    final missing = _missing(l10n);
     final siteIds = reportableSiteIds(
       isPlatformAdministrator:
           session.profile?.isPlatformAdministrator ?? false,
@@ -186,7 +202,7 @@ class _RecordSafetyMeetingScreenState extends State<RecordSafetyMeetingScreen> {
     );
 
     return Scaffold(
-      appBar: AppBar(title: const MobileTitle('Record Meeting')),
+      appBar: AppBar(title: MobileTitle(l10n.smRecordPageTitle)),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.md,
@@ -196,10 +212,13 @@ class _RecordSafetyMeetingScreenState extends State<RecordSafetyMeetingScreen> {
         ),
         children: [
           FeatureHeader(
-            title: 'Record ${widget.kind.label.toLowerCase()}',
-            subtitle:
-                '${widget.kind.schedule} · ${widget.kind.audience}. You are '
-                'recorded as the person who ran it.',
+            title: l10n.smRecordHeader(
+              localizedMeetingKind(l10n, widget.kind).toLowerCase(),
+            ),
+            subtitle: l10n.smRecordSubtitle(
+              localizedMeetingSchedule(l10n, widget.kind),
+              localizedMeetingAudience(l10n, widget.kind),
+            ),
             icon: widget.kind.icon,
             color: color,
           ),
@@ -211,16 +230,14 @@ class _RecordSafetyMeetingScreenState extends State<RecordSafetyMeetingScreen> {
           // ---- When ----
           const SizedBox(height: AppSpacing.md),
           FeatureSectionTitle(
-            title: 'When was it held?',
+            title: l10n.smWhen,
             icon: Icons.event,
             color: color,
           ),
           const SizedBox(height: AppSpacing.sm),
           ChoiceTile(
-            title: formatMeetingDay(_date),
-            subtitle: _date == _today
-                ? 'Today · tap to change'
-                : 'Tap to change',
+            title: formatMeetingDayFor(l10n, _date),
+            subtitle: _date == _today ? l10n.smTodayTap : l10n.smTapChange,
             icon: Icons.event,
             color: color,
             selected: true,
@@ -229,23 +246,23 @@ class _RecordSafetyMeetingScreenState extends State<RecordSafetyMeetingScreen> {
 
           // ---- Where ----
           const SizedBox(height: AppSpacing.md),
-          const FeatureSectionTitle(
-            title: 'Site',
+          FeatureSectionTitle(
+            title: l10n.commonSite,
             icon: Icons.location_city,
             color: AppColors.projects,
           ),
           const SizedBox(height: AppSpacing.sm),
           if (_isMonthly) ...[
             ChoiceTile(
-              title: 'All sites',
-              subtitle: 'Supervisors from every site',
+              title: l10n.smAllSites,
+              subtitle: l10n.smAllSitesSub,
               icon: Icons.domain,
               color: AppColors.projects,
               selected: _allSites,
               onTap: () => setState(() => _allSites = true),
             ),
             ChoiceTile(
-              title: 'One site',
+              title: l10n.smOneSite,
               icon: Icons.location_city,
               color: AppColors.projects,
               selected: !_allSites,
@@ -266,23 +283,20 @@ class _RecordSafetyMeetingScreenState extends State<RecordSafetyMeetingScreen> {
           // ---- Subjects ----
           const SizedBox(height: AppSpacing.md),
           FeatureSectionTitle(
-            title: 'Subjects covered',
+            title: l10n.smSubjects,
             icon: Icons.checklist,
             color: color,
             count: _topics.length + _extraTopics.length,
           ),
           const SizedBox(height: AppSpacing.xs),
-          const Text(
-            'Tap each subject you talked about.',
-            style: AppTextStyles.bodyMedium,
-          ),
+          Text(l10n.smTapSubjects, style: AppTextStyles.bodyMedium),
           const SizedBox(height: AppSpacing.sm),
           MultiChoiceList<String>(
             items: [
               for (final topic in widget.kind.defaultTopics)
                 ChoiceItem(
                   value: topic,
-                  title: topic,
+                  title: localizedMeetingTopic(l10n, topic),
                   icon: Icons.record_voice_over,
                   color: color,
                 ),
@@ -299,25 +313,22 @@ class _RecordSafetyMeetingScreenState extends State<RecordSafetyMeetingScreen> {
             entries: _extraTopics,
             icon: Icons.add_comment,
             color: color,
-            hint: 'Another subject',
-            addLabel: 'Add subject',
+            hint: l10n.smAnotherSubject,
+            addLabel: l10n.smAddSubject,
             onChanged: () => setState(() {}),
           ),
 
           // ---- Attendees ----
           const SizedBox(height: AppSpacing.md),
           FeatureSectionTitle(
-            title: 'Who attended?',
+            title: l10n.smWhoAttended,
             icon: Icons.groups,
             color: AppColors.people,
             count: _attendeeCount,
           ),
           const SizedBox(height: AppSpacing.sm),
           if (!_isMonthly && _siteId == null)
-            const Text(
-              'Choose the site first to see its people.',
-              style: AppTextStyles.bodyMedium,
-            )
+            Text(l10n.smChooseSiteFirst, style: AppTextStyles.bodyMedium)
           else
             FutureBuilder<List<OrganizationUser>>(
               future: _people,
@@ -352,10 +363,7 @@ class _RecordSafetyMeetingScreenState extends State<RecordSafetyMeetingScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (shown.isEmpty)
-                      const Text(
-                        'Nobody to list here — add people below by name.',
-                        style: AppTextStyles.bodyMedium,
-                      )
+                      Text(l10n.smNobody, style: AppTextStyles.bodyMedium)
                     else ...[
                       Align(
                         alignment: Alignment.centerLeft,
@@ -371,8 +379,8 @@ class _RecordSafetyMeetingScreenState extends State<RecordSafetyMeetingScreen> {
                           icon: const Icon(Icons.done_all),
                           label: Text(
                             shown.every((p) => _attendees.contains(p.uid))
-                                ? 'Clear all'
-                                : 'Everyone listed attended',
+                                ? l10n.smClearAll
+                                : l10n.smEveryoneAttended,
                           ),
                         ),
                       ),
@@ -382,10 +390,11 @@ class _RecordSafetyMeetingScreenState extends State<RecordSafetyMeetingScreen> {
                             ChoiceItem(
                               value: person.uid,
                               title: person.name.trim().isEmpty
-                                  ? 'Unknown person'
+                                  ? l10n.smUnknownPerson
                                   : person.name,
                               subtitle: [
-                                if (person.role != null) person.role!.label,
+                                if (person.role != null)
+                                  localizedRole(l10n, person.role!),
                                 if (person.trade != null) person.trade!,
                               ].join(' · '),
                               icon: Icons.person,
@@ -393,7 +402,7 @@ class _RecordSafetyMeetingScreenState extends State<RecordSafetyMeetingScreen> {
                             ),
                         ],
                         selected: _attendees,
-                        searchHint: 'Search by name',
+                        searchHint: l10n.smSearchName,
                         onChanged: (value) => setState(() {
                           _attendees
                             ..clear()
@@ -407,9 +416,7 @@ class _RecordSafetyMeetingScreenState extends State<RecordSafetyMeetingScreen> {
                         child: TextButton.icon(
                           onPressed: () => setState(() => _showEveryone = true),
                           icon: const Icon(Icons.person_search),
-                          label: Text(
-                            'Show $hidden more from the organization',
-                          ),
+                          label: Text(l10n.smShowMore(hidden)),
                         ),
                       ),
                   ],
@@ -418,37 +425,33 @@ class _RecordSafetyMeetingScreenState extends State<RecordSafetyMeetingScreen> {
             ),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            'People without an account (visitors, subcontractors):',
+            _isMonthly ? l10n.smOthersMonthly : l10n.smOthersWeekly,
             style: AppTextStyles.bodyMedium,
           ),
           _EntryList(
             entries: _otherAttendees,
             icon: Icons.person_add_alt,
             color: AppColors.people,
-            hint: 'Name',
-            addLabel: 'Add person',
+            hint: l10n.smNameHint,
+            addLabel: l10n.smAddPerson,
             onChanged: () => setState(() {}),
           ),
 
           // ---- Concerns & notes ----
           const SizedBox(height: AppSpacing.md),
-          const FeatureSectionTitle(
-            title: 'Concerns raised',
+          FeatureSectionTitle(
+            title: l10n.smConcernsRaised,
             icon: Icons.report_problem,
             color: AppColors.hazards,
           ),
           const SizedBox(height: AppSpacing.xs),
-          const Text(
-            'Anything people raised. If something on site needs fixing, '
-            'also report it with "Report a Safety Issue" so it is tracked.',
-            style: AppTextStyles.bodyMedium,
-          ),
+          Text(l10n.smConcernsHelp, style: AppTextStyles.bodyMedium),
           _EntryList(
             entries: _concerns,
             icon: Icons.report_problem,
             color: AppColors.hazards,
-            hint: 'Concern',
-            addLabel: 'Add concern',
+            hint: l10n.fdConcern,
+            addLabel: l10n.fdAddConcern,
             onChanged: () => setState(() {}),
           ),
           const SizedBox(height: AppSpacing.md),
@@ -457,18 +460,18 @@ class _RecordSafetyMeetingScreenState extends State<RecordSafetyMeetingScreen> {
             minLines: 2,
             maxLines: 5,
             maxLength: 2000,
-            decoration: const InputDecoration(
-              labelText: 'Notes (optional)',
+            decoration: InputDecoration(
+              labelText: l10n.mtgNotesOptional,
               alignLabelWithHint: true,
             ),
           ),
 
           const SizedBox(height: AppSpacing.md),
-          if (_missing.isNotEmpty && !_isSaving)
+          if (missing.isNotEmpty && !_isSaving)
             Padding(
               padding: const EdgeInsets.only(bottom: AppSpacing.sm),
               child: Text(
-                'To record it: ${_missing.join(', ')}.',
+                l10n.smToRecord(missing.join(', ')),
                 style: AppTextStyles.bodyMedium,
               ),
             ),
@@ -481,7 +484,7 @@ class _RecordSafetyMeetingScreenState extends State<RecordSafetyMeetingScreen> {
               ),
               onPressed: _canSave ? _save : null,
               icon: const Icon(Icons.save),
-              label: const Text('Record meeting'),
+              label: Text(l10n.smRecordMeeting),
             ),
           ),
         ],
@@ -545,7 +548,7 @@ class _EntryListState extends State<_EntryList> {
               color: widget.color,
               selected: true,
               multi: true,
-              trailingLabel: 'Remove',
+              trailingLabel: context.l10n.smRemove,
               onTap: () {
                 widget.entries.remove(entry);
                 widget.onChanged();

@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -62,7 +64,11 @@ class _PickVideoDialogState extends State<_PickVideoDialog> {
     final file = _file;
     final ready = file != null && _duration >= 10 && _duration <= 1800;
     return AlertDialog(
-      title: Text('Upload the ${videoLanguageNames[widget.language]} video'),
+      title: Text(
+        context.l10n.vdUploadLangVideo(
+          localizedVideoLanguage(context.l10n, widget.language),
+        ),
+      ),
       content: SizedBox(
         width: 460,
         child: Column(
@@ -82,11 +88,11 @@ class _PickVideoDialogState extends State<_PickVideoDialog> {
                 }
               },
               icon: const Icon(Icons.video_file),
-              label: Text(file?.name ?? 'Choose an MP4 or WebM file'),
+              label: Text(file?.name ?? context.l10n.vdChooseFile),
             ),
             const SizedBox(height: AppSpacing.md),
-            const Text(
-              'Playing time (10 seconds to 30 minutes)',
+            Text(
+              context.l10n.vdPlayingTimeRange,
               style: AppTextStyles.bodyMedium,
             ),
             Row(
@@ -95,7 +101,9 @@ class _PickVideoDialogState extends State<_PickVideoDialog> {
                   child: TextField(
                     controller: _minutes,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Minutes'),
+                    decoration: InputDecoration(
+                      labelText: context.l10n.vdMinutes,
+                    ),
                     onChanged: (_) => setState(() {}),
                   ),
                 ),
@@ -104,7 +112,9 @@ class _PickVideoDialogState extends State<_PickVideoDialog> {
                   child: TextField(
                     controller: _seconds,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Seconds'),
+                    decoration: InputDecoration(
+                      labelText: context.l10n.vdSeconds,
+                    ),
                     onChanged: (_) => setState(() {}),
                   ),
                 ),
@@ -116,7 +126,7 @@ class _PickVideoDialogState extends State<_PickVideoDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.commonCancel),
         ),
         ElevatedButton(
           onPressed: !ready
@@ -131,7 +141,7 @@ class _PickVideoDialogState extends State<_PickVideoDialog> {
                     durationSeconds: _duration,
                   ),
                 ),
-          child: const Text('Upload'),
+          child: Text(context.l10n.vdUpload),
         ),
       ],
     );
@@ -227,10 +237,10 @@ class _DecisionDialogState extends State<_DecisionDialog> {
         _reviewer.text.trim().isNotEmpty &&
         (!rejecting || _reason.text.trim().isNotEmpty);
     final languages = v.files.keys
-        .map((l) => videoLanguageNames[l])
-        .join(' and ');
+        .map((l) => localizedVideoLanguage(context.l10n, l))
+        .join(' ${context.l10n.vdAnd} ');
     return AlertDialog(
-      title: Text('Decision on version ${v.versionNumber}'),
+      title: Text(context.l10n.vdDecisionTitle('${v.versionNumber}')),
       content: SizedBox(
         width: 520,
         child: SingleChildScrollView(
@@ -239,38 +249,40 @@ class _DecisionDialogState extends State<_DecisionDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Record the in-person review of THIS version ($languages) '
-                'by the CEO/Project Manager or the Quality Analyst — either '
-                'is enough. You record the formal platform decision; your '
-                'name and the time are added by the server.',
+                context.l10n.vdDecisionBody(languages),
                 style: AppTextStyles.bodyMedium,
               ),
               const SizedBox(height: AppSpacing.md),
               ChoiceList<bool>(
-                label: 'Decision',
-                items: const [
-                  ChoiceItem(value: true, title: 'Approve'),
-                  ChoiceItem(value: false, title: 'Reject'),
+                label: context.l10n.vdDecision,
+                items: [
+                  ChoiceItem(value: true, title: context.l10n.vdApprove),
+                  ChoiceItem(value: false, title: context.l10n.vdReject),
                 ],
                 selected: _approve,
                 onChanged: (x) => setState(() => _approve = x),
               ),
               const SizedBox(height: AppSpacing.md),
               ChoiceList<String>(
-                label: 'Who reviewed it in person',
-                items: const [
+                label: context.l10n.vdWhoReviewed,
+                items: [
                   ChoiceItem(
                     value: 'ceoOrProjectManager',
-                    title: 'CEO / Project Manager',
+                    title: context.l10n.vidCapacityCeo,
                   ),
-                  ChoiceItem(value: 'qualityAnalyst', title: 'Quality Analyst'),
+                  ChoiceItem(
+                    value: 'qualityAnalyst',
+                    title: context.l10n.vidCapacityQa,
+                  ),
                 ],
                 selected: _capacity,
                 onChanged: (x) => setState(() => _capacity = x),
               ),
               TextField(
                 controller: _reviewer,
-                decoration: const InputDecoration(labelText: "Reviewer's name"),
+                decoration: InputDecoration(
+                  labelText: context.l10n.vdReviewerName,
+                ),
                 onChanged: (_) => setState(() {}),
               ),
               const SizedBox(height: AppSpacing.sm),
@@ -279,23 +291,25 @@ class _DecisionDialogState extends State<_DecisionDialog> {
                 icon: const Icon(Icons.event),
                 label: Text(
                   _reviewedAt == null
-                      ? 'When was the in-person review?'
-                      : 'Reviewed ${_reviewedAt.toString().substring(0, 16)}',
+                      ? context.l10n.vdWhen
+                      : context.l10n.vdReviewedAt(
+                          _reviewedAt.toString().substring(0, 16),
+                        ),
                 ),
               ),
               if (rejecting)
                 TextField(
                   controller: _reason,
                   maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Reason for rejection',
+                  decoration: InputDecoration(
+                    labelText: context.l10n.vdRejectReason,
                   ),
                   onChanged: (_) => setState(() {}),
                 ),
               TextField(
                 controller: _note,
                 maxLines: 2,
-                decoration: const InputDecoration(labelText: 'Note (optional)'),
+                decoration: InputDecoration(labelText: context.l10n.vdNote),
               ),
             ],
           ),
@@ -304,7 +318,7 @@ class _DecisionDialogState extends State<_DecisionDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.commonCancel),
         ),
         ElevatedButton(
           onPressed: !ready
@@ -319,7 +333,7 @@ class _DecisionDialogState extends State<_DecisionDialog> {
                     note: _note.text.trim().isEmpty ? null : _note.text.trim(),
                   ),
                 ),
-          child: const Text('Record decision'),
+          child: Text(context.l10n.vidRecordDecision),
         ),
       ],
     );
@@ -355,7 +369,7 @@ class _CreateVideoDialogState extends State<_CreateVideoDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Prepare a safety video'),
+    title: Text(context.l10n.vdPrepareTitle),
     content: SizedBox(
       width: 520,
       child: SingleChildScrollView(
@@ -363,20 +377,17 @@ class _CreateVideoDialogState extends State<_CreateVideoDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'The brief is built from the approved Safety Plan: the '
-              "activity's AHAs, hazards, controls and PPE, with their source "
-              'citations. Nothing is added that the plan does not contain.',
-              style: AppTextStyles.bodyMedium,
-            ),
+            Text(context.l10n.vdPrepareBody, style: AppTextStyles.bodyMedium),
             TextField(
               controller: _title,
-              decoration: const InputDecoration(labelText: 'Video title'),
+              decoration: InputDecoration(
+                labelText: context.l10n.vidTitleLabel,
+              ),
               onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: AppSpacing.md),
             MultiChoiceList<String>(
-              label: 'Activities it covers',
+              label: context.l10n.vdActivitiesCovers,
               items: [
                 for (final a in widget.candidates)
                   ChoiceItem(
@@ -395,7 +406,7 @@ class _CreateVideoDialogState extends State<_CreateVideoDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
+        child: Text(context.l10n.commonCancel),
       ),
       ElevatedButton(
         onPressed: _title.text.trim().length < 3 || _activities.isEmpty
@@ -404,7 +415,7 @@ class _CreateVideoDialogState extends State<_CreateVideoDialog> {
                 title: _title.text.trim(),
                 activityIds: _activities.toList(),
               )),
-        child: const Text('Prepare'),
+        child: Text(context.l10n.vdPrepare),
       ),
     ],
   );
@@ -457,7 +468,9 @@ class _VersionDetailsDialogState extends State<_VersionDetailsDialog> {
         lines.isNotEmpty &&
         lines.length <= 10;
     return AlertDialog(
-      title: Text('Version ${widget.version.versionNumber} details'),
+      title: Text(
+        context.l10n.vdDetailsTitle('${widget.version.versionNumber}'),
+      ),
       content: SizedBox(
         width: 520,
         child: SingleChildScrollView(
@@ -465,17 +478,14 @@ class _VersionDetailsDialogState extends State<_VersionDetailsDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Say what the video covers and what a worker should be able '
-                'to do after watching it. Both are needed before it can be '
-                'sent for in-person review.',
-                style: AppTextStyles.bodyMedium,
-              ),
+              Text(context.l10n.vdDetailsBody, style: AppTextStyles.bodyMedium),
               TextField(
                 controller: _description,
                 maxLines: 4,
                 maxLength: 2000,
-                decoration: const InputDecoration(labelText: 'Description'),
+                decoration: InputDecoration(
+                  labelText: context.l10n.orgDescription,
+                ),
                 onChanged: (_) => setState(() {}),
               ),
               const SizedBox(height: AppSpacing.sm),
@@ -483,8 +493,8 @@ class _VersionDetailsDialogState extends State<_VersionDetailsDialog> {
                 controller: _objectives,
                 maxLines: 6,
                 decoration: InputDecoration(
-                  labelText: 'Learning objectives — one per line (1 to 10)',
-                  helperText: '${lines.length} of 10',
+                  labelText: context.l10n.vdObjectivesLabel,
+                  helperText: context.l10n.vdObjectivesCount(lines.length),
                 ),
                 onChanged: (_) => setState(() {}),
               ),
@@ -495,7 +505,7 @@ class _VersionDetailsDialogState extends State<_VersionDetailsDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.commonCancel),
         ),
         ElevatedButton(
           onPressed: ok
@@ -504,7 +514,7 @@ class _VersionDetailsDialogState extends State<_VersionDetailsDialog> {
                   objectives: lines,
                 ))
               : null,
-          child: const Text('Save details'),
+          child: Text(context.l10n.vdSaveDetails),
         ),
       ],
     );
@@ -563,7 +573,9 @@ class _YouTubeLinkDialogState extends State<_YouTubeLinkDialog> {
         _permitted;
     return AlertDialog(
       title: Text(
-        'Add a YouTube link (${videoLanguageNames[widget.language]})',
+        context.l10n.vdLinkTitle(
+          localizedVideoLanguage(context.l10n, widget.language),
+        ),
       ),
       content: SizedBox(
         width: 480,
@@ -575,8 +587,8 @@ class _YouTubeLinkDialogState extends State<_YouTubeLinkDialog> {
               TextField(
                 key: const ValueKey('youtube-url'),
                 controller: _url,
-                decoration: const InputDecoration(
-                  labelText: 'YouTube Shorts or video link',
+                decoration: InputDecoration(
+                  labelText: context.l10n.vdLinkLabel,
                   hintText: 'https://www.youtube.com/shorts/…',
                 ),
                 onChanged: (_) => setState(() {}),
@@ -585,25 +597,19 @@ class _YouTubeLinkDialogState extends State<_YouTubeLinkDialog> {
                 key: const ValueKey('youtube-seconds'),
                 controller: _seconds,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Playing time (seconds)',
+                decoration: InputDecoration(
+                  labelText: context.l10n.vdPlayingSeconds,
                 ),
                 onChanged: (_) => setState(() {}),
               ),
               const SizedBox(height: AppSpacing.sm),
-              const Text(
-                'Workers watch it on YouTube and confirm watching all of '
-                'it; that confirmation is recorded as their own declaration.',
-                style: AppTextStyles.bodyMedium,
-              ),
+              Text(context.l10n.vdLinkBody, style: AppTextStyles.bodyMedium),
               const SizedBox(height: AppSpacing.sm),
               MultiChoiceList<String>(
-                items: const [
+                items: [
                   ChoiceItem(
                     value: 'permitted',
-                    title:
-                        'Its licence or terms allow JVA Safety to use it for '
-                        'briefings',
+                    title: context.l10n.vdPermitted,
                   ),
                 ],
                 selected: {if (_permitted) 'permitted'},
@@ -617,7 +623,7 @@ class _YouTubeLinkDialogState extends State<_YouTubeLinkDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.commonCancel),
         ),
         ElevatedButton(
           onPressed: !ready
@@ -625,7 +631,7 @@ class _YouTubeLinkDialogState extends State<_YouTubeLinkDialog> {
               : () => Navigator.of(context).pop(
                   PickedLink(url: _url.text.trim(), durationSeconds: seconds),
                 ),
-          child: const Text('Add link'),
+          child: Text(context.l10n.vdAddLink),
         ),
       ],
     );

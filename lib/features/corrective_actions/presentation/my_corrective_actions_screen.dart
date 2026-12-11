@@ -1,3 +1,5 @@
+import '../../../l10n/l10n.dart';
+import '../../../l10n/safety_labels.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/services/firestore_service.dart';
@@ -75,7 +77,7 @@ class _MyCorrectiveActionsScreenState extends State<MyCorrectiveActionsScreen> {
           builder: (_) => ReviewCorrectiveActionScreen(
             organizationId: organizationId,
             action: action,
-            assignedToName: 'You',
+            assignedToName: context.l10n.incYou,
             siteName: '',
             currentUid: uid,
             service: _service,
@@ -85,24 +87,25 @@ class _MyCorrectiveActionsScreenState extends State<MyCorrectiveActionsScreen> {
       );
     }
     if (done == true && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Submitted for review.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.incSubmittedForReview)),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final session = context.watch<SessionController>();
     final organizationId = session.activeOrganizationId;
     final uid = session.profile?.uid;
 
     if (organizationId == null || uid == null) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(AppSpacing.lg),
+          padding: const EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'Your account is not yet assigned to an organization.',
+            l10n.dashNoOrganization,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -171,20 +174,23 @@ class _MyCorrectiveActionsScreenState extends State<MyCorrectiveActionsScreen> {
           padding: const EdgeInsets.all(AppSpacing.md),
           children: [
             FeatureHeader(
-              title: 'My Corrective Actions',
-              subtitle: 'Jobs you have been asked to do to fix safety issues.',
+              title: l10n.caMyTitle,
+              subtitle: l10n.caMySubtitle,
               icon: Icons.build_circle,
               color: AppColors.correctiveActions,
               chips: [
                 FeatureChip(
                   icon: Icons.pending_actions,
-                  label: '${toDo.length} to do',
+                  label: l10n.caToDoCount(toDo.length),
                 ),
                 FeatureChip(
                   icon: Icons.hourglass_top,
-                  label: '${waiting.length} in review',
+                  label: l10n.caInReviewCount(waiting.length),
                 ),
-                FeatureChip(icon: Icons.task_alt, label: '${done.length} done'),
+                FeatureChip(
+                  icon: Icons.task_alt,
+                  label: l10n.caDoneCount(done.length),
+                ),
               ],
             ),
             if (isLoading)
@@ -193,38 +199,43 @@ class _MyCorrectiveActionsScreenState extends State<MyCorrectiveActionsScreen> {
                 child: Center(child: CircularProgressIndicator()),
               )
             else if (snapshot.hasError)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
                 child: EmptyState(
                   icon: Icons.cloud_off,
-                  title: 'Could not load your corrective actions.',
+                  title: l10n.caMyLoadFailed,
                 ),
               )
             else if (actions.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
                 child: EmptyState(
                   icon: Icons.task_alt,
-                  title: 'Nothing assigned to you',
+                  title: l10n.caNothingAssigned,
                 ),
               )
             else ...[
               if (toDo.isNotEmpty)
                 section(
-                  'To do',
+                  l10n.caSectionToDo,
                   Icons.pending_actions,
                   AppColors.correctiveActions,
                   toDo,
                 ),
               if (waiting.isNotEmpty)
                 section(
-                  'Waiting for review',
+                  l10n.caSectionWaiting,
                   Icons.hourglass_top,
                   AppColors.analytics,
                   waiting,
                 ),
               if (done.isNotEmpty)
-                section('Done', Icons.task_alt, AppColors.success, done),
+                section(
+                  l10n.caSectionDone,
+                  Icons.task_alt,
+                  AppColors.success,
+                  done,
+                ),
             ],
           ],
         );
@@ -268,6 +279,7 @@ class _MyActionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final color = correctiveActionStatusColor(action.status);
     final today = DateUtils.dateOnly(DateTime.now());
     final isLate =
@@ -283,10 +295,13 @@ class _MyActionCard extends StatelessWidget {
       onTap: onOpen,
       dimmed: action.isCompleted,
       badges: [
-        AccentBadge(label: action.status.label, color: color),
+        AccentBadge(
+          label: localizedCorrectiveActionStatus(l10n, action.status),
+          color: color,
+        ),
         if (sentBack)
-          const AccentBadge(label: 'Sent back', color: AppColors.hazards),
-        if (isLate) const AccentBadge(label: 'Late', color: AppColors.danger),
+          AccentBadge(label: l10n.caSentBack, color: AppColors.hazards),
+        if (isLate) AccentBadge(label: l10n.caLate, color: AppColors.danger),
       ],
       body: action.description,
       details: [
@@ -297,48 +312,49 @@ class _MyActionCard extends StatelessWidget {
               ? Icons.warning_amber_outlined
               : Icons.groups_outlined,
           text: action.incidentId != null
-              ? 'From an incident investigation'
+              ? l10n.caFromIncident
               : action.hazardId != null
-              ? 'From a reported hazard'
-              : 'From a daily safety meeting',
+              ? l10n.caFromHazard
+              : l10n.caFromMeeting,
         ),
         AccentDetail(
           icon: Icons.event,
           text: action.isCompleted
-              ? 'Completed ${_formatDate(action.completedAt ?? action.dueDate)}'
-              : 'Due ${_formatDate(action.dueDate)}',
+              ? l10n.caCompletedOn(
+                  _formatDate(action.completedAt ?? action.dueDate),
+                )
+              : l10n.caDueChip(_formatDate(action.dueDate)),
         ),
         AccentDetail(
           icon: Icons.person_outline,
-          text: 'Asked by ${action.assignedByName ?? 'a supervisor'}',
+          text: l10n.caAskedBy(action.assignedByName ?? l10n.caASupervisor),
         ),
         if (action.requiredEvidence.isNotEmpty && !action.isCompleted)
           AccentDetail(
             icon: Icons.verified,
-            text:
-                'Evidence: '
-                '${action.requiredEvidence.map((k) => k.label).join(' + ')}',
+            text: l10n.caEvidenceLine(
+              action.requiredEvidence
+                  .map((k) => localizedEvidenceKind(l10n, k))
+                  .join(' + '),
+            ),
           ),
         if (sentBack)
           AccentDetail(
             icon: Icons.reply,
-            text: 'Reviewer: ${action.reviewFeedback}',
+            text: l10n.caReviewerLine(action.reviewFeedback!),
           ),
         if (action.status == CorrectiveActionStatus.submittedForReview)
-          const AccentDetail(
+          AccentDetail(
             icon: Icons.hourglass_top,
-            text: 'Submitted — waiting for a supervisor to check it.',
+            text: l10n.caWaitingSupervisor,
           ),
         if (action.status == CorrectiveActionStatus.overdue)
-          const AccentDetail(
-            icon: Icons.info_outline,
-            text: 'Marked overdue — ask your supervisor to reopen it.',
-          ),
+          AccentDetail(icon: Icons.info_outline, text: l10n.caMarkedOverdue),
       ],
       actions: [
         if (_canSubmit)
           AccentButton(
-            label: 'Complete & Submit',
+            label: l10n.incCompleteSubmit,
             icon: Icons.task_alt,
             color: AppColors.correctiveActions,
             onPressed: onOpen,

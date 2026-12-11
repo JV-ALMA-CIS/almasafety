@@ -445,28 +445,9 @@ describe("amendment impact — the Safety Officer decides, AI only flags", () =>
       expect(result.reason).toMatch(/Safety Officer must first determine/);
     });
 
-    test("a SUBSTANTIVE amendment needs external joint approval before " +
-      "activation", () => {
-      const blocked = activation(material);
-      expect(blocked).toEqual(expect.objectContaining({canActivate: false,
-        substantive: true}));
-      expect(blocked.reason).toMatch(/external joint approval/);
-      expect(activation(material, evidence()))
-        .toEqual({canActivate: true, substantive: true, reason: null});
-    });
-
-    test("evidence for the original plan does not activate an amendment",
-      () => {
-        expect(activation(material, evidence("original")).canActivate)
-          .toBe(false);
-      });
-
-    test("incomplete joint evidence is refused", () => {
-      expect(() => activation(material, {...evidence(), approvers: [pm]}))
-        .toThrow(/exactly two/);
-      expect(() => activation(material, {...evidence(),
-        approvers: [pm, {...pm, name: "C. Njeri"}]}))
-        .toThrow(/AND the Quality Analyst/);
+    test("a substantive amendment needs no external approval", () => {
+      expect(activation(material)).toEqual(
+        {canActivate: true, substantive: true, reason: null});
     });
 
     test("a non-material amendment needs no external approval", () => {

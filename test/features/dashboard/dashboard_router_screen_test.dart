@@ -1,3 +1,4 @@
+import 'package:jva_safety/l10n/l10n.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
@@ -89,6 +90,8 @@ void main() {
     required AppRole? role,
     String? organizationId,
     MembershipStatus membershipStatus = MembershipStatus.active,
+    Locale? locale,
+    double textScale = 1,
   }) {
     final resolvedOrganizationId = organizationId ?? 'org-alpha';
     final firestoreService = FirestoreService(firestore: firestore);
@@ -99,6 +102,20 @@ void main() {
         membershipStatus: membershipStatus,
       ),
       child: MaterialApp(
+        // PHASE 3c: null keeps the original English-only harness.
+        locale: locale,
+        supportedLocales: locale == null
+            ? const [Locale('en', 'US')]
+            : AppLocalizations.supportedLocales,
+        localizationsDelegates: locale == null
+            ? null
+            : appLocalizationsDelegates,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
         home: Scaffold(
           body: DashboardRouterScreen(
             dailySafetyMeetingRepository: DailySafetyMeetingRepository(
@@ -283,5 +300,129 @@ void main() {
     expect(find.textContaining('currently suspended'), findsOneWidget);
     expect(find.text('Safety overview'), findsNothing);
     expect(find.text('open hazards'), findsNothing);
+  });
+
+  group('PHASE 3c: every role dashboard in Kiswahili', () {
+    final sw = lookupAppLocalizations(const Locale('sw'));
+
+    testWidgets('Worker', (tester) async {
+      await tester.pumpWidget(
+        wrap(
+          role: AppRole.worker,
+          organizationId: 'org-alpha',
+          locale: const Locale('sw'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(sw.dashMyBriefings), findsOneWidget);
+      expect(find.text(sw.dashTodaysMeeting), findsOneWidget);
+      expect(find.text('My Briefings'), findsNothing);
+    });
+
+    testWidgets('Foreman', (tester) async {
+      await tester.pumpWidget(
+        wrap(
+          role: AppRole.foreman,
+          organizationId: 'org-alpha',
+          locale: const Locale('sw'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(sw.dashNoSite), findsOneWidget);
+    });
+
+    testWidgets('Site Manager', (tester) async {
+      await tester.pumpWidget(
+        wrap(
+          role: AppRole.siteManager,
+          organizationId: 'org-alpha',
+          locale: const Locale('sw'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(sw.dashSiteKpis), findsOneWidget);
+    });
+
+    testWidgets('Safety Officer, on a 320px phone with large text', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        wrap(
+          role: AppRole.safetyOfficer,
+          organizationId: 'org-alpha',
+          locale: const Locale('sw'),
+          textScale: 1.3,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.dashSafetyOverview), findsOneWidget);
+      expect(find.text(sw.roleSafetyOfficer), findsWidgets);
+      for (final label in [
+        sw.dashKpiOpenHazards,
+        sw.dashKpiOpenIncidents,
+        sw.dashKpiOpenCorrectiveActions,
+        sw.dashKpiOverdueActions,
+        sw.dashKpiAwaitingVerification,
+        sw.dashKpiActiveAlerts,
+        sw.dashTodaysPreStart,
+      ]) {
+        await tester.scrollUntilVisible(find.text(label), 200);
+        expect(find.text(label), findsOneWidget, reason: label);
+        expect(tester.takeException(), isNull, reason: label);
+      }
+      expect(find.text('Safety overview'), findsNothing);
+    });
+
+    testWidgets('a suspended Safety Officer', (tester) async {
+      await tester.pumpWidget(
+        wrap(
+          role: AppRole.safetyOfficer,
+          organizationId: 'org-alpha',
+          membershipStatus: MembershipStatus.suspended,
+          locale: const Locale('sw'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(sw.dashSoSuspended), findsOneWidget);
+    });
+
+    testWidgets('Admin, on a 320px phone with large text', (tester) async {
+      tester.view.physicalSize = const Size(320, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await seedOrg('org-alpha');
+      await tester.pumpWidget(
+        wrap(
+          role: AppRole.admin,
+          organizationId: null,
+          locale: const Locale('sw'),
+          textScale: 1.3,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      for (final label in [
+        sw.dashSystemAdministration,
+        sw.dashPendingApprovals,
+        sw.dashUsers,
+        sw.dashProjectsAndSites,
+      ]) {
+        await tester.scrollUntilVisible(find.text(label), 200);
+        expect(find.text(label), findsOneWidget, reason: label);
+        expect(tester.takeException(), isNull, reason: label);
+      }
+    });
+
+    testWidgets('no organization yet', (tester) async {
+      await tester.pumpWidget(
+        wrap(role: null, organizationId: null, locale: const Locale('sw')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(sw.dashNoOrganizationYet), findsOneWidget);
+    });
   });
 }

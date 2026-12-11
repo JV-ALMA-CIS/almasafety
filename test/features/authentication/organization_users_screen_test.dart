@@ -14,6 +14,8 @@ import 'package:jva_safety/features/authentication/domain/user_profile.dart';
 import 'package:jva_safety/features/authentication/domain/worker_type.dart';
 import 'package:jva_safety/features/authentication/presentation/organization_users_screen.dart';
 
+import '../../helpers/test_locale.dart';
+
 /// A fake approval service.
 ///
 /// Subclasses the real service rather than introducing a mocking package,
@@ -167,6 +169,10 @@ void main() {
     return ChangeNotifierProvider<SessionController>(
       create: (_) => _FakeSession(role: reviewerRole),
       child: MaterialApp(
+        locale: TestLocale.locale,
+        supportedLocales: TestLocale.supported,
+        localizationsDelegates: TestLocale.delegates,
+        builder: TestLocale.builder,
         home: Scaffold(
           body: OrganizationUsersScreen(
             statuses: statuses,
@@ -737,6 +743,147 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(service.roleChanges.single.role, AppRole.foreman);
+    });
+  });
+
+  group('OrganizationUsersScreen in Kiswahili at 320px with larger text', () {
+    final sw = TestLocale.sw;
+
+    void kiswahili(WidgetTester tester) {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester, height: 2400);
+    }
+
+    testWidgets('a Site Manager reads active users and suspends one', (
+      tester,
+    ) async {
+      kiswahili(tester);
+      final service = _FakeApprovalService(
+        usersByStatus: {
+          AccountStatus.active: [
+            user('wk', membershipStatus: MembershipStatus.active),
+          ],
+        },
+      );
+      await tester.pumpWidget(
+        wrap(
+          service,
+          statuses: const [AccountStatus.active],
+          title: sw.navActiveUsers,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.navActiveUsers), findsOneWidget);
+      expect(find.text(sw.ouUsers(1)), findsOneWidget);
+      expect(find.text(sw.accountStatusActive), findsOneWidget);
+      expect(find.text(sw.ouAssignmentActive), findsOneWidget);
+      expect(find.text(sw.roleWorker), findsOneWidget);
+      expect(find.text(sw.workerTypeContractor), findsOneWidget);
+      expect(find.text('User wk'), findsOneWidget);
+      expect(find.text(sw.ouSuspendAssignment), findsOneWidget);
+
+      await tester.tap(find.text(sw.ouSuspendAccount));
+      await tester.pumpAndSettle();
+      expect(service.suspendedUids, ['wk']);
+      expect(find.text(sw.ouSuspended('User wk')), findsOneWidget);
+    });
+
+    testWidgets('suspended and rejected accounts, and reinstating one', (
+      tester,
+    ) async {
+      kiswahili(tester);
+      final service = _FakeApprovalService(
+        usersByStatus: {
+          AccountStatus.suspended: [
+            user('s1', status: AccountStatus.suspended),
+          ],
+          AccountStatus.rejected: [user('r1', status: AccountStatus.rejected)],
+        },
+      );
+      await tester.pumpWidget(
+        wrap(
+          service,
+          statuses: const [AccountStatus.suspended, AccountStatus.rejected],
+          title: sw.admSuspendedTitle,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.ouUsers(2)), findsOneWidget);
+      expect(find.text(sw.accountStatusSuspended), findsOneWidget);
+      expect(find.text(sw.accountStatusRejected), findsOneWidget);
+      await tester.tap(find.text(sw.ouReinstateAccount));
+      await tester.pumpAndSettle();
+      expect(service.reinstatedUids, ['s1']);
+      expect(find.text(sw.ouReinstated('User s1')), findsOneWidget);
+    });
+
+    testWidgets('an Admin changes a role; the stored role is the same', (
+      tester,
+    ) async {
+      kiswahili(tester);
+      final service = _FakeApprovalService(
+        usersByStatus: {
+          AccountStatus.active: [
+            user('wk', membershipStatus: MembershipStatus.active),
+          ],
+        },
+      );
+      await tester.pumpWidget(
+        wrap(
+          service,
+          statuses: const [AccountStatus.active],
+          reviewerRole: AppRole.admin,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(OutlinedButton, sw.ouChangeRole));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.ouChangeRoleTitle('User wk')), findsOneWidget);
+      expect(find.text(sw.ouCurrently(sw.roleWorker)), findsOneWidget);
+      expect(find.text(sw.ouNewRole), findsOneWidget);
+      await tester.tap(find.widgetWithText(ElevatedButton, sw.ouChangeRole));
+      await tester.pumpAndSettle();
+      expect(service.roleChanges.single.role, AppRole.safetyOfficer);
+      expect(
+        find.text(sw.ouRoleChanged('User wk', sw.roleSafetyOfficer)),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a refused suspend is explained in Kiswahili', (tester) async {
+      kiswahili(tester);
+      final service = _FakeApprovalService(
+        usersByStatus: {
+          AccountStatus.active: [user('wk')],
+        },
+        decisionError: const PermissionDeniedException(
+          'You do not have permission to do that.',
+        ),
+      );
+      await tester.pumpWidget(
+        wrap(service, statuses: const [AccountStatus.active]),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(sw.ouSuspendAccount));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.errorPermissionDenied), findsOneWidget);
+      expect(find.text('User wk'), findsOneWidget);
+    });
+
+    testWidgets('a Worker is told in Kiswahili', (tester) async {
+      kiswahili(tester);
+      await tester.pumpWidget(
+        wrap(
+          _FakeApprovalService(),
+          statuses: const [AccountStatus.active],
+          reviewerRole: AppRole.worker,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(sw.ouNoPermission), findsOneWidget);
     });
   });
 }

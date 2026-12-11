@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -32,24 +34,27 @@ import '../../work_schedule/data/safety_review_service.dart';
 String? _videoOrganization(SessionController s, String? picked) =>
     s.activeOrganizationId ?? picked;
 
-String _videoLocation({String? projectName, String? siteName}) {
+String _videoLocation(
+  AppLocalizations l10n, {
+  String? projectName,
+  String? siteName,
+}) {
   final labels = [
     projectName,
     siteName,
   ].whereType<String>().where((value) => value.trim().isNotEmpty).toList();
-  return labels.isEmpty ? 'Project/site not linked' : labels.join(' · ');
+  return labels.isEmpty ? l10n.vidNotLinkedLocation : labels.join(' · ');
 }
 
-String _videoLibraryDescription(VideoSummary video) {
+String _videoLibraryDescription(AppLocalizations l10n, VideoSummary video) {
   final location = _videoLocation(
+    l10n,
     projectName: video.projectName,
     siteName: video.siteName,
   );
   final relationship = video.isLinked
-      ? 'Linked to ${video.activityNames.join(', ')}. Open it to play it or '
-            'follow its review.'
-      : 'Not linked yet: open it to play it and link it to the adopted '
-            'activities it briefs.';
+      ? l10n.vidLinkedTo(video.activityNames.join(', '))
+      : l10n.vidNotLinkedYet;
   return '$location. $relationship';
 }
 
@@ -63,13 +68,13 @@ String _videoFolderKey(VideoSummary video) {
   return 'unassigned';
 }
 
-String _videoFolderTitle(List<VideoSummary> videos) {
+String _videoFolderTitle(AppLocalizations l10n, List<VideoSummary> videos) {
   final video = videos.first;
   final name = video.projectName?.trim();
   if (name != null && name.isNotEmpty) return name;
   final id = video.projectId?.trim();
-  if (id != null && id.isNotEmpty) return 'Project $id';
-  return 'Unassigned videos';
+  if (id != null && id.isNotEmpty) return l10n.vidProjectId(id);
+  return l10n.vidUnassigned;
 }
 
 /// R4 — the safety video library, by site.
@@ -158,15 +163,15 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
       return ListView(
         padding: const EdgeInsets.all(AppSpacing.md),
         children: [
-          const FeatureHeader(
-            title: 'Safety Videos',
-            subtitle: 'The approved safety videos you can watch',
+          FeatureHeader(
+            title: context.l10n.navSafetyVideos,
+            subtitle: context.l10n.vidWatchSubtitle,
             icon: Icons.video_library,
             color: AppColors.videos,
           ),
           const SizedBox(height: AppSpacing.md),
           if (org == null)
-            const Text('No organization selected.')
+            Text(context.l10n.vidNoOrg)
           else
             _publishedSection(org),
         ],
@@ -177,18 +182,16 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
         FeatureHeader(
-          title: 'Safety Videos',
+          title: context.l10n.navSafetyVideos,
           subtitle: isAdmin
-              ? 'Prepare, review, approve and publish from the Safety Plan'
-              : 'Video versions and decisions, read-only',
+              ? context.l10n.vidAdminSubtitle
+              : context.l10n.vidOfficerSubtitle,
           icon: Icons.video_library,
           color: AppColors.videos,
         ),
         const SizedBox(height: AppSpacing.sm),
-        const Text(
-          'Video sources: an uploaded file (MP4/WebM, e.g. a licensed stock '
-          'video) or a YouTube link. AI-generated video is not available '
-          'until a generation service is approved.',
+        Text(
+          context.l10n.vidSourcesNote,
           key: ValueKey('video-sources-note'),
           style: AppTextStyles.bodyMedium,
         ),
@@ -254,11 +257,11 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('Published safety videos', style: AppTextStyles.label),
+          Text(context.l10n.vidPublishedHeading, style: AppTextStyles.label),
           const SizedBox(height: AppSpacing.xs),
           if (videos.isEmpty)
-            const Text(
-              'No video has been approved and published yet.',
+            Text(
+              context.l10n.vidNonePublished,
               key: ValueKey('no-published-videos'),
               style: AppTextStyles.bodyMedium,
             ),
@@ -271,7 +274,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
                 icon: Icons.play_circle,
                 title: v.title,
                 body:
-                    '${_videoLocation(projectName: v.projectName, siteName: v.siteName)} · '
+                    '${_videoLocation(context.l10n, projectName: v.projectName, siteName: v.siteName)} · '
                     '${v.activityNames.join(', ')}',
                 actions: [
                   for (final l in v.languages)
@@ -292,7 +295,9 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
                       ),
                       icon: const Icon(Icons.play_arrow),
                       label: Text(
-                        'Play ${videoLanguageNames[l.language] ?? l.language}',
+                        context.l10n.vidPlay(
+                          localizedVideoLanguage(context.l10n, l.language),
+                        ),
                       ),
                     ),
                 ],
@@ -317,6 +322,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
   /// One flow: title, language and source; then the device's file picker
   /// (or the YouTube link); the upload with its progress; then the video.
   Future<void> _uploadNew(String org) async {
+    final l10n = context.l10n;
     final choice = await askNewLibraryVideo(context);
     if (choice == null || !mounted) return;
     // Pick the content BEFORE creating anything: cancelling leaves nothing.
@@ -335,7 +341,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
       context: context,
       barrierDismissible: false,
       builder: (_) => AlertDialog(
-        title: const Text('Uploading the video'),
+        title: Text(l10n.vidUploading),
         content: ValueListenableBuilder<double?>(
           valueListenable: progress,
           builder: (_, value, _) => Column(
@@ -348,8 +354,8 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
               const SizedBox(height: AppSpacing.sm),
               Text(
                 value == null
-                    ? 'Preparing…'
-                    : '${(value * 100).round()} % uploaded',
+                    ? l10n.vidPreparing
+                    : l10n.vidUploadedPercent((value * 100).round()),
                 style: AppTextStyles.bodyMedium,
               ),
             ],
@@ -386,19 +392,14 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
         );
       }
     } on AppException catch (e) {
-      error = e.message;
+      error = localizedError(l10n, e);
     } finally {
       if (mounted) Navigator.of(context, rootNavigator: true).pop();
       progress.dispose();
     }
     if (!mounted) return;
     _toast(
-      error ??
-          (file != null
-              ? 'Video uploaded. Add its description, then link it to '
-                    'activities.'
-              : 'YouTube link added. Add its description, then link it to '
-                    'activities.'),
+      error ?? (file != null ? l10n.vidUploadedToast : l10n.vidLinkAddedToast),
     );
     if (videoId != null) {
       await Navigator.of(context).push(
@@ -426,7 +427,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
             key: const ValueKey('upload-library-video'),
             onPressed: () => _uploadNew(org),
             icon: const Icon(Icons.video_call),
-            label: const Text('Upload a safety video'),
+            label: Text(context.l10n.vidUploadNew),
           ),
         ),
       const SizedBox(height: AppSpacing.sm),
@@ -519,9 +520,9 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
     }
     final extraFolders = extraVideos.entries.toList()
       ..sort(
-        (a, b) => _videoFolderTitle(
-          a.value,
-        ).toLowerCase().compareTo(_videoFolderTitle(b.value).toLowerCase()),
+        (a, b) => _videoFolderTitle(context.l10n, a.value)
+            .toLowerCase()
+            .compareTo(_videoFolderTitle(context.l10n, b.value).toLowerCase()),
       );
     final folderKeys = [
       ...sortedProjects.map((project) => 'project:${project.id}'),
@@ -564,34 +565,28 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
     final selectedTitle =
         selectedProject?.name ??
         (selectedFolderKey == 'unassigned'
-            ? 'Unassigned videos'
+            ? context.l10n.vidUnassigned
             : selectedExtraFolder == null
             ? null
-            : _videoFolderTitle(selectedExtraFolder.value));
+            : _videoFolderTitle(context.l10n, selectedExtraFolder.value));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Project folders (${videos.length} videos)',
+          context.l10n.vidFoldersHeading(videos.length),
           style: AppTextStyles.label,
         ),
         const SizedBox(height: AppSpacing.xs),
-        const Padding(
+        Padding(
           padding: EdgeInsets.only(bottom: AppSpacing.sm),
           child: Text(
-            'Folders follow your Projects. Videos stay stored once under '
-            'their source project; approved cross-project videos can match '
-            'eligible activities elsewhere without duplicate uploads.',
+            context.l10n.vidFoldersNote,
             style: AppTextStyles.bodyMedium,
           ),
         ),
         if (folderKeys.isEmpty)
-          const Text(
-            'No project folders yet. Create a project to organize its safety '
-            'videos here.',
-            style: AppTextStyles.bodyMedium,
-          )
+          Text(context.l10n.vidNoFolders, style: AppTextStyles.bodyMedium)
         else ...[
           Wrap(
             spacing: AppSpacing.sm,
@@ -603,8 +598,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
                   title: project.name,
                   subtitle:
                       '${project.code.isEmpty ? '' : '${project.code} · '}'
-                      '${projectVideos[project.id]!.length} '
-                      '${projectVideos[project.id]!.length == 1 ? 'video' : 'videos'}',
+                      '${context.l10n.vidVideoCount(projectVideos[project.id]!.length)}',
                   color: AppColors.videos,
                   selected: selectedFolderKey == 'project:${project.id}',
                   onTap: () => _selectLibraryFolder(
@@ -616,10 +610,8 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
               for (final folder in extraFolders)
                 ProjectFolderCard(
                   key: ValueKey('video-project-folder-${folder.key}'),
-                  title: _videoFolderTitle(folder.value),
-                  subtitle:
-                      '${folder.value.length} '
-                      '${folder.value.length == 1 ? 'video' : 'videos'}',
+                  title: _videoFolderTitle(context.l10n, folder.value),
+                  subtitle: context.l10n.vidVideoCount(folder.value.length),
                   color: AppColors.videos,
                   selected: selectedFolderKey == folder.key,
                   onTap: () =>
@@ -628,10 +620,8 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
               if (unassignedVideos.isNotEmpty)
                 ProjectFolderCard(
                   key: const ValueKey('video-project-folder-unassigned'),
-                  title: 'Unassigned videos',
-                  subtitle:
-                      '${unassignedVideos.length} '
-                      '${unassignedVideos.length == 1 ? 'video' : 'videos'}',
+                  title: context.l10n.vidUnassigned,
+                  subtitle: context.l10n.vidVideoCount(unassignedVideos.length),
                   color: AppColors.warning,
                   selected: selectedFolderKey == 'unassigned',
                   onTap: () => _selectLibraryFolder(
@@ -644,10 +634,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
           ),
           const SizedBox(height: AppSpacing.md),
           if (selectedFolderKey == null)
-            const Text(
-              'Choose a project folder to view its videos.',
-              style: AppTextStyles.bodyMedium,
-            )
+            Text(context.l10n.vidChooseFolder, style: AppTextStyles.bodyMedium)
           else
             Card(
               key: ValueKey('video-project-folder-content-$selectedFolderKey'),
@@ -666,7 +653,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
                         const SizedBox(width: AppSpacing.sm),
                         Expanded(
                           child: Text(
-                            selectedTitle ?? 'Project videos',
+                            selectedTitle ?? context.l10n.vidProjectVideos,
                             style: AppTextStyles.titleLarge,
                           ),
                         ),
@@ -677,16 +664,14 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
                             selectedFolderKey,
                           ),
                           icon: const Icon(Icons.arrow_back),
-                          label: const Text('Folders'),
+                          label: Text(context.l10n.vidFolders),
                         ),
                       ],
                     ),
                     const SizedBox(height: AppSpacing.sm),
                     if (selectedVideos.isEmpty)
-                      const Text(
-                        'No safety videos in this project yet. Upload one '
-                        'video here; approved cross-project use can share it '
-                        'with matching activities elsewhere.',
+                      Text(
+                        context.l10n.vidNoProjectVideos,
                         style: AppTextStyles.bodyMedium,
                       )
                     else
@@ -697,20 +682,19 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
                         ),
                     if (selectedProject != null) ...[
                       const SizedBox(height: AppSpacing.md),
-                      const Text(
-                        'Site workspaces',
+                      Text(
+                        context.l10n.vidSiteWorkspaces,
                         style: AppTextStyles.titleLarge,
                       ),
                       const SizedBox(height: AppSpacing.xs),
-                      const Text(
-                        'Choose a site folder to review its published '
-                        'activities and prepare learning.',
+                      Text(
+                        context.l10n.vidChooseSite,
                         style: AppTextStyles.bodyMedium,
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       if (projectSites.isEmpty)
-                        const Text(
-                          'No sites are linked to this project yet.',
+                        Text(
+                          context.l10n.vidNoSites,
                           style: AppTextStyles.bodyMedium,
                         )
                       else
@@ -723,8 +707,10 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
                                 key: ValueKey('video-site-folder-${site.id}'),
                                 title: site.name,
                                 subtitle: site.code.isEmpty
-                                    ? 'Open site workspace'
-                                    : '${site.code} · Open workspace',
+                                    ? context.l10n.vidOpenWorkspace
+                                    : context.l10n.vidCodeOpenWorkspace(
+                                        site.code,
+                                      ),
                                 color: AppColors.learning,
                                 selected: _siteId == site.id,
                                 onTap: () => _selectLibrarySite(org, site.id),
@@ -789,22 +775,43 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  const Icon(Icons.folder_open_rounded),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Text(site.name, style: AppTextStyles.titleLarge),
-                  ),
-                  TextButton.icon(
+              // On a narrow card (a phone, larger text) the back button
+              // goes under the site name so the name keeps its width.
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final back = TextButton.icon(
                     onPressed: () => setState(() {
                       _siteId = null;
                       _workspace = null;
                     }),
                     icon: const Icon(Icons.arrow_back),
-                    label: const Text('Sites'),
-                  ),
-                ],
+                    label: Text(context.l10n.prjSites),
+                  );
+                  final narrow = constraints.maxWidth < 360;
+                  final title = Row(
+                    children: [
+                      const Icon(Icons.folder_open_rounded),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(site.name, style: AppTextStyles.titleLarge),
+                      ),
+                      IconButton(
+                        key: const ValueKey('refresh-video-activities'),
+                        tooltip: context.l10n.vidRefreshActivities,
+                        onPressed: () => setState(() {
+                          _workspace = _service.workspace(org, site.id);
+                        }),
+                        icon: const Icon(Icons.refresh),
+                      ),
+                      if (!narrow) back,
+                    ],
+                  );
+                  if (!narrow) return title;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [title, back],
+                  );
+                },
               ),
               const SizedBox(height: AppSpacing.sm),
               _workspaceView(org, workspace),
@@ -822,22 +829,20 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
     title: video.title,
     badges: [
       AccentBadge(
-        label: video.archived
-            ? 'archived'
-            : video.publishedVersionNumber != null
-            ? 'published'
-            : video.latestStatus ?? 'draft',
+        label: _libraryBadge(context.l10n, video),
         color: video.publishedVersionNumber != null && !video.archived
             ? AppColors.success
             : AppColors.warning,
       ),
       if (video.sharedWorkTypeKeys.isNotEmpty)
         AccentBadge(
-          label: 'Cross-project: ${video.sharedWorkTypeKeys.join(', ')}',
+          label: context.l10n.vidCrossProject(
+            video.sharedWorkTypeKeys.join(', '),
+          ),
           color: AppColors.primaryBright,
         ),
     ],
-    body: _videoLibraryDescription(video),
+    body: _videoLibraryDescription(context.l10n, video),
     trailing: const Icon(Icons.chevron_right),
     onTap: () async {
       await Navigator.of(context).push(
@@ -872,14 +877,11 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
           color: items.isEmpty ? AppColors.success : AppColors.warning,
           icon: Icons.event_note,
           title: items.isEmpty
-              ? 'Upcoming work has its learning ready'
-              : 'Learning to prepare for upcoming work (${items.length})',
+              ? context.l10n.vidQueueReady
+              : context.l10n.vidQueueTitle(items.length),
           body: items.isEmpty
-              ? 'Every activity scheduled this week and next has a '
-                    'published video in English and Kiswahili.'
-              : 'Scheduled this week or next without a suitable published '
-                    'video. The work is not blocked: a Foreman or Safety '
-                    'Officer can brief in person meanwhile.',
+              ? context.l10n.vidQueueReadyBody
+              : context.l10n.vidQueueBody,
           details: [
             for (final i in items)
               AccentDetail(
@@ -887,9 +889,10 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
                     ? Icons.translate
                     : Icons.video_call,
                 text:
-                    '${i.activityName} · ${i.siteName} — ${i.stateLabel}. '
-                    '${i.whenLabel}; ${i.peopleCount} '
-                    '${i.peopleCount == 1 ? 'person' : 'people'}.',
+                    '${i.activityName} · ${i.siteName} — '
+                    '${localizedPreparationState(context.l10n, i)}. '
+                    '${localizedPreparationWhen(context.l10n, i)}; '
+                    '${context.l10n.vidPeople(i.peopleCount)}.',
               ),
           ],
         ),
@@ -899,10 +902,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
 
   Widget _workspaceView(String org, VideoWorkspace w) {
     if (!w.hasBaseline) {
-      return const Text(
-        'This site has no published Safety Plan baseline yet.',
-        style: AppTextStyles.bodyMedium,
-      );
+      return Text(context.l10n.vidNoBaseline, style: AppTextStyles.bodyMedium);
     }
     final candidates = w.activities
         .where((a) => a.videoId == null && a.cannotPrepare == null)
@@ -911,24 +911,25 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Baseline v${w.baselineVersionNumber}',
+          context.l10n.vidBaseline('${w.baselineVersionNumber}'),
           style: AppTextStyles.bodyMedium,
         ),
         ChoiceList<bool>(
-          label: 'Show',
+          label: context.l10n.vidShow,
           items: [
             ChoiceItem(
               value: false,
-              title: 'Active videos',
-              subtitle:
-                  '${w.videos.where((v) => !v.archived).length} in the library',
+              title: context.l10n.vidActiveVideos,
+              subtitle: context.l10n.vidInLibrary(
+                w.videos.where((v) => !v.archived).length,
+              ),
             ),
             ChoiceItem(
               value: true,
-              title: 'Archived videos',
-              subtitle:
-                  '${w.videos.where((v) => v.archived).length} kept with '
-                  'their history',
+              title: context.l10n.vidArchivedVideos,
+              subtitle: context.l10n.vidKeptWithHistory(
+                w.videos.where((v) => v.archived).length,
+              ),
             ),
           ],
           selected: _showArchived,
@@ -940,7 +941,7 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
             child: ElevatedButton.icon(
               onPressed: () => _create(org, w, candidates),
               icon: const Icon(Icons.add),
-              label: const Text('Prepare a video'),
+              label: Text(context.l10n.vidPrepare),
             ),
           ),
         for (final v in w.videos.where((v) => v.archived == _showArchived))
@@ -977,9 +978,15 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
               badges: [
                 AccentBadge(
                   label: v.publishedVersionNumber == null
-                      ? 'Not published'
-                      : 'Published v${v.publishedVersionNumber} '
-                            '(${v.publishedLanguages.map((l) => videoLanguageNames[l]).join(', ')})',
+                      ? context.l10n.vidNotPublished
+                      : context.l10n.vidPublishedVersion(
+                          '${v.publishedVersionNumber}',
+                          v.publishedLanguages
+                              .map(
+                                (l) => localizedVideoLanguage(context.l10n, l),
+                              )
+                              .join(', '),
+                        ),
                   color: v.publishedVersionNumber == null
                       ? AppColors.warning
                       : AppColors.success,
@@ -988,19 +995,19 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
                   AccentBadge(
                     label:
                         'v${v.latestVersionNumber}: '
-                        '${videoStatusLabel(v.latestStatus)}',
+                        '${localizedVideoStatus(context.l10n, v.latestStatus)}',
                     color: AppColors.videos,
                   ),
                 if (v.reviewRequired)
                   AccentBadge(
-                    label:
-                        'Plan changed (v${v.reviewRequiredBaselineVersion}) — '
-                        'needs a new version',
+                    label: context.l10n.vidPlanChanged(
+                      '${v.reviewRequiredBaselineVersion}',
+                    ),
                     color: AppColors.stop,
                   ),
                 if (v.archived)
-                  const AccentBadge(
-                    label: 'Archived',
+                  AccentBadge(
+                    label: context.l10n.vidArchived,
                     color: AppColors.textSecondary,
                   ),
               ],
@@ -1012,13 +1019,13 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
                 if (v.archived)
                   AccentDetail(
                     icon: Icons.archive,
-                    text: 'Archived: ${v.archivedReason}',
+                    text: context.l10n.vidArchivedReason('${v.archivedReason}'),
                   ),
               ],
             ),
           ),
         const SizedBox(height: AppSpacing.md),
-        const Text('Activities', style: AppTextStyles.titleLarge),
+        Text(context.l10n.vidActivities, style: AppTextStyles.titleLarge),
         for (final a in w.activities)
           ListTile(
             leading: Icon(
@@ -1031,8 +1038,9 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
             title: Text(a.name),
             subtitle: Text(
               a.videoId != null
-                  ? 'Has a video'
-                  : a.cannotPrepare ?? 'No video yet',
+                  ? context.l10n.vidHasVideo
+                  : localizedCannotPrepare(context.l10n, a) ??
+                        context.l10n.prepNoVideo,
             ),
           ),
       ],
@@ -1049,17 +1057,28 @@ class _VideoLibraryScreenState extends State<VideoLibraryScreen> {
     try {
       await _service.createVideo(org, w.siteId, form.title, form.activityIds);
       if (!mounted) return;
-      _toast(
-        'Prepared. Add the description and objectives, and upload the '
-        'English and/or Kiswahili file next.',
-      );
+      _toast(context.l10n.vidPreparedToast);
       setState(() {
         _workspace = _service.workspace(org, w.siteId);
         _queue = null;
       });
     } on AppException catch (e) {
-      if (mounted) _toast(e.message);
+      if (mounted) _toast(localizedError(context.l10n, e));
     }
+  }
+
+  /// The library card's status badge. English keeps the stored id as
+  /// before ('archived', 'published' or the latest status).
+  String _libraryBadge(AppLocalizations l10n, VideoSummary video) {
+    final raw = video.archived
+        ? 'archived'
+        : video.publishedVersionNumber != null
+        ? 'published'
+        : video.latestStatus ?? 'draft';
+    if (l10n.localeName.startsWith('en')) return raw;
+    return raw == 'archived'
+        ? l10n.vidArchived
+        : localizedVideoStatus(l10n, raw);
   }
 }
 
@@ -1101,7 +1120,7 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
       await action();
       if (mounted) _toast(done);
     } on AppException catch (e) {
-      if (mounted) _toast(e.message);
+      if (mounted) _toast(localizedError(context.l10n, e));
     } finally {
       if (mounted) {
         setState(() {
@@ -1114,31 +1133,36 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
   }
 
   Future<void> _upload(VideoVersionView v, String language) async {
+    final l10n = context.l10n;
     final picked = await pickVideoFile(context, language);
     if (picked == null) return;
-    await _run('${videoLanguageNames[language]} video uploaded.', () {
-      setState(() => _progress = 0);
-      return _service.uploadFile(
-        organizationId: _org,
-        videoId: widget.videoId,
-        versionId: v.versionId,
-        language: language,
-        fileName: picked.fileName,
-        contentType: picked.contentType,
-        bytes: picked.bytes,
-        durationSeconds: picked.durationSeconds,
-        onProgress: (p) {
-          if (mounted) setState(() => _progress = p);
-        },
-      );
-    });
+    await _run(
+      l10n.vidLangUploaded(localizedVideoLanguage(l10n, language)),
+      () {
+        setState(() => _progress = 0);
+        return _service.uploadFile(
+          organizationId: _org,
+          videoId: widget.videoId,
+          versionId: v.versionId,
+          language: language,
+          fileName: picked.fileName,
+          contentType: picked.contentType,
+          bytes: picked.bytes,
+          durationSeconds: picked.durationSeconds,
+          onProgress: (p) {
+            if (mounted) setState(() => _progress = p);
+          },
+        );
+      },
+    );
   }
 
   Future<void> _link(VideoVersionView v, String language) async {
+    final l10n = context.l10n;
     final picked = await pickYouTubeLink(context, language);
     if (picked == null) return;
     await _run(
-      '${videoLanguageNames[language]} YouTube link added.',
+      l10n.vidLangLinkAdded(localizedVideoLanguage(l10n, language)),
       () => _service.attachLink(
         organizationId: _org,
         videoId: widget.videoId,
@@ -1152,6 +1176,7 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
   }
 
   Future<void> _linkActivities() async {
+    final l10n = context.l10n;
     final chosen = await showDialog<(String, List<String>)>(
       context: context,
       builder: (_) =>
@@ -1159,17 +1184,18 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
     );
     if (chosen == null) return;
     await _run(
-      'Linked. Send it for review when it is ready.',
+      l10n.vidLinkedToast,
       () =>
           _service.linkToActivities(_org, widget.videoId, chosen.$1, chosen.$2),
     );
   }
 
   Future<void> _details(VideoVersionView v) async {
+    final l10n = context.l10n;
     final form = await showVersionDetailsForm(context, v);
     if (form == null) return;
     await _run(
-      'Details saved.',
+      l10n.vidDetailsSaved,
       () => _service.setVersionDetails(
         organizationId: _org,
         videoId: widget.videoId,
@@ -1181,18 +1207,17 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
   }
 
   Future<void> _archive(VideoSummary video) async {
+    final l10n = context.l10n;
     final restore = video.archived;
     final reason = await promptForText(
       context,
-      title: restore ? 'Restore to the library' : 'Archive this video',
-      label: 'Reason',
-      action: restore ? 'Restore' : 'Archive',
+      title: restore ? l10n.vidRestoreTitle : l10n.vidArchiveTitle,
+      label: l10n.vidReason,
+      action: restore ? l10n.vidRestore : l10n.vidArchive,
     );
     if (reason == null) return;
     await _run(
-      restore
-          ? 'Restored to the active library.'
-          : 'Archived. Its versions and history are kept.',
+      restore ? l10n.vidRestored : l10n.vidArchivedToast,
       () => restore
           ? _service.restore(_org, widget.videoId, reason)
           : _service.archive(_org, widget.videoId, reason),
@@ -1200,10 +1225,11 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
   }
 
   Future<void> _decide(VideoVersionView v) async {
+    final l10n = context.l10n;
     final form = await showDecisionForm(context, v);
     if (form == null) return;
     await _run(
-      form.approve ? 'Approval recorded.' : 'Rejection recorded.',
+      form.approve ? l10n.vidApprovalRecorded : l10n.vidRejectionRecorded,
       () => _service.recordDecision(
         organizationId: _org,
         videoId: widget.videoId,
@@ -1220,39 +1246,34 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
   }
 
   Future<void> _approveSharedWorkTypes(VideoVersionView v) async {
+    final l10n = context.l10n;
     final approved = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Approve shared work-type coverage?'),
-        content: Text(
-          'This Safety Officer approval lets this current video version '
-          'satisfy matching briefing requirements at other project sites. '
-          'It applies only to these categories derived from the approved '
-          'Safety Plan brief:\n\n${v.workTypeKeys.join(', ')}\n\n'
-          'A replacement version will need a new approval.',
-        ),
+        title: Text(l10n.vidShareTitle),
+        content: Text(l10n.vidShareBody(v.workTypeKeys.join(', '))),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
+            child: Text(l10n.commonCancel),
           ),
           ElevatedButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Approve sharing'),
+            child: Text(l10n.vidApproveSharing),
           ),
         ],
       ),
     );
     if (approved != true) return;
     await _run(
-      'Shared work-type coverage approved.',
+      l10n.vidShareApproved,
       () => _service.approveSharedWorkTypes(_org, widget.videoId, v.versionId),
     );
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Safety video')),
+    appBar: AppBar(title: Text(context.l10n.vidSafetyVideo)),
     body: FutureBuilder<VideoDetail>(
       future: _detail,
       builder: (context, snapshot) {
@@ -1260,7 +1281,9 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
           final e = snapshot.error;
           return Center(
             child: Text(
-              e is AppException ? e.message : 'Could not load the video.',
+              e is AppException
+                  ? localizedError(context.l10n, e)
+                  : context.l10n.vidLoadFailed,
             ),
           );
         }
@@ -1281,9 +1304,9 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
             FeatureHeader(
               title: d.video.title,
               subtitle: d.video.isLinked
-                  ? '${_videoLocation(projectName: d.video.projectName, siteName: d.video.siteName)} · '
+                  ? '${_videoLocation(context.l10n, projectName: d.video.projectName, siteName: d.video.siteName)} · '
                         '${d.video.activityNames.join(', ')}'
-                  : 'Library video — not yet linked to activities',
+                  : context.l10n.vidLibraryNotLinked,
               icon: Icons.ondemand_video,
               color: AppColors.videos,
             ),
@@ -1294,34 +1317,27 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
                   key: const ValueKey('link-activities-card'),
                   color: AppColors.warning,
                   icon: Icons.link,
-                  title: 'Link to adopted activities',
-                  body:
-                      'Upload the file or add the YouTube link below, add the '
-                      'description, then link it to the activities of a '
-                      'published Safety Plan it briefs. It is sent for review '
-                      'only after linking.',
+                  title: context.l10n.vidLinkAdopted,
+                  body: context.l10n.vidLinkCardBody,
                   actions: [
                     if (d.canManage)
                       ElevatedButton.icon(
                         key: const ValueKey('link-activities'),
                         onPressed: _busy ? null : _linkActivities,
                         icon: const Icon(Icons.link),
-                        label: const Text('Link to activities'),
+                        label: Text(context.l10n.vidLinkToActivities),
                       ),
                   ],
                 ),
               ),
             if (d.video.reviewRequired)
-              const Padding(
-                padding: EdgeInsets.only(top: AppSpacing.sm),
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.sm),
                 child: AccentCard(
                   color: AppColors.stop,
                   icon: Icons.sync_problem,
-                  title: 'The Safety Plan changed this content',
-                  body:
-                      'A newer baseline changed the hazards or controls this '
-                      'video teaches. Prepare a new version; people on the '
-                      'changed activity need a new briefing.',
+                  title: context.l10n.vidPlanChangedTitle,
+                  body: context.l10n.vidPlanChangedBody,
                 ),
               ),
             if (d.video.archived)
@@ -1330,10 +1346,10 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
                 child: AccentCard(
                   color: AppColors.textSecondary,
                   icon: Icons.archive,
-                  title: 'Archived',
-                  body:
-                      '${d.video.archivedReason}. Out of the active library; '
-                      'every version, decision and history entry is kept.',
+                  title: context.l10n.vidArchived,
+                  body: context.l10n.vidArchivedBody(
+                    '${d.video.archivedReason}',
+                  ),
                 ),
               ),
             if (_progress != null) LinearProgressIndicator(value: _progress),
@@ -1348,7 +1364,9 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
                     d.video.archived ? Icons.unarchive : Icons.archive,
                   ),
                   label: Text(
-                    d.video.archived ? 'Restore to the library' : 'Archive',
+                    d.video.archived
+                        ? context.l10n.vidRestoreTitle
+                        : context.l10n.vidArchive,
                   ),
                 ),
               ),
@@ -1359,16 +1377,16 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
                   onPressed: _busy
                       ? null
                       : () => _run(
-                          'New version prepared from the current plan.',
+                          context.l10n.vidNewVersionToast,
                           () => _service.createVersion(_org, widget.videoId),
                         ),
                   icon: const Icon(Icons.add),
-                  label: const Text('New version'),
+                  label: Text(context.l10n.vidNewVersion),
                 ),
               ),
             for (final v in d.versions) _versionCard(d, v, v == latest),
             const SizedBox(height: AppSpacing.md),
-            const Text('History', style: AppTextStyles.titleLarge),
+            Text(context.l10n.vidHistory, style: AppTextStyles.titleLarge),
             for (final h in d.history)
               ListTile(
                 dense: true,
@@ -1396,16 +1414,18 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
           _ => AppColors.warning,
         },
         icon: Icons.layers,
-        title: 'Version ${v.versionNumber}',
+        title: context.l10n.vidVersion('${v.versionNumber}'),
         dimmed: !latest && v.status != 'published',
         badges: [
           AccentBadge(
-            label: videoStatusLabel(v.status),
+            label: localizedVideoStatus(context.l10n, v.status),
             color: AppColors.videos,
           ),
           if (v.briefBaselineVersionNumber != null)
             AccentBadge(
-              label: 'Briefed from plan v${v.briefBaselineVersionNumber}',
+              label: context.l10n.vidBriefedFrom(
+                '${v.briefBaselineVersionNumber}',
+              ),
               color: AppColors.riskAssessments,
             ),
         ],
@@ -1413,28 +1433,34 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
           AccentDetail(
             icon: Icons.description,
             text: v.description == null || v.description!.isEmpty
-                ? 'No description yet'
+                ? context.l10n.vidNoDescription
                 : v.description!,
           ),
           for (final o in v.learningObjectives)
-            AccentDetail(icon: Icons.flag, text: 'Objective: $o'),
+            AccentDetail(icon: Icons.flag, text: context.l10n.vidObjective(o)),
           for (final lang in videoLanguages)
             AccentDetail(
               icon: Icons.translate,
               text: v.files[lang] == null
-                  ? '${videoLanguageNames[lang]}: no video'
+                  ? context.l10n.vidLangNoVideo(
+                      localizedVideoLanguage(context.l10n, lang),
+                    )
                   : v.files[lang]!.isLink
-                  ? '${videoLanguageNames[lang]}: YouTube link '
-                        '${v.files[lang]!.url} '
-                        '(${v.files[lang]!.durationSeconds} s)'
-                  : '${videoLanguageNames[lang]}: uploaded file '
-                        '${v.files[lang]!.fileName} '
-                        '(${v.files[lang]!.durationSeconds} s)',
+                  ? context.l10n.vidLangLink(
+                      localizedVideoLanguage(context.l10n, lang),
+                      '${v.files[lang]!.url}',
+                      v.files[lang]!.durationSeconds,
+                    )
+                  : context.l10n.vidLangFile(
+                      localizedVideoLanguage(context.l10n, lang),
+                      v.files[lang]!.fileName,
+                      v.files[lang]!.durationSeconds,
+                    ),
             ),
           for (final a in v.activities) ...[
             AccentDetail(
               icon: Icons.engineering,
-              text: 'Activity: ${a['name']}',
+              text: context.l10n.vidActivity('${a['name']}'),
             ),
             for (final aha in (a['ahas'] as List?) ?? const [])
               if (aha is Map)
@@ -1442,15 +1468,18 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
                   if (h is Map)
                     AccentDetail(
                       icon: Icons.warning_amber,
-                      text:
-                          'Hazard: ${h['description']} — controls: '
-                          '${((h['controls'] as List?) ?? const []).map((c) => (c as Map)['description']).join('; ')}',
+                      text: context.l10n.vidHazard(
+                        '${h['description']}',
+                        ((h['controls'] as List?) ?? const [])
+                            .map((c) => (c as Map)['description'])
+                            .join('; '),
+                      ),
                     ),
             AccentDetail(
               icon: Icons.menu_book,
-              text:
-                  '${((a['citations'] as List?) ?? const []).length} source '
-                  'citations from the approved plan',
+              text: context.l10n.vidCitations(
+                ((a['citations'] as List?) ?? const []).length,
+              ),
             ),
           ],
           if (decision != null)
@@ -1459,23 +1488,20 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
                   ? Icons.verified
                   : Icons.cancel,
               text:
-                  '${decision.decision == 'approved' ? 'Approved' : 'Rejected'} '
-                  'by ${d.nameOf(decision.decidedBy)} after in-person review '
-                  'by ${decision.reviewerName} (${decision.capacityLabel}) on '
-                  '${decision.reviewedAt}'
+                  '${context.l10n.vidDecisionLine(decision.decision == 'approved' ? context.l10n.vidApprovedWord : context.l10n.videoStatusRejected, d.nameOf(decision.decidedBy), decision.reviewerName, localizedReviewerCapacity(context.l10n, decision.capacity), decision.reviewedAt)}'
                   '${decision.rejectionReason == null ? '' : ' — ${decision.rejectionReason}'}',
             ),
           if (v.sharedWorkTypeKeys.isNotEmpty)
             AccentDetail(
               icon: Icons.share,
-              text:
-                  'Safety Officer approved cross-project coverage: '
-                  '${v.sharedWorkTypeKeys.join(', ')}',
+              text: context.l10n.vidSharedCoverage(
+                v.sharedWorkTypeKeys.join(', '),
+              ),
             ),
           if (v.withdrawalReason != null)
             AccentDetail(
               icon: Icons.block,
-              text: 'Withdrawn: ${v.withdrawalReason}',
+              text: context.l10n.vidWithdrawnReason('${v.withdrawalReason}'),
             ),
         ],
         actions: [
@@ -1500,59 +1526,73 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
                   ),
                 ),
                 icon: const Icon(Icons.play_arrow),
-                label: Text('Play ${videoLanguageNames[lang]}'),
+                label: Text(
+                  context.l10n.vidPlay(
+                    localizedVideoLanguage(context.l10n, lang),
+                  ),
+                ),
               ),
           if (manage && v.status == 'draft') ...[
             TextButton(
               onPressed: () => _details(v),
               child: Text(
                 v.hasDetails
-                    ? 'Edit description and objectives'
-                    : 'Add description and objectives',
+                    ? context.l10n.vidEditDetails
+                    : context.l10n.vidAddDetails,
               ),
             ),
             for (final lang in videoLanguages) ...[
               TextButton(
                 onPressed: () => _upload(v, lang),
                 child: Text(
-                  '${v.files[lang] == null ? 'Upload' : 'Replace with'} '
-                  '${videoLanguageNames[lang]} file',
+                  v.files[lang] == null
+                      ? context.l10n.vidUploadLangFile(
+                          localizedVideoLanguage(context.l10n, lang),
+                        )
+                      : context.l10n.vidReplaceLangFile(
+                          localizedVideoLanguage(context.l10n, lang),
+                        ),
                 ),
               ),
               TextButton(
                 key: ValueKey('add-link-$lang'),
                 onPressed: () => _link(v, lang),
                 child: Text(
-                  '${v.files[lang] == null ? 'Add' : 'Replace with'} '
-                  '${videoLanguageNames[lang]} YouTube link',
+                  v.files[lang] == null
+                      ? context.l10n.vidAddLangLink(
+                          localizedVideoLanguage(context.l10n, lang),
+                        )
+                      : context.l10n.vidReplaceLangLink(
+                          localizedVideoLanguage(context.l10n, lang),
+                        ),
                 ),
               ),
             ],
             if (v.files.isNotEmpty && v.hasDetails && d.video.isLinked)
               ElevatedButton(
                 onPressed: () => _run(
-                  'Sent for in-person review.',
+                  context.l10n.vidSentForReview,
                   () => _service.submitForReview(
                     _org,
                     widget.videoId,
                     v.versionId,
                   ),
                 ),
-                child: const Text('Send for in-person review'),
+                child: Text(context.l10n.vidSendForReview),
               ),
           ],
           if (manage && v.status == 'inReview')
             ElevatedButton(
               onPressed: () => _decide(v),
-              child: const Text('Record decision'),
+              child: Text(context.l10n.vidRecordDecision),
             ),
           if (manage && v.status == 'approved')
             ElevatedButton(
               onPressed: () => _run(
-                'Published.',
+                context.l10n.vidPublishedToast,
                 () => _service.publish(_org, widget.videoId, v.versionId),
               ),
-              child: const Text('Publish'),
+              child: Text(context.l10n.vidPublish),
             ),
           if (d.canApproveSharing &&
               v.status == 'published' &&
@@ -1562,20 +1602,21 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
             ElevatedButton.icon(
               onPressed: _busy ? null : () => _approveSharedWorkTypes(v),
               icon: const Icon(Icons.share),
-              label: const Text('Approve cross-project reuse'),
+              label: Text(context.l10n.vidApproveReuse),
             ),
           if (manage && (v.status == 'published' || v.status == 'superseded'))
             TextButton(
               onPressed: () async {
+                final l10n = context.l10n;
                 final reason = await promptForText(
                   context,
-                  title: 'Withdraw version ${v.versionNumber}',
-                  label: 'Reason (e.g. a factual safety error)',
-                  action: 'Withdraw',
+                  title: l10n.vidWithdrawTitle('${v.versionNumber}'),
+                  label: l10n.vidWithdrawReason,
+                  action: l10n.vidWithdraw,
                 );
                 if (reason == null) return;
                 await _run(
-                  'Withdrawn. Briefings it met are outstanding again.',
+                  l10n.vidWithdrawnToast,
                   () => _service.withdraw(
                     _org,
                     widget.videoId,
@@ -1584,7 +1625,7 @@ class _VideoDetailScreenState extends State<VideoDetailScreen> {
                   ),
                 );
               },
-              child: const Text('Withdraw'),
+              child: Text(context.l10n.vidWithdraw),
             ),
         ],
       ),
@@ -1635,7 +1676,7 @@ class _NewLibraryVideoDialogState extends State<_NewLibraryVideoDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Upload a safety video'),
+    title: Text(context.l10n.vidUploadNew),
     content: SizedBox(
       width: 480,
       child: SingleChildScrollView(
@@ -1646,35 +1687,40 @@ class _NewLibraryVideoDialogState extends State<_NewLibraryVideoDialog> {
             TextField(
               key: const ValueKey('library-video-title'),
               controller: _title,
-              decoration: const InputDecoration(labelText: 'Video title'),
+              decoration: InputDecoration(
+                labelText: context.l10n.vidTitleLabel,
+              ),
               onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: AppSpacing.md),
             ChoiceList<String>(
-              label: 'Language',
+              label: context.l10n.vidLanguage,
               allowDeselect: false,
               items: [
                 for (final l in videoLanguages)
-                  ChoiceItem(value: l, title: videoLanguageNames[l] ?? l),
+                  ChoiceItem(
+                    value: l,
+                    title: localizedVideoLanguage(context.l10n, l),
+                  ),
               ],
               selected: _language,
               onChanged: (v) => setState(() => _language = v ?? _language),
             ),
             const SizedBox(height: AppSpacing.md),
             ChoiceList<String>(
-              label: 'Source',
+              label: context.l10n.vidSource,
               allowDeselect: false,
-              items: const [
+              items: [
                 ChoiceItem(
                   value: 'file',
-                  title: 'A video file from this device',
-                  subtitle: 'MP4 or WebM, e.g. a licensed stock video',
+                  title: context.l10n.vidSourceFile,
+                  subtitle: context.l10n.vidSourceFileHint,
                   icon: Icons.upload_file,
                 ),
                 ChoiceItem(
                   value: 'youtube',
-                  title: 'A YouTube link',
-                  subtitle: 'Shorts or video — stored as a link',
+                  title: context.l10n.vidSourceLink,
+                  subtitle: context.l10n.vidSourceLinkHint,
                   icon: Icons.link,
                 ),
               ],
@@ -1688,7 +1734,7 @@ class _NewLibraryVideoDialogState extends State<_NewLibraryVideoDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
+        child: Text(context.l10n.commonCancel),
       ),
       ElevatedButton(
         key: const ValueKey('create-library-video'),
@@ -1699,8 +1745,8 @@ class _NewLibraryVideoDialogState extends State<_NewLibraryVideoDialog> {
               ),
         child: Text(
           _source == 'youtube'
-              ? 'Next: the YouTube link'
-              : 'Next: choose the file',
+              ? context.l10n.vidNextLink
+              : context.l10n.vidNextFile,
         ),
       ),
     ],
@@ -1729,7 +1775,7 @@ class _LinkActivitiesDialogState extends State<_LinkActivitiesDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Link to adopted activities'),
+    title: Text(context.l10n.vidLinkAdopted),
     content: SizedBox(
       width: 520,
       child: SingleChildScrollView(
@@ -1748,14 +1794,13 @@ class _LinkActivitiesDialogState extends State<_LinkActivitiesDialog> {
                 }
                 final sites = snapshot.data ?? const <Site>[];
                 if (snapshot.hasData && sites.isEmpty) {
-                  return const Text(
-                    'No site has a published Safety Plan yet. Link the video '
-                    'once the plan is published.',
+                  return Text(
+                    context.l10n.vidNoPublishedSite,
                     style: AppTextStyles.bodyMedium,
                   );
                 }
                 return ChoiceList<String>(
-                  label: 'Site',
+                  label: context.l10n.commonSite,
                   items: [
                     for (final s in sites)
                       ChoiceItem(value: s.id, title: s.name),
@@ -1786,14 +1831,36 @@ class _LinkActivitiesDialogState extends State<_LinkActivitiesDialog> {
                       )
                       .toList();
                   if (eligible.isEmpty) {
-                    return const Text(
-                      'No adopted activity here can take a new video (each '
-                      'needs verified AHA hazards and no video yet).',
-                      style: AppTextStyles.bodyMedium,
+                    final withoutVideo = w.activities
+                        .where((a) => a.videoId == null)
+                        .toList();
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          w.activities.isEmpty
+                              ? context.l10n.vidNoAdopted
+                              : withoutVideo.isEmpty
+                              ? context.l10n.vidAllHaveVideo
+                              : context.l10n.vidEligibility,
+                          style: AppTextStyles.bodyMedium,
+                        ),
+                        for (final activity in withoutVideo)
+                          if (activity.cannotPrepare != null)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                top: AppSpacing.xs,
+                              ),
+                              child: Text(
+                                '${activity.name}: '
+                                '${localizedCannotPrepare(context.l10n, activity)}',
+                              ),
+                            ),
+                      ],
                     );
                   }
                   return MultiChoiceList<String>(
-                    label: 'Activities this video briefs',
+                    label: context.l10n.vidActivitiesBriefs,
                     items: [
                       for (final a in eligible)
                         ChoiceItem(
@@ -1818,13 +1885,13 @@ class _LinkActivitiesDialogState extends State<_LinkActivitiesDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
+        child: Text(context.l10n.commonCancel),
       ),
       ElevatedButton(
         onPressed: _siteId == null || _chosen.isEmpty
             ? null
             : () => Navigator.of(context).pop((_siteId!, _chosen.toList())),
-        child: const Text('Link'),
+        child: Text(context.l10n.vidLink),
       ),
     ],
   );

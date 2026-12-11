@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -10,7 +12,6 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/widgets/feature_header.dart';
 import '../data/video_service.dart';
-import '../domain/video_models.dart';
 import 'learning_player_screen.dart' show VideoBytesPlayerBuilder;
 import 'video_bytes_source.dart';
 
@@ -103,14 +104,14 @@ class _VideoPreviewScreenState extends State<VideoPreviewScreen> {
     } on AppException catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.message;
+          _error = localizedError(context.l10n, e);
           _progress = null;
         });
       }
     } catch (_) {
       if (mounted) {
         setState(() {
-          _error = 'The video could not be played on this device.';
+          _error = context.l10n.pvCannotPlay;
           _progress = null;
         });
       }
@@ -128,7 +129,7 @@ class _VideoPreviewScreenState extends State<VideoPreviewScreen> {
         children: [
           FeatureHeader(
             title: widget.title,
-            subtitle: videoLanguageNames[widget.language] ?? widget.language,
+            subtitle: localizedVideoLanguage(context.l10n, widget.language),
             icon: Icons.play_circle,
             color: AppColors.videos,
           ),
@@ -141,7 +142,7 @@ class _VideoPreviewScreenState extends State<VideoPreviewScreen> {
                 mode: LaunchMode.externalApplication,
               ),
               icon: const Icon(Icons.open_in_new),
-              label: const Text('Watch on YouTube'),
+              label: Text(context.l10n.pvWatchYouTube),
             ),
           ] else ...[
             if (_progress != null) ...[
@@ -150,7 +151,7 @@ class _VideoPreviewScreenState extends State<VideoPreviewScreen> {
                 value: _progress == 0 ? null : _progress,
               ),
               const SizedBox(height: AppSpacing.xs),
-              const Text('Loading the video…', style: AppTextStyles.bodyMedium),
+              Text(context.l10n.pvLoading, style: AppTextStyles.bodyMedium),
             ],
             if (_error != null) ...[
               Text(
@@ -163,7 +164,7 @@ class _VideoPreviewScreenState extends State<VideoPreviewScreen> {
               TextButton.icon(
                 onPressed: _load,
                 icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
+                label: Text(context.l10n.commonRetry),
               ),
             ],
             if (controller != null) ...[
@@ -177,7 +178,9 @@ class _VideoPreviewScreenState extends State<VideoPreviewScreen> {
                 children: [
                   IconButton(
                     key: const ValueKey('preview-play-pause'),
-                    tooltip: controller.value.isPlaying ? 'Pause' : 'Play',
+                    tooltip: controller.value.isPlaying
+                        ? context.l10n.pvPause
+                        : context.l10n.pvPlay,
                     icon: Icon(
                       controller.value.isPlaying
                           ? Icons.pause
@@ -198,11 +201,7 @@ class _VideoPreviewScreenState extends State<VideoPreviewScreen> {
             ],
           ],
           const SizedBox(height: AppSpacing.md),
-          const Text(
-            'Watching here does not complete a briefing. Assigned briefings '
-            'are watched and acknowledged in Briefings.',
-            style: AppTextStyles.bodyMedium,
-          ),
+          Text(context.l10n.pvNote, style: AppTextStyles.bodyMedium),
         ],
       ),
     );

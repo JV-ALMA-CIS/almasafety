@@ -122,6 +122,12 @@ describe("createOrganization", () => {
     expect(membership.role).toBe("siteManager");
     expect(membership.status).toBe("active");
     expect(membership.organizationId).toBe(result.id);
+    // PHASE 2: the creation (and the creator's membership) is audited.
+    const logs = await db.collection("audit_logs")
+      .where("action", "==", "organization.created").get();
+    expect(logs.docs.map((d) => d.data())).toEqual([expect.objectContaining({
+      organizationId: result.id, actorUid: "sm-1",
+      metadata: expect.objectContaining({creatorMembership: true})})]);
   });
 
   test("the SAME siteManager calling it a second time creates a second, " +

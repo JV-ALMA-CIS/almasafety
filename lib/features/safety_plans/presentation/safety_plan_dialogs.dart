@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -17,7 +19,7 @@ Future<String?> promptForText(
   BuildContext context, {
   required String title,
   required String label,
-  String action = 'Save',
+  String? action,
 }) => showDialog<String>(
   context: context,
   builder: (_) => _TextPromptDialog(title: title, label: label, action: action),
@@ -32,7 +34,7 @@ class _TextPromptDialog extends StatefulWidget {
 
   final String title;
   final String label;
-  final String action;
+  final String? action;
 
   @override
   State<_TextPromptDialog> createState() => _TextPromptDialogState();
@@ -67,18 +69,20 @@ class _TextPromptDialogState extends State<_TextPromptDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
+        child: Text(context.l10n.commonCancel),
       ),
       ElevatedButton(
         onPressed: () {
           final value = _controller.text.trim();
           if (value.isEmpty) {
-            setState(() => _validationError = 'Enter a reason to continue.');
+            setState(
+              () => _validationError = context.l10n.promptReasonRequired,
+            );
             return;
           }
           Navigator.of(context).pop(value);
         },
-        child: Text(widget.action),
+        child: Text(widget.action ?? context.l10n.actionSave),
       ),
     ],
   );
@@ -110,15 +114,7 @@ const _contentTypes = {
   'jpg': 'image/jpeg',
   'jpeg': 'image/jpeg',
   'png': 'image/png',
-};
-
-const _documentRoles = {
-  'safetyPlan': 'Safety Plan',
-  'appendix': 'Appendix',
-  'aha': 'Activity Hazard Analysis',
-  'drawing': 'Drawing',
-  'approvalEvidence': 'Signed approval (evidence)',
-  'other': 'Other',
+  'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 };
 
 /// Picks a source file and says whether it is a new document or a new
@@ -184,7 +180,7 @@ class _UploadDialogState extends State<_UploadDialog> {
         _contentTypes[extension] != null &&
         (_documentId != null || _title.text.trim().isNotEmpty);
     return AlertDialog(
-      title: const Text('Add a document to this plan'),
+      title: Text(context.l10n.pdUploadTitle),
       content: SizedBox(
         width: 480,
         child: SingleChildScrollView(
@@ -192,22 +188,17 @@ class _UploadDialogState extends State<_UploadDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'This adds a document to the open version of this Safety Plan; '
-                'it does not create another plan. When adding only an AHA, '
-                'choose Activity Hazard Analysis.',
-                style: AppTextStyles.bodyMedium,
-              ),
+              Text(context.l10n.pdUploadHelp, style: AppTextStyles.bodyMedium),
               const SizedBox(height: AppSpacing.md),
               OutlinedButton.icon(
                 onPressed: _pick,
                 icon: const Icon(Icons.attach_file),
-                label: Text(file?.name ?? 'Choose a PDF, Word, JPEG or PNG'),
+                label: Text(file?.name ?? context.l10n.pdChooseFile),
               ),
               const SizedBox(height: AppSpacing.md),
               if (documents.isNotEmpty)
                 ChoiceList<String>(
-                  label: 'New revision of an existing document (optional)',
+                  label: context.l10n.pdNewRevision,
                   items: [
                     for (final e in documents.entries)
                       ChoiceItem(value: e.key, title: e.value),
@@ -219,17 +210,19 @@ class _UploadDialogState extends State<_UploadDialog> {
                 const SizedBox(height: AppSpacing.md),
                 TextField(
                   controller: _title,
-                  decoration: const InputDecoration(
-                    labelText: 'Document title',
+                  decoration: InputDecoration(
+                    labelText: context.l10n.pdDocTitle,
                   ),
                   onChanged: (_) => setState(() {}),
                 ),
                 const SizedBox(height: AppSpacing.md),
                 ChoiceList<String>(
-                  label: 'Document type',
+                  label: context.l10n.pdDocType,
                   allowDeselect: false,
                   items: [
-                    for (final e in _documentRoles.entries)
+                    for (final e in localizedUploadDocumentRoles(
+                      context.l10n,
+                    ).entries)
                       ChoiceItem(value: e.key, title: e.value),
                   ],
                   selected: _role,
@@ -243,7 +236,7 @@ class _UploadDialogState extends State<_UploadDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.commonCancel),
         ),
         ElevatedButton(
           onPressed: !ready
@@ -258,7 +251,7 @@ class _UploadDialogState extends State<_UploadDialog> {
                     role: _documentId == null ? _role : null,
                   ),
                 ),
-          child: const Text('Upload'),
+          child: Text(context.l10n.piUpload),
         ),
       ],
     );
@@ -306,36 +299,6 @@ class _CitationRow {
     section.dispose();
   }
 }
-
-const _fieldLabels = {
-  'name': 'Name',
-  'code': 'Code',
-  'location': 'Location',
-  'projectName': 'Project name (as in the documents)',
-  'projectCode': 'Project code / number',
-  'client': 'Client',
-  'scopeOfWork': 'Scope of work',
-  'sequence': 'Sequence (only if the documents state one)',
-  'dependencies': 'Depends on (only if the documents state it)',
-  'equipment': 'Equipment',
-  'description': 'Description',
-  'trade': 'Trade',
-  'workTypes': 'Work types / specialties (one per line)',
-  'title': 'Title (feature of work)',
-  'riskRating': 'Risk rating (only if the source states one)',
-  'controlType':
-      'Control type (ppe, procedure, training, inspection, permit, '
-      'engineering, other)',
-  'clinicName': 'Clinic / hospital',
-  'clinicAddress': 'Clinic address',
-  'clinicPhones': 'Clinic phones (one per line)',
-  'ambulancePhone': 'Ambulance phone',
-  'otherNumbers': 'Other numbers (one per line, "Label: number")',
-  'assemblyPoint': 'Assembly point',
-  'firstAidKitLocation': 'First-aid kit location',
-  'firstAiders': 'First aiders (one per line)',
-  'notes': 'Notes',
-};
 
 /// Transcribes a new item ([existing] null) or corrects [existing]. A
 /// correction never offers the verbatim source text, which cannot change.
@@ -413,13 +376,13 @@ class _ItemFormDialogState extends State<_ItemFormDialog> {
             children: [
               Expanded(
                 child: Text(
-                  'Citation ${index + 1}',
+                  context.l10n.pdCitation(index + 1),
                   style: AppTextStyles.label,
                 ),
               ),
               if (_citations.length > 1)
                 IconButton(
-                  tooltip: 'Remove citation ${index + 1}',
+                  tooltip: context.l10n.pdRemoveCitation(index + 1),
                   icon: const Icon(Icons.remove_circle_outline),
                   onPressed: () => setState(() {
                     _citations.removeAt(index).dispose();
@@ -428,7 +391,7 @@ class _ItemFormDialogState extends State<_ItemFormDialog> {
             ],
           ),
           ChoiceList<String>(
-            label: 'Source document',
+            label: context.l10n.pdSourceDocument,
             items: [
               for (final r in widget.revisions)
                 ChoiceItem(value: r.revisionId, title: r.label),
@@ -440,13 +403,13 @@ class _ItemFormDialogState extends State<_ItemFormDialog> {
             controller: row.page,
             keyboardType: TextInputType.number,
             decoration: InputDecoration(
-              labelText: 'Page (citation ${index + 1})',
+              labelText: context.l10n.pdCitationPage(index + 1),
             ),
           ),
           TextField(
             controller: row.section,
             decoration: InputDecoration(
-              labelText: 'Section (citation ${index + 1}, optional)',
+              labelText: context.l10n.pdCitationSection(index + 1),
             ),
           ),
         ],
@@ -457,13 +420,16 @@ class _ItemFormDialogState extends State<_ItemFormDialog> {
   @override
   Widget build(BuildContext context) {
     final parentType = _type.parentType;
+    final l10n = context.l10n;
     final parents = [
       for (final item in widget.items)
         if (item.isActive && item.type == parentType) item,
     ];
     return AlertDialog(
       title: Text(
-        _correcting ? 'Correct ${_type.label}' : 'Transcribe an item',
+        _correcting
+            ? l10n.pdCorrectItem(localizedPlanItemType(l10n, _type))
+            : l10n.pdTranscribe,
       ),
       content: SizedBox(
         width: 560,
@@ -474,11 +440,14 @@ class _ItemFormDialogState extends State<_ItemFormDialog> {
             children: [
               if (!_correcting) ...[
                 ChoiceList<PlanItemType>(
-                  label: 'Item type',
+                  label: l10n.pdItemType,
                   allowDeselect: false,
                   items: [
                     for (final t in PlanItemType.values)
-                      ChoiceItem(value: t, title: t.label),
+                      ChoiceItem(
+                        value: t,
+                        title: localizedPlanItemType(l10n, t),
+                      ),
                   ],
                   selected: _type,
                   onChanged: (v) => setState(() {
@@ -489,7 +458,9 @@ class _ItemFormDialogState extends State<_ItemFormDialog> {
                 if (parentType != null) ...[
                   const SizedBox(height: AppSpacing.md),
                   ChoiceList<String>(
-                    label: 'Under which ${parentType.label.toLowerCase()}',
+                    label: l10n.pdUnderWhich(
+                      localizedPlanItemType(l10n, parentType).toLowerCase(),
+                    ),
                     items: [
                       for (final p in parents)
                         ChoiceItem(value: p.id, title: p.title),
@@ -500,7 +471,7 @@ class _ItemFormDialogState extends State<_ItemFormDialog> {
                 ],
               ],
               if (_correcting) ...[
-                const Text('Verbatim source text (cannot change):'),
+                Text(l10n.pdVerbatimFixed),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
                   widget.existing!.sourceText,
@@ -520,14 +491,13 @@ class _ItemFormDialogState extends State<_ItemFormDialog> {
                       ? 3
                       : 1,
                   decoration: InputDecoration(
-                    labelText: _fieldLabels[name] ?? name,
+                    labelText: localizedPlanFieldLabel(l10n, name),
                   ),
                 ),
               ],
               const SizedBox(height: AppSpacing.md),
               Text(
-                'Source citations (${_citations.length} of '
-                '$maxItemCitations)',
+                l10n.pdCitationsCount(_citations.length, maxItemCitations),
                 style: AppTextStyles.label,
               ),
               for (var i = 0; i < _citations.length; i++) _citationRow(i),
@@ -538,23 +508,21 @@ class _ItemFormDialogState extends State<_ItemFormDialog> {
                     onPressed: () =>
                         setState(() => _citations.add(_CitationRow())),
                     icon: const Icon(Icons.add),
-                    label: const Text('Add another citation'),
+                    label: Text(l10n.pdAddCitation),
                   ),
                 ),
               if (!_correcting)
                 TextField(
                   controller: _sourceText,
                   maxLines: 4,
-                  decoration: const InputDecoration(
-                    labelText: 'Verbatim source text (copied exactly)',
-                  ),
+                  decoration: InputDecoration(labelText: l10n.pdVerbatimInput),
                 ),
               if (_correcting)
                 TextField(
                   controller: _reason,
                   maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'Reason for the correction',
+                  decoration: InputDecoration(
+                    labelText: l10n.pdCorrectionReason,
                   ),
                 ),
             ],
@@ -564,7 +532,7 @@ class _ItemFormDialogState extends State<_ItemFormDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.commonCancel),
         ),
         ElevatedButton(
           onPressed: _citations.any((row) => row.revisionId == null)
@@ -590,7 +558,7 @@ class _ItemFormDialogState extends State<_ItemFormDialog> {
                     reason: _correcting ? _reason.text.trim() : null,
                   ),
                 ),
-          child: Text(_correcting ? 'Save correction' : 'Add item'),
+          child: Text(_correcting ? l10n.pdSaveCorrection : l10n.pdAddItem),
         ),
       ],
     );
@@ -626,7 +594,7 @@ class _RaiseIssueDialogState extends State<_RaiseIssueDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Raise an issue'),
+    title: Text(context.l10n.pdRaiseTitle),
     content: SizedBox(
       width: 520,
       child: SingleChildScrollView(
@@ -635,12 +603,18 @@ class _RaiseIssueDialogState extends State<_RaiseIssueDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             ChoiceList<String>(
-              label: 'Type',
+              label: context.l10n.pdType,
               allowDeselect: false,
-              items: const [
-                ChoiceItem(value: 'gap', title: 'Gap — something is missing'),
-                ChoiceItem(value: 'ambiguity', title: 'Ambiguity'),
-                ChoiceItem(value: 'conflict', title: 'Conflict'),
+              items: [
+                ChoiceItem(value: 'gap', title: context.l10n.pdIssueGap),
+                ChoiceItem(
+                  value: 'ambiguity',
+                  title: context.l10n.pdIssueAmbiguity,
+                ),
+                ChoiceItem(
+                  value: 'conflict',
+                  title: context.l10n.pdIssueConflict,
+                ),
               ],
               selected: _type,
               onChanged: (v) => setState(() => _type = v ?? _type),
@@ -648,18 +622,22 @@ class _RaiseIssueDialogState extends State<_RaiseIssueDialog> {
             TextField(
               controller: _description,
               maxLines: 3,
-              decoration: const InputDecoration(labelText: 'Description'),
+              decoration: InputDecoration(
+                labelText: context.l10n.pdDescription,
+              ),
               onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: AppSpacing.md),
             MultiChoiceList<String>(
-              label: 'Items it affects (needed to defer a gap)',
+              label: context.l10n.pdAffectedItems,
               items: [
                 for (final i in widget.items)
                   if (i.isActive)
                     ChoiceItem(
                       value: i.id,
-                      title: '${i.type.label}: ${i.title}',
+                      title:
+                          '${localizedPlanItemType(context.l10n, i.type)}: '
+                          '${i.title}',
                     ),
               ],
               selected: _itemIds,
@@ -672,7 +650,7 @@ class _RaiseIssueDialogState extends State<_RaiseIssueDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
+        child: Text(context.l10n.commonCancel),
       ),
       ElevatedButton(
         onPressed: _description.text.trim().isEmpty
@@ -682,7 +660,7 @@ class _RaiseIssueDialogState extends State<_RaiseIssueDialog> {
                 description: _description.text.trim(),
                 itemIds: _itemIds.toList(),
               )),
-        child: const Text('Raise'),
+        child: Text(context.l10n.pdRaise),
       ),
     ],
   );
@@ -723,7 +701,7 @@ class _ResolveIssueDialogState extends State<_ResolveIssueDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Resolve the issue'),
+    title: Text(context.l10n.pdResolveTitle),
     content: SizedBox(
       width: 520,
       child: SingleChildScrollView(
@@ -734,25 +712,25 @@ class _ResolveIssueDialogState extends State<_ResolveIssueDialog> {
             Text(widget.issue.description, style: AppTextStyles.bodyMedium),
             const SizedBox(height: AppSpacing.md),
             ChoiceList<String>(
-              label: 'Resolution',
+              label: context.l10n.pdResolution,
               allowDeselect: false,
               items: [
-                const ChoiceItem(
+                ChoiceItem(
                   value: 'clarifiedFromSource',
-                  title: 'Clarified from the source',
+                  title: context.l10n.pdClarified,
                 ),
-                const ChoiceItem(
+                ChoiceItem(
                   value: 'correctedFromSource',
-                  title: 'Corrected from the source',
+                  title: context.l10n.pdCorrected,
                 ),
                 if (widget.issue.type == 'gap')
-                  const ChoiceItem(
+                  ChoiceItem(
                     value: 'deferredToAmendment',
-                    title: 'Awaiting a future amendment (stays outstanding)',
+                    title: context.l10n.pdDeferred,
                   ),
-                const ChoiceItem(
+                ChoiceItem(
                   value: 'notApplicable',
-                  title: 'Not applicable to this site',
+                  title: context.l10n.pdNotApplicable,
                 ),
               ],
               selected: _resolution,
@@ -761,12 +739,14 @@ class _ResolveIssueDialogState extends State<_ResolveIssueDialog> {
             TextField(
               controller: _note,
               maxLines: 3,
-              decoration: const InputDecoration(labelText: 'Reasons'),
+              decoration: InputDecoration(labelText: context.l10n.pdReasons),
               onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: AppSpacing.md),
             ChoiceList<String>(
-              label: 'Source citation (required when resolved from source)',
+              label: _needsSource
+                  ? context.l10n.pdSourceRequired
+                  : context.l10n.pdSourceOptional,
               items: [
                 for (final r in widget.revisions)
                   ChoiceItem(value: r.revisionId, title: r.label),
@@ -777,7 +757,12 @@ class _ResolveIssueDialogState extends State<_ResolveIssueDialog> {
             TextField(
               controller: _page,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Page'),
+              decoration: InputDecoration(
+                labelText: _needsSource
+                    ? context.l10n.pdPageRequired
+                    : context.l10n.pdPage,
+                helperText: _needsSource ? context.l10n.pdPageExample : null,
+              ),
             ),
           ],
         ),
@@ -786,10 +771,10 @@ class _ResolveIssueDialogState extends State<_ResolveIssueDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
+        child: Text(context.l10n.commonCancel),
       ),
       ElevatedButton(
-        onPressed: _note.text.trim().isEmpty
+        onPressed: _note.text.trim().isEmpty || !_citationIsValid
             ? null
             : () => Navigator.of(context).pop((
                 resolution: _resolution,
@@ -801,131 +786,22 @@ class _ResolveIssueDialogState extends State<_ResolveIssueDialog> {
                         page: int.tryParse(_page.text.trim()) ?? 0,
                       ),
               )),
-        child: const Text('Resolve'),
+        child: Text(context.l10n.pdResolve),
       ),
     ],
   );
-}
 
-/// Records the external joint CEO/Project Manager + Quality Analyst
-/// approval evidence. Returns the evidence map the server validates.
-Future<Map<String, Object?>?> showApprovalEvidenceForm(
-  BuildContext context, {
-  required bool amendment,
-}) => showDialog(
-  context: context,
-  builder: (_) => _EvidenceDialog(amendment: amendment),
-);
+  bool get _needsSource =>
+      _resolution == 'correctedFromSource' ||
+      _resolution == 'clarifiedFromSource';
 
-class _EvidenceDialog extends StatefulWidget {
-  const _EvidenceDialog({required this.amendment});
-  final bool amendment;
-
-  @override
-  State<_EvidenceDialog> createState() => _EvidenceDialogState();
-}
-
-class _EvidenceDialogState extends State<_EvidenceDialog> {
-  final _pmName = TextEditingController();
-  final _pmDate = TextEditingController();
-  final _qaName = TextEditingController();
-  final _qaDate = TextEditingController();
-  final _reference = TextEditingController();
-  final _note = TextEditingController();
-
-  @override
-  void dispose() {
-    for (final c in [_pmName, _pmDate, _qaName, _qaDate, _reference, _note]) {
-      c.dispose();
+  bool get _citationIsValid {
+    if (!_needsSource && _revisionId == null && _page.text.trim().isEmpty) {
+      return true;
     }
-    super.dispose();
+    final page = int.tryParse(_page.text.trim());
+    return _revisionId != null && page != null && page > 0;
   }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('External joint approval'),
-    content: SizedBox(
-      width: 520,
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.amendment
-                  ? 'Evidence that the CEO/Project Manager and the Quality '
-                        'Analyst jointly approved THIS substantive amendment '
-                        'outside the platform.'
-                  : 'Evidence that the CEO/Project Manager and the Quality '
-                        'Analyst jointly approved the original plan outside '
-                        'the platform.',
-              style: AppTextStyles.bodyMedium,
-            ),
-            TextField(
-              controller: _pmName,
-              decoration: const InputDecoration(
-                labelText: 'CEO/Project Manager — name',
-              ),
-            ),
-            TextField(
-              controller: _pmDate,
-              decoration: const InputDecoration(
-                labelText: 'CEO/Project Manager — approval date (yyyy-MM-dd)',
-              ),
-            ),
-            TextField(
-              controller: _qaName,
-              decoration: const InputDecoration(
-                labelText: 'Quality Analyst — name',
-              ),
-            ),
-            TextField(
-              controller: _qaDate,
-              decoration: const InputDecoration(
-                labelText: 'Quality Analyst — approval date (yyyy-MM-dd)',
-              ),
-            ),
-            TextField(
-              controller: _reference,
-              decoration: const InputDecoration(
-                labelText: 'Reference to the signed approval',
-              ),
-            ),
-            TextField(
-              controller: _note,
-              decoration: const InputDecoration(labelText: 'Note (optional)'),
-            ),
-          ],
-        ),
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
-      ),
-      ElevatedButton(
-        onPressed: () => Navigator.of(context).pop({
-          'kind': widget.amendment ? 'substantiveAmendment' : 'original',
-          'approvers': [
-            {
-              'name': _pmName.text.trim(),
-              'capacity': 'ceoOrProjectManager',
-              'approvedOn': _pmDate.text.trim(),
-            },
-            {
-              'name': _qaName.text.trim(),
-              'capacity': 'qualityAnalyst',
-              'approvedOn': _qaDate.text.trim(),
-            },
-          ],
-          'reference': _reference.text.trim(),
-          if (_note.text.trim().isNotEmpty) 'note': _note.text.trim(),
-        }),
-        child: const Text('Record'),
-      ),
-    ],
-  );
 }
 
 /// The Safety Officer's materiality determination for an amendment.
@@ -953,7 +829,7 @@ class _ImpactDialogState extends State<_ImpactDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Amendment impact'),
+    title: Text(context.l10n.pdImpactTitle),
     content: SizedBox(
       width: 520,
       child: SingleChildScrollView(
@@ -962,28 +838,37 @@ class _ImpactDialogState extends State<_ImpactDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             ChoiceList<bool>(
-              label: 'Does it materially affect safety?',
-              items: const [
-                ChoiceItem(value: true, title: 'Yes — material'),
-                ChoiceItem(value: false, title: 'No — not material'),
+              label: context.l10n.pdMaterialQuestion,
+              items: [
+                ChoiceItem(value: true, title: context.l10n.pdMaterialYes),
+                ChoiceItem(value: false, title: context.l10n.pdMaterialNo),
               ],
               selected: _material,
               onChanged: (v) => setState(() => _material = v),
             ),
             if (_material == true)
               MultiChoiceList<String>(
-                label: 'Affected areas',
-                items: const [
+                label: context.l10n.pdAffectedAreas,
+                items: [
                   ChoiceItem(
                     value: 'safetyRequirements',
-                    title: 'Safety requirements',
+                    title: context.l10n.pdAreaRequirements,
                   ),
-                  ChoiceItem(value: 'activities', title: 'Activities'),
-                  ChoiceItem(value: 'hazards', title: 'Hazards'),
-                  ChoiceItem(value: 'controls', title: 'Controls'),
+                  ChoiceItem(
+                    value: 'activities',
+                    title: context.l10n.pdAreaActivities,
+                  ),
+                  ChoiceItem(
+                    value: 'hazards',
+                    title: context.l10n.pdAreaHazards,
+                  ),
+                  ChoiceItem(
+                    value: 'controls',
+                    title: context.l10n.pdAreaControls,
+                  ),
                   ChoiceItem(
                     value: 'requiredLearning',
-                    title: 'Required learning',
+                    title: context.l10n.pdAreaLearning,
                   ),
                 ],
                 selected: _areas,
@@ -991,7 +876,9 @@ class _ImpactDialogState extends State<_ImpactDialog> {
               ),
             TextField(
               controller: _note,
-              decoration: const InputDecoration(labelText: 'Note (optional)'),
+              decoration: InputDecoration(
+                labelText: context.l10n.pdNoteOptional,
+              ),
             ),
           ],
         ),
@@ -1000,7 +887,7 @@ class _ImpactDialogState extends State<_ImpactDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
+        child: Text(context.l10n.commonCancel),
       ),
       ElevatedButton(
         onPressed: _material == null
@@ -1010,7 +897,7 @@ class _ImpactDialogState extends State<_ImpactDialog> {
                 areas: _material! ? _areas.toList() : <String>[],
                 note: _note.text.trim().isEmpty ? null : _note.text.trim(),
               )),
-        child: const Text('Record determination'),
+        child: Text(context.l10n.pdRecordDetermination),
       ),
     ],
   );

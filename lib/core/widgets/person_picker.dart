@@ -1,3 +1,4 @@
+import '../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import '../../features/authentication/domain/organization_user.dart';
 import '../theme/app_colors.dart';
@@ -45,7 +46,7 @@ class _PersonPickerState extends State<PersonPicker> {
     final byUid = {for (final person in widget.people) person.uid: person};
     String nameOf(String uid) {
       final name = byUid[uid]?.name.trim() ?? '';
-      return name.isEmpty ? 'Unknown person' : name;
+      return name.isEmpty ? context.l10n.personUnknown : name;
     }
 
     final sorted = [...widget.uids]
@@ -62,18 +63,18 @@ class _PersonPickerState extends State<PersonPicker> {
       children: [
         if (widget.uids.length > _searchThreshold) ...[
           TextField(
-            decoration: const InputDecoration(
-              hintText: 'Search by name',
-              prefixIcon: Icon(Icons.search),
+            decoration: InputDecoration(
+              hintText: context.l10n.personSearchHint,
+              prefixIcon: const Icon(Icons.search),
             ),
             onChanged: (value) => setState(() => _query = value),
           ),
           const SizedBox(height: AppSpacing.sm),
         ],
         if (shown.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: AppSpacing.sm),
-            child: Text('No one matches that name.'),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+            child: Text(context.l10n.personNoMatch),
           ),
         for (final uid in shown)
           _PersonRow(
@@ -154,7 +155,7 @@ class _PersonRow extends StatelessWidget {
                           children: [
                             if (role != null)
                               StatusBadge(
-                                label: role.label,
+                                label: localizedRole(context.l10n, role),
                                 color: DashboardHeader.roleColor(role),
                               ),
                             if (details.isNotEmpty)

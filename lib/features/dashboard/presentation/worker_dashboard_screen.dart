@@ -1,3 +1,4 @@
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'safety_reports_card.dart';
 import '../../organizations/presentation/site_emergency_contacts.dart';
@@ -19,6 +20,7 @@ import '../../../core/widgets/kpi_card.dart';
 import '../../../routing/app_routes.dart';
 import '../../pre_start_checks/data/pre_start_check_service.dart';
 import '../../pre_start_checks/presentation/worker_pre_start_card.dart';
+import '../../learning_videos/presentation/daily_briefings_panel.dart';
 import '../../authentication/domain/app_role.dart';
 import '../../corrective_actions/data/corrective_action_repository.dart';
 import '../../corrective_actions/domain/corrective_action.dart';
@@ -72,12 +74,13 @@ class WorkerDashboardScreen extends StatelessWidget {
     final workerUid = profile?.uid;
     final siteIds = sessionController.activeMembership?.siteIds ?? const [];
 
+    final l10n = context.l10n;
     if (organizationId == null || workerUid == null) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(AppSpacing.lg),
+          padding: const EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'Your account is not yet assigned to an organization.',
+            l10n.dashNoOrganization,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -123,7 +126,7 @@ class WorkerDashboardScreen extends StatelessWidget {
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
         DashboardHeader(
-          title: 'Dashboard',
+          title: l10n.navDashboard,
           role: AppRole.worker,
           userName: profile?.name,
           icon: Icons.engineering,
@@ -141,7 +144,7 @@ class WorkerDashboardScreen extends StatelessWidget {
         // First on the page: the one thing every worker does every day
         // before starting work.
         DashboardSection(
-          title: 'Pre-Start Check',
+          title: l10n.dashPreStartCheck,
           color: AppColors.go,
           icon: Icons.checklist_rtl,
           child: WorkerPreStartCard(
@@ -152,24 +155,33 @@ class WorkerDashboardScreen extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.lg),
         DashboardSection(
-          title: 'My Briefings',
-          color: AppColors.videos,
-          icon: Icons.play_lesson,
-          // Safety briefings for the worker's scheduled activities: approved
-          // videos (or an in-person briefing), each acknowledged by the
-          // worker. Never a gate on attendance.
-          child: KpiCard(
+          title: l10n.dashMyBriefings,
+          color: AppColors.primaryBright,
+          icon: Icons.menu_book_outlined,
+          trailing: TextButton(
             key: const ValueKey('my-briefings'),
-            color: AppColors.videos,
-            value: '▶',
-            label: 'Watch and acknowledge your safety briefings',
-            icon: Icons.play_lesson,
-            onTap: () => context.go(AppRoutes.briefings),
+            onPressed: () => context.go(AppRoutes.briefings),
+            child: Text(l10n.dashAllBriefings),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final siteId in siteIds)
+                DailyBriefingsPanel(
+                  key: ValueKey(
+                    'dashboard-daily-briefing-$organizationId-$siteId',
+                  ),
+                  organizationId: organizationId,
+                  siteId: siteId,
+                  role: AppRole.worker.name,
+                ),
+              if (siteIds.isEmpty) Text(l10n.dashNoActiveSites),
+            ],
           ),
         ),
         const SizedBox(height: AppSpacing.lg),
         DashboardSection(
-          title: "Today's Meeting",
+          title: l10n.dashTodaysMeeting,
           color: AppColors.meetings,
           icon: Icons.fact_check_outlined,
           child: WorkerTodaysMeetingCard(
@@ -181,7 +193,7 @@ class WorkerDashboardScreen extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.lg),
         DashboardSection(
-          title: 'My Safety Reports',
+          title: l10n.dashMySafetyReports,
           color: AppColors.stop,
           icon: Icons.campaign_outlined,
           child: LiveStreamBuilder<List<Hazard>>(
@@ -205,12 +217,12 @@ class WorkerDashboardScreen extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.lg),
         DashboardSection(
-          title: 'My Corrective Actions',
+          title: l10n.dashMyCorrectiveActions,
           color: AppColors.correctiveActions,
           icon: Icons.build_outlined,
           trailing: TextButton(
             onPressed: () => context.go(AppRoutes.correctiveActions),
-            child: const Text('See all'),
+            child: Text(l10n.commonSeeAll),
           ),
           child: LiveStreamBuilder<List<CorrectiveAction>>(
             streamKey: (organizationId, workerUid),
@@ -228,7 +240,7 @@ class WorkerDashboardScreen extends StatelessWidget {
               final openCount = list.where((a) => !a.isCompleted).length;
               return KpiCard(
                 value: '$openCount',
-                label: openCount == 1 ? 'action open' : 'actions open',
+                label: l10n.dashActionsOpen(openCount),
                 icon: Icons.build_outlined,
                 color: openCount > 0 ? AppColors.warning : AppColors.success,
                 onTap: () => context.go(AppRoutes.correctiveActions),

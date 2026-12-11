@@ -1,4 +1,7 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
 
@@ -10,6 +13,7 @@ import '../../../core/theme/app_text_styles.dart';
 import '../../../core/widgets/choice_list.dart';
 import '../../../core/widgets/accent_card.dart';
 import '../../../core/widgets/feature_header.dart';
+import '../../../routing/app_routes.dart';
 import '../data/safety_plan_repository.dart';
 import '../data/safety_plan_service.dart';
 import '../domain/safety_plan_models.dart';
@@ -22,8 +26,7 @@ import '../../../core/widgets/async_error_view.dart';
 /// One plan version's workspace.
 ///
 ///  - Admin, `draft`: upload documents, transcribe/correct/withdraw items,
-///    raise issues, submit for the Safety Officer's verification; for a
-///    substantive amendment, record external approval evidence; withdraw;
+///    raise issues, submit for the Safety Officer's verification; withdraw;
 ///    `reviewed`: publish or reopen.
 ///  - Safety Officer, `inReview`: verify or dispute items, raise and
 ///    resolve issues, determine an amendment's impact, complete the review
@@ -62,6 +65,7 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
   /// Bumped to start an extraction (after an upload or the intake).
   late int _extractRequests = widget.autoExtract ? 1 : 0;
   final ScrollController _scrollController = ScrollController();
+  final GlobalKey _issuesKey = GlobalKey();
 
   late final SafetyPlanService _service = widget.service ?? SafetyPlanService();
   late final SafetyPlanRepository _repository =
@@ -106,9 +110,9 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
       }
     } on AppException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.message)));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(localizedError(context.l10n, e))),
+        );
       }
     } finally {
       if (mounted) {
@@ -118,6 +122,32 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
           _reload(viewer);
         });
       }
+    }
+  }
+
+  Future<void> _startAmendment() async {
+    setState(() => _busy = true);
+    try {
+      final versionId = await _service.startVersion(
+        organizationId: _org,
+        planId: _plan,
+        amendment: true,
+      );
+      if (!mounted) return;
+      context.go(
+        Uri(
+          path: AppRoutes.safetyPlanVersion,
+          queryParameters: {'org': _org, 'plan': _plan, 'version': versionId},
+        ).toString(),
+      );
+    } on AppException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(localizedError(context.l10n, e))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -131,9 +161,7 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
       builder: (context, snapshot) {
         final version = snapshot.data;
         if (snapshot.hasError) {
-          return const Center(
-            child: Text('This plan version is not available to you.'),
-          );
+          return Center(child: Text(context.l10n.pvNotAvailable));
         }
         if (version == null) {
           return const Center(child: CircularProgressIndicator());
@@ -171,7 +199,14 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
   ) {
     final isAdmin = viewer == SafetyPlanViewer.admin;
     final isOfficer = viewer == SafetyPlanViewer.safetyOfficer;
+    final isPublisher = viewer == SafetyPlanViewer.siteManager;
     final status = version.status;
+    final l10n = context.l10n;
+    if (isPublisher &&
+        status == PlanVersionStatus.reviewed &&
+        _summary == null) {
+      _summary = _service.summary(_org, _plan, _version);
+    }
     final adminEdits = isAdmin && status == PlanVersionStatus.draft;
     final officerReviews = isOfficer && status == PlanVersionStatus.inReview;
     final open =
@@ -182,51 +217,39 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
     final actions = <Widget>[
       if (adminEdits) ...[
         _action(
-          Icons.post_add,
-          'Transcribe an item',
+          Icons.add_circle_outline,
+          l10n.pvAddMissing,
           () => _addItem(viewer, items, revisions),
-        ),
-        _action(
-          Icons.send,
-          'Submit for Safety Officer review',
-          () => _run(
-            viewer,
-            'Submitted for review.',
-            () => _service.submitForReview(_org, _plan, _version),
-          ),
         ),
       ],
       if ((adminEdits || officerReviews))
         _action(
           Icons.report_problem_outlined,
-          'Raise an issue',
+          l10n.pdRaiseTitle,
           () => _raiseIssue(viewer, items),
         ),
       if (officerReviews &&
           items.any((i) => i.isActive && i.verificationStatus == 'unverified'))
         _action(
           Icons.done_all,
-          'Verify all remaining items',
+          context.l10n.pvVerifyAllRemaining,
           () => _verifyAll(viewer),
         ),
       if (officerReviews) ...[
         _action(
           Icons.verified,
-          'Complete the review',
-          () => _run(
-            viewer,
-            'Review completed.',
-            () => _service.completeReview(_org, _plan, _version),
-          ),
+          context.l10n.pvCompleteReview,
+          () => _completeReview(viewer),
+          key: const ValueKey('complete-review-action'),
         ),
         _action(
           Icons.undo,
-          'Return to the Admin',
+          l10n.pvReturnToAdmin,
           () => _withReason(
             viewer,
-            'Return to the Admin',
-            'What must be changed?',
-            'Returned to the Admin.',
+            l10n.pvReturnToAdmin,
+            l10n.pvWhatChange,
+            l10n.pvReturned,
             (r) => _service.returnToAdmin(_org, _plan, _version, r),
           ),
         ),
@@ -235,12 +258,12 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
           version.isAmendment &&
           (status == PlanVersionStatus.inReview ||
               status == PlanVersionStatus.reviewed))
-        _action(Icons.balance, 'Determine amendment impact', () async {
+        _action(Icons.balance, l10n.pvDetermineImpact, () async {
           final result = await showImpactDetermination(context);
-          if (result == null) return;
+          if (result == null || !mounted) return;
           await _run(
             viewer,
-            'Impact determination recorded.',
+            l10n.pvImpactRecorded,
             () => _service.determineImpact(
               organizationId: _org,
               planId: _plan,
@@ -251,33 +274,15 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
             ),
           );
         }),
-      if (isAdmin && open && version.isAmendment)
-        _action(Icons.how_to_reg, 'Record external approval', () async {
-          final evidence = await showApprovalEvidenceForm(
-            context,
-            amendment: version.isAmendment,
-          );
-          if (evidence == null) return;
-          await _run(
-            viewer,
-            'Approval evidence recorded.',
-            () => _service.recordApprovalEvidence(
-              organizationId: _org,
-              planId: _plan,
-              versionId: _version,
-              evidence: evidence,
-            ),
-          );
-        }),
       if (isAdmin && status == PlanVersionStatus.reviewed) ...[
         _action(
           Icons.lock_open,
-          'Reopen for changes',
+          l10n.pvReopen,
           () => _withReason(
             viewer,
-            'Reopen for changes',
-            'Why must it change?',
-            'Reopened.',
+            l10n.pvReopen,
+            l10n.pvWhyChange,
+            l10n.pvReopened,
             (r) => _service.reopen(_org, _plan, _version, r),
           ),
         ),
@@ -292,10 +297,20 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
         FeatureHeader(
-          title: version.label,
-          subtitle: status.label,
+          title: localizedPlanVersionLabel(l10n, version),
+          subtitle: localizedPlanVersionStatus(l10n, status),
           icon: Icons.description,
           color: AppColors.riskAssessments,
+          leading: IconButton(
+            tooltip: l10n.pvBack,
+            onPressed: () => context.go(
+              Uri(
+                path: AppRoutes.safetyPlan,
+                queryParameters: {'org': _org, 'plan': _plan},
+              ).toString(),
+            ),
+            icon: const Icon(Icons.arrow_back, color: Colors.white),
+          ),
         ),
         if (isAdmin && open) ...[
           const SizedBox(height: AppSpacing.md),
@@ -303,11 +318,8 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
             key: const ValueKey('withdraw-version-priority'),
             color: AppColors.warning,
             icon: Icons.archive_outlined,
-            title: 'Mistaken or unwanted version?',
-            body:
-                'Withdraw this version instead of deleting it. Its source '
-                'documents and review history are preserved for the audit '
-                'trail.',
+            title: l10n.pvMistakenTitle,
+            body: l10n.pvMistakenBody,
             actions: [
               OutlinedButton.icon(
                 key: const ValueKey('withdraw-plan-version'),
@@ -315,19 +327,19 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
                     ? null
                     : () => _withReason(
                         viewer,
-                        'Withdraw version ${version.versionNumber}',
-                        'Reason for withdrawal (required)',
-                        'Version withdrawn.',
+                        l10n.pvWithdrawVersionN(version.versionNumber),
+                        l10n.pvWithdrawReason,
+                        l10n.pvVersionWithdrawn,
                         (reason) => _service.withdrawVersion(
                           _org,
                           _plan,
                           _version,
                           reason,
                         ),
-                        actionLabel: 'Withdraw version',
+                        actionLabel: l10n.pvWithdrawVersion,
                       ),
                 icon: const Icon(Icons.archive_outlined),
-                label: Text('Withdraw version ${version.versionNumber}'),
+                label: Text(l10n.pvWithdrawVersionN(version.versionNumber)),
               ),
             ],
           ),
@@ -338,38 +350,53 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
             key: const ValueKey('plan-document-actions'),
             color: AppColors.riskAssessments,
             icon: Icons.upload_file,
-            title: 'Add a source document',
-            body:
-                'Add the AHA to this plan version. It stays with this plan '
-                'and will not create a second Safety Plan.',
+            title: l10n.pvAddSourceTitle,
+            body: l10n.pvAddSourceBody,
             actions: [
               FilledButton.icon(
                 key: const ValueKey('add-aha-document'),
                 onPressed: _busy ? null : () => _upload(viewer, revisions),
                 icon: const Icon(Icons.health_and_safety),
-                label: const Text('Add AHA document'),
+                label: Text(l10n.docAddAha),
               ),
             ],
           ),
         ],
-        if (isAdmin && status == PlanVersionStatus.reviewed) ...[
+        if (isPublisher && status == PlanVersionStatus.reviewed) ...[
           const SizedBox(height: AppSpacing.md),
           AccentCard(
             key: const ValueKey('publish-priority'),
             color: AppColors.success,
             icon: Icons.publish,
-            title: 'Safety Officer review complete',
-            body:
-                'Publish this reviewed baseline. The platform will check '
-                'any remaining publication requirements.',
+            title: l10n.pvReadyTitle,
+            body: version.isAmendment
+                ? l10n.pvReadyAmendment
+                : l10n.pvReadyOriginal,
             actions: [
+              OutlinedButton.icon(
+                onPressed: () => context.go(AppRoutes.workSchedule),
+                icon: const Icon(Icons.calendar_month_outlined),
+                label: Text(l10n.pvReviewSchedule),
+              ),
               FilledButton.icon(
                 key: const ValueKey('publish-baseline'),
                 onPressed: _busy ? null : () => _publish(viewer),
                 icon: const Icon(Icons.publish),
-                label: const Text('Publish baseline'),
+                label: Text(l10n.pvPublish),
               ),
             ],
+          ),
+        ],
+        if (isAdmin && status == PlanVersionStatus.inReview) ...[
+          const SizedBox(height: AppSpacing.md),
+          AccentCard(
+            key: const ValueKey('admin-awaiting-review-completion'),
+            color: AppColors.info,
+            icon: Icons.hourglass_top,
+            title: l10n.pvWaitingTitle,
+            body: version.isAmendment
+                ? l10n.pvWaitingAmendment
+                : l10n.pvWaitingOriginal,
           ),
         ],
         if (version.returnedReason != null &&
@@ -378,7 +405,7 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
           AccentCard(
             color: AppColors.warning,
             icon: Icons.undo,
-            title: 'Returned by the Safety Officer',
+            title: l10n.pvReturnedTitle,
             body: version.returnedReason,
           ),
         ],
@@ -388,12 +415,26 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
           AccentCard(
             color: AppColors.stop,
             icon: Icons.block,
-            title:
-                '${version.outstandingGapCount} outstanding gap(s) awaiting '
-                'an amendment',
-            body:
-                'Work in the affected scope cannot be normally scheduled or '
-                'carried out until an approved amendment resolves it.',
+            title: l10n.pvGapsAwaiting(version.outstandingGapCount),
+            body: l10n.pvGapsBody,
+          ),
+        ],
+        if (isAdmin && status == PlanVersionStatus.published) ...[
+          const SizedBox(height: AppSpacing.md),
+          AccentCard(
+            key: const ValueKey('start-amendment-for-ai-proposals'),
+            color: AppColors.primaryBright,
+            icon: Icons.auto_awesome,
+            title: l10n.pvAiTitle,
+            body: l10n.pvAiBody,
+            actions: [
+              FilledButton.icon(
+                key: const ValueKey('start-amendment-from-version'),
+                onPressed: _busy ? null : _startAmendment,
+                icon: const Icon(Icons.add),
+                label: Text(l10n.pvStartAmendment),
+              ),
+            ],
           ),
         ],
         if (isAdmin) ...[
@@ -407,6 +448,8 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
             editable: adminEdits,
             items: items,
             service: _service,
+            hasGanttDocument: revisions.any((r) => r.role == 'gantt'),
+            documents: revisions,
             onChanged: () => setState(() => _reload(viewer)),
           ),
         ],
@@ -427,28 +470,22 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
                 color: blockers.isEmpty ? AppColors.success : AppColors.warning,
                 icon: Icons.fact_check,
                 title: blockers.isEmpty
-                    ? 'Nothing is blocking the next step'
-                    : 'Before the next step',
+                    ? l10n.pvNothingBlocking
+                    : l10n.pvBeforeNext,
                 details: [
                   AccentDetail(
                     icon: Icons.checklist,
-                    text:
-                        '${summary.activeItems} items · '
-                        '${summary.unverifiedItems} unverified · '
-                        '${summary.disputedItems} disputed · '
-                        '${summary.outdatedItems} cite a replaced document',
+                    text: l10n.pvSummaryCounts(
+                      summary.activeItems,
+                      summary.unverifiedItems,
+                      summary.disputedItems,
+                      summary.outdatedItems,
+                    ),
                   ),
                   AccentDetail(
                     icon: Icons.report_problem_outlined,
-                    text: '${summary.openIssues} open issue(s)',
+                    text: l10n.pvOpenIssues(summary.openIssues),
                   ),
-                  if (version.isAmendment)
-                    AccentDetail(
-                      icon: Icons.how_to_reg,
-                      text: summary.approvalEvidenceRecorded
-                          ? 'External approval recorded'
-                          : 'External approval not recorded',
-                    ),
                   for (final b in blockers.take(6))
                     AccentDetail(icon: Icons.chevron_right, text: b),
                 ],
@@ -470,11 +507,8 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
             key: const ValueKey('officer-waiting'),
             color: AppColors.warning,
             icon: Icons.hourglass_top,
-            title: 'Being prepared by the Admin',
-            body:
-                '${items.where((i) => i.isActive).length} item(s) adopted so '
-                'far. Press "Start verifying" under Transcribed items to '
-                'verify them now, one by one or all at once.',
+            title: l10n.pvBeingPrepared,
+            body: l10n.pvAdoptedSoFar(items.where((i) => i.isActive).length),
           ),
         ],
         if (adminEdits && items.any((i) => i.isActive)) ...[
@@ -483,11 +517,8 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
             key: const ValueKey('next-submit'),
             color: AppColors.primaryBright,
             icon: Icons.send,
-            title: 'Next: send it to the Safety Officer',
-            body:
-                'When every proposal is decided, submit this version. Only '
-                'then does it appear in the Safety Officer\'s review queue, '
-                'where each item is verified or disputed.',
+            title: l10n.pvNextSubmitTitle,
+            body: l10n.pvNextSubmitBody,
             actions: [
               FilledButton.icon(
                 key: const ValueKey('submit-for-review'),
@@ -495,11 +526,11 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
                     ? null
                     : () => _run(
                         viewer,
-                        'Submitted. The Safety Officer can now review it.',
+                        l10n.pvSubmitted,
                         () => _service.submitForReview(_org, _plan, _version),
                       ),
                 icon: const Icon(Icons.send),
-                label: const Text('Submit for Safety Officer review'),
+                label: Text(l10n.pvSubmit),
               ),
             ],
           ),
@@ -508,15 +539,72 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
           const SizedBox(height: AppSpacing.sm),
           LinearProgressIndicator(value: _uploadProgress),
         ],
+        if (viewer != SafetyPlanViewer.siteManager &&
+            (status == PlanVersionStatus.inReview ||
+                status == PlanVersionStatus.draft)) ...[
+          const SizedBox(height: AppSpacing.md),
+          Text(
+            l10n.pvFindings,
+            key: _issuesKey,
+            style: AppTextStyles.titleLarge,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          StreamBuilder<List<PlanIssue>>(
+            stream: _repository.watchIssues(_plan, _version),
+            builder: (context, snapshot) {
+              final openIssues = (snapshot.data ?? const <PlanIssue>[])
+                  .where((issue) => issue.isOpen)
+                  .toList();
+              if (openIssues.isEmpty) {
+                return Text(l10n.pvNoFindings);
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    l10n.pvFindingsNeed(openIssues.length),
+                    style: AppTextStyles.bodyMedium,
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  for (final issue in openIssues)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                      child: AccentCard(
+                        color: AppColors.stop,
+                        icon: Icons.report_problem_outlined,
+                        title: issue.description,
+                        badges: [
+                          AccentBadge(
+                            label: localizedPlanIssueType(l10n, issue.type),
+                            color: AppColors.hazards,
+                          ),
+                          if (issue.fromAi)
+                            AccentBadge(
+                              label: l10n.pvSourceReview,
+                              color: AppColors.primaryBright,
+                            ),
+                        ],
+                        actions: [
+                          if (officerReviews)
+                            FilledButton.tonalIcon(
+                              onPressed: () =>
+                                  _resolveIssue(viewer, issue, revisions),
+                              icon: const Icon(Icons.fact_check_outlined),
+                              label: Text(l10n.pvRecordDecision),
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ],
         const SizedBox(height: AppSpacing.lg),
-        const Text('Source documents', style: AppTextStyles.titleLarge),
+        Text(l10n.pvSourceDocuments, style: AppTextStyles.titleLarge),
         const SizedBox(height: AppSpacing.sm),
         if (revisions.isEmpty)
-          const Text(
-            'No document yet. Upload the Safety Plan and its AHA (choose the '
-            'document role when uploading).',
-            style: AppTextStyles.bodyMedium,
-          ),
+          Text(l10n.pvNoDocument, style: AppTextStyles.bodyMedium),
         for (final role in documentRoleOrder)
           for (final (i, r)
               in revisions.where((r) => r.role == role).indexed) ...[
@@ -524,7 +612,7 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
               Padding(
                 padding: const EdgeInsets.only(top: AppSpacing.sm),
                 child: Text(
-                  documentRoleLabel(role),
+                  localizedDocumentRole(l10n, role),
                   key: ValueKey('version-documents-$role'),
                   style: AppTextStyles.label,
                 ),
@@ -535,29 +623,25 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
               ),
               title: Text(r.title),
               subtitle: Text(
-                'Revision ${r.revisionNumber} · ${r.fileName} · '
-                '${(r.sizeBytes / 1024).ceil()} KB'
+                '${l10n.pvRevisionLine(r.revisionNumber, r.fileName, (r.sizeBytes / 1024).ceil())}'
                 '${r.uploadedByName == null ? '' : ' · ${r.uploadedByName}'}',
               ),
               trailing: IconButton(
-                tooltip: 'Download',
+                tooltip: l10n.pvDownload,
                 icon: const Icon(Icons.download),
                 onPressed: _busy ? null : () => _download(viewer, r),
               ),
             ),
           ],
         const SizedBox(height: AppSpacing.lg),
-        const Text('Transcribed items', style: AppTextStyles.titleLarge),
+        Text(l10n.pvTranscribed, style: AppTextStyles.titleLarge),
         const SizedBox(height: AppSpacing.sm),
         if (isOfficer) ...[
           _officerVerifyCard(viewer, status, items),
           const SizedBox(height: AppSpacing.sm),
         ],
         if (items.isEmpty)
-          const Text(
-            'Nothing transcribed yet.',
-            style: AppTextStyles.bodyMedium,
-          ),
+          Text(l10n.pvNothingTranscribed, style: AppTextStyles.bodyMedium),
         for (final entry in _ordered(items))
           Padding(
             padding: EdgeInsets.only(
@@ -573,75 +657,46 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
               officerReviews: officerReviews,
             ),
           ),
-        const SizedBox(height: AppSpacing.lg),
-        if (viewer != SafetyPlanViewer.siteManager) ...[
-          const Text('Issues', style: AppTextStyles.titleLarge),
-          const SizedBox(height: AppSpacing.sm),
+        if (viewer != SafetyPlanViewer.siteManager)
           StreamBuilder<List<PlanIssue>>(
             stream: _repository.watchIssues(_plan, _version),
             builder: (context, snapshot) {
-              final issues = snapshot.data ?? const <PlanIssue>[];
-              if (issues.isEmpty) {
-                return const Text(
-                  'No issues raised.',
-                  style: AppTextStyles.bodyMedium,
-                );
-              }
-              return Column(
+              final resolved = (snapshot.data ?? const <PlanIssue>[])
+                  .where((issue) => !issue.isOpen)
+                  .toList();
+              if (resolved.isEmpty) return const SizedBox.shrink();
+              return ExpansionTile(
+                title: Text(l10n.pvResolvedHistory(resolved.length)),
                 children: [
-                  for (final issue in issues)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                      child: AccentCard(
-                        color: issue.isOpen
-                            ? AppColors.stop
-                            : AppColors.success,
-                        icon: Icons.report_problem_outlined,
-                        title: issue.description,
-                        dimmed: !issue.isOpen,
-                        badges: [
-                          AccentBadge(
-                            label: issue.type,
-                            color: AppColors.hazards,
-                          ),
-                          if (issue.fromAi)
-                            const AccentBadge(
-                              label: 'AI-flagged',
-                              color: AppColors.primaryBright,
-                            ),
-                          AccentBadge(
-                            label: issue.isOpen
-                                ? 'Open'
-                                : (issue.resolution ?? 'Resolved'),
-                            color: AppColors.primary,
-                          ),
-                        ],
-                        body: issue.resolutionNote,
-                        actions: [
-                          if (officerReviews && issue.isOpen)
-                            TextButton(
-                              onPressed: () =>
-                                  _resolveIssue(viewer, issue, revisions),
-                              child: const Text('Resolve'),
-                            ),
-                        ],
+                  for (final issue in resolved)
+                    ListTile(
+                      leading: const Icon(Icons.check_circle_outline),
+                      title: Text(issue.description),
+                      subtitle: Text(
+                        '${localizedPlanIssueType(l10n, issue.type)} · '
+                        '${issue.resolution == null ? l10n.pvResolved : localizedPlanIssueResolution(l10n, issue.resolution!)}'
+                        '${issue.resolutionNote == null ? '' : ' · ${issue.resolutionNote}'}',
                       ),
                     ),
                 ],
               );
             },
           ),
-        ],
       ],
     );
   }
 
-  Widget _action(IconData icon, String label, VoidCallback onPressed) =>
-      ElevatedButton.icon(
-        onPressed: _busy ? null : onPressed,
-        icon: Icon(icon),
-        label: Text(label),
-      );
+  Widget _action(
+    IconData icon,
+    String label,
+    VoidCallback onPressed, {
+    Key? key,
+  }) => ElevatedButton.icon(
+    key: key,
+    onPressed: _busy ? null : onPressed,
+    icon: Icon(icon),
+    label: Text(label),
+  );
 
   Widget _itemCard(
     SafetyPlanViewer viewer,
@@ -652,6 +707,7 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
     required bool officerReviews,
   }) {
     final status = item.verificationStatus;
+    final l10n = context.l10n;
     return AccentCard(
       color: switch (status) {
         'verified' => AppColors.success,
@@ -659,43 +715,45 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
         _ => AppColors.warning,
       },
       icon: Icons.segment,
-      title: '${item.type.label}: ${item.title}',
+      title: '${localizedPlanItemType(l10n, item.type)}: ${item.title}',
       dimmed: !item.isActive,
       badges: [
         AccentBadge(
-          label: item.isActive ? status : 'withdrawn',
+          label: localizedPlanItemStatus(
+            l10n,
+            item.isActive ? status : 'withdrawn',
+          ),
           color: AppColors.primary,
         ),
         if (item.citationOutdated)
-          const AccentBadge(
-            label: 'cites a replaced document',
-            color: AppColors.stop,
-          ),
+          AccentBadge(label: l10n.pvCitesReplaced, color: AppColors.stop),
         if (item.fromAiProposal)
-          const AccentBadge(
-            label: 'AI-proposed, adopted by Admin',
-            color: AppColors.learning,
-          ),
+          AccentBadge(label: l10n.pvAiAdopted, color: AppColors.learning),
         if (item.reverificationReason == 'dependsOnChangedItem' &&
             status == 'unverified')
-          const AccentBadge(
-            label: 'item above changed',
-            color: AppColors.hazards,
-          ),
+          AccentBadge(label: l10n.pvItemAboveChanged, color: AppColors.hazards),
       ],
       details: [
         for (final e in item.fields.entries)
-          AccentDetail(icon: Icons.notes, text: '${e.key}: ${e.value}'),
+          AccentDetail(
+            icon: Icons.notes,
+            // English keeps the stored field name as shown before.
+            text:
+                '${l10n.localeName == 'en' ? e.key : localizedPlanFieldLabel(l10n, e.key)}: '
+                '${e.value}',
+          ),
         for (final c in item.citations)
           AccentDetail(
             icon: Icons.bookmark_border,
-            text: 'Page ${c.page}${c.section == null ? '' : ' · ${c.section}'}',
+            text:
+                '${l10n.pvPage(c.page)}'
+                '${c.section == null ? '' : ' · ${c.section}'}',
           ),
         AccentDetail(icon: Icons.format_quote, text: item.sourceText),
         if (item.disputeNote != null)
           AccentDetail(
             icon: Icons.feedback_outlined,
-            text: 'Disputed: ${item.disputeNote}',
+            text: l10n.pvDisputed(item.disputeNote!),
           ),
       ],
       actions: [
@@ -704,16 +762,16 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
             onPressed: _busy
                 ? null
                 : () => _correctItem(viewer, item, items, revisions),
-            child: const Text('Correct'),
+            child: Text(l10n.pvCorrect),
           ),
           TextButton(
             onPressed: _busy
                 ? null
                 : () => _withReason(
                     viewer,
-                    'Withdraw this item',
-                    'Reason',
-                    'Item withdrawn.',
+                    l10n.pvWithdrawItem,
+                    l10n.pvReason,
+                    l10n.pvItemWithdrawn,
                     (r) => _service.withdrawItem(
                       organizationId: _org,
                       planId: _plan,
@@ -722,7 +780,7 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
                       reason: r,
                     ),
                   ),
-            child: const Text('Withdraw'),
+            child: Text(l10n.pvWithdraw),
           ),
         ],
         if (officerReviews && item.isActive) ...[
@@ -731,7 +789,7 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
                 ? null
                 : () => _run(
                     viewer,
-                    'Item verified.',
+                    l10n.pvItemVerified,
                     () => _service.reviewItem(
                       organizationId: _org,
                       planId: _plan,
@@ -740,16 +798,16 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
                       verified: true,
                     ),
                   ),
-            child: const Text('Verify'),
+            child: Text(l10n.pvVerify),
           ),
           TextButton(
             onPressed: _busy
                 ? null
                 : () => _withReason(
                     viewer,
-                    'Dispute this item',
-                    'What is wrong?',
-                    'Item disputed.',
+                    l10n.pvDisputeItem,
+                    l10n.pvWhatWrong,
+                    l10n.pvItemDisputed,
                     (note) => _service.reviewItem(
                       organizationId: _org,
                       planId: _plan,
@@ -759,7 +817,7 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
                       note: note,
                     ),
                   ),
-            child: const Text('Dispute'),
+            child: Text(l10n.pvDispute),
           ),
         ],
       ],
@@ -799,7 +857,7 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
     String label,
     String done,
     Future<void> Function(String reason) action, {
-    String actionLabel = 'Save',
+    String? actionLabel,
   }) async {
     final reason = await promptForText(
       context,
@@ -807,7 +865,7 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
       label: label,
       action: actionLabel,
     );
-    if (reason == null) return;
+    if (reason == null || !mounted) return;
     await _run(viewer, done, () => action(reason));
   }
 
@@ -816,30 +874,26 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
     List<PlanDocumentRevision> revisions,
   ) async {
     final picked = await pickSourceDocument(context, existing: revisions);
-    if (picked == null) return;
+    if (picked == null || !mounted) return;
     setState(() => _uploadProgress = 0);
-    await _run(
-      viewer,
-      'Document added to this plan version. Extracting it now.',
-      () async {
-        await _service.uploadDocument(
-          organizationId: _org,
-          planId: _plan,
-          versionId: _version,
-          bytes: picked.bytes,
-          fileName: picked.fileName,
-          contentType: picked.contentType,
-          documentId: picked.documentId,
-          title: picked.title,
-          role: picked.role,
-          onProgress: (f) {
-            if (mounted) setState(() => _uploadProgress = f);
-          },
-        );
-        // Each upload is extracted at once (alone or with the others).
-        _extractRequests++;
-      },
-    );
+    await _run(viewer, context.l10n.pvDocumentAdded, () async {
+      await _service.uploadDocument(
+        organizationId: _org,
+        planId: _plan,
+        versionId: _version,
+        bytes: picked.bytes,
+        fileName: picked.fileName,
+        contentType: picked.contentType,
+        documentId: picked.documentId,
+        title: picked.title,
+        role: picked.role,
+        onProgress: (f) {
+          if (mounted) setState(() => _uploadProgress = f);
+        },
+      );
+      // Each upload is extracted at once (alone or with the others).
+      _extractRequests++;
+    });
   }
 
   /// The Safety Officer's card at the top of the transcribed items: how many
@@ -859,19 +913,15 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
     final disputed = active
         .where((i) => i.verificationStatus == 'disputed')
         .length;
-    final counts =
-        '$verified verified · $unverified to verify · $disputed disputed '
-        '(${active.length} items)';
+    final l10n = context.l10n;
+    final counts = l10n.pvCounts(verified, unverified, disputed, active.length);
     if (status == PlanVersionStatus.draft) {
       return AccentCard(
         key: const ValueKey('officer-verify-not-yet'),
         color: AppColors.warning,
         icon: Icons.hourglass_top,
-        title: 'Ready for you to verify?',
-        body:
-            '$counts. The Admin has not submitted this version yet. Start '
-            'the review to verify the items here (the Admin can then no '
-            'longer change them; you can return it to the Admin).',
+        title: l10n.pvReadyToVerify,
+        body: l10n.pvNotYetBody(counts),
         actions: [
           if (active.isNotEmpty)
             FilledButton.icon(
@@ -880,11 +930,11 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
                   ? null
                   : () => _run(
                       viewer,
-                      'Review started. Verify the items below.',
+                      l10n.pvReviewStarted,
                       () => _service.startReview(_org, _plan, _version),
                     ),
               icon: const Icon(Icons.play_arrow),
-              label: const Text('Start verifying'),
+              label: Text(l10n.pvStartVerifying),
             ),
         ],
       );
@@ -894,7 +944,9 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
         key: const ValueKey('officer-verify-done'),
         color: AppColors.success,
         icon: Icons.verified,
-        title: 'Review ${status.label.toLowerCase()}',
+        title: l10n.pvReviewState(
+          localizedPlanVersionStatus(l10n, status).toLowerCase(),
+        ),
         body: counts,
       );
     }
@@ -902,32 +954,22 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
       key: const ValueKey('officer-verify-card'),
       color: unverified == 0 ? AppColors.success : AppColors.primaryBright,
       icon: Icons.done_all,
-      title: unverified == 0
-          ? 'Every item is decided. Next: complete the review.'
-          : 'Verify the transcribed items',
-      body:
-          '$counts. Verify or dispute each item below, or verify all the '
-          'remaining ones at once.',
+      title: unverified == 0 ? l10n.pvAllDecided : l10n.pvVerifyTitle,
+      body: l10n.pvVerifyBody(counts),
       actions: [
         if (unverified > 0)
           FilledButton.icon(
             key: const ValueKey('verify-all-items'),
             onPressed: _busy ? null : () => _verifyAll(viewer),
             icon: const Icon(Icons.done_all),
-            label: Text('Verify all $unverified'),
+            label: Text(l10n.pvVerifyAllN(unverified)),
           ),
         if (unverified == 0)
           FilledButton.icon(
             key: const ValueKey('complete-review-items'),
-            onPressed: _busy
-                ? null
-                : () => _run(
-                    viewer,
-                    'Review completed.',
-                    () => _service.completeReview(_org, _plan, _version),
-                  ),
+            onPressed: _busy ? null : () => _completeReview(viewer),
             icon: const Icon(Icons.verified),
-            label: const Text('Complete the review'),
+            label: Text(context.l10n.pvCompleteReview),
           ),
       ],
     );
@@ -941,26 +983,22 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setLocal) => AlertDialog(
-          title: const Text('Verify all remaining items'),
+          title: Text(context.l10n.pvVerifyAllRemaining),
           content: SizedBox(
             width: 460,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text(
-                  'Every remaining unverified item is marked verified by you. '
-                  'Items you entered or corrected are left for someone else; '
-                  'disputed items stay disputed.',
+                Text(
+                  context.l10n.pvVerifyAllBody,
                   style: AppTextStyles.bodyMedium,
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 MultiChoiceList<String>(
-                  items: const [
+                  items: [
                     ChoiceItem(
                       value: 'checked',
-                      title:
-                          'I checked every item against its cited page of '
-                          'the Safety Plan or AHA',
+                      title: context.l10n.pvVerifyAllCheck,
                     ),
                   ],
                   selected: {if (checked) 'checked'},
@@ -972,25 +1010,55 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
+              child: Text(context.l10n.commonCancel),
             ),
             FilledButton(
               key: const ValueKey('confirm-verify-all'),
               onPressed: checked ? () => Navigator.of(context).pop(true) : null,
-              child: const Text('Verify all'),
+              child: Text(context.l10n.pvVerifyAll),
             ),
           ],
         ),
       ),
     );
-    if (ok != true) return;
-    var message = 'Verified.';
-    await _run(viewer, 'Verified.', () async {
+    if (ok != true || !mounted) return;
+    final l10n = context.l10n;
+    var message = l10n.pvVerifiedDone;
+    await _run(viewer, l10n.pvVerifiedDone, () async {
       final r = await _service.verifyAll(_org, _plan, _version);
       message = r.skipped == 0
-          ? 'Verified ${r.verified}. Next: complete the review.'
-          : 'Verified ${r.verified}; ${r.skipped} left '
-                '(${r.firstReason ?? 'see the items'}).';
+          ? l10n.pvVerifiedNext(r.verified)
+          : l10n.pvVerifiedSkipped(
+              r.verified,
+              r.skipped,
+              r.firstReason ?? l10n.pvSeeItems,
+            );
+    }, message: () => message);
+  }
+
+  /// Checks server readiness before calling the review completion action.
+  /// This keeps an officer from pressing a button that is guaranteed to fail
+  /// when Gemini has raised unresolved findings and takes them to those
+  /// findings so they can be resolved.
+  Future<void> _completeReview(SafetyPlanViewer viewer) async {
+    final l10n = context.l10n;
+    var message = l10n.pvReviewCompleted;
+    await _run(viewer, l10n.pvReviewCompleted, () async {
+      final summary = await _service.summary(_org, _plan, _version);
+      if (summary.reviewBlockers.isNotEmpty) {
+        message = summary.openIssues > 0
+            ? l10n.pvBlockedIssues(summary.openIssues)
+            : l10n.pvBlocked(summary.reviewBlockers.first);
+        if (summary.openIssues > 0 && _issuesKey.currentContext != null) {
+          await Scrollable.ensureVisible(
+            _issuesKey.currentContext!,
+            duration: const Duration(milliseconds: 250),
+            alignment: 0.08,
+          );
+        }
+        return;
+      }
+      await _service.completeReview(_org, _plan, _version);
     }, message: () => message);
   }
 
@@ -1007,15 +1075,16 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
       }
     } on AppException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.message)));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(localizedError(context.l10n, e))),
+        );
       }
       return;
     }
+    if (!mounted) return;
     await _run(
       viewer,
-      'Baseline published.',
+      context.l10n.pvPublished,
       () => _service.publish(_org, _plan, _version, projectDecision: decision),
     );
   }
@@ -1024,7 +1093,7 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
     SafetyPlanViewer viewer,
     PlanDocumentRevision revision,
   ) async {
-    await _run(viewer, 'Document downloaded.', () async {
+    await _run(viewer, context.l10n.pvDownloaded, () async {
       final bytes = await _service.readDocument(
         organizationId: _org,
         planId: _plan,
@@ -1045,10 +1114,10 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
       items: items,
       revisions: revisions,
     );
-    if (result == null) return;
+    if (result == null || !mounted) return;
     await _run(
       viewer,
-      'Item added.',
+      context.l10n.pvItemAdded,
       () => _service.addItem(
         organizationId: _org,
         planId: _plan,
@@ -1074,10 +1143,10 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
       revisions: revisions,
       existing: item,
     );
-    if (result == null) return;
+    if (result == null || !mounted) return;
     await _run(
       viewer,
-      'Correction saved — the item needs verifying again.',
+      context.l10n.pvCorrectionSaved,
       () => _service.correctItem(
         organizationId: _org,
         planId: _plan,
@@ -1095,10 +1164,10 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
     List<PlanItem> items,
   ) async {
     final result = await showRaiseIssue(context, items: items);
-    if (result == null) return;
+    if (result == null || !mounted) return;
     await _run(
       viewer,
-      'Issue raised.',
+      context.l10n.pvIssueRaised,
       () => _service.raiseIssue(
         organizationId: _org,
         planId: _plan,
@@ -1120,10 +1189,10 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
       issue: issue,
       revisions: revisions,
     );
-    if (result == null) return;
+    if (result == null || !mounted) return;
     await _run(
       viewer,
-      'Issue resolved.',
+      context.l10n.pvIssueResolved,
       () => _service.resolveIssue(
         organizationId: _org,
         planId: _plan,

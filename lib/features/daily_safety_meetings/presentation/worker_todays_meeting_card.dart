@@ -1,3 +1,4 @@
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import '../../../core/utils/meeting_date.dart';
 import '../../../core/widgets/live_stream_builder.dart';
@@ -56,9 +57,7 @@ class _WorkerTodaysMeetingCardState extends State<WorkerTodaysMeetingCard> {
   @override
   Widget build(BuildContext context) {
     if (widget.siteIds.isEmpty) {
-      return const _MeetingMessageCard(
-        message: 'You are not yet assigned to a site.',
-      );
+      return _MeetingMessageCard(message: context.l10n.meetingCardNoSite);
     }
 
     final today = meetingDate();
@@ -77,8 +76,8 @@ class _WorkerTodaysMeetingCardState extends State<WorkerTodaysMeetingCard> {
           for (final batch in snapshot.data ?? const []) ...batch,
         ];
         if (meetings.isEmpty) {
-          return const _MeetingMessageCard(
-            message: 'No meeting recorded at your site today.',
+          return _MeetingMessageCard(
+            message: context.l10n.meetingCardNoMeeting,
           );
         }
         final meeting = meetings.first;
@@ -162,11 +161,12 @@ class _MeetingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final statusLabel = attendance == null
-        ? "You haven't been marked present yet."
+        ? l10n.meetingCardNotMarked
         : attendance!.status == MeetingAttendanceStatus.present
-        ? "You're marked present."
-        : 'You were marked absent.';
+        ? l10n.meetingCardPresent
+        : l10n.meetingCardAbsent;
     final badgeColor = attendance == null
         ? AppColors.textSecondary
         : attendance!.status == MeetingAttendanceStatus.present
@@ -185,8 +185,8 @@ class _MeetingCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     meeting.isCompleted
-                        ? 'Meeting completed'
-                        : 'Meeting in progress',
+                        ? l10n.meetingCardCompleted
+                        : l10n.meetingCardInProgress,
                     style: AppTextStyles.titleLarge,
                   ),
                 ),

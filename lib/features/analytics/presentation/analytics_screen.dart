@@ -24,6 +24,8 @@ import '../domain/concern_metrics.dart';
 import '../domain/corrective_action_metrics.dart';
 import '../domain/safety_alert_metrics.dart';
 import '../../../core/widgets/feature_header.dart';
+import '../../../l10n/l10n.dart';
+import '../../../l10n/safety_labels.dart';
 
 /// The Analytics dashboard — read-only summary metrics across Safety
 /// Meetings, Attendance, Concerns, Corrective Actions, Safety Alerts and
@@ -76,7 +78,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   DateTime? _to;
 
   bool _isLoading = false;
-  String? _errorMessage;
+  AppException? _error;
   AnalyticsDashboard? _dashboard;
   String? _selectedOrganizationId;
 
@@ -116,7 +118,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   Future<void> _generate(String organizationId) async {
     setState(() {
       _isLoading = true;
-      _errorMessage = null;
+      _error = null;
     });
     try {
       final dashboard = await _repositoryFor(
@@ -126,7 +128,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
       setState(() => _dashboard = dashboard);
     } on AppException catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      setState(() => _error = e);
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -153,6 +155,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   @override
   Widget build(BuildContext context) {
     final sessionController = context.watch<SessionController>();
+    final l10n = context.l10n;
     final profile = sessionController.profile;
     final isPlatformAdministrator = profile?.isPlatformAdministrator ?? false;
     final membershipRole = sessionController.activeMembership?.role;
@@ -174,11 +177,11 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         : null;
 
     if (!canManage) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(AppSpacing.lg),
+          padding: const EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'Analytics is available to Admins and Site Managers.',
+            l10n.anNoAccess,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -220,11 +223,9 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
               padding: const EdgeInsets.all(AppSpacing.md),
               physics: const AlwaysScrollableScrollPhysics(),
               children: [
-                const FeatureHeader(
-                  title: 'Analytics',
-                  subtitle:
-                      'Meetings, attendance, concerns, actions, alerts and '
-                      'learning at a glance.',
+                FeatureHeader(
+                  title: l10n.navAnalytics,
+                  subtitle: l10n.anSubtitle,
                   icon: Icons.insights,
                   color: AppColors.analytics,
                 ),
@@ -236,36 +237,36 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                         setState(() => _selectedOrganizationId = value),
                     repository: widget.organizationRepository,
                   ),
-                if (_errorMessage != null) ...[
-                  AuthErrorBanner(message: _errorMessage!),
+                if (_error != null) ...[
+                  AuthErrorBanner(message: localizedReportError(l10n, _error!)),
                   const SizedBox(height: AppSpacing.md),
                 ],
-                Text('Project', style: AppTextStyles.label),
+                Text(l10n.dsmProject, style: AppTextStyles.label),
                 const SizedBox(height: AppSpacing.xs),
                 ChoiceList<String>(
                   items: [
                     for (final project in projects) projectChoice(project),
                   ],
                   selected: _projectId,
-                  noneLabel: 'All projects',
-                  searchHint: 'Search projects',
+                  noneLabel: l10n.dsmAllProjects,
+                  searchHint: l10n.dsmSearchProjects,
                   onChanged: (value) => setState(() {
                     _projectId = value;
                     _siteId = null;
                   }),
                 ),
                 const SizedBox(height: AppSpacing.sm),
-                Text('Site', style: AppTextStyles.label),
+                Text(l10n.commonSite, style: AppTextStyles.label),
                 const SizedBox(height: AppSpacing.xs),
                 ChoiceList<String>(
                   items: [for (final site in visibleSites) siteChoice(site)],
                   selected: _siteId,
-                  noneLabel: 'All sites',
-                  searchHint: 'Search sites by name, code or location',
+                  noneLabel: l10n.smAllSites,
+                  searchHint: l10n.siteSelectSearch,
                   onChanged: (value) => setState(() => _siteId = value),
                 ),
                 const SizedBox(height: AppSpacing.sm),
-                Text('Date range', style: AppTextStyles.label),
+                Text(l10n.anDateRange, style: AppTextStyles.label),
                 const SizedBox(height: AppSpacing.xs),
                 ConstrainedBox(
                   constraints: const BoxConstraints(
@@ -276,7 +277,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                     icon: const Icon(Icons.date_range_outlined),
                     label: Text(
                       _from == null || _to == null
-                          ? 'All dates'
+                          ? l10n.anAllDates
                           : '${_formatDate(_from)} – ${_formatDate(_to)}',
                     ),
                   ),
@@ -287,7 +288,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                       _from = null;
                       _to = null;
                     }),
-                    child: const Text('Clear date range'),
+                    child: Text(l10n.anClearDates),
                   ),
                 const SizedBox(height: AppSpacing.md),
                 ConstrainedBox(
@@ -299,7 +300,9 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                         ? null
                         : () => _generate(organizationId),
                     icon: const Icon(Icons.dashboard_outlined),
-                    label: Text(_isLoading ? 'Loading…' : 'Refresh'),
+                    label: Text(
+                      _isLoading ? l10n.commonLoading : l10n.commonRefresh,
+                    ),
                   ),
                 ),
                 const SizedBox(height: AppSpacing.lg),
@@ -326,18 +329,18 @@ class _EmptyDashboard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
       child: Column(
         children: [
-          Icon(
+          const Icon(
             Icons.bar_chart_outlined,
             size: 48,
             color: AppColors.textSecondary,
           ),
-          SizedBox(height: AppSpacing.sm),
+          const SizedBox(height: AppSpacing.sm),
           Text(
-            'Choose your filters and tap Refresh to load the dashboard.',
+            context.l10n.anEmpty,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -358,12 +361,13 @@ class _DashboardView extends StatelessWidget {
         dashboard.meetings.totalCount > 0 ||
         dashboard.safetyAlerts.totalCount > 0 ||
         dashboard.correctiveActions.totalCount > 0;
+    final l10n = context.l10n;
 
     if (!hasAnyData) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
         child: Text(
-          'No data for the selected filters.',
+          l10n.anNoData,
           style: AppTextStyles.bodyMedium,
           textAlign: TextAlign.center,
         ),
@@ -373,15 +377,17 @@ class _DashboardView extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _SectionTitle('Safety Meetings'),
+        _SectionTitle('Safety Meetings', l10n.anSafetyMeetings),
         _MetricRow(
           cards: [
             _MetricCard(
-              label: 'Completed',
+              tone: 'Completed',
+              label: l10n.anCompleted,
               value: '${dashboard.meetings.completedCount}',
             ),
             _MetricCard(
-              label: 'In Progress',
+              tone: 'In Progress',
+              label: l10n.anInProgress,
               value: '${dashboard.meetings.inProgressCount}',
             ),
           ],
@@ -389,7 +395,7 @@ class _DashboardView extends StatelessWidget {
         if (dashboard.meetings.bySite.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.sm),
           _BarBreakdown(
-            title: 'Meetings by site',
+            title: l10n.anMeetingsBySite,
             values: dashboard.meetings.bySite,
             color: AppColors.meetings,
           ),
@@ -397,22 +403,22 @@ class _DashboardView extends StatelessWidget {
         if (dashboard.meetings.byDate.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.sm),
           _BarBreakdown(
-            title: 'Meetings by date',
+            title: l10n.anMeetingsByDate,
             values: dashboard.meetings.byDate,
             color: AppColors.meetings,
           ),
         ],
         const SizedBox(height: AppSpacing.lg),
-        _SectionTitle('Attendance'),
+        _SectionTitle('Attendance', l10n.anAttendance),
         _AttendanceSection(metrics: dashboard.attendance),
         const SizedBox(height: AppSpacing.lg),
-        _SectionTitle('Concerns'),
+        _SectionTitle('Concerns', l10n.fdConcerns),
         _ConcernSection(metrics: dashboard.concerns),
         const SizedBox(height: AppSpacing.lg),
-        _SectionTitle('Corrective Actions'),
+        _SectionTitle('Corrective Actions', l10n.navCorrectiveActions),
         _CorrectiveActionSection(metrics: dashboard.correctiveActions),
         const SizedBox(height: AppSpacing.lg),
-        _SectionTitle('Safety Alerts'),
+        _SectionTitle('Safety Alerts', l10n.navSafetyAlerts),
         _SafetyAlertSection(metrics: dashboard.safetyAlerts),
       ],
     );
@@ -420,8 +426,12 @@ class _DashboardView extends StatelessWidget {
 }
 
 class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.title);
+  const _SectionTitle(this.style, this.title);
 
+  /// The English section name, which picks the section's color and icon.
+  final String style;
+
+  /// The section name in the user's language.
   final String title;
 
   static const _styles = <String, (Color, IconData)>{
@@ -436,7 +446,7 @@ class _SectionTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (color, icon) =
-        _styles[title] ?? (AppColors.analytics, Icons.insights);
+        _styles[style] ?? (AppColors.analytics, Icons.insights);
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.sm),
       child: FeatureSectionTitle(title: title, icon: icon, color: color),
@@ -460,8 +470,17 @@ class _MetricRow extends StatelessWidget {
 }
 
 class _MetricCard extends StatelessWidget {
-  const _MetricCard({required this.label, required this.value, this.color});
+  const _MetricCard({
+    required this.tone,
+    required this.label,
+    required this.value,
+    this.color,
+  });
 
+  /// The English metric name, which picks the card's color.
+  final String tone;
+
+  /// The metric name in the user's language.
   final String label;
   final String value;
   final Color? color;
@@ -489,7 +508,7 @@ class _MetricCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = color ?? _colorFor(label);
+    final accent = color ?? _colorFor(tone);
     return Card(
       margin: EdgeInsets.zero,
       color: Color.alphaBlend(
@@ -567,7 +586,8 @@ class _BarBreakdown extends StatelessWidget {
               children: [
                 Icon(Icons.bar_chart, size: 18, color: color),
                 const SizedBox(width: AppSpacing.xs),
-                Text(title, style: AppTextStyles.label),
+                // Flexible: wraps on a narrow phone with large text.
+                Flexible(child: Text(title, style: AppTextStyles.label)),
               ],
             ),
             const SizedBox(height: AppSpacing.sm),
@@ -633,12 +653,22 @@ class _AttendanceSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return _MetricRow(
       cards: [
-        _MetricCard(label: 'Present', value: '${metrics.presentCount}'),
-        _MetricCard(label: 'Absent', value: '${metrics.absentCount}'),
         _MetricCard(
-          label: 'Attendance %',
+          tone: 'Present',
+          label: l10n.anPresent,
+          value: '${metrics.presentCount}',
+        ),
+        _MetricCard(
+          tone: 'Absent',
+          label: l10n.anAbsent,
+          value: '${metrics.absentCount}',
+        ),
+        _MetricCard(
+          tone: 'Attendance %',
+          label: l10n.anAttendancePercent,
           value: '${metrics.attendancePercentage.toStringAsFixed(0)}%',
         ),
       ],
@@ -653,22 +683,31 @@ class _ConcernSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _MetricRow(
           cards: [
-            _MetricCard(label: 'Total', value: '${metrics.totalCount}'),
-            _MetricCard(label: 'Open', value: '${metrics.openCount}'),
+            _MetricCard(
+              tone: 'Total',
+              label: l10n.anTotal,
+              value: '${metrics.totalCount}',
+            ),
+            _MetricCard(
+              tone: 'Open',
+              label: l10n.anOpen,
+              value: '${metrics.openCount}',
+            ),
           ],
         ),
         const SizedBox(height: AppSpacing.sm),
         _BarBreakdown(
-          title: 'Concerns by category',
+          title: l10n.anConcernsByCategory,
           color: AppColors.hazards,
           values: {
             for (final entry in metrics.byCategory.entries)
-              entry.key.label: entry.value,
+              localizedConcernCategory(l10n, entry.key): entry.value,
           },
         ),
       ],
@@ -683,19 +722,38 @@ class _CorrectiveActionSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return _MetricRow(
       cards: [
-        _MetricCard(label: 'Total', value: '${metrics.totalCount}'),
-        _MetricCard(label: 'Open', value: '${metrics.openCount}'),
-        _MetricCard(label: 'In Progress', value: '${metrics.inProgressCount}'),
-        _MetricCard(label: 'Completed', value: '${metrics.completedCount}'),
         _MetricCard(
-          label: 'Overdue',
+          tone: 'Total',
+          label: l10n.anTotal,
+          value: '${metrics.totalCount}',
+        ),
+        _MetricCard(
+          tone: 'Open',
+          label: l10n.anOpen,
+          value: '${metrics.openCount}',
+        ),
+        _MetricCard(
+          tone: 'In Progress',
+          label: l10n.anInProgress,
+          value: '${metrics.inProgressCount}',
+        ),
+        _MetricCard(
+          tone: 'Completed',
+          label: l10n.anCompleted,
+          value: '${metrics.completedCount}',
+        ),
+        _MetricCard(
+          tone: 'Overdue',
+          label: l10n.anOverdue,
           value: '${metrics.overdueCount}',
           color: metrics.overdueCount > 0 ? AppColors.danger : null,
         ),
         _MetricCard(
-          label: 'Completion Rate',
+          tone: 'Completion Rate',
+          label: l10n.anCompletionRate,
           value: '${metrics.completionRate.toStringAsFixed(0)}%',
         ),
       ],
@@ -710,35 +768,45 @@ class _SafetyAlertSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _MetricRow(
           cards: [
-            _MetricCard(label: 'Active', value: '${metrics.activeCount}'),
             _MetricCard(
-              label: 'Acknowledged',
+              tone: 'Active',
+              label: l10n.anActive,
+              value: '${metrics.activeCount}',
+            ),
+            _MetricCard(
+              tone: 'Acknowledged',
+              label: l10n.anAcknowledged,
               value: '${metrics.acknowledgedCount}',
             ),
-            _MetricCard(label: 'Resolved', value: '${metrics.resolvedCount}'),
+            _MetricCard(
+              tone: 'Resolved',
+              label: l10n.anResolved,
+              value: '${metrics.resolvedCount}',
+            ),
           ],
         ),
         const SizedBox(height: AppSpacing.sm),
         _BarBreakdown(
-          title: 'Alerts by severity',
+          title: l10n.anAlertsBySeverity,
           color: AppColors.safetyAlerts,
           values: {
             for (final entry in metrics.bySeverity.entries)
-              entry.key.label: entry.value,
+              localizedAlertSeverity(l10n, entry.key): entry.value,
           },
         ),
         const SizedBox(height: AppSpacing.sm),
         _BarBreakdown(
-          title: 'Alerts by category',
+          title: l10n.anAlertsByCategory,
           color: AppColors.safetyAlerts,
           values: {
             for (final entry in metrics.byCategory.entries)
-              entry.key.label: entry.value,
+              localizedAlertCategory(l10n, entry.key): entry.value,
           },
         ),
       ],

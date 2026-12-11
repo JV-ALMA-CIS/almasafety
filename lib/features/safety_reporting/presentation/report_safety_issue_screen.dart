@@ -1,3 +1,4 @@
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -49,32 +50,29 @@ class ReportSafetyIssueScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final content = ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
-        const FeatureHeader(
-          title: 'Report a Safety Issue',
-          subtitle: 'What are you reporting? Pick the one that fits best.',
+        FeatureHeader(
+          title: l10n.navReportSafetyIssue,
+          subtitle: l10n.issueSubtitle,
           icon: Icons.campaign,
           color: AppColors.stop,
         ),
         const SizedBox(height: AppSpacing.md),
         _IssueChoice(
           emoji: '⚠️',
-          title: 'Something COULD happen',
-          examples:
-              'e.g. missing guard rail, exposed wire, oil on the floor, '
-              'someone without a hard hat',
+          title: l10n.issueCouldTitle,
+          examples: l10n.issueCouldExamples,
           color: AppColors.hazards,
           onTap: () => _open(context, const ReportHazardScreen()),
         ),
         const SizedBox(height: AppSpacing.sm),
         _IssueChoice(
           emoji: '😮',
-          title: 'Something NEARLY happened',
-          examples:
-              'Nobody hurt, nothing damaged — e.g. a tool fell and just '
-              'missed someone',
+          title: l10n.issueNearlyTitle,
+          examples: l10n.issueNearlyExamples,
           color: AppColors.learning,
           onTap: () => _open(
             context,
@@ -84,8 +82,8 @@ class ReportSafetyIssueScreen extends StatelessWidget {
         const SizedBox(height: AppSpacing.sm),
         _IssueChoice(
           emoji: '🤕',
-          title: 'Something ACTUALLY happened',
-          examples: 'Someone hurt, or something damaged, spilled or on fire',
+          title: l10n.issueActuallyTitle,
+          examples: l10n.issueActuallyExamples,
           color: AppColors.stop,
           onTap: () => _open(
             context,
@@ -94,8 +92,7 @@ class ReportSafetyIssueScreen extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.md),
         Text(
-          'Not sure? Pick the closest one — a supervisor reviews every '
-          'report. If someone is hurt, get help first.',
+          l10n.issueNotSure,
           style: AppTextStyles.bodyMedium.copyWith(
             color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
@@ -105,7 +102,7 @@ class ReportSafetyIssueScreen extends StatelessWidget {
     );
     if (embedded) return content;
     return Scaffold(
-      appBar: AppBar(title: const MobileTitle('Report a Safety Issue')),
+      appBar: AppBar(title: MobileTitle(l10n.navReportSafetyIssue)),
       body: content,
     );
   }
@@ -197,35 +194,35 @@ class ReportSafetyIssueButton extends StatelessWidget {
             builder: (_) => const ReportSafetyIssueScreen(),
           ),
         ),
-        child: const Padding(
-          padding: EdgeInsets.symmetric(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.md,
             vertical: AppSpacing.md - 2,
           ),
           child: Row(
             children: [
-              Text('⚠️', style: TextStyle(fontSize: 30)),
-              SizedBox(width: AppSpacing.sm + 2),
+              const Text('⚠️', style: TextStyle(fontSize: 30)),
+              const SizedBox(width: AppSpacing.sm + 2),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Report a Safety Issue',
-                      style: TextStyle(
+                      context.l10n.navReportSafetyIssue,
+                      style: const TextStyle(
                         color: Colors.white,
                         fontSize: 18,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
                     Text(
-                      'Something wrong, nearly happened, or happened',
-                      style: TextStyle(color: Colors.white),
+                      context.l10n.issueButtonSubtitle,
+                      style: const TextStyle(color: Colors.white),
                     ),
                   ],
                 ),
               ),
-              Icon(Icons.chevron_right, color: Colors.white),
+              const Icon(Icons.chevron_right, color: Colors.white),
             ],
           ),
         ),

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../helpers/test_locale.dart';
 import 'package:jva_safety/core/errors/app_exception.dart';
 import 'package:jva_safety/core/offline/outbox.dart';
 import 'package:jva_safety/core/offline/outbox_status_bar.dart';
@@ -328,6 +329,192 @@ void main() {
       await tester.pumpAndSettle();
       expect(outbox.entries, isEmpty);
       expect(find.text('Everything has been sent.'), findsOneWidget);
+      outbox.dispose();
+    });
+  });
+
+  group('Kiswahili (PHASE 3c)', () {
+    final sw = TestLocale.sw;
+
+    Future<void> pumpSw(
+      WidgetTester tester,
+      Outbox outbox, {
+      Locale locale = const Locale('sw'),
+    }) async {
+      TestLocale.use(locale, scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: TestLocale.locale,
+          supportedLocales: TestLocale.supported,
+          localizationsDelegates: TestLocale.delegates,
+          builder: TestLocale.builder,
+          home: Scaffold(
+            body: OutboxStatusBar(outbox: outbox, child: const Text('page')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> queueOffline(
+      WidgetTester tester,
+      Outbox outbox,
+      String callable,
+      String label,
+    ) => tester.runAsync(() async {
+      await expectLater(
+        outbox.send(callable: callable, data: const {}, label: label),
+        _savedOffline,
+      );
+    });
+
+    testWidgets('no signal and a waiting entry read in Kiswahili at 320px '
+        'and 1.3x text; the stored label stays English', (tester) async {
+      final outbox = world.outbox();
+      world.online = false;
+      await pumpSw(tester, outbox);
+      expect(find.text(sw.outboxNoSignal), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await queueOffline(tester, outbox, 'createHazard', 'Hazard report');
+      await queueOffline(
+        tester,
+        outbox,
+        'recordSupplementaryBriefing',
+        'Supplementary briefing - Roof edge',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(sw.outboxWaitingOffline(2)), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text(sw.outboxWaitingOffline(2)));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.settingsSavedOnPhone), findsOneWidget);
+      expect(find.text(sw.outboxSheetBody), findsOneWidget);
+      expect(find.text(sw.outboxLabelHazard), findsOneWidget);
+      // The topic is the Foreman's own text and is shown as entered.
+      expect(
+        find.text(sw.outboxLabelSupplementaryBriefing('Roof edge')),
+        findsOneWidget,
+      );
+      expect(find.text('Hazard report'), findsNothing);
+      expect(outbox.entries.map((e) => e.label), [
+        'Hazard report',
+        'Supplementary briefing - Roof edge',
+      ]);
+      expect(tester.takeException(), isNull);
+      outbox.dispose();
+    });
+
+    testWidgets('a refused entry: Kiswahili reason, Try again sends it, and '
+        'Remove asks first', (tester) async {
+      final outbox = world.outbox();
+      world.online = false;
+      await queueOffline(
+        tester,
+        outbox,
+        'submitPreStartCheck',
+        'Daily Pre-Start Check',
+      );
+      await queueOffline(tester, outbox, 'createIncident', 'Incident report');
+      await tester.runAsync(() async {
+        world.online = true;
+        world.refuse['submitPreStartCheck'] = FirebaseFunctionsException(
+          code: 'failed-precondition',
+          message: 'Too late for that day.',
+        );
+        world.refuse['createIncident'] = FirebaseFunctionsException(
+          code: 'failed-precondition',
+          message:
+              "Today's questions have changed. Please reopen the check and "
+              'try again.',
+        );
+        await outbox.flush();
+      });
+      await pumpSw(tester, outbox);
+      expect(find.text(sw.outboxFailed(2)), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text(sw.outboxFailed(2)));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.preStartTitle), findsOneWidget);
+      expect(find.text(sw.outboxLabelIncident), findsOneWidget);
+      // An unknown server reason is not shown untranslated; a known one is
+      // translated. The stored reason is unchanged.
+      expect(find.text(sw.outboxRefused), findsOneWidget);
+      expect(find.text(sw.preStartErrorQuestionsChanged), findsOneWidget);
+      expect(find.text('Too late for that day.'), findsNothing);
+      expect(outbox.failed.first.error, 'Too late for that day.');
+      expect(find.text(sw.actionRetry), findsNWidgets(2));
+      expect(find.text(sw.outboxRemove), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+
+      // Try again: the server now accepts the incident.
+      world.refuse.remove('createIncident');
+      await tester.runAsync(() async {
+        await tester.tap(find.text(sw.actionRetry).last);
+        await tester.pump();
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pumpAndSettle();
+      expect(world.calls, contains('createIncident'));
+      expect(find.text(sw.outboxLabelIncident), findsNothing);
+
+      // Remove asks first; Keep leaves it in place.
+      await tester.tap(find.text(sw.outboxRemove));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.outboxRemoveConfirm(sw.preStartTitle)), findsOne);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text(sw.outboxKeep));
+      await tester.pumpAndSettle();
+      expect(outbox.entries, hasLength(1));
+
+      await tester.tap(find.text(sw.outboxRemove));
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        await tester.tap(find.widgetWithText(FilledButton, sw.outboxRemove));
+        await tester.pump();
+      });
+      await tester.pumpAndSettle();
+      expect(outbox.entries, isEmpty);
+      expect(find.text(sw.outboxAllSent), findsOneWidget);
+      outbox.dispose();
+    });
+
+    testWidgets('English at 320px and 1.3x text is unchanged and does not '
+        'overflow', (tester) async {
+      final outbox = world.outbox();
+      world.online = false;
+      await tester.runAsync(() async {
+        await expectLater(
+          outbox.send(
+            callable: 'createIncident',
+            data: const {},
+            label: 'Incident report',
+          ),
+          _savedOffline,
+        );
+        world.online = true;
+        world.refuse['createIncident'] = FirebaseFunctionsException(
+          code: 'failed-precondition',
+          message: 'Too late for that day.',
+        );
+        await outbox.flush();
+      });
+      await pumpSw(tester, outbox, locale: const Locale('en'));
+      expect(
+        find.text('1 entry could not be sent - tap to see why'),
+        findsOneWidget,
+      );
+      await tester.tap(find.textContaining('could not be sent'));
+      await tester.pumpAndSettle();
+      expect(find.text('Saved on this phone'), findsOneWidget);
+      expect(find.text('Incident report'), findsOneWidget);
+      expect(find.text('Too late for that day.'), findsOneWidget);
+      expect(find.text('Try again'), findsOneWidget);
+      expect(find.text('Remove'), findsOneWidget);
+      expect(tester.takeException(), isNull);
       outbox.dispose();
     });
   });

@@ -1,7 +1,9 @@
+import 'package:jva_safety/l10n/l10n.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jva_safety/core/errors/app_exception.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:jva_safety/core/services/firestore_service.dart';
@@ -48,6 +50,25 @@ class _FakeSession extends SessionController {
 
   @override
   Membership? get activeMembership => _membership;
+}
+
+/// A dashboard load the database refuses.
+class _FailingAnalyticsRepository extends AnalyticsRepository {
+  _FailingAnalyticsRepository(
+    this.failure, {
+    required super.firestoreService,
+    required super.organizationId,
+  });
+
+  final AppException failure;
+
+  @override
+  Future<AnalyticsDashboard> build({
+    String? projectId,
+    String? siteId,
+    DateTime? from,
+    DateTime? to,
+  }) async => throw failure;
 }
 
 class _FakeAnalyticsRepository extends AnalyticsRepository {
@@ -129,7 +150,12 @@ void main() {
     });
   }
 
-  Widget wrap({AnalyticsDashboard? dashboard}) {
+  Widget wrap({
+    AnalyticsDashboard? dashboard,
+    AppException? failure,
+    Locale? locale,
+    double textScale = 1,
+  }) {
     final firestoreService = FirestoreService(firestore: firestore);
     final router = GoRouter(
       initialLocation: AppRoutes.dashboard,
@@ -137,11 +163,17 @@ void main() {
         GoRoute(
           path: AppRoutes.dashboard,
           builder: (context, state) => SiteManagerDashboardScreen(
-            analyticsRepository: _FakeAnalyticsRepository(
-              dashboard ?? _dashboard(),
-              firestoreService: firestoreService,
-              organizationId: 'org-alpha',
-            ),
+            analyticsRepository: failure != null
+                ? _FailingAnalyticsRepository(
+                    failure,
+                    firestoreService: firestoreService,
+                    organizationId: 'org-alpha',
+                  )
+                : _FakeAnalyticsRepository(
+                    dashboard ?? _dashboard(),
+                    firestoreService: firestoreService,
+                    organizationId: 'org-alpha',
+                  ),
             hazardRepository: HazardRepository(
               firestoreService: firestoreService,
               organizationId: 'org-alpha',
@@ -176,7 +208,23 @@ void main() {
 
     return ChangeNotifierProvider<SessionController>(
       create: (_) => _FakeSession(),
-      child: MaterialApp.router(routerConfig: router),
+      child: MaterialApp.router(
+        routerConfig: router,
+        // PHASE 3c: null keeps the original English-only harness.
+        locale: locale,
+        supportedLocales: locale == null
+            ? const [Locale('en', 'US')]
+            : AppLocalizations.supportedLocales,
+        localizationsDelegates: locale == null
+            ? null
+            : appLocalizationsDelegates,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
+      ),
     );
   }
 
@@ -188,6 +236,7 @@ void main() {
     expect(find.text('Site KPIs'), findsOneWidget);
     expect(find.text('Briefing Compliance'), findsOneWidget);
     expect(find.text('View briefing compliance'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Safety Reports'), 200);
     expect(find.text('Safety Reports'), findsOneWidget);
     expect(find.text('to investigate'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Corrective Actions'), 200);
@@ -220,6 +269,7 @@ void main() {
     await tester.pumpWidget(wrap());
     await tester.pumpAndSettle();
 
+    await tester.scrollUntilVisible(find.text('open hazard'), 200);
     expect(find.text('open hazard'), findsOneWidget);
   });
 
@@ -264,8 +314,9 @@ void main() {
     await tester.pumpWidget(wrap());
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('open hazards'));
+    await tester.drag(find.byType(ListView).first, const Offset(0, -400));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('open hazards'));
     await tester.tap(find.text('open hazards'));
     await tester.pumpAndSettle();
 
@@ -280,5 +331,93 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Site KPIs'), findsOneWidget);
+  });
+
+  group('PHASE 3c: in Kiswahili', () {
+    final sw = lookupAppLocalizations(const Locale('sw'));
+
+    testWidgets('headings are translated and fit a 320px phone with large '
+        'text', (tester) async {
+      tester.view.physicalSize = const Size(320, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(wrap(locale: const Locale('sw'), textScale: 1.3));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      expect(find.text(sw.dashSiteKpis), findsOneWidget);
+      for (final heading in [
+        sw.dashBriefingCompliance,
+        sw.dashSafetyReports,
+        sw.dashCorrectiveActions,
+        sw.dashMeetings,
+        sw.dashAttentionRequired,
+        sw.dashNothingNeedsAttention,
+      ]) {
+        await tester.scrollUntilVisible(find.text(heading), 200);
+        expect(find.text(heading), findsOneWidget, reason: heading);
+        expect(tester.takeException(), isNull, reason: heading);
+      }
+      expect(find.text('Site KPIs'), findsNothing);
+      expect(find.text('Attention Required'), findsNothing);
+    });
+
+    testWidgets('Attention Required messages use Kiswahili plurals', (
+      tester,
+    ) async {
+      await seedHazard('h1', status: 'reported');
+      await tester.pumpWidget(
+        wrap(
+          dashboard: _dashboard(overdueActions: 3),
+          locale: const Locale('sw'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(find.text(sw.dashHazardsOpen(1)), 200);
+      expect(find.text(sw.dashHazardsOpen(1)), findsOneWidget);
+      expect(find.text(sw.dashActionsOverdue(3)), findsOneWidget);
+      expect(sw.dashActionsOverdue(3), 'Hatua 3 za marekebisho zimechelewa.');
+      expect(sw.dashHazardsOpen(1), 'Hatari 1 bado iko wazi.');
+    });
+  });
+
+  group('PHASE 3c: load failures', () {
+    final sw = lookupAppLocalizations(const Locale('sw'));
+
+    for (final (failure, expected) in [
+      (const DataException('A data error occurred.'), sw.loadErrorGeneric),
+      (
+        const PermissionDeniedException('You do not have permission.'),
+        sw.errorPermissionDenied,
+      ),
+      (
+        const NetworkException('Firestore is currently unavailable.'),
+        sw.errorNetwork,
+      ),
+    ]) {
+      testWidgets('Kiswahili never shows the raw message: ${failure.message}', (
+        tester,
+      ) async {
+        tester.view.physicalSize = const Size(320, 2400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          wrap(failure: failure, locale: const Locale('sw'), textScale: 1.3),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(expected), findsOneWidget);
+        expect(find.text(failure.message), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('English shows the message word for word', (tester) async {
+      await tester.pumpWidget(
+        wrap(failure: const DataException('A data error occurred.')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('A data error occurred.'), findsOneWidget);
+    });
   });
 }

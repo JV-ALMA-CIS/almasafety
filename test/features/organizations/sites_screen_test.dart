@@ -14,7 +14,10 @@ import 'package:jva_safety/features/organizations/data/site_repository.dart';
 import 'package:jva_safety/features/organizations/domain/organization.dart';
 import 'package:jva_safety/features/organizations/domain/organization_record_status.dart';
 import 'package:jva_safety/features/organizations/domain/project.dart';
+import 'package:jva_safety/features/organizations/domain/site.dart';
 import 'package:jva_safety/features/organizations/presentation/sites_screen.dart';
+
+import '../../helpers/test_locale.dart';
 
 class _FakeAdminService extends OrganizationAdminService {
   _FakeAdminService();
@@ -135,6 +138,10 @@ void main() {
       create: (_) =>
           _FakeSession(role: reviewerRole, organizationId: organizationId),
       child: MaterialApp(
+        locale: TestLocale.locale,
+        supportedLocales: TestLocale.supported,
+        localizationsDelegates: TestLocale.delegates,
+        builder: TestLocale.builder,
         home: Scaffold(
           body: SitesScreen(
             organization: organization,
@@ -419,6 +426,92 @@ void main() {
       expect(find.text('Edit'), findsNothing);
       expect(find.text('Workers'), findsNothing);
       expect(find.text('Add emergency'), findsNothing);
+    });
+  });
+
+  group('SitesScreen in Kiswahili (320px, larger text)', () {
+    for (final role in AppRole.values) {
+      testWidgets('${role.name}: labels in Kiswahili, names as entered, '
+          'role permissions unchanged', (tester) async {
+        TestLocale.use(const Locale('sw'), scale: 1.3);
+        TestLocale.narrowPhone(tester);
+        final sw = TestLocale.sw;
+        await seedSite('org-alpha', 's1', projectId: 'project-1');
+
+        await tester.pumpWidget(
+          wrap(
+            _FakeAdminService(),
+            reviewerRole: role,
+            organizationId: role == AppRole.admin ? null : 'org-alpha',
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        switch (role) {
+          case AppRole.foreman || AppRole.worker:
+            expect(find.text(sw.sitNoPermission), findsOneWidget);
+            expect(find.text('Site s1'), findsNothing);
+          case AppRole.admin || AppRole.siteManager || AppRole.safetyOfficer:
+            expect(find.text(sw.navSites), findsOneWidget);
+            expect(find.text('JV Alma CIS · Rosslyn Tower'), findsOneWidget);
+            expect(find.text('Site s1'), findsOneWidget);
+            expect(find.text(sw.orgActiveCount(1)), findsOneWidget);
+            expect(find.text(sw.orgTotalCount(1)), findsOneWidget);
+            expect(find.text(sw.orgRecordActive), findsOneWidget);
+            expect(
+              find.text(sw.sitTimeZoneDefaultLine(defaultSiteTimeZone)),
+              findsOneWidget,
+            );
+            expect(find.text(sw.sitNoEmergency), findsOneWidget);
+            // Only the Admin sets the time zone; the Safety Officer
+            // never manages the workforce.
+            expect(
+              find.text(sw.sitTimeZone),
+              role == AppRole.admin ? findsOneWidget : findsNothing,
+            );
+            expect(
+              find.text(sw.sitWorkers),
+              role == AppRole.safetyOfficer ? findsNothing : findsOneWidget,
+            );
+        }
+      });
+    }
+
+    testWidgets('the Admin\'s time-zone dialog is in Kiswahili; zone names '
+        'stay as IANA ids', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      final sw = TestLocale.sw;
+      await seedSite(
+        'org-alpha',
+        's1',
+        projectId: 'project-1',
+        timeZone: 'Africa/Kigali',
+      );
+      await tester.pumpWidget(wrap(_FakeAdminService()));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.sitTimeZoneLine('Africa/Kigali')), findsOneWidget);
+
+      await tester.tap(find.text(sw.sitTimeZone));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.sitTzTitle), findsOneWidget);
+      expect(find.text(sw.sitTzBody(defaultSiteTimeZone)), findsOneWidget);
+      expect(find.text(sw.sitTzDefault), findsOneWidget);
+      expect(find.text(sw.sitTzOther), findsOneWidget);
+      expect(find.text('Africa/Kigali'), findsWidgets);
+      expect(find.text(sw.commonCancel), findsOneWidget);
+      expect(find.text(sw.orgSave), findsOneWidget);
+    });
+
+    testWidgets('no sites: the empty state is in Kiswahili', (tester) async {
+      TestLocale.use(const Locale('sw'));
+      final sw = TestLocale.sw;
+      await tester.pumpWidget(wrap(_FakeAdminService()));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.sitEmpty), findsOneWidget);
+      expect(find.text(sw.sitEmptyHint), findsOneWidget);
     });
   });
 }

@@ -1,3 +1,6 @@
+import 'package:intl/intl.dart';
+import '../../../l10n/l10n.dart';
+import '../../../l10n/safety_labels.dart';
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -33,14 +36,15 @@ class IncidentReportingSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final level = incident.reportingLevel;
     final current = (now ?? DateTime.now)();
     final editable = canEdit && !incident.isClosed;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const FeatureSectionTitle(
-          title: 'Reporting deadlines',
+        FeatureSectionTitle(
+          title: l10n.incReportingDeadlines,
           icon: Icons.timer_outlined,
           color: AppColors.stop,
         ),
@@ -49,19 +53,17 @@ class IncidentReportingSection extends StatelessWidget {
           _Box(
             color: AppColors.stop,
             icon: Icons.priority_high,
-            title: 'Reporting level not set',
+            title: l10n.incLevelNotSet,
             detail: editable
-                ? 'Choose how serious it is to see who must be told and by '
-                      'when. The COR must be told as soon as it happens.'
-                : 'A Site Manager sets this. The COR must be told as soon as '
-                      'it happens.',
+                ? l10n.incLevelNotSetEditable
+                : l10n.incLevelNotSetReadOnly,
           )
         else
           _Box(
             color: AppColors.analytics,
             icon: Icons.rule,
-            title: level.label,
-            detail: level.description,
+            title: localizedReportingLevel(l10n, level),
+            detail: localizedReportingLevelDescription(l10n, level),
           ),
         if (editable) ...[
           const SizedBox(height: AppSpacing.sm),
@@ -71,7 +73,7 @@ class IncidentReportingSection extends StatelessWidget {
               onPressed: busy ? null : onChooseLevel,
               icon: const Icon(Icons.tune),
               label: Text(
-                level == null ? 'Set reporting level' : 'Change level',
+                level == null ? l10n.incSetLevel : l10n.incChangeLevel,
               ),
             ),
           ),
@@ -159,6 +161,8 @@ class _StepRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    String at(DateTime time) => formatReportingTimeFor(l10n, time);
     final overdue = step.isOverdue(now);
     final color = step.isDone
         ? AppColors.go
@@ -167,24 +171,29 @@ class _StepRow extends StatelessWidget {
         : AppColors.warning;
     final String status;
     if (step.isDone) {
+      // Who did it and their note are shown as recorded.
       status =
-          'Done ${formatReportingTime(step.doneAt!)}'
-          '${step.doneByName == null ? '' : ' by ${step.doneByName}'}'
-          '${step.note == null ? '' : ' — ${step.note}'}';
+          l10n.incStepDone(at(step.doneAt!)) +
+          (step.doneByName == null
+              ? ''
+              : ' ${l10n.incStepDoneBy(step.doneByName!)}') +
+          (step.note == null ? '' : ' — ${step.note}');
     } else if (_immediateSteps.contains(step.id)) {
-      status = 'Due immediately — not done yet';
+      status = l10n.incStepDueNow;
     } else if (overdue) {
-      status =
-          'OVERDUE — was due ${formatReportingTime(step.dueAt)} '
-          '(${relativeTime(step.dueAt, now)})';
+      status = l10n.incStepOverdue(
+        at(step.dueAt),
+        localizedRelativeTime(l10n, step.dueAt, now),
+      );
     } else {
-      status =
-          'Due ${formatReportingTime(step.dueAt)} '
-          '(${relativeTime(step.dueAt, now)})';
+      status = l10n.incStepDue(
+        at(step.dueAt),
+        localizedRelativeTime(l10n, step.dueAt, now),
+      );
     }
     return ChoiceTile(
       multi: true,
-      title: step.label,
+      title: localizedReportingStep(l10n, step),
       subtitle: status,
       icon: step.isDone
           ? Icons.check_circle
@@ -193,7 +202,9 @@ class _StepRow extends StatelessWidget {
           : Icons.timer_outlined,
       color: color,
       selected: step.isDone,
-      trailingLabel: canEdit ? (step.isDone ? 'Undo' : 'Mark done') : null,
+      trailingLabel: canEdit
+          ? (step.isDone ? l10n.incUndo : l10n.incMarkDone)
+          : null,
       onTap: canEdit && !busy ? () => onTick(!step.isDone) : null,
     );
   }
@@ -226,6 +237,21 @@ String formatReportingTime(DateTime time) {
       '${_months[local.month - 1]} ${two(local.hour)}:${two(local.minute)}';
 }
 
+/// [formatReportingTime] in the user's language ("Jumanne 13 Okt 14:30"),
+/// falling back to the English form when that locale's date names are not
+/// loaded.
+String formatReportingTimeFor(AppLocalizations l10n, DateTime time) {
+  if (l10n.localeName.startsWith('en')) return formatReportingTime(time);
+  try {
+    return DateFormat(
+      'EEE d MMM HH:mm',
+      l10n.localeName,
+    ).format(time.toLocal());
+  } on Object {
+    return formatReportingTime(time);
+  }
+}
+
 /// Picks the reporting level — a bottom sheet of the plan's levels, each
 /// with when it applies. Returns the chosen level, or null.
 Future<IncidentReportingLevel?> pickReportingLevel(
@@ -239,13 +265,16 @@ Future<IncidentReportingLevel?> pickReportingLevel(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSpacing.md),
         child: ChoiceList<IncidentReportingLevel>(
-          label: 'How serious is it for reporting?',
+          label: context.l10n.incHowSeriousReporting,
           items: [
             for (final level in IncidentReportingLevel.values)
               ChoiceItem(
                 value: level,
-                title: level.label,
-                subtitle: level.description,
+                title: localizedReportingLevel(context.l10n, level),
+                subtitle: localizedReportingLevelDescription(
+                  context.l10n,
+                  level,
+                ),
                 icon: switch (level) {
                   IncidentReportingLevel.immediate => Icons.crisis_alert,
                   IncidentReportingLevel.lostTime => Icons.event_busy,

@@ -1,3 +1,4 @@
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -66,11 +67,11 @@ class AdministrationScreen extends StatelessWidget {
     if (!canManage) {
       // Defence in depth: the router should never route an unauthorized
       // user here.
-      return const Center(
+      return Center(
         child: Padding(
           padding: EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'You do not have permission to view administration.',
+            context.l10n.admNoPermission,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -81,15 +82,15 @@ class AdministrationScreen extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
-        const FeatureHeader(
-          title: 'Administration',
-          subtitle: 'Review, approve and manage user accounts.',
+        FeatureHeader(
+          title: context.l10n.navAdministration,
+          subtitle: context.l10n.admSubtitle,
           icon: Icons.admin_panel_settings,
           color: AppColors.administration,
         ),
         const SizedBox(height: AppSpacing.lg),
-        const FeatureSectionTitle(
-          title: 'User accounts',
+        FeatureSectionTitle(
+          title: context.l10n.admUserAccounts,
           icon: Icons.manage_accounts,
           color: AppColors.administration,
         ),
@@ -97,26 +98,24 @@ class AdministrationScreen extends StatelessWidget {
         _AdministrationEntry(
           color: AppColors.warning,
           icon: Icons.how_to_reg,
-          title: 'Pending Approvals',
-          subtitle: 'Review registrations and assign role and worker type.',
+          title: context.l10n.navPendingApprovals,
+          subtitle: context.l10n.admPendingSubtitle,
           onTap: () => context.go(AppRoutes.pendingApprovals),
         ),
         const SizedBox(height: AppSpacing.sm),
         _AdministrationEntry(
           color: AppColors.people,
           icon: Icons.groups,
-          title: 'Active Users',
-          subtitle: 'View active accounts and suspend one if needed.',
+          title: context.l10n.navActiveUsers,
+          subtitle: context.l10n.admActiveSubtitle,
           onTap: () => context.go(AppRoutes.activeUsers),
         ),
         const SizedBox(height: AppSpacing.sm),
         _AdministrationEntry(
           color: AppColors.danger,
           icon: Icons.person_off,
-          title: 'Suspended / Rejected Users',
-          subtitle:
-              'View suspended and rejected accounts, and reinstate a '
-              'suspended one if needed.',
+          title: context.l10n.admSuspendedTitle,
+          subtitle: context.l10n.admSuspendedSubtitle,
           onTap: () => context.go(AppRoutes.suspendedUsers),
         ),
       ],

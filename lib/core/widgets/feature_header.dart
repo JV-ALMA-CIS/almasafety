@@ -34,6 +34,7 @@ class FeatureHeader extends StatelessWidget {
     this.chips = const [],
     this.trailing,
     this.footer,
+    this.leading,
   });
 
   final String title;
@@ -43,6 +44,9 @@ class FeatureHeader extends StatelessWidget {
   final String? subtitle;
   final List<FeatureChip> chips;
   final Widget? trailing;
+
+  /// Optional navigation or context control shown before the feature icon.
+  final Widget? leading;
 
   /// Optional content under the chips, e.g. an action button.
   final Widget? footer;
@@ -83,23 +87,16 @@ class FeatureHeader extends StatelessWidget {
   }
 
   Widget _buildFull({required bool stackTrailing}) {
-    final foreground = AppColors.onColor(color);
+    final foreground = Colors.white;
     return Container(
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color.lerp(color, Colors.black, 0.18)!,
-            Color.lerp(color, Colors.white, 0.12)!,
-          ],
-        ),
+        gradient: AppColors.brandGradient,
         borderRadius: BorderRadius.circular(18),
         boxShadow: [
           BoxShadow(
-            color: color.withValues(alpha: 0.25),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
+            color: AppColors.primaryDark.withValues(alpha: 0.16),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
           ),
         ],
       ),
@@ -123,11 +120,18 @@ class FeatureHeader extends StatelessWidget {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (leading != null) ...[
+                      leading!,
+                      const SizedBox(width: AppSpacing.sm),
+                    ],
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: foreground.withValues(alpha: 0.18),
+                        color: color.withValues(alpha: 0.28),
                         borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.2),
+                        ),
                       ),
                       child: Icon(icon, color: foreground, size: 26),
                     ),

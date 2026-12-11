@@ -8,6 +8,8 @@ import 'package:jva_safety/features/authentication/domain/membership.dart';
 import 'package:jva_safety/features/authentication/domain/user_profile.dart';
 import 'package:jva_safety/features/safety_reporting/presentation/report_safety_issue_screen.dart';
 
+import '../../helpers/test_locale.dart';
+
 class _WorkerSession extends SessionController {
   @override
   UserProfile? get profile => const UserProfile(
@@ -33,6 +35,10 @@ void main() {
   Widget app() => ChangeNotifierProvider<SessionController>(
     create: (_) => _WorkerSession(),
     child: MaterialApp(
+      locale: TestLocale.locale,
+      supportedLocales: TestLocale.supported,
+      localizationsDelegates: TestLocale.delegates,
+      builder: TestLocale.builder,
       home: Builder(
         builder: (context) => const Scaffold(body: ReportSafetyIssueButton()),
       ),
@@ -95,5 +101,54 @@ void main() {
 
     expect(find.text('Something COULD happen'), findsNothing);
     expect(find.text('Report a Safety Issue'), findsOneWidget);
+  });
+
+  group('PHASE 3c: in Kiswahili', () {
+    final sw = TestLocale.sw;
+
+    Future<void> openSw(WidgetTester tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester);
+      await tester.pumpWidget(app());
+      await tester.tap(find.text(sw.navReportSafetyIssue));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the button and the three choices are in Kiswahili at 320px '
+        'and 1.3× text', (tester) async {
+      await openSw(tester);
+
+      expect(find.text(sw.issueSubtitle), findsOneWidget);
+      expect(find.text(sw.issueCouldTitle), findsOneWidget);
+      expect(find.text(sw.issueNearlyTitle), findsOneWidget);
+      expect(find.text(sw.issueActuallyTitle), findsOneWidget);
+      expect(find.text(sw.issueNotSure), findsOneWidget);
+      expect(find.text('Something COULD happen'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('"nearly happened" opens the Kiswahili near-miss form', (
+      tester,
+    ) async {
+      await openSw(tester);
+      await tester.tap(find.text(sw.issueNearlyTitle));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.hzReportTitle), findsWidgets);
+      expect(find.text(sw.hzSubtitleNearMiss), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('"actually happened" opens the Kiswahili incident form', (
+      tester,
+    ) async {
+      await openSw(tester);
+      final actually = find.text(sw.issueActuallyTitle);
+      await tester.ensureVisible(actually);
+      await tester.pumpAndSettle();
+      await tester.tap(actually);
+      await tester.pumpAndSettle();
+      expect(find.text(sw.incReportTitle), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

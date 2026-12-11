@@ -1,3 +1,5 @@
+import '../../l10n/l10n.dart';
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
@@ -32,6 +34,34 @@ String describeLoadError(Object? error) {
   return 'Could not load this. Please try again.';
 }
 
+/// PHASE 3c: [describeLoadError] in the user's language. English is
+/// exactly [describeLoadError]; in another language the known cases are
+/// translated, and a server's own detail is not shown untranslated.
+String localizedLoadError(AppLocalizations l10n, Object? error) {
+  if (l10n.localeName.startsWith('en')) return describeLoadError(error);
+  if (error is AppException) {
+    return switch (error) {
+      PermissionDeniedException() => l10n.errorPermissionDenied,
+      NetworkException() => l10n.errorNetwork,
+      AuthException() => l10n.errorSignIn,
+      ServerUpdateRequiredException() => l10n.errorUpdateRequired,
+      _ => error.message,
+    };
+  }
+  if (error is FirebaseException) {
+    return switch (error.code) {
+      'permission-denied' => l10n.loadErrorPermission,
+      'unauthenticated' => l10n.loadErrorSignIn,
+      'unavailable' || 'deadline-exceeded' => l10n.loadErrorNoConnection,
+      'not-found' => l10n.loadErrorNotFound,
+      'failed-precondition' => l10n.loadErrorNotYet,
+      'resource-exhausted' => l10n.loadErrorBusy,
+      _ => l10n.loadErrorGeneric,
+    };
+  }
+  return l10n.loadErrorGeneric;
+}
+
 /// The error state of a stream or request: the reason, and a Retry button
 /// when the screen can reload.
 class AsyncErrorView extends StatelessWidget {
@@ -51,7 +81,7 @@ class AsyncErrorView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final message = Text(
-      describeLoadError(error),
+      localizedLoadError(context.l10n, error),
       key: const ValueKey('async-error-message'),
       style: AppTextStyles.bodyMedium,
       textAlign: compact ? TextAlign.start : TextAlign.center,
@@ -62,7 +92,7 @@ class AsyncErrorView extends StatelessWidget {
             key: const ValueKey('async-error-retry'),
             onPressed: onRetry,
             icon: const Icon(Icons.refresh),
-            label: const Text('Retry'),
+            label: Text(context.l10n.commonRetry),
           );
     if (compact) {
       return Row(

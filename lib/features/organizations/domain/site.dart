@@ -34,6 +34,8 @@ class Site {
     this.updatedBy,
     this.emergency,
     this.timeZone,
+    this.activeBaselinePlanId,
+    this.activeBaselineVersionId,
   });
 
   final String id;
@@ -56,6 +58,14 @@ class Site {
   /// default. Set only by the Admin through `updateSite`; the server
   /// decides every date check with it.
   final String? timeZone;
+
+  /// Safety Plan that owns the current published baseline.
+  final String? activeBaselinePlanId;
+
+  /// The published Safety Plan version currently active at this site.
+  /// Changes when an amendment is published; screens use it to refresh
+  /// versioned activity and hazard catalogues.
+  final String? activeBaselineVersionId;
 
   /// The zone in effect: [timeZone], or [defaultSiteTimeZone].
   String get effectiveTimeZone =>
@@ -101,6 +111,10 @@ class Site {
       updatedBy: data['updatedBy'] as String?,
       emergency: SiteEmergencyInfo.fromMap(data['emergency']),
       timeZone: data['timeZone'] as String?,
+      activeBaselinePlanId:
+          (data['activeBaseline'] as Map?)?['planId'] as String?,
+      activeBaselineVersionId:
+          (data['activeBaseline'] as Map?)?['versionId'] as String?,
     );
   }
 }

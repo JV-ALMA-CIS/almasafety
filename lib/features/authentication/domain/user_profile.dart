@@ -48,6 +48,7 @@ class UserProfile {
     this.approvedAt,
     this.approvedBy,
     this.platformRole,
+    this.preferredLanguage,
   });
 
   final String uid;
@@ -83,6 +84,15 @@ class UserProfile {
   /// cannot grant themselves a role or let a registrant choose one at
   /// signup.
   final AppRole? platformRole;
+
+  /// PHASE 3b: the app language this person chose in Settings — a
+  /// supported language code (`en`, `sw`), or null when they never chose
+  /// one (the app then shows English). Only ever written when the person
+  /// picks a language; an unknown value reads as null.
+  final String? preferredLanguage;
+
+  /// The codes [preferredLanguage] may hold (mirrored in `firestore.rules`).
+  static const supportedLanguageCodes = ['en', 'sw'];
 
   /// Whether this profile grants access to operational routes and data.
   bool get hasOperationalAccess => accountStatus.grantsAccess;
@@ -164,7 +174,23 @@ class UserProfile {
       // mode than the field warrants, since a null role already grants
       // nothing.
       platformRole: AppRole.tryFromId(data['platformRole'] as String?),
+      preferredLanguage: switch (data['preferredLanguage']) {
+        final String code when supportedLanguageCodes.contains(code) => code,
+        _ => null,
+      },
     );
+  }
+
+  /// The update for a person choosing their own app language — the only
+  /// fields `firestore.rules` lets them change alongside name and phone.
+  static Map<String, Object?> preferredLanguagePayload(String code) {
+    if (!supportedLanguageCodes.contains(code)) {
+      throw ArgumentError.value(code, 'code', 'Unsupported language');
+    }
+    return {
+      'preferredLanguage': code,
+      'updatedAt': FieldValue.serverTimestamp(),
+    };
   }
 
   /// The exact document a client is permitted to create for itself at
@@ -222,6 +248,7 @@ class UserProfile {
       approvedAt: approvedAt,
       approvedBy: approvedBy,
       platformRole: platformRole,
+      preferredLanguage: preferredLanguage,
     );
   }
 }

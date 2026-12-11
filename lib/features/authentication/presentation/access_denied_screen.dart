@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/services/session_controller.dart';
@@ -22,7 +24,7 @@ class AccessDeniedScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final session = context.watch<SessionController>();
-    final (icon, title, message) = _contentFor(session);
+    final (icon, title, message) = _contentFor(context.l10n, session);
 
     return Scaffold(
       body: SafeArea(
@@ -50,7 +52,7 @@ class AccessDeniedScreen extends StatelessWidget {
                     ),
                     child: OutlinedButton(
                       onPressed: () => session.signOut(),
-                      child: const Text('Sign out'),
+                      child: Text(context.l10n.authSignOut),
                     ),
                   ),
                 ],
@@ -65,35 +67,36 @@ class AccessDeniedScreen extends StatelessWidget {
   /// Distinguishes the reasons access is denied so the user knows whether to
   /// wait, contact an administrator, or retry — without exposing internal
   /// Firebase error details.
-  (IconData, String, String) _contentFor(SessionController session) {
+  (IconData, String, String) _contentFor(
+    AppLocalizations l10n,
+    SessionController session,
+  ) {
     switch (session.status) {
       case AuthStatus.suspended:
         return (
           Icons.lock_outline,
-          'Account Suspended',
-          'Your account access has been suspended. Contact your Site '
-              'Manager to restore it.',
+          l10n.deniedSuspendedTitle,
+          l10n.deniedSuspendedBody,
         );
       case AuthStatus.rejected:
         return (
           Icons.person_off_outlined,
-          'Account Not Approved',
-          'Your registration was reviewed and not approved. Contact your '
-              'Site Manager if you believe this is a mistake.',
+          l10n.deniedRejectedTitle,
+          l10n.deniedRejectedBody,
         );
       case AuthStatus.profileMissing:
         return (
           Icons.person_off_outlined,
-          'Profile Not Found',
-          'Your sign-in worked, but no ALMASAFETY profile is linked to this '
-              'account. Contact your Site Manager.',
+          l10n.deniedProfileTitle,
+          l10n.deniedProfileBody,
         );
       case AuthStatus.error:
         return (
           Icons.error_outline,
-          'Access Unavailable',
-          session.lastError?.message ??
-              'We could not verify your access. Please try again.',
+          l10n.deniedErrorTitle,
+          session.lastError == null
+              ? l10n.deniedErrorBody
+              : localizedAccountError(l10n, session.lastError!),
         );
       case AuthStatus.loading:
       case AuthStatus.unauthenticated:
@@ -101,12 +104,7 @@ class AccessDeniedScreen extends StatelessWidget {
       case AuthStatus.loadingProfile:
       case AuthStatus.pending:
       case AuthStatus.authenticated:
-        return (
-          Icons.lock_outline,
-          'Access Denied',
-          'Your account is not active. Contact your Site Manager for '
-              'access.',
-        );
+        return (Icons.lock_outline, l10n.deniedTitle, l10n.deniedBody);
     }
   }
 }

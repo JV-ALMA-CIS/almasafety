@@ -1,3 +1,4 @@
+import '../../../l10n/generated/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/live_stream_builder.dart';
 import '../data/meeting_concern_repository.dart';
@@ -37,6 +38,10 @@ class MeetingConcernCountBuilder extends StatelessWidget {
     );
   }
 }
+
+/// [concernCountLabel] in the reader's language.
+String localizedConcernCountLabel(AppLocalizations l10n, int? count) =>
+    count == null ? l10n.mtgConcernsCounting : l10n.mtgConcernCount(count);
 
 /// "3 concerns" / "1 concern", or "… concerns" while still counting.
 String concernCountLabel(int? count) {

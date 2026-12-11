@@ -32,9 +32,9 @@ self.addEventListener("notificationclick", (event) => {
  * @return {Promise<void>} when done.
  */
 async function openPage(route) {
-  // A page ("/hazards"), or ONE briefing ("/briefings?requirement=<id>").
+  // A page, briefing, or one safety-plan version.
   const allowed =
-    /^(\/[a-z-]+|\/briefings\?requirement=[A-Za-z0-9_-]{1,200})$/;
+    /^(\/[a-z-]+|\/briefings\?(requirement|dailyBriefing)=[A-Za-z0-9_-]{1,200}|\/safety-plans\/version\?org=[A-Za-z0-9_-]{1,200}&plan=[A-Za-z0-9_-]{1,200}&version=[A-Za-z0-9_-]{1,200})$/;
   const page = allowed.test(route) ? route : "/notifications";
   const windows = await self.clients.matchAll({
     type: "window",
@@ -70,3 +70,76 @@ firebase.initializeApp({
 // Messages with a `notification` part are shown automatically, and the
 // webpush link opens the right page when tapped.
 firebase.messaging();
+
+// Keep offline caching and push in this ONE root-scoped worker. Firebase
+// Messaging's web API registers firebase-messaging-sw.js at `/`; registering
+// offline_sw.js at the same scope races it and can silently disable push.
+const CACHE = 'jva-safety-app-v1';
+const SLOW_NETWORK_MS = 4000;
+const VERSIONED_HOSTS = ['www.gstatic.com', 'fonts.gstatic.com', 'fonts.googleapis.com'];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE).then((cache) => cache.addAll(['./', 'index.html'])).catch(() => {}),
+  );
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    (async () => {
+      for (const key of await caches.keys()) {
+        if (key !== CACHE) await caches.delete(key);
+      }
+      await self.clients.claim();
+    })(),
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (url.origin === self.location.origin) {
+    if (url.pathname.endsWith('firebase-messaging-sw.js')) return;
+    event.respondWith(networkFirst(event, request));
+    return;
+  }
+  if (VERSIONED_HOSTS.includes(url.hostname)) {
+    event.respondWith(cacheFirst(request));
+  }
+});
+
+async function networkFirst(event, request) {
+  const cache = await caches.open(CACHE);
+  const fromNetwork = fetch(request).then(async (response) => {
+    if (response && response.ok) await cache.put(request, response.clone());
+    return response;
+  });
+  event.waitUntil(fromNetwork.catch(() => {}));
+  const saved = await cache.match(request, {ignoreSearch: true});
+  if (!saved) {
+    try {
+      return await fromNetwork;
+    } catch (e) {
+      if (request.mode === 'navigate') {
+        const app = (await cache.match('index.html')) || (await cache.match('./'));
+        if (app) return app;
+      }
+      throw e;
+    }
+  }
+  const slow = new Promise((resolve) => setTimeout(() => resolve(saved), SLOW_NETWORK_MS));
+  return Promise.race([fromNetwork.catch(() => saved), slow]);
+}
+
+async function cacheFirst(request) {
+  const cache = await caches.open(CACHE);
+  const saved = await cache.match(request);
+  if (saved) return saved;
+  const response = await fetch(request);
+  if (response && (response.ok || response.type === 'opaque')) {
+    await cache.put(request, response.clone());
+  }
+  return response;
+}

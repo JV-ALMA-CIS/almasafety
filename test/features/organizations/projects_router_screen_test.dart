@@ -15,6 +15,8 @@ import 'package:jva_safety/features/organizations/data/project_repository.dart';
 import 'package:jva_safety/features/organizations/domain/organization_record_status.dart';
 import 'package:jva_safety/features/organizations/presentation/projects_router_screen.dart';
 
+import '../../helpers/test_locale.dart';
+
 /// A fake org-admin service, subclassing the real one rather than mocking —
 /// the repo's established pattern.
 class _FakeAdminService extends OrganizationAdminService {
@@ -132,6 +134,10 @@ void main() {
         return session;
       },
       child: MaterialApp(
+        locale: TestLocale.locale,
+        supportedLocales: TestLocale.supported,
+        localizationsDelegates: TestLocale.delegates,
+        builder: TestLocale.builder,
         home: Scaffold(
           body: ProjectsRouterScreen(
             organizationRepository: OrganizationRepository(
@@ -289,4 +295,31 @@ void main() {
       expect(find.text('Organization'), findsOneWidget);
     },
   );
+
+  testWidgets('in Kiswahili on a 320px phone with large text, the one-time '
+      'set-up prompt is translated; the company name and code are not', (
+    tester,
+  ) async {
+    TestLocale.use(const Locale('sw'), scale: 1.3);
+    TestLocale.narrowPhone(tester);
+    final sw = TestLocale.sw;
+    final adminService = _FakeAdminService();
+    await tester.pumpWidget(
+      wrap(
+        role: AppRole.siteManager,
+        organizationId: null,
+        adminService: adminService,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text(sw.orgNotSetUp), findsOneWidget);
+    expect(find.text(sw.orgSetUpHint), findsOneWidget);
+    await tester.tap(find.widgetWithText(ElevatedButton, sw.orgSetUp));
+    await tester.pumpAndSettle();
+    expect(adminService.createCalls.single, (
+      name: 'JV ALMA CIS',
+      code: 'JV-ALMA-CIS',
+    ));
+  });
 }

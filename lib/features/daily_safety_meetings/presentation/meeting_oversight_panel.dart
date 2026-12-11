@@ -1,3 +1,5 @@
+import '../../../l10n/safety_labels.dart';
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/errors/app_exception.dart';
@@ -50,7 +52,7 @@ class _MeetingOversightPanelState extends State<MeetingOversightPanel> {
       await action();
       if (mounted) _toast(done);
     } on AppException catch (e) {
-      if (mounted) _toast(e.message);
+      if (mounted) _toast(localizedError(context.l10n, e));
     } finally {
       if (mounted) {
         setState(() {
@@ -73,20 +75,16 @@ class _MeetingOversightPanelState extends State<MeetingOversightPanel> {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const Text('Expected meetings', style: AppTextStyles.titleLarge),
+      Text(context.l10n.ovTitle, style: AppTextStyles.titleLarge),
       const SizedBox(height: AppSpacing.xs),
-      const Text(
-        'From the issued weekly schedule: one meeting per site, Foreman '
-        'and scheduled day.',
-        style: AppTextStyles.bodyMedium,
-      ),
+      Text(context.l10n.ovBody, style: AppTextStyles.bodyMedium),
       const SizedBox(height: AppSpacing.sm),
       ChoiceList<int>(
-        label: 'Period',
-        items: const [
-          ChoiceItem(value: 1, title: 'Today'),
-          ChoiceItem(value: 7, title: 'Last 7 days'),
-          ChoiceItem(value: 28, title: 'Last 28 days'),
+        label: context.l10n.ovPeriod,
+        items: [
+          ChoiceItem(value: 1, title: context.l10n.ovToday),
+          ChoiceItem(value: 7, title: context.l10n.ovLast7),
+          ChoiceItem(value: 28, title: context.l10n.ovLast28),
         ],
         selected: _days,
         onChanged: (v) => setState(() {
@@ -101,16 +99,15 @@ class _MeetingOversightPanelState extends State<MeetingOversightPanel> {
           if (snapshot.hasError) {
             final e = snapshot.error;
             return Text(
-              e is AppException ? e.message : 'Could not load meetings.',
+              e is AppException
+                  ? localizedError(context.l10n, e)
+                  : context.l10n.ovLoadFailed,
             );
           }
           final rows = snapshot.data;
           if (rows == null) return const LinearProgressIndicator();
           if (rows.isEmpty) {
-            return const Text(
-              'No scheduled work in this period.',
-              style: AppTextStyles.bodyMedium,
-            );
+            return Text(context.l10n.ovNone, style: AppTextStyles.bodyMedium);
           }
           final counts = <String, int>{};
           for (final r in rows) {
@@ -126,7 +123,7 @@ class _MeetingOversightPanelState extends State<MeetingOversightPanel> {
                   for (final e in counts.entries)
                     Chip(
                       label: Text(
-                        '${e.value} ${_short(e.key)}',
+                        '${e.value} ${_short(context.l10n, e.key)}',
                         style: const TextStyle(color: Colors.white),
                       ),
                       backgroundColor: _color(e.key),
@@ -138,7 +135,7 @@ class _MeetingOversightPanelState extends State<MeetingOversightPanel> {
               for (final r in rows)
                 Padding(
                   padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                  child: _row(r),
+                  child: _row(context.l10n, r),
                 ),
             ],
           );
@@ -147,32 +144,43 @@ class _MeetingOversightPanelState extends State<MeetingOversightPanel> {
     ],
   );
 
-  static String _short(String state) => switch (state) {
-    'missing' => 'missing',
-    'overdue' => 'overdue',
-    'returned' => 'returned',
-    'notStarted' => 'not started',
-    'inProgress' => 'in progress',
-    'submitted' => 'awaiting review',
-    'accepted' => 'accepted',
+  static String _short(AppLocalizations l10n, String state) => switch (state) {
+    'missing' => l10n.ovShortMissing,
+    'overdue' => l10n.ovShortOverdue,
+    'returned' => l10n.ovShortReturned,
+    'notStarted' => l10n.ovShortNotStarted,
+    'inProgress' => l10n.ovShortInProgress,
+    'submitted' => l10n.ovShortSubmitted,
+    'accepted' => l10n.ovShortAccepted,
     _ => state,
   };
 
-  Widget _row(OversightRow r) => AccentCard(
+  Widget _row(AppLocalizations l10n, OversightRow r) => AccentCard(
     key: ValueKey('oversight-${r.meetingId}'),
     color: _color(r.state),
     icon: r.needsAttention ? Icons.warning_amber : Icons.groups,
     title: '${r.siteName} · ${r.date}',
-    badges: [AccentBadge(label: r.stateLabel, color: _color(r.state))],
+    badges: [
+      AccentBadge(
+        label: localizedOversightState(l10n, r),
+        color: _color(r.state),
+      ),
+    ],
     details: [
-      AccentDetail(icon: Icons.engineering, text: 'Foreman: ${r.foremanName}'),
+      AccentDetail(
+        icon: Icons.engineering,
+        text: l10n.ovForeman(r.foremanName),
+      ),
       if (r.activityNames.isNotEmpty)
         AccentDetail(
           icon: Icons.construction,
           text: r.activityNames.join(', '),
         ),
       if (r.correctionReason != null)
-        AccentDetail(icon: Icons.undo, text: 'Returned: ${r.correctionReason}'),
+        AccentDetail(
+          icon: Icons.undo,
+          text: l10n.ovReturnedReason(r.correctionReason!),
+        ),
     ],
     actions: [
       if (widget.canReview && r.state == 'submitted') ...[
@@ -182,13 +190,13 @@ class _MeetingOversightPanelState extends State<MeetingOversightPanel> {
               : () async {
                   final reason = await promptForText(
                     context,
-                    title: 'Return for correction',
-                    label: 'What must the Foreman correct?',
-                    action: 'Return',
+                    title: l10n.ovReturnTitle,
+                    label: l10n.ovReturnLabel,
+                    action: l10n.ovReturn,
                   );
                   if (reason == null) return;
                   await _act(
-                    'Returned to the Foreman. The submission is kept.',
+                    l10n.ovReturnedDone,
                     () => _service.returnForCorrection(
                       widget.organizationId,
                       r.meetingId,
@@ -196,16 +204,16 @@ class _MeetingOversightPanelState extends State<MeetingOversightPanel> {
                     ),
                   );
                 },
-          child: const Text('Return for correction'),
+          child: Text(l10n.ovReturnTitle),
         ),
         ElevatedButton(
           onPressed: _busy
               ? null
               : () => _act(
-                  'Accepted.',
+                  l10n.ovAcceptedDone,
                   () => _service.accept(widget.organizationId, r.meetingId),
                 ),
-          child: const Text('Accept'),
+          child: Text(l10n.ovAccept),
         ),
       ],
     ],

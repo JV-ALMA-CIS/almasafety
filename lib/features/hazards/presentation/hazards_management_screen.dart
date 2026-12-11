@@ -1,3 +1,5 @@
+import '../../../l10n/l10n.dart';
+import '../../../l10n/safety_labels.dart';
 import 'package:flutter/material.dart';
 import '../../corrective_actions/presentation/report_progress.dart';
 import '../../corrective_actions/presentation/review_corrective_action_screen.dart';
@@ -89,12 +91,12 @@ enum _HazardFilter {
   correctiveActionCreated,
   closed;
 
-  String get label => switch (this) {
-    _HazardFilter.all => 'All',
-    _HazardFilter.reported => 'Reported',
-    _HazardFilter.acknowledged => 'Acknowledged',
-    _HazardFilter.correctiveActionCreated => 'Corrective Action',
-    _HazardFilter.closed => 'Closed',
+  String label(AppLocalizations l10n) => switch (this) {
+    _HazardFilter.all => l10n.hzFilterAll,
+    _HazardFilter.reported => l10n.hazardStatusReported,
+    _HazardFilter.acknowledged => l10n.hazardStatusAcknowledged,
+    _HazardFilter.correctiveActionCreated => l10n.hzFilterCorrectiveAction,
+    _HazardFilter.closed => l10n.hazardStatusClosed,
   };
 
   /// The status this filter selects, or null for "All".
@@ -203,7 +205,7 @@ class _HazardsManagementScreenState extends State<HazardsManagementScreen> {
       await action();
     } on AppException catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      setState(() => _errorMessage = localizedError(context.l10n, e));
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -213,19 +215,16 @@ class _HazardsManagementScreenState extends State<HazardsManagementScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Close Hazard?'),
-        content: const Text(
-          'This closes the hazard directly, with no corrective action. '
-          'This cannot be undone.',
-        ),
+        title: Text(context.l10n.hzCloseConfirmTitle),
+        content: Text(context.l10n.hzCloseConfirmBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
+            child: Text(context.l10n.commonCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Close Hazard'),
+            child: Text(context.l10n.hzClose),
           ),
         ],
       ),
@@ -256,7 +255,7 @@ class _HazardsManagementScreenState extends State<HazardsManagementScreen> {
             ..sort();
     } on AppException catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      setState(() => _errorMessage = localizedError(context.l10n, e));
       return;
     }
     if (!mounted) return;
@@ -266,7 +265,7 @@ class _HazardsManagementScreenState extends State<HazardsManagementScreen> {
           MaterialPageRoute(
             fullscreenDialog: true,
             builder: (_) => CorrectiveActionFormScreen(
-              eyebrow: 'From a reported hazard',
+              eyebrow: context.l10n.hzFromReported,
               candidateAssignees: assigneeUids,
               people: users,
             ),
@@ -324,6 +323,7 @@ class _HazardsManagementScreenState extends State<HazardsManagementScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final sessionController = context.watch<SessionController>();
     final profile = sessionController.profile;
     final isPlatformAdministrator = profile?.isPlatformAdministrator ?? false;
@@ -347,12 +347,11 @@ class _HazardsManagementScreenState extends State<HazardsManagementScreen> {
         : null;
 
     if (!canManage) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(AppSpacing.lg),
+          padding: const EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'Hazard Management is available to Organization Administrators, '
-            'Safety Managers and Foremen.',
+            l10n.hzMgmtUnavailable,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -372,12 +371,11 @@ class _HazardsManagementScreenState extends State<HazardsManagementScreen> {
           ),
         );
       }
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(AppSpacing.lg),
+          padding: const EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'Hazard Management is available to Organization Administrators, '
-            'Safety Managers and Foremen.',
+            l10n.hzMgmtUnavailable,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -386,8 +384,10 @@ class _HazardsManagementScreenState extends State<HazardsManagementScreen> {
     }
 
     return LiveStreamBuilder<List<Hazard>>(
-      streamKey: _repositoryFor(organizationId),
-      stream: () => _repositoryFor(organizationId).watchForOrganization(),
+      streamKey: (_repositoryFor(organizationId), foremanSiteIds?.join(',')),
+      stream: () => _repositoryFor(
+        organizationId,
+      ).watchForOrganization(siteIds: foremanSiteIds),
       builder: (context, hazardSnapshot) {
         final allHazards = hazardSnapshot.data ?? const <Hazard>[];
         final isLoading =
@@ -413,23 +413,26 @@ class _HazardsManagementScreenState extends State<HazardsManagementScreen> {
               physics: const AlwaysScrollableScrollPhysics(),
               children: [
                 FeatureHeader(
-                  title: 'Hazard Management',
-                  subtitle: '${allHazards.length} hazards across every site',
+                  title: l10n.hzMgmtTitle,
+                  subtitle: l10n.hzMgmtSubtitle(allHazards.length),
                   icon: Icons.warning_amber,
                   color: AppColors.hazards,
                   chips: [
                     for (final status in HazardStatus.values)
                       FeatureChip(
                         icon: status.icon,
-                        label:
-                            '${allHazards.where((h) => h.status == status).length} '
-                            '${status.label.toLowerCase()}',
+                        label: l10n.hzStatusChip(
+                          allHazards.where((h) => h.status == status).length,
+                          localizedHazardStatus(l10n, status).toLowerCase(),
+                        ),
                       ),
                     FeatureChip(
                       icon: HazardKind.nearMiss.icon,
-                      label:
-                          '${allHazards.where((h) => h.kind == HazardKind.nearMiss).length} '
-                          'near-misses',
+                      label: l10n.hzNearMissChip(
+                        allHazards
+                            .where((h) => h.kind == HazardKind.nearMiss)
+                            .length,
+                      ),
                     ),
                   ],
                 ),
@@ -452,7 +455,7 @@ class _HazardsManagementScreenState extends State<HazardsManagementScreen> {
                     for (final filter in _HazardFilter.values)
                       ColorChoice(
                         value: filter,
-                        label: filter.label,
+                        label: filter.label(l10n),
                         color: filter.status?.color ?? AppColors.textSecondary,
                         icon: filter.status?.icon ?? Icons.all_inclusive,
                       ),
@@ -465,19 +468,23 @@ class _HazardsManagementScreenState extends State<HazardsManagementScreen> {
                     child: Center(child: CircularProgressIndicator()),
                   ),
                 if (hasError)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: AppSpacing.xl,
+                    ),
                     child: Text(
-                      'Could not load hazards. Please try again.',
+                      l10n.hzLoadFailed,
                       style: AppTextStyles.bodyMedium,
                       textAlign: TextAlign.center,
                     ),
                   ),
                 if (!isLoading && !hasError && allHazards.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: AppSpacing.xl,
+                    ),
                     child: Text(
-                      'No hazards have been reported yet.',
+                      l10n.hzNoneYet,
                       style: AppTextStyles.bodyMedium,
                       textAlign: TextAlign.center,
                     ),
@@ -486,20 +493,22 @@ class _HazardsManagementScreenState extends State<HazardsManagementScreen> {
                     !hasError &&
                     allHazards.isNotEmpty &&
                     hazards.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: AppSpacing.xl,
+                    ),
                     child: Text(
-                      'No hazards match this filter.',
+                      l10n.hzNoMatch,
                       style: AppTextStyles.bodyMedium,
                       textAlign: TextAlign.center,
                     ),
                   ),
                 if (hazards.isNotEmpty)
                   LiveStreamBuilder<List<CorrectiveAction>>(
-                    streamKey: organizationId,
+                    streamKey: (organizationId, foremanSiteIds?.join(',')),
                     stream: () => _correctiveActionRepositoryFor(
                       organizationId,
-                    ).watchForOrganization(),
+                    ).watchForOrganization(siteIds: foremanSiteIds),
                     builder: (context, actionSnapshot) {
                       final actionsById = {
                         for (final action
@@ -515,7 +524,7 @@ class _HazardsManagementScreenState extends State<HazardsManagementScreen> {
                               hazard: hazard,
                               siteName:
                                   sitesById[hazard.siteId]?.name ??
-                                  'Unknown site',
+                                  l10n.commonUnknownSite,
                               action: actionsById[hazard.correctiveActionId],
                               isSaving: _isSaving,
                               readOnly: readOnly,
@@ -523,7 +532,7 @@ class _HazardsManagementScreenState extends State<HazardsManagementScreen> {
                                 organizationId,
                                 hazard,
                                 sitesById[hazard.siteId]?.name ??
-                                    'Unknown site',
+                                    l10n.commonUnknownSite,
                                 readOnly: readOnly,
                               ),
                               onAcknowledge: () =>
@@ -580,23 +589,28 @@ class _HazardManagementRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final category = hazard.category;
+    final progress = ReportProgress.forHazard(hazard, action);
     final reported = !readOnly && hazard.status == HazardStatus.reported;
     final acknowledged =
         !readOnly && hazard.status == HazardStatus.acknowledged;
     return AccentCard(
       color: category.color,
       icon: category.icon,
-      title: category.label,
+      title: localizedHazardCategory(l10n, category),
       onTap: onTap,
       dimmed: hazard.status == HazardStatus.closed,
       trailing: Text(category.emoji, style: const TextStyle(fontSize: 26)),
       badges: [
         if (hazard.kind == HazardKind.nearMiss)
-          AccentBadge(label: hazard.kind.label, color: hazard.kind.color),
+          AccentBadge(
+            label: localizedHazardKind(l10n, hazard.kind),
+            color: hazard.kind.color,
+          ),
         AccentBadge(
-          label: ReportProgress.forHazard(hazard, action).label,
-          color: ReportProgress.forHazard(hazard, action).color,
+          label: localizedReportProgress(l10n, progress),
+          color: progress.color,
         ),
       ],
       body: hazard.description,
@@ -604,40 +618,44 @@ class _HazardManagementRow extends StatelessWidget {
         AccentDetail(
           icon: Icons.place,
           text:
-              'Site: $siteName'
-              '${hazard.location != null ? ' · ${hazard.location}' : ''}',
+              l10n.hzSiteLine(siteName) +
+              (hazard.location != null ? ' · ${hazard.location}' : ''),
         ),
         AccentDetail(
           icon: Icons.schedule,
-          text: 'Reported: ${_formatDate(hazard.createdAt)}',
+          text: l10n.hzReportedOn(_formatDate(l10n, hazard.createdAt)),
         ),
         if (hazard.inspectionName != null)
           AccentDetail(
             icon: Icons.fact_check_outlined,
-            text: 'Found in: ${hazard.inspectionName}',
+            text: l10n.hzFoundIn(hazard.inspectionName!),
           ),
         if (hazard.safetyPlanContext case final plan?)
           AccentDetail(
             icon: Icons.menu_book,
-            text:
-                'Safety Plan v${plan.versionNumber ?? '?'}: '
-                '${plan.activityName} · ${plan.ahaTitle} · '
-                '${plan.hazardDescription}',
+            text: l10n.hzPlanContext(
+              '${plan.versionNumber ?? '?'}',
+              '${plan.activityName} · ${plan.ahaTitle} · '
+                  '${plan.hazardDescription}',
+            ),
           ),
         if (hazard.photoUrl != null)
-          const AccentDetail(icon: Icons.photo_camera, text: 'Photo attached'),
+          AccentDetail(
+            icon: Icons.photo_camera,
+            text: l10n.commonPhotoAttached,
+          ),
       ],
       actions: [
         if (reported)
           AccentButton(
-            label: 'Acknowledge',
+            label: l10n.hzAcknowledge,
             icon: Icons.visibility,
             color: AppColors.meetings,
             onPressed: isSaving ? null : onAcknowledge,
           ),
         if (reported || acknowledged)
           AccentButton(
-            label: 'Create Corrective Action',
+            label: l10n.hzCreateCa,
             icon: Icons.build_circle,
             color: AppColors.correctiveActions,
             outlined: reported,
@@ -645,7 +663,7 @@ class _HazardManagementRow extends StatelessWidget {
           ),
         if (reported || acknowledged)
           AccentButton(
-            label: 'Close Hazard',
+            label: l10n.hzClose,
             icon: Icons.check_circle,
             color: AppColors.success,
             outlined: true,
@@ -658,8 +676,8 @@ class _HazardManagementRow extends StatelessWidget {
 
 Color _hazardStatusColor(HazardStatus status) => status.color;
 
-String _formatDate(DateTime? date) {
-  if (date == null) return 'unknown';
+String _formatDate(AppLocalizations l10n, DateTime? date) {
+  if (date == null) return l10n.commonUnknown;
   final month = date.month.toString().padLeft(2, '0');
   final day = date.day.toString().padLeft(2, '0');
   return '${date.year}-$month-$day';
@@ -703,18 +721,20 @@ class _HazardDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    String when(DateTime? date) => _formatDateTime(l10n, date);
     return Scaffold(
-      appBar: AppBar(title: const MobileTitle('Hazard Details')),
+      appBar: AppBar(title: MobileTitle(l10n.hzDetailsTitle)),
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.md),
         children: [
           FeatureHeader(
-            eyebrow: hazard.kind.label,
-            title: hazard.category.label,
+            eyebrow: localizedHazardKind(l10n, hazard.kind),
+            title: localizedHazardCategory(l10n, hazard.category),
             icon: hazard.category.icon,
             color: hazard.category.color,
             trailing: StatusBadge(
-              label: hazard.status.label,
+              label: localizedHazardStatus(l10n, hazard.status),
               color: _hazardStatusColor(hazard.status),
             ),
           ),
@@ -733,10 +753,10 @@ class _HazardDetailScreen extends StatelessWidget {
               child: Image.network(
                 hazard.photoUrl!,
                 fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) => const Padding(
-                  padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
+                errorBuilder: (context, error, stackTrace) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
                   child: Text(
-                    'Could not load the hazard photo.',
+                    l10n.hzPhotoLoadFailed,
                     style: AppTextStyles.bodyMedium,
                   ),
                 ),
@@ -744,56 +764,54 @@ class _HazardDetailScreen extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.md),
           ],
-          const FeatureSectionTitle(
-            title: 'Details',
+          FeatureSectionTitle(
+            title: l10n.commonDetails,
             icon: Icons.list_alt,
             color: AppColors.hazards,
           ),
           const SizedBox(height: AppSpacing.sm),
-          _DetailRow(label: 'Type', value: hazard.kind.label),
-          _DetailRow(label: 'Site', value: siteName),
+          _DetailRow(
+            label: l10n.commonType,
+            value: localizedHazardKind(l10n, hazard.kind),
+          ),
+          _DetailRow(label: l10n.commonSite, value: siteName),
           if (hazard.safetyPlanContext case final plan?)
             _DetailRow(
-              label: 'Safety Plan',
-              value:
-                  'Version ${plan.versionNumber ?? 'unknown'} · '
-                  '${plan.activityName} · ${plan.ahaTitle} · '
-                  '${plan.hazardDescription}',
+              label: l10n.hzSafetyPlan,
+              value: l10n.hzPlanVersion(
+                '${plan.versionNumber ?? l10n.commonUnknown}',
+                '${plan.activityName} · ${plan.ahaTitle} · '
+                    '${plan.hazardDescription}',
+              ),
             ),
           if (hazard.location != null)
-            _DetailRow(label: 'Location', value: hazard.location!),
+            _DetailRow(label: l10n.commonLocation, value: hazard.location!),
           _DetailRow(
-            label: 'Reported by',
+            label: l10n.hzReportedBy,
             value: nameOf(hazard.reportedByUid, names),
           ),
-          _DetailRow(
-            label: 'Reported at',
-            value: _formatDateTime(hazard.createdAt),
-          ),
+          _DetailRow(label: l10n.hzReportedAt, value: when(hazard.createdAt)),
           if (hazard.acknowledgedBy != null)
             _DetailRow(
-              label: 'Acknowledged by',
+              label: l10n.hzAcknowledgedBy,
               value: nameOf(hazard.acknowledgedBy, names),
             ),
           if (hazard.acknowledgedAt != null)
             _DetailRow(
-              label: 'Acknowledged at',
-              value: _formatDateTime(hazard.acknowledgedAt),
+              label: l10n.hzAcknowledgedAt,
+              value: when(hazard.acknowledgedAt),
             ),
           if (hazard.closedBy != null)
             _DetailRow(
-              label: 'Closed by',
+              label: l10n.hzClosedBy,
               value: nameOf(hazard.closedBy, names),
             ),
           if (hazard.closedAt != null)
-            _DetailRow(
-              label: 'Closed at',
-              value: _formatDateTime(hazard.closedAt),
-            ),
+            _DetailRow(label: l10n.hzClosedAt, value: when(hazard.closedAt)),
           const SizedBox(height: AppSpacing.md),
           if (hazard.correctiveActionId != null) ...[
-            const FeatureSectionTitle(
-              title: 'Corrective Action',
+            FeatureSectionTitle(
+              title: l10n.hzLinkedCa,
               icon: Icons.build_circle,
               color: AppColors.correctiveActions,
             ),
@@ -809,8 +827,8 @@ class _HazardDetailScreen extends StatelessWidget {
               builder: (context, snapshot) {
                 final action = snapshot.data;
                 if (action == null) {
-                  return const Text(
-                    'Loading the linked corrective action…',
+                  return Text(
+                    l10n.hzLoadingCa,
                     style: AppTextStyles.bodyMedium,
                   );
                 }
@@ -859,8 +877,13 @@ class _HazardDetailScreen extends StatelessWidget {
                           ),
                           const SizedBox(height: AppSpacing.xs),
                           Text(
-                            'Status: ${action.status.label} · '
-                            'Assigned: $assignedToName',
+                            l10n.hzCaStatusLine(
+                              localizedCorrectiveActionStatus(
+                                l10n,
+                                action.status,
+                              ),
+                              assignedToName,
+                            ),
                             style: AppTextStyles.bodyMedium,
                           ),
                           const SizedBox(height: AppSpacing.xs),
@@ -870,10 +893,10 @@ class _HazardDetailScreen extends StatelessWidget {
                                         .read<SessionController>()
                                         .profile
                                         ?.uid
-                                ? 'Tap to submit your evidence ›'
+                                ? l10n.hzTapSubmitEvidence
                                 : readOnly
-                                ? 'Tap to view ›'
-                                : 'Tap to view or review ›',
+                                ? l10n.hzTapView
+                                : l10n.hzTapViewReview,
                             style: AppTextStyles.label.copyWith(
                               color: AppColors.correctiveActions,
                             ),
@@ -901,7 +924,7 @@ class _HazardDetailScreen extends StatelessWidget {
                     ),
                     child: ElevatedButton(
                       onPressed: onAcknowledge,
-                      child: const Text('Acknowledge'),
+                      child: Text(l10n.hzAcknowledge),
                     ),
                   ),
                 ConstrainedBox(
@@ -910,7 +933,7 @@ class _HazardDetailScreen extends StatelessWidget {
                   ),
                   child: OutlinedButton(
                     onPressed: onCreateCorrectiveAction,
-                    child: const Text('Create Corrective Action'),
+                    child: Text(l10n.hzCreateCa),
                   ),
                 ),
                 ConstrainedBox(
@@ -919,7 +942,7 @@ class _HazardDetailScreen extends StatelessWidget {
                   ),
                   child: OutlinedButton(
                     onPressed: onClose,
-                    child: const Text('Close Hazard'),
+                    child: Text(l10n.hzClose),
                   ),
                 ),
               ],
@@ -952,8 +975,8 @@ class _DetailRow extends StatelessWidget {
   }
 }
 
-String _formatDateTime(DateTime? date) {
-  if (date == null) return 'unknown';
+String _formatDateTime(AppLocalizations l10n, DateTime? date) {
+  if (date == null) return l10n.commonUnknown;
   final month = date.month.toString().padLeft(2, '0');
   final day = date.day.toString().padLeft(2, '0');
   final hour = date.hour.toString().padLeft(2, '0');

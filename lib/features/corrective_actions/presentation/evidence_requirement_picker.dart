@@ -1,3 +1,5 @@
+import '../../../l10n/l10n.dart';
+import '../../../l10n/safety_labels.dart';
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -25,16 +27,17 @@ class EvidenceRequirementPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final required = kinds.isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ChoiceTile(
           multi: true,
-          title: 'Evidence required to complete',
+          title: l10n.caEvidenceRequiredTitle,
           subtitle: required
-              ? 'The assignee must attach it before submitting'
-              : 'Tick to ask for photos or a written confirmation',
+              ? l10n.caEvidenceRequiredOn
+              : l10n.caEvidenceRequiredOff,
           icon: Icons.verified,
           color: AppColors.analytics,
           selected: required,
@@ -50,13 +53,13 @@ class EvidenceRequirementPicker extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 MultiChoiceList<CorrectiveActionEvidenceKind>(
-                  label: 'What evidence?',
+                  label: l10n.caWhatEvidence,
                   items: [
                     for (final kind in CorrectiveActionEvidenceKind.values)
                       ChoiceItem(
                         value: kind,
-                        title: kind.label,
-                        subtitle: kind.hint,
+                        title: localizedEvidenceKind(l10n, kind),
+                        subtitle: localizedEvidenceKindHint(l10n, kind),
                         icon: switch (kind) {
                           CorrectiveActionEvidenceKind.photo =>
                             Icons.photo_camera,
@@ -79,9 +82,9 @@ class EvidenceRequirementPicker extends StatelessWidget {
                   controller: instructionsController,
                   minLines: 1,
                   maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Exactly what? (optional)',
-                    hintText: 'e.g. Photo of the new guard rail',
+                  decoration: InputDecoration(
+                    labelText: l10n.caExactlyWhat,
+                    hintText: l10n.caExactlyWhatHint,
                   ),
                 ),
               ],

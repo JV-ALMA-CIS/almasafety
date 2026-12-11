@@ -1,3 +1,4 @@
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -64,10 +65,10 @@ class _CrewPreStartCardState extends State<CrewPreStartCard> {
             margin: EdgeInsets.zero,
             child: ListTile(
               leading: const Icon(Icons.error_outline, color: AppColors.danger),
-              title: const Text('Could not load Pre-Start Checks.'),
+              title: Text(context.l10n.preStartCouldNotLoad),
               trailing: TextButton(
                 onPressed: _reload,
-                child: const Text('Retry'),
+                child: Text(context.l10n.commonRetry),
               ),
             ),
           );
@@ -99,6 +100,7 @@ class _CrewPreStartCardState extends State<CrewPreStartCard> {
       null => 2,
       PreStartOutcome.go => 3,
     };
+    final l10n = context.l10n;
     final needingAttention =
         rows.where((row) => row.outcome != PreStartOutcome.go).toList()
           ..sort((a, b) => rank(a).compareTo(rank(b)));
@@ -124,15 +126,16 @@ class _CrewPreStartCardState extends State<CrewPreStartCard> {
                 Expanded(
                   child: Text(
                     rows.isEmpty
-                        ? 'No workers are assigned to active activities at '
-                              'this site.'
-                        : '${rows.length - notDone} of ${rows.length} '
-                              'checked in',
+                        ? l10n.preStartNoWorkers
+                        : l10n.preStartCheckedIn(
+                            rows.length - notDone,
+                            rows.length,
+                          ),
                     style: AppTextStyles.bodyLarge,
                   ),
                 ),
                 IconButton(
-                  tooltip: 'Refresh',
+                  tooltip: l10n.commonRefresh,
                   onPressed: _reload,
                   icon: const Icon(Icons.refresh),
                 ),
@@ -146,11 +149,13 @@ class _CrewPreStartCardState extends State<CrewPreStartCard> {
                 children: [
                   for (final outcome in PreStartOutcome.values)
                     StatusBadge(
-                      label: '${count(outcome)} ${outcome.label}',
+                      label:
+                          '${count(outcome)} '
+                          '${localizedOutcomeLabel(l10n, outcome)}',
                       color: outcome.color,
                     ),
                   StatusBadge(
-                    label: '$notDone Not done',
+                    label: l10n.preStartNotDoneCount(notDone),
                     color: notDone > 0
                         ? AppColors.warning
                         : AppColors.textSecondary,
@@ -179,6 +184,7 @@ class _CrewRow extends StatelessWidget {
     final outcome = row.outcome;
     final color = outcome?.color ?? AppColors.warning;
     final name = row.workerName.isEmpty ? row.workerId : row.workerName;
+    final l10n = context.l10n;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -189,14 +195,15 @@ class _CrewRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '$name — ${outcome?.label ?? 'Not done yet'}',
+                '$name — ${outcome == null ? l10n.preStartNotDoneYet : localizedOutcomeLabel(l10n, outcome)}',
                 style: AppTextStyles.bodyLarge.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
               ),
               for (final issue in row.issues)
                 Text(
-                  '${issue.answer == PreStartAnswer.fixed ? 'Fixed' : 'Not fixed'}: '
+                  // The question and note are shown as recorded.
+                  '${issue.answer == PreStartAnswer.fixed ? l10n.preStartFixed : l10n.preStartNotFixed}: '
                   '${issue.prompt}'
                   '${issue.note == null ? '' : ' — ${issue.note}'}',
                   style: AppTextStyles.bodyMedium,

@@ -14,13 +14,18 @@
  *  - a missing or wrong parent is flagged `parentUnresolved` (the Admin
  *    chooses the parent when adopting);
  *  - the model's own ambiguity / missing / conflict flags are kept.
- * Findings (gap / ambiguity / conflict) become proposals too; adopting one
- * raises an ordinary review issue.
+ * Findings become ADVISORY proposals, each in one category — extraction
+ * uncertainty, source inconsistency, or something the source itself states
+ * is incomplete. The AI never judges the documents against best practice.
+ * A finding never blocks anything: only a person choosing to raise one
+ * creates a (blocking) review issue.
  */
 
 import {
-  ISSUE_TYPES,
-  PARENT_TYPE,
+  FINDING_CATEGORIES,
+  FindingCategory,
+  ISSUE_TYPE_OF_CATEGORY,
+  PARENT_TYPES,
   PlanItemType,
   validateItemFields,
 } from "./safety_plan_model";
@@ -108,6 +113,9 @@ export interface ItemProposalDraft {
 /** A finding proposal. */
 export interface FindingProposalDraft {
   kind: "finding";
+  /** What the finding is about (see FINDING_CATEGORIES). */
+  category: FindingCategory;
+  /** The review-issue type it becomes if a person raises it. */
   issueType: string;
   description: string;
   citation: ProposalCitation;
@@ -187,6 +195,27 @@ function citationOf(
     null : text(raw.section, 120);
   return {documentRevisionId: doc.documentRevisionId,
     documentId: doc.documentId, documentTitle: doc.title, page, section};
+}
+
+/** Older response types, read as the category they correspond to. */
+const LEGACY_FINDING_TYPES: Readonly<Record<string, FindingCategory>> = {
+  ambiguity: "extractionUncertainty",
+  conflict: "sourceInconsistency",
+  gap: "sourceStatedIncomplete",
+};
+
+/**
+ * The category of a model finding type (current or legacy), or null.
+ *
+ * @param {unknown} type the model's type.
+ * @return {FindingCategory | null} the category.
+ */
+export function findingCategoryOf(type: unknown): FindingCategory | null {
+  if (typeof type !== "string") return null;
+  if ((FINDING_CATEGORIES as readonly string[]).includes(type)) {
+    return type as FindingCategory;
+  }
+  return LEGACY_FINDING_TYPES[type] ?? null;
 }
 
 /**
@@ -283,25 +312,22 @@ export function normalizeExtraction(
   // Parents: must be another proposal of the right type.
   const byRef = new Map(out.items.map((i) => [i.ref, i]));
   for (const item of out.items) {
-    const wanted = PARENT_TYPE[item.type as PlanItemType];
-    if (wanted === null) {
+    const wanted = PARENT_TYPES[item.type as PlanItemType];
+    if (wanted.length === 0) {
       item.parentRef = null;
-      continue;
-    }
-    // Directly under the site: attached to an extracted site when the
-    // model names one; otherwise the Admin chooses the site on adoption
-    // (a version has one site), with no flag.
-    if (wanted === "site") {
-      const site = item.parentRef ? byRef.get(item.parentRef) : undefined;
-      if (!site || site.type !== "site") item.parentRef = null;
       continue;
     }
     const parent = item.parentRef ? byRef.get(item.parentRef) : undefined;
-    if (!parent || parent.type !== wanted) {
+    if (parent && wanted.includes(parent.type)) continue;
+    if (wanted.includes("site") && wanted.length === 1) {
+      item.parentRef = null;
+      continue;
+    }
+    if (!parent || !wanted.includes(parent.type)) {
       item.parentRef = null;
       item.flags.push({type: "parentUnresolved", origin: "validator",
-        note: `No ${wanted} was identified for this ${item.type}. Choose ` +
-          "its parent when adopting."});
+        note: `No ${wanted.join(" or ")} was identified for this ` +
+          `${item.type}. Choose its parent when adopting.`});
     }
   }
 
@@ -310,9 +336,8 @@ export function normalizeExtraction(
     const drop = (reason: string): void => {
       out.dropped.push({index, kind: "finding", reason});
     };
-    if (!(ISSUE_TYPES as readonly unknown[]).includes(e.type)) {
-      return drop("has an unknown finding type");
-    }
+    const category = findingCategoryOf(e.type);
+    if (!category) return drop("has an unknown finding type");
     const description = text(e.description, 2000);
     if (!description) return drop("has no description");
     const citation = citationOf(e, documents);
@@ -321,8 +346,9 @@ export function normalizeExtraction(
       Array.from(new Set(e.relatedRefs.filter((r): r is string =>
         typeof r === "string" && byRef.has(r)))).slice(0, 50) :
       [];
-    out.findings.push({kind: "finding", issueType: e.type as string,
-      description, citation, relatedRefs});
+    out.findings.push({kind: "finding", category,
+      issueType: ISSUE_TYPE_OF_CATEGORY[category], description, citation,
+      relatedRefs});
   });
   return out;
 }

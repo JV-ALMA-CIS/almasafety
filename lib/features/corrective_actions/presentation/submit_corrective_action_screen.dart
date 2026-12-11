@@ -1,3 +1,5 @@
+import '../../../l10n/l10n.dart';
+import '../../../l10n/safety_labels.dart';
 import 'dart:typed_data';
 import '../../../core/widgets/photo_capture.dart';
 
@@ -96,15 +98,13 @@ class _SubmitCorrectiveActionScreenState
       setState(() => _photos.add(_PendingPhoto(photo.name, bytes)));
     } on Object catch (_) {
       if (!mounted) return;
-      setState(() => _errorMessage = 'Could not get that photo. Try again.');
+      setState(() => _errorMessage = context.l10n.caPhotoFailed);
     }
   }
 
   Future<void> _submit() async {
     if (!_photoDone || !_confirmationDone) {
-      setState(
-        () => _errorMessage = 'Please add the evidence this action asks for.',
-      );
+      setState(() => _errorMessage = context.l10n.caAddEvidence);
       return;
     }
     setState(() {
@@ -134,7 +134,7 @@ class _SubmitCorrectiveActionScreenState
       Navigator.of(context).pop(true);
     } on AppException catch (e) {
       if (!mounted) return;
-      setState(() => _errorMessage = e.message);
+      setState(() => _errorMessage = localizedError(context.l10n, e));
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -142,14 +142,15 @@ class _SubmitCorrectiveActionScreenState
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final action = widget.action;
     return Scaffold(
-      appBar: AppBar(title: const MobileTitle('Submit Action')),
+      appBar: AppBar(title: MobileTitle(l10n.caSubmitTitle)),
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.md),
         children: [
           FeatureHeader(
-            eyebrow: 'Complete & submit',
+            eyebrow: l10n.caCompleteSubmitEyebrow,
             title: action.title,
             subtitle: action.description,
             icon: Icons.task_alt,
@@ -160,7 +161,7 @@ class _SubmitCorrectiveActionScreenState
             _Callout(
               icon: Icons.reply,
               color: AppColors.hazards,
-              title: 'Sent back by the reviewer',
+              title: l10n.caSentBackByReviewer,
               text: action.reviewFeedback!,
             ),
             const SizedBox(height: AppSpacing.md),
@@ -169,9 +170,10 @@ class _SubmitCorrectiveActionScreenState
             _Callout(
               icon: Icons.verified,
               color: AppColors.analytics,
-              title: 'Evidence required',
+              title: l10n.caEvidenceRequired,
               text: [
-                for (final kind in _required) '• ${kind.label}',
+                for (final kind in _required)
+                  '• ${localizedEvidenceKind(l10n, kind)}',
                 if (action.evidenceInstructions != null)
                   '“${action.evidenceInstructions}”',
               ].join('\n'),
@@ -184,8 +186,8 @@ class _SubmitCorrectiveActionScreenState
           ],
           FormSection(
             title: _needsConfirmation
-                ? 'What did you do? (required)'
-                : 'What did you do? (optional)',
+                ? l10n.caWhatDidYouDoRequired
+                : l10n.caWhatDidYouDoOptional,
             icon: Icons.edit_note,
             color: AppColors.meetings,
             child: TextField(
@@ -193,19 +195,15 @@ class _SubmitCorrectiveActionScreenState
               minLines: 3,
               maxLines: 6,
               onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                hintText:
-                    'e.g. Fitted a new guard rail on level 3 and '
-                    'checked it with the foreman.',
-                border: OutlineInputBorder(),
+              decoration: InputDecoration(
+                hintText: l10n.caWhatDidYouDoHint,
+                border: const OutlineInputBorder(),
               ),
             ),
           ),
           const SizedBox(height: AppSpacing.md),
           FormSection(
-            title: _needsPhoto
-                ? 'Photos (at least one required)'
-                : 'Photos (optional)',
+            title: _needsPhoto ? l10n.caPhotosRequired : l10n.caPhotosOptional,
             icon: Icons.photo_camera,
             color: AppColors.analytics,
             child: Column(
@@ -232,7 +230,7 @@ class _SubmitCorrectiveActionScreenState
                               right: 0,
                               top: 0,
                               child: IconButton.filledTonal(
-                                tooltip: 'Remove photo',
+                                tooltip: l10n.hzRemovePhoto,
                                 iconSize: 18,
                                 onPressed: _isSubmitting
                                     ? null
@@ -257,14 +255,14 @@ class _SubmitCorrectiveActionScreenState
                             ? null
                             : () => _addPhoto(ImageSource.camera),
                         icon: const Icon(Icons.camera_alt_outlined),
-                        label: const Text('Take photo'),
+                        label: Text(l10n.caTakePhoto),
                       ),
                       OutlinedButton.icon(
                         onPressed: _isSubmitting
                             ? null
                             : () => _addPhoto(ImageSource.gallery),
                         icon: const Icon(Icons.photo_library_outlined),
-                        label: const Text('From gallery'),
+                        label: Text(l10n.caFromGallery),
                       ),
                     ],
                   ),
@@ -290,16 +288,14 @@ class _SubmitCorrectiveActionScreenState
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.send),
-              label: const Text('Submit for Review'),
+              label: Text(l10n.caSubmitForReview),
             ),
           ),
           if (!_photoDone || !_confirmationDone)
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.sm),
               child: Text(
-                !_photoDone
-                    ? 'Add at least one photo to submit.'
-                    : 'Write what you did to submit.',
+                !_photoDone ? l10n.caNeedPhoto : l10n.caNeedNote,
                 style: AppTextStyles.bodyMedium,
                 textAlign: TextAlign.center,
               ),

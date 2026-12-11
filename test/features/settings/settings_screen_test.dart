@@ -17,6 +17,9 @@ import 'package:jva_safety/features/authentication/domain/user_profile.dart';
 import 'package:jva_safety/features/authentication/domain/worker_type.dart';
 import 'package:jva_safety/features/organizations/data/site_repository.dart';
 import 'package:jva_safety/features/settings/presentation/settings_screen.dart';
+import 'package:jva_safety/core/constants/app_constants.dart';
+
+import '../../helpers/test_locale.dart';
 
 class _FakeSession extends SessionController {
   bool signOutCalled = false;
@@ -148,6 +151,9 @@ void main() {
           ChangeNotifierProvider<ThemeController>.value(value: theme),
         ],
         child: MaterialApp(
+          locale: TestLocale.locale,
+          supportedLocales: TestLocale.supported,
+          localizationsDelegates: TestLocale.delegates,
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(
               context,
@@ -353,4 +359,182 @@ void main() {
       });
     }
   }
+
+  group('in Kiswahili at 320px with larger text', () {
+    final sw = TestLocale.sw;
+
+    /// Scrolls the settings list until [finder] is built and on screen.
+    Future<Finder> reveal(WidgetTester tester, Finder finder) async {
+      await tester.scrollUntilVisible(
+        finder,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      return finder;
+    }
+
+    Future<void> kiswahili(
+      WidgetTester tester, {
+      PushPermission permission = PushPermission.notAsked,
+      bool isIosBrowser = false,
+      bool isDesktop = false,
+      _FakeOutbox? outbox,
+    }) {
+      TestLocale.use(const Locale('sw'));
+      return pump(
+        tester,
+        width: 320,
+        textScale: 1.3,
+        permission: permission,
+        isIosBrowser: isIosBrowser,
+        isDesktop: isDesktop,
+        outbox: outbox,
+      );
+    }
+
+    testWidgets('the account, notifications, saved entries and help read in '
+        'Kiswahili; what was entered is unchanged', (tester) async {
+      await kiswahili(
+        tester,
+        outbox: _FakeOutbox(waitingCount: 3, failedCount: 1),
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text('Amina Otieno'), findsOneWidget);
+      expect(find.text(sw.roleForeman), findsOneWidget);
+      expect(
+        find.textContaining(sw.workerTypeJvaEmployee, skipOffstage: false),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Scaffolding'), findsOneWidget);
+      expect(find.text(sw.setYourSites), findsOneWidget);
+      expect(find.text(sw.setChangePassword), findsOneWidget);
+      expect(find.text(sw.setLinkHint), findsOneWidget);
+      expect(await reveal(tester, find.text(sw.setNotifyOff)), findsOneWidget);
+      expect(find.text(sw.notifyTurnOn), findsOneWidget);
+      expect(
+        await reveal(
+          tester,
+          find.text(
+            '${sw.setWaiting(sw.setEntries(3))} · '
+            '${sw.setFailed(sw.setEntries(1))}',
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text(sw.setFailedHint), findsOneWidget);
+      expect(await reveal(tester, find.text(sw.setHelpTitle)), findsOneWidget);
+      expect(await reveal(tester, find.text(sw.setAbout)), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      expect(find.text('Everything is sent'), findsNothing);
+    });
+
+    testWidgets('change password asks, sends and explains a failure', (
+      tester,
+    ) async {
+      await kiswahili(tester);
+      await tester.tap(find.text(sw.setChangePassword));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.setChangePasswordTitle), findsOneWidget);
+      expect(
+        find.text(sw.setChangePasswordBody('amina@example.com')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(sw.setSendLink));
+      await tester.pumpAndSettle();
+      expect(auth.resets, ['amina@example.com']);
+      expect(find.text(sw.setLinkSent('amina@example.com')), findsOneWidget);
+
+      auth.error = const NetworkException('No connection.');
+      await tester.tap(find.text(sw.setChangePassword));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(sw.setSendLink));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.errorNetwork), findsOneWidget);
+    });
+
+    for (final (permission, iPhone, title, detail) in [
+      (PushPermission.allowed, false, 'setNotifyOn', null),
+      (
+        PushPermission.blocked,
+        false,
+        'setNotifyBlocked',
+        'setNotifyBlockedBody',
+      ),
+      (
+        PushPermission.unsupported,
+        true,
+        'setNotifyUnavailable',
+        'setNotifyIphone',
+      ),
+      (
+        PushPermission.unsupported,
+        false,
+        'setNotifyUnavailable',
+        'setNotifyBrowser',
+      ),
+    ]) {
+      testWidgets('notifications ${permission.name}'
+          '${iPhone ? ' (iPhone)' : ''}', (tester) async {
+        await kiswahili(tester, permission: permission, isIosBrowser: iPhone);
+        expect(tester.takeException(), isNull);
+        String text(String key) => switch (key) {
+          'setNotifyOn' => sw.setNotifyOn,
+          'setNotifyBlocked' => sw.setNotifyBlocked,
+          'setNotifyBlockedBody' => sw.setNotifyBlockedBody,
+          'setNotifyUnavailable' => sw.setNotifyUnavailable,
+          'setNotifyIphone' => sw.setNotifyIphone(AppConstants.appName),
+          _ => sw.setNotifyBrowser,
+        };
+        expect(await reveal(tester, find.text(text(title))), findsOneWidget);
+        if (detail != null) {
+          expect(find.text(text(detail)), findsOneWidget);
+        }
+        expect(find.text(sw.notifyTurnOn), findsNothing);
+      });
+    }
+
+    testWidgets('the computer how-to reads in Kiswahili', (tester) async {
+      await kiswahili(
+        tester,
+        permission: PushPermission.allowed,
+        isDesktop: true,
+      );
+      final entry = await reveal(tester, find.text(sw.notifyDesktopTitle));
+      await tester.tap(entry);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.dahIntro), findsOneWidget);
+      expect(
+        find.text(sw.dahInstallTitle(AppConstants.appName)),
+        findsOneWidget,
+      );
+      expect(find.text(sw.dahBackgroundTitle), findsOneWidget);
+      expect(find.text(sw.dahWindowsTitle), findsOneWidget);
+      await tester.tap(find.text(sw.dahDone));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.dahIntro), findsNothing);
+    });
+
+    testWidgets('saved on this phone: all sent, and no signal', (tester) async {
+      await kiswahili(tester);
+      expect(await reveal(tester, find.text(sw.setAllSent)), findsOneWidget);
+      expect(find.text(sw.setAllSentBody), findsOneWidget);
+    });
+
+    testWidgets('saved on this phone with no signal', (tester) async {
+      await kiswahili(
+        tester,
+        outbox: _FakeOutbox(waitingCount: 1, online: false),
+      );
+      expect(
+        await reveal(tester, find.text(sw.setWaiting(sw.setEntries(1)))),
+        findsOneWidget,
+      );
+      expect(find.text(sw.setOfflineHint), findsOneWidget);
+      expect(find.text(sw.setSendNow), findsNothing);
+    });
+  });
 }

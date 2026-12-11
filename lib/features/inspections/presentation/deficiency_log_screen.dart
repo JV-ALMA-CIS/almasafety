@@ -1,3 +1,6 @@
+import '../../../l10n/l10n.dart';
+import '../../../l10n/safety_labels.dart';
+
 import 'deficiency_log_pdf.dart';
 import '../../organizations/domain/site.dart';
 import '../../organizations/data/site_repository.dart';
@@ -34,6 +37,7 @@ class DeficiencyLogScreen extends StatefulWidget {
   const DeficiencyLogScreen({
     super.key,
     required this.organizationId,
+    this.siteIds,
     this.hazardRepository,
     this.correctiveActionRepository,
     this.peopleDirectory,
@@ -42,6 +46,10 @@ class DeficiencyLogScreen extends StatefulWidget {
   });
 
   final String organizationId;
+
+  /// PHASE 3: a Foreman's own sites (`SessionController.siteScopedReadIds`)
+  /// — the log then reads only those sites. Null reads the organization.
+  final List<String>? siteIds;
 
   /// Injected in tests.
   final SiteRepository? siteRepository;
@@ -87,13 +95,17 @@ class _DeficiencyLogScreenState extends State<DeficiencyLogScreen> {
     setState(() => _isPrinting = true);
     try {
       final organizationName = await organizationNameFor(widget.organizationId);
+      final siteRepository =
+          widget.siteRepository ??
+          SiteRepository(
+            firestoreService: FirestoreService(),
+            organizationId: widget.organizationId,
+          );
+      final siteIds = widget.siteIds;
       final sites =
-          await (widget.siteRepository ??
-                  SiteRepository(
-                    firestoreService: FirestoreService(),
-                    organizationId: widget.organizationId,
-                  ))
-              .watchAll()
+          await (siteIds == null
+                  ? siteRepository.watchAll()
+                  : siteRepository.watchByIds(siteIds))
               .first
               .catchError((Object _) => const <Site>[]);
       final siteNames = {for (final s in sites) s.id: s.name};
@@ -145,18 +157,19 @@ class _DeficiencyLogScreenState extends State<DeficiencyLogScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const MobileTitle('Deficiency Log')),
+      appBar: AppBar(title: MobileTitle(context.l10n.inspDeficiencyLog)),
       body: LiveStreamBuilder<List<Hazard>>(
-        streamKey: widget.organizationId,
-        stream: () => _hazards.watchForOrganization(),
+        streamKey: (widget.organizationId, widget.siteIds?.join(',')),
+        stream: () => _hazards.watchForOrganization(siteIds: widget.siteIds),
         builder: (context, hazardSnapshot) {
           final deficiencies = [
             for (final hazard in hazardSnapshot.data ?? const <Hazard>[])
               if (hazard.isDeficiency) hazard,
           ];
           return LiveStreamBuilder<List<CorrectiveAction>>(
-            streamKey: widget.organizationId,
-            stream: () => _actions.watchForOrganization(),
+            streamKey: (widget.organizationId, widget.siteIds?.join(',')),
+            stream: () =>
+                _actions.watchForOrganization(siteIds: widget.siteIds),
             builder: (context, actionSnapshot) {
               final actionsById = {
                 for (final action
@@ -175,21 +188,25 @@ class _DeficiencyLogScreenState extends State<DeficiencyLogScreen> {
                             .where((h) => h.status != HazardStatus.closed)
                             .toList()
                       : deficiencies;
+                  final l10n = context.l10n;
                   return ListView(
                     padding: const EdgeInsets.all(AppSpacing.md),
                     children: [
                       FeatureHeader(
-                        title: 'Deficiency Log',
-                        subtitle:
-                            'Deficiencies found by inspections, tracked '
-                            'until fixed (Safety Plan, Section 7c).',
+                        title: l10n.inspDeficiencyLog,
+                        subtitle: l10n.defSubtitle,
                         icon: Icons.list_alt,
                         color: AppColors.inspections,
                         chips: [
-                          FeatureChip(icon: Icons.report, label: '$open open'),
+                          FeatureChip(
+                            icon: Icons.report,
+                            label: l10n.defOpenCount(open),
+                          ),
                           FeatureChip(
                             icon: Icons.check_circle,
-                            label: '${deficiencies.length - open} corrected',
+                            label: l10n.defCorrectedCount(
+                              deficiencies.length - open,
+                            ),
                           ),
                         ],
                       ),
@@ -207,7 +224,7 @@ class _DeficiencyLogScreenState extends State<DeficiencyLogScreen> {
                               ? null
                               : () => _print(shown, actionsById, names),
                           icon: const Icon(Icons.print),
-                          label: const Text('Print / PDF'),
+                          label: Text(l10n.commonPrintPdf),
                         ),
                       ),
                       const SizedBox(height: AppSpacing.md),
@@ -215,16 +232,16 @@ class _DeficiencyLogScreenState extends State<DeficiencyLogScreen> {
                         selected: _openOnly,
                         onSelected: (value) =>
                             setState(() => _openOnly = value),
-                        choices: const [
+                        choices: [
                           ColorChoice(
                             value: true,
-                            label: 'Open',
+                            label: l10n.defFilterOpen,
                             color: AppColors.stop,
                             icon: Icons.report,
                           ),
                           ColorChoice(
                             value: false,
-                            label: 'All',
+                            label: l10n.hzFilterAll,
                             color: AppColors.textSecondary,
                             icon: Icons.all_inclusive,
                           ),
@@ -232,10 +249,7 @@ class _DeficiencyLogScreenState extends State<DeficiencyLogScreen> {
                       ),
                       const SizedBox(height: AppSpacing.md),
                       if (shown.isEmpty)
-                        const EmptyState(
-                          icon: Icons.task_alt,
-                          title: 'No deficiencies to show',
-                        ),
+                        EmptyState(icon: Icons.task_alt, title: l10n.defNone),
                       for (final hazard in shown) ...[
                         _DeficiencyRow(
                           hazard: hazard,
@@ -272,35 +286,51 @@ class _DeficiencyRow extends StatelessWidget {
     final action = this.action;
     final progress = ReportProgress.forHazard(hazard, action);
     final resolved = hazard.closedAt ?? action?.completedAt;
+    final l10n = context.l10n;
     return AccentCard(
       color: progress.color,
       icon: progress.icon,
       title: hazard.description,
       dimmed: hazard.status == HazardStatus.closed,
-      badges: [AccentBadge(label: progress.label, color: progress.color)],
+      badges: [
+        AccentBadge(
+          label: localizedReportProgress(l10n, progress),
+          color: progress.color,
+        ),
+      ],
       details: [
         AccentDetail(
           icon: Icons.event,
-          text: 'Identified: ${_date(hazard.createdAt)}',
+          text: l10n.defIdentified(_date(hazard.createdAt)),
         ),
         AccentDetail(
           icon: Icons.person_outline,
-          text:
-              'Responsible: '
-              '${action == null ? 'Not assigned yet' : nameOf(action.assignedTo, names, stored: action.assignedToName)}',
+          text: l10n.defResponsible(
+            action == null
+                ? l10n.defNotAssigned
+                : nameOf(
+                    action.assignedTo,
+                    names,
+                    stored: action.assignedToName,
+                  ),
+          ),
         ),
         AccentDetail(
           icon: Icons.flag_outlined,
-          text: 'Target date: ${action == null ? '—' : _date(action.dueDate)}',
+          text: l10n.defTargetDate(
+            action == null ? '—' : _date(action.dueDate),
+          ),
         ),
         AccentDetail(
           icon: Icons.task_alt,
-          text: 'Resolved: ${resolved == null ? 'Not yet' : _date(resolved)}',
+          text: l10n.defResolved(
+            resolved == null ? l10n.defNotYet : _date(resolved),
+          ),
         ),
         if (hazard.inspectionName != null)
           AccentDetail(
             icon: Icons.fact_check_outlined,
-            text: 'Found in: ${hazard.inspectionName}',
+            text: l10n.hzFoundIn(hazard.inspectionName!),
           ),
       ],
     );

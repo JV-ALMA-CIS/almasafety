@@ -15,6 +15,9 @@ import 'package:jva_safety/features/safety_meetings/data/safety_meeting_service.
 import 'package:jva_safety/features/safety_meetings/domain/safety_meeting.dart';
 import 'package:jva_safety/features/safety_meetings/presentation/record_safety_meeting_screen.dart';
 import 'package:jva_safety/features/safety_meetings/presentation/safety_meetings_screen.dart';
+import 'package:jva_safety/l10n/l10n.dart';
+
+import '../../helpers/test_locale.dart';
 
 class _Session extends SessionController {
   _Session(this.role);
@@ -87,6 +90,7 @@ OrganizationUser _person(
 
 final _people = [
   _person('me', 'Eston', AppRole.siteManager),
+  _person('safety-officer-1', 'Sam Safety Officer', AppRole.safetyOfficer),
   _person('foreman-1', 'Fred Foreman', AppRole.foreman, siteIds: ['site-1']),
   _person('worker-1', 'Wanjiru Worker', AppRole.worker, siteIds: ['site-1']),
   _person('worker-2', 'Other Site Otieno', AppRole.worker, siteIds: ['site-2']),
@@ -134,6 +138,9 @@ void main() {
     String date, {
     String? siteId = 'site-1',
   }) {
+    final attendeeUids = kind == SafetyMeetingKind.weeklyEmployee
+        ? ['foreman-1', 'safety-officer-1']
+        : ['safety-officer-1'];
     return firestore.doc('organizations/org/safety_meetings/$id').set({
       'organizationId': 'org',
       'kind': kind.id,
@@ -141,8 +148,11 @@ void main() {
       'siteId': siteId,
       'siteName': siteId == null ? null : 'Rosslyn Ridge',
       'topics': ['PPE'],
-      'attendeeUids': ['worker-1'],
-      'attendeeNames': {'worker-1': 'Wanjiru Worker'},
+      'attendeeUids': attendeeUids,
+      'attendeeNames': {
+        'foreman-1': 'Fred Foreman',
+        'safety-officer-1': 'Sam Safety Officer',
+      },
       'otherAttendees': <String>[],
       'concerns': <String>[],
       'facilitatorUid': 'foreman-1',
@@ -153,6 +163,10 @@ void main() {
   Widget page(AppRole role) => ChangeNotifierProvider<SessionController>(
     create: (_) => _Session(role),
     child: MaterialApp(
+      locale: TestLocale.locale,
+      supportedLocales: TestLocale.supported,
+      localizationsDelegates: TestLocale.delegates,
+      builder: TestLocale.builder,
       home: Scaffold(
         body: SafetyMeetingsScreen(
           repository: repository,
@@ -256,7 +270,9 @@ void main() {
       await tester.tap(find.text('Run by Fred Foreman'));
       await tester.pumpAndSettle();
       expect(find.text('PPE'), findsOneWidget);
-      expect(find.text('Wanjiru Worker'), findsOneWidget);
+      expect(find.text('Fred Foreman'), findsOneWidget);
+      expect(find.text('Sam Safety Officer'), findsOneWidget);
+      expect(find.text('Wanjiru Worker'), findsNothing);
     });
   });
 
@@ -287,19 +303,18 @@ void main() {
         SafetyMeetingKind.monthlySupervisory,
       );
 
-      // Supervisors only; the person recording is not listed.
-      expect(find.text('Fred Foreman'), findsOneWidget);
+      // The Safety Officer is a platform role; PM and QA/QC attendees
+      // remain names only because the platform does not add those roles.
+      expect(find.text('Sam Safety Officer'), findsOneWidget);
+      expect(find.text('Fred Foreman'), findsNothing);
       expect(find.text('Wanjiru Worker'), findsNothing);
       expect(recordButton(tester).onPressed, isNull);
       expect(find.textContaining('tick at least one subject'), findsOneWidget);
 
       await tester.tap(
-        find.text(
-          'Open deficiencies and overdue corrective '
-          'actions',
-        ),
+        find.text('Incidents reported this month and their review status'),
       );
-      await tester.tap(find.text('Fred Foreman'));
+      await tester.tap(find.text('Sam Safety Officer'));
       await tester.pumpAndSettle();
       expect(recordButton(tester).onPressed, isNotNull);
 
@@ -313,13 +328,13 @@ void main() {
           'kind': SafetyMeetingKind.monthlySupervisory,
           'siteId': null,
           'date': '2026-10-15',
-          'topics': ['Open deficiencies and overdue corrective actions'],
-          'attendeeUids': ['foreman-1'],
+          'topics': ['Incidents reported this month and their review status'],
+          'attendeeUids': ['safety-officer-1'],
           'otherAttendees': <String>[],
         },
       ]);
       expect(
-        find.text('Monthly supervisory meeting recorded.'),
+        find.text('Monthly project safety meeting recorded.'),
         findsOneWidget,
       );
     });
@@ -330,7 +345,9 @@ void main() {
 
       // A Foreman with one site has it chosen for them.
       await tester.pumpAndSettle();
-      expect(find.text('Wanjiru Worker'), findsOneWidget);
+      expect(find.text('Fred Foreman'), findsOneWidget);
+      expect(find.text('Sam Safety Officer'), findsOneWidget);
+      expect(find.text('Wanjiru Worker'), findsNothing);
       expect(find.text('Other Site Otieno'), findsNothing);
 
       await tester.tap(find.text('Everyone listed attended'));
@@ -356,7 +373,7 @@ void main() {
       expect(call['topics'], ['Heat stress']);
       expect((call['attendeeUids']! as List).toSet(), {
         'foreman-1',
-        'worker-1',
+        'safety-officer-1',
       });
       expect(call['otherAttendees'], ['Visiting electrician']);
     });
@@ -384,7 +401,177 @@ void main() {
     await tester.pumpAndSettle();
     // With only one site, it is chosen automatically.
     expect(find.text('Rosslyn Ridge'), findsOneWidget);
-    expect(find.text('Wanjiru Worker'), findsOneWidget);
+    expect(find.text('Fred Foreman'), findsOneWidget);
+    expect(find.text('Sam Safety Officer'), findsOneWidget);
+    expect(find.text('Wanjiru Worker'), findsNothing);
     expect(find.text('Other Site Otieno'), findsNothing);
+  });
+
+  group('Kiswahili (PHASE 3c), 320px phone, large text', () {
+    final sw = TestLocale.sw;
+
+    void swPhone(WidgetTester tester) {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester, height: 6000);
+    }
+
+    testWidgets('Site Manager: both meetings, schedule and audience in '
+        'Kiswahili; nothing overflows', (tester) async {
+      swPhone(tester);
+      await tester.pumpWidget(page(AppRole.siteManager));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      for (final text in [
+        sw.navWeeklyMonthlyMeetings,
+        sw.smSubtitle,
+        sw.meetingKindWeekly,
+        sw.meetingKindMonthly,
+        sw.meetingScheduleWeekly,
+        sw.meetingAudienceMonthly,
+        sw.smNotWeek,
+        sw.smNotMonth,
+        sw.smPast,
+        sw.smWeekly,
+        sw.smMonthly,
+        sw.smNone,
+      ]) {
+        expect(find.text(text), findsWidgets, reason: text);
+      }
+      expect(find.text(sw.smRecordMeeting), findsNWidgets(2));
+      expect(find.text('Record meeting'), findsNothing);
+    });
+
+    testWidgets('a held meeting: translated card and detail; the recorded '
+        'subject and names stay as recorded', (tester) async {
+      swPhone(tester);
+      await seedMeeting('m2', SafetyMeetingKind.weeklyEmployee, '2026-10-15');
+      await tester.pumpWidget(page(AppRole.siteManager));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.smHeldWeek), findsOneWidget);
+      expect(find.text(sw.smRunBy('Fred Foreman')), findsOneWidget);
+      expect(
+        find.text('${sw.smAttendedCount(2)} · ${sw.smSubjectCount(1)}'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(sw.smRunBy('Fred Foreman')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.mtgDetailsTitle), findsOneWidget);
+      expect(find.text(sw.smSubjects), findsOneWidget);
+      expect(find.text(sw.smAttended), findsOneWidget);
+      expect(find.text('PPE'), findsOneWidget);
+      expect(find.text('Sam Safety Officer'), findsOneWidget);
+    });
+
+    for (final (role, records) in [
+      (AppRole.foreman, 1),
+      (AppRole.safetyOfficer, 0),
+    ]) {
+      testWidgets('${role.name} can record $records meeting type(s) in '
+          'Kiswahili', (tester) async {
+        swPhone(tester);
+        await tester.pumpWidget(page(role));
+        await tester.pumpAndSettle();
+        expect(find.text(sw.smRecordMeeting), findsNWidgets(records));
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('a Worker is told in Kiswahili who records them', (
+      tester,
+    ) async {
+      swPhone(tester);
+      await tester.pumpWidget(page(AppRole.worker));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.smUnavailable), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('recording monthly in Kiswahili: subjects shown translated '
+        'but stored in the canonical English; roles translated', (
+      tester,
+    ) async {
+      swPhone(tester);
+      await tester.pumpWidget(page(AppRole.siteManager));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(sw.smRecordMeeting).last);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.smRecordPageTitle), findsWidgets);
+      expect(
+        find.text(sw.smRecordHeader(sw.meetingKindMonthly.toLowerCase())),
+        findsOneWidget,
+      );
+      expect(find.text(sw.smAllSitesSub), findsOneWidget);
+      expect(find.text(sw.meetingTopicMonthly1), findsOneWidget);
+      expect(
+        find.text('Incidents reported this month and their review status'),
+        findsNothing,
+      );
+      expect(
+        find.text(localizedRole(sw, AppRole.safetyOfficer)),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          sw.smToRecord('${sw.smMissingSubject}, ${sw.smMissingAttendee}'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text(sw.meetingTopicMonthly1));
+      await tester.tap(find.text('Sam Safety Officer'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, sw.smRecordMeeting));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.smConfirmTitle), findsOneWidget);
+      expect(find.text(sw.smCheckAgain), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.widgetWithText(FilledButton, sw.smRecord));
+      await tester.pumpAndSettle();
+
+      expect(service.calls, [
+        {
+          'kind': SafetyMeetingKind.monthlySupervisory,
+          'siteId': null,
+          'date': '2026-10-15',
+          'topics': ['Incidents reported this month and their review status'],
+          'attendeeUids': ['safety-officer-1'],
+          'otherAttendees': <String>[],
+        },
+      ]);
+      expect(find.text(sw.smRecorded(sw.meetingKindMonthly)), findsOneWidget);
+    });
+
+    testWidgets('recording weekly in Kiswahili: typed subjects and visitor '
+        'names are sent exactly as typed', (tester) async {
+      swPhone(tester);
+      await tester.pumpWidget(page(AppRole.foreman));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(sw.smRecordMeeting));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.smOthersWeekly), findsOneWidget);
+      await tester.tap(find.text(sw.smEveryoneAttended));
+      await tester.enterText(
+        find.widgetWithText(TextField, sw.smAnotherSubject),
+        'Joto kali',
+      );
+      await tester.tap(find.text(sw.smAddSubject));
+      await tester.enterText(
+        find.widgetWithText(TextField, sw.smNameHint),
+        'Fundi umeme mgeni',
+      );
+      await tester.tap(find.text(sw.smAddPerson));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.smRemove), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.widgetWithText(FilledButton, sw.smRecordMeeting));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, sw.smRecord));
+      await tester.pumpAndSettle();
+      final call = service.calls.single;
+      expect(call['topics'], ['Joto kali']);
+      expect(call['otherAttendees'], ['Fundi umeme mgeni']);
+    });
   });
 }

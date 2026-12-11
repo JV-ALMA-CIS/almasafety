@@ -209,7 +209,8 @@ void main() {
       expect(kinds(items), [DueKind.weeklyMeetingNotHeld]);
     });
 
-    test('no checklists set up is flagged for managers', () {
+    test('manual checklists are not flagged because published plans provide '
+        'inspection controls', () {
       final items = computeDueItems(
         uid: 'manager-1',
         isManager: true,
@@ -219,7 +220,7 @@ void main() {
         meetings: const [],
         now: _now,
       );
-      expect(kinds(items), [DueKind.noChecklists]);
+      expect(kinds(items), isNot(contains(DueKind.noChecklists)));
     });
   });
 

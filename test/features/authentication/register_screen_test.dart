@@ -6,6 +6,8 @@ import 'package:jva_safety/core/services/session_controller.dart';
 import 'package:jva_safety/features/authentication/presentation/register_screen.dart';
 import 'package:jva_safety/routing/app_routes.dart';
 
+import '../../helpers/test_locale.dart';
+
 void main() {
   Widget wrap(Widget child) {
     // Firebase is not initialized in the test environment, so the session's
@@ -23,7 +25,13 @@ void main() {
     );
     return ChangeNotifierProvider<SessionController>(
       create: (_) => SessionController(),
-      child: MaterialApp.router(routerConfig: router),
+      child: MaterialApp.router(
+        locale: TestLocale.locale,
+        supportedLocales: TestLocale.supported,
+        localizationsDelegates: TestLocale.delegates,
+        builder: TestLocale.builder,
+        routerConfig: router,
+      ),
     );
   }
 
@@ -241,6 +249,52 @@ void main() {
       await tester.pumpWidget(wrap(const RegisterScreen()));
       await tester.pump();
 
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('in Kiswahili at 320px with larger text', () {
+    final sw = TestLocale.sw;
+
+    Finder field(String label) => find.widgetWithText(TextFormField, label);
+
+    testWidgets('fields, checks, the approval note and the backend error '
+        'read in Kiswahili', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester, height: 2400);
+      await tester.pumpWidget(wrap(const RegisterScreen()));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.authRegisterSubtitle), findsOneWidget);
+      expect(find.text(sw.authReviewNote), findsOneWidget);
+      expect(find.text(sw.authHaveAccount), findsOneWidget);
+
+      final submit = find.widgetWithText(ElevatedButton, sw.authCreateAccount);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(find.text(sw.authEnterFullName), findsOneWidget);
+      expect(find.text(sw.authEnterEmail), findsOneWidget);
+      expect(find.text(sw.authEnterPhone), findsOneWidget);
+      expect(find.text(sw.authChoosePassword), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.enterText(field(sw.authFullName), 'Ada Lovelace');
+      await tester.enterText(field(sw.authEmail), 'ada@example.com');
+      await tester.enterText(field(sw.authPhone), '+254700000000');
+      await tester.enterText(field(sw.authPassword), 'short');
+      await tester.enterText(field(sw.authConfirmPassword), 'different');
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(find.text(sw.authPasswordMin(8)), findsOneWidget);
+      expect(find.text(sw.authPasswordsDiffer), findsOneWidget);
+
+      await tester.enterText(field(sw.authPassword), 'password123');
+      await tester.enterText(field(sw.authConfirmPassword), 'password123');
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(find.text(sw.authServiceUnavailable), findsOneWidget);
+      // What was typed stays as typed.
+      expect(find.text('Ada Lovelace'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

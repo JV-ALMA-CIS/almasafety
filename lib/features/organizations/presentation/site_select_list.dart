@@ -1,3 +1,4 @@
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/choice_list.dart';
 import '../domain/project.dart';
@@ -38,9 +39,9 @@ class SiteSelectList extends StatelessWidget {
       items: [for (final site in sorted) siteChoice(site)],
       selected: selectedSiteId,
       onChanged: onChanged,
-      singleLabel: 'Your site',
+      singleLabel: context.l10n.siteSelectLabel,
       searchThreshold: searchThreshold,
-      searchHint: 'Search sites by name, code or location',
+      searchHint: context.l10n.siteSelectSearch,
     );
   }
 }

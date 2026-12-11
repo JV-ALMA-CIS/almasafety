@@ -187,6 +187,7 @@ class AiProposal {
     required this.flags,
     this.type,
     this.issueType,
+    this.category,
     this.fields = const {},
     this.description,
     this.sourceText,
@@ -208,8 +209,14 @@ class AiProposal {
   /// Item type (`workPackage` … `control`) for an item proposal.
   final String? type;
 
-  /// `gap`, `ambiguity` or `conflict` for a finding proposal.
+  /// `gap`, `ambiguity` or `conflict`: the review-issue type a finding
+  /// becomes if a person raises it.
   final String? issueType;
+
+  /// What a finding is about: `extractionUncertainty`,
+  /// `sourceInconsistency` or `sourceStatedIncomplete` (null on findings
+  /// extracted before 2026-12-08). Findings are advisory and never block.
+  final String? category;
   final Map<String, String> fields;
   final String? description;
   final String? sourceText;
@@ -252,6 +259,7 @@ class AiProposal {
       ],
       type: _s(m['type']),
       issueType: _s(m['issueType']),
+      category: _s(m['category']),
       fields: {
         for (final e in rawFields.entries)
           if (e.key is String && e.value is String)
@@ -284,7 +292,12 @@ class AiExtractionState {
   final List<AiExtractionRun> runs;
   final List<AiProposal> proposals;
 
-  int get undecided => proposals.where((p) => p.isUndecided).length;
+  /// Undecided ITEM proposals: the only ones that block submission.
+  int get undecided => proposals.where((p) => p.isItem && p.isUndecided).length;
+
+  /// Advisory AI findings no one has raised or dismissed yet.
+  int get openFindings =>
+      proposals.where((p) => !p.isItem && p.isUndecided).length;
 
   bool get running => runs.any((r) => r.status == 'running');
 

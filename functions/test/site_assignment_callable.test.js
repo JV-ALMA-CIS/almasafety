@@ -168,6 +168,32 @@ describe("assignWorkerToSite (Admin/Site Manager — unrestricted)", () => {
     });
 });
 
+describe("PHASE 2: site access changes are audited", () => {
+  test("assigning and removing a site each leave an audit record",
+    async () => {
+      await seedProfile("sm-1");
+      await seedMembership("sm-1", ORG_A, "siteManager");
+      await seedProfile("worker-1");
+      await seedMembership("worker-1", ORG_A, "worker");
+      await seedSite(ORG_A, "site-1");
+      await assignWorkerToSite.run(callRequest("sm-1", {
+        organizationId: ORG_A, uid: "worker-1", siteId: "site-1"}));
+      await removeWorkerFromSite.run(callRequest("sm-1", {
+        organizationId: ORG_A, uid: "worker-1", siteId: "site-1"}));
+      const logs = (await db.collection("audit_logs")
+        .where("targetDocId", "==", "worker-1").get()).docs
+        .map((d) => d.data()).sort((x, y) =>
+          x.action.localeCompare(y.action));
+      expect(logs).toEqual([
+        expect.objectContaining({action: "membership.siteAssigned",
+          organizationId: ORG_A, actorUid: "sm-1",
+          metadata: {siteId: "site-1", targetRole: "worker"}}),
+        expect.objectContaining({action: "membership.siteRemoved",
+          organizationId: ORG_A, actorUid: "sm-1"}),
+      ]);
+    });
+});
+
 describe("assignWorkerToSite (Foreman — scoped)", () => {
   test("a Foreman assigns a Worker to the Foreman's OWN site", async () => {
     await seedProfile("foreman-1");

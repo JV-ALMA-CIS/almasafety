@@ -5,10 +5,14 @@ import 'package:go_router/go_router.dart';
 import '../../../routing/app_routes.dart';
 import '../../../core/widgets/async_error_view.dart';
 import '../../../core/widgets/live_stream_builder.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import '../../../l10n/l10n.dart';
+import '../../../l10n/safety_labels.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/session_controller.dart';
+import '../../../core/services/notification_tap_handler.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
@@ -51,7 +55,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       widget.service ?? NotificationService();
 
   NotificationRepository? _repository;
-  String? _errorMessage;
+  AppException? _error;
   bool _isSaving = false;
 
   /// Marked read here but not yet confirmed by the server — shown as read
@@ -101,7 +105,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     if (notification.isRead || _readLocally.contains(notification.id)) return;
     setState(() {
       _readLocally.add(notification.id);
-      _errorMessage = null;
+      _error = null;
     });
     try {
       await _service.markNotificationRead(
@@ -112,7 +116,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       if (!mounted) return;
       setState(() {
         _readLocally.remove(notification.id);
-        _errorMessage = e.message;
+        _error = e;
       });
     }
   }
@@ -127,7 +131,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final ids = unread.map((n) => n.id).toSet();
     setState(() {
       _isSaving = true;
-      _errorMessage = null;
+      _error = null;
       _readLocally.addAll(ids);
     });
     try {
@@ -136,7 +140,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       if (!mounted) return;
       setState(() {
         _readLocally.removeAll(ids);
-        _errorMessage = e.message;
+        _error = e;
       });
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -155,14 +159,14 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final profile = sessionController.profile;
     final organizationId = sessionController.activeOrganizationId;
     final uid = profile?.uid;
+    final l10n = context.l10n;
 
     if (organizationId == null || uid == null) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(AppSpacing.lg),
+          padding: const EdgeInsets.all(AppSpacing.lg),
           child: Text(
-            'Notifications are available once your account has an '
-            'organization.',
+            l10n.notifNoOrg,
             style: AppTextStyles.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -190,10 +194,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             physics: const AlwaysScrollableScrollPhysics(),
             children: [
               FeatureHeader(
-                title: 'Notifications',
+                title: l10n.navNotifications,
                 subtitle: unreadCount > 0
-                    ? '$unreadCount unread'
-                    : 'All caught up',
+                    ? l10n.notifUnread(unreadCount)
+                    : l10n.notifAllCaughtUp,
                 icon: unreadCount > 0
                     ? Icons.notifications_active
                     : Icons.notifications_none,
@@ -210,12 +214,14 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                             ? null
                             : () => _markAllRead(organizationId, unread),
                         icon: const Icon(Icons.done_all),
-                        label: const Text('Mark all read'),
+                        label: Text(l10n.notifMarkAllRead),
                       ),
               ),
               const SizedBox(height: AppSpacing.md),
-              if (_errorMessage != null) ...[
-                AuthErrorBanner(message: _errorMessage!),
+              if (_error != null) ...[
+                AuthErrorBanner(
+                  message: localizedNotificationError(l10n, _error!),
+                ),
                 const SizedBox(height: AppSpacing.md),
               ],
               if (snapshot.hasError)
@@ -229,18 +235,18 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   child: Center(child: CircularProgressIndicator()),
                 ),
               if (!snapshot.hasError && !isLoading && notifications.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
                   child: Column(
                     children: [
-                      Icon(
+                      const Icon(
                         Icons.notifications_none_outlined,
                         size: 48,
                         color: AppColors.textSecondary,
                       ),
-                      SizedBox(height: AppSpacing.sm),
+                      const SizedBox(height: AppSpacing.sm),
                       Text(
-                        'No notifications yet.',
+                        l10n.notifNone,
                         style: AppTextStyles.bodyMedium,
                         textAlign: TextAlign.center,
                       ),
@@ -252,13 +258,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   choices: [
                     ColorChoice(
                       value: false,
-                      label: 'All (${notifications.length})',
+                      label: l10n.notifFilterAll(notifications.length),
                       color: AppColors.primaryBright,
                       icon: Icons.inbox,
                     ),
                     ColorChoice(
                       value: true,
-                      label: 'Unread ($unreadCount)',
+                      label: l10n.notifFilterUnread(unreadCount),
                       color: AppColors.safetyAlerts,
                       icon: Icons.mark_email_unread,
                     ),
@@ -269,17 +275,23 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 const SizedBox(height: AppSpacing.sm),
               ],
               if (_unreadOnly && notifications.isNotEmpty && unread.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
                   child: Text(
-                    'No unread notifications — you are all caught up.',
+                    l10n.notifNoUnread,
                     style: AppTextStyles.bodyMedium,
                     textAlign: TextAlign.center,
                   ),
                 ),
               for (final day in days) ...[
                 _DayHeader(
-                  label: day.label,
+                  // Grouped by the English day label; shown in the
+                  // user's language.
+                  label: localizedNotificationDayLabel(
+                    l10n,
+                    day.notifications.first.createdAt,
+                    now,
+                  ),
                   unread: day.notifications.where((n) => !isRead(n)).length,
                 ),
                 for (final notification in day.notifications) ...[
@@ -343,6 +355,7 @@ class _NotificationCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isUnread = !isRead;
+    final l10n = context.l10n;
     final color = _typeColor;
     final surface = Theme.of(context).colorScheme.surface;
 
@@ -400,7 +413,8 @@ class _NotificationCard extends StatelessWidget {
                                   : AppTextStyles.bodyLarge,
                             ),
                           ),
-                          if (isUnread) StatusBadge(label: 'New', color: color),
+                          if (isUnread)
+                            StatusBadge(label: l10n.notifNew, color: color),
                         ],
                       ),
                       const SizedBox(height: AppSpacing.xs),
@@ -415,8 +429,8 @@ class _NotificationCard extends StatelessWidget {
                           const SizedBox(width: 4),
                           Flexible(
                             child: Text(
-                              '${notification.type.label} · '
-                              '${notificationTime(notification.createdAt)}',
+                              '${localizedNotificationType(l10n, notification.type)} · '
+                              '${localizedNotificationTime(l10n, notification.createdAt)}',
                               style: AppTextStyles.label,
                             ),
                           ),
@@ -447,18 +461,26 @@ class _DayHeader extends StatelessWidget {
       padding: const EdgeInsets.only(top: AppSpacing.sm, bottom: AppSpacing.sm),
       child: Row(
         children: [
-          Text(
-            label,
-            style: AppTextStyles.titleLarge.copyWith(
-              color: AppColors.readable(
-                AppColors.primaryBright,
-                Theme.of(context).brightness,
+          // Flexible: a long day name (Kiswahili weekdays are full words)
+          // wraps on a narrow phone with large text instead of overflowing.
+          Flexible(
+            flex: 4,
+            child: Text(
+              label,
+              style: AppTextStyles.titleLarge.copyWith(
+                color: AppColors.readable(
+                  AppColors.primaryBright,
+                  Theme.of(context).brightness,
+                ),
               ),
             ),
           ),
           if (unread > 0) ...[
             const SizedBox(width: AppSpacing.sm),
-            StatusBadge(label: '$unread new', color: AppColors.safetyAlerts),
+            StatusBadge(
+              label: context.l10n.notifDayNew(unread),
+              color: AppColors.safetyAlerts,
+            ),
           ],
           const SizedBox(width: AppSpacing.sm),
           const Expanded(child: Divider()),
@@ -527,6 +549,37 @@ String notificationTime(DateTime? date) {
       '${local.minute.toString().padLeft(2, '0')}';
 }
 
+/// PHASE 3c: [notificationDayLabel] in the user's language. English is
+/// exactly [notificationDayLabel]; another language uses its own words for
+/// "Today" and "Yesterday" and intl's weekday and month names.
+String localizedNotificationDayLabel(
+  AppLocalizations l10n,
+  DateTime? date,
+  DateTime now,
+) {
+  final english = notificationDayLabel(date, now);
+  if (l10n.localeName.startsWith('en')) return english;
+  if (english == 'Today') return l10n.notifToday;
+  if (english == 'Yesterday') return l10n.notifYesterday;
+  final local = date!.toLocal();
+  final withinWeek = _weekdays.contains(english);
+  try {
+    final pattern = withinWeek
+        ? 'EEEE'
+        : local.year == now.year
+        ? 'EEE d MMM'
+        : 'EEE d MMM y';
+    return DateFormat(pattern, l10n.localeName).format(local);
+  } on Object {
+    return english;
+  }
+}
+
+/// PHASE 3c: [notificationTime] in the user's language — the time stays
+/// 24-hour; only "now" is translated.
+String localizedNotificationTime(AppLocalizations l10n, DateTime? date) =>
+    date == null ? l10n.notifNow : notificationTime(date);
+
 /// [notifications] (newest first) split into days, keeping their order.
 List<NotificationDay> groupNotificationsByDay(
   List<AppNotification> notifications,
@@ -554,16 +607,28 @@ String briefingRoute(String? requirementId) =>
     ? '${AppRoutes.briefings}?requirement=$requirementId'
     : AppRoutes.briefings;
 
-String? routeForNotification(AppNotification notification) =>
-    switch (notification.relatedEntityType) {
-      'correctiveAction' => AppRoutes.correctiveActions,
-      'hazard' => AppRoutes.hazards,
-      'incident' => AppRoutes.incidents,
-      'inspection' => AppRoutes.inspections,
-      'riskAssessment' => AppRoutes.riskAssessments,
-      'dailySafetyMeeting' => AppRoutes.dailySafetyMeetings,
-      'safetyAlert' => AppRoutes.safetyAlerts,
-      'briefing' => AppRoutes.briefings,
-      'briefingRequirement' => briefingRoute(notification.relatedEntityId),
-      _ => null,
-    };
+String? routeForNotification(AppNotification notification) {
+  final direct = notification.route;
+  if (direct != null &&
+      NotificationTapHandler.safetyPlanVersionRoute.hasMatch(direct)) {
+    return direct;
+  }
+  return switch (notification.relatedEntityType) {
+    'correctiveAction' => AppRoutes.correctiveActions,
+    'hazard' => AppRoutes.hazards,
+    'incident' => AppRoutes.incidents,
+    'stopWork' => AppRoutes.incidents,
+    'inspection' => AppRoutes.inspections,
+    'riskAssessment' => AppRoutes.riskAssessments,
+    'dailySafetyMeeting' => AppRoutes.dailySafetyMeetings,
+    'safetyAlert' => AppRoutes.safetyAlerts,
+    'briefing' => AppRoutes.briefings,
+    'briefingRequirement' => briefingRoute(notification.relatedEntityId),
+    'dailyBriefing' =>
+      notification.relatedEntityId == null
+          ? AppRoutes.briefings
+          : '${AppRoutes.briefings}?dailyBriefing=${notification.relatedEntityId}',
+    'safetyPlan' => AppRoutes.safetyPlans,
+    _ => null,
+  };
+}

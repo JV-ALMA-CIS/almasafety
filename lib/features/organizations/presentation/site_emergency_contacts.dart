@@ -1,3 +1,4 @@
+import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/errors/app_exception.dart';
@@ -7,11 +8,13 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/widgets/feature_header.dart';
 import '../../../core/widgets/live_stream_builder.dart';
+import '../../../core/widgets/choice_list.dart';
 import '../../authentication/presentation/auth_error_banner.dart';
 import '../data/organization_admin_service.dart';
 import '../data/site_repository.dart';
 import '../domain/site.dart';
 import '../domain/site_emergency_info.dart';
+import '../domain/organization_record_status.dart';
 import '../../../core/widgets/mobile_title.dart';
 
 /// Calls [number] with the phone's dialler. Injected in tests.
@@ -67,7 +70,7 @@ class EmergencyContactsCard extends StatelessWidget {
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Text(
-                  'In an emergency — $siteName',
+                  context.l10n.emergencyTitle(siteName),
                   style: AppTextStyles.bodyLarge.copyWith(
                     fontWeight: FontWeight.w800,
                     color: color,
@@ -78,7 +81,11 @@ class EmergencyContactsCard extends StatelessWidget {
                 TextButton.icon(
                   onPressed: onEdit,
                   icon: const Icon(Icons.edit, size: 18),
-                  label: Text(info == null ? 'Add' : 'Edit'),
+                  label: Text(
+                    info == null
+                        ? context.l10n.emergencyAdd
+                        : context.l10n.emergencyEdit,
+                  ),
                 ),
             ],
           ),
@@ -87,30 +94,27 @@ class EmergencyContactsCard extends StatelessWidget {
               padding: const EdgeInsets.only(top: AppSpacing.xs),
               child: Text(
                 onEdit != null
-                    ? 'No emergency contacts yet. Add the nearest clinic, '
-                          'ambulance and emergency numbers, the assembly point '
-                          'and the first-aiders.'
-                    : 'No emergency contacts set for this site yet — ask '
-                          'your Site Manager.',
+                    ? context.l10n.emergencyNoneManager
+                    : context.l10n.emergencyNoneWorker,
                 style: AppTextStyles.bodyMedium,
               ),
             )
           else ...[
-            if (info.callList.isNotEmpty) ...[
+            if (_calls(context, info).isNotEmpty) ...[
               const SizedBox(height: AppSpacing.sm),
               Wrap(
                 spacing: AppSpacing.sm,
                 runSpacing: AppSpacing.sm,
                 children: [
-                  for (final entry in info.callList)
+                  for (final (label, number) in _calls(context, info))
                     FilledButton.icon(
                       style: FilledButton.styleFrom(
                         backgroundColor: color,
                         foregroundColor: Colors.white,
                       ),
-                      onPressed: () => (call ?? _dial)(entry.number),
+                      onPressed: () => (call ?? _dial)(number),
                       icon: const Icon(Icons.call, size: 18),
-                      label: Text('${entry.label}: ${entry.number}'),
+                      label: Text('$label: $number'),
                     ),
                 ],
               ),
@@ -124,17 +128,21 @@ class EmergencyContactsCard extends StatelessWidget {
             if (info.assemblyPoint != null)
               _Line(
                 icon: Icons.flag,
-                text: 'Assembly point: ${info.assemblyPoint}',
+                text: context.l10n.emergencyAssemblyPoint(info.assemblyPoint!),
               ),
             if (info.firstAidKitLocation != null)
               _Line(
                 icon: Icons.medical_services,
-                text: 'First-aid kit: ${info.firstAidKitLocation}',
+                text: context.l10n.emergencyFirstAidKit(
+                  info.firstAidKitLocation!,
+                ),
               ),
             if (info.firstAiders.isNotEmpty)
               _Line(
                 icon: Icons.health_and_safety,
-                text: 'First-aiders: ${info.firstAiders.join(', ')}',
+                text: context.l10n.emergencyFirstAiders(
+                  info.firstAiders.join(', '),
+                ),
               ),
             if (info.notes != null)
               _Line(icon: Icons.info_outline, text: info.notes!),
@@ -143,6 +151,20 @@ class EmergencyContactsCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// [SiteEmergencyInfo.callList] with its built-in labels ("Ambulance",
+/// and "Clinic" when the clinic has no name) in the reader's language. The
+/// order is the same; labels and numbers people entered stay as entered.
+List<(String, String)> _calls(BuildContext context, SiteEmergencyInfo info) {
+  final l10n = context.l10n;
+  return [
+    if (info.ambulancePhone != null)
+      (l10n.emergencyAmbulance, info.ambulancePhone!),
+    for (final phone in info.clinicPhones)
+      (info.clinicName ?? l10n.emergencyClinic, phone),
+    for (final other in info.otherNumbers) (other.label, other.number),
+  ];
 }
 
 class _Line extends StatelessWidget {
@@ -214,6 +236,92 @@ class SiteEmergencyContacts extends StatelessWidget {
           siteName: site.name,
           info: site.emergency,
           onEdit: onEdit == null ? null : () => onEdit!(site),
+        );
+      },
+    );
+  }
+}
+
+/// Project/site selector for the published emergency contacts shown to
+/// oversight roles. Each choice reads only that site's published data.
+class SiteEmergencyContactsSection extends StatefulWidget {
+  const SiteEmergencyContactsSection({
+    super.key,
+    required this.organizationId,
+    this.siteRepository,
+  });
+
+  final String organizationId;
+  final SiteRepository? siteRepository;
+
+  @override
+  State<SiteEmergencyContactsSection> createState() =>
+      _SiteEmergencyContactsSectionState();
+}
+
+class _SiteEmergencyContactsSectionState
+    extends State<SiteEmergencyContactsSection> {
+  String? _siteId;
+
+  @override
+  Widget build(BuildContext context) {
+    final repository =
+        widget.siteRepository ??
+        SiteRepository(
+          firestoreService: FirestoreService(),
+          organizationId: widget.organizationId,
+        );
+    return LiveStreamBuilder<List<Site>>(
+      streamKey: widget.organizationId,
+      stream: repository.watchAll,
+      builder: (context, snapshot) {
+        final sites = [
+          for (final site in snapshot.data ?? const <Site>[])
+            if (site.status == OrganizationRecordStatus.active) site,
+        ]..sort((a, b) => a.name.compareTo(b.name));
+        final selected = sites.any((site) => site.id == _siteId)
+            ? _siteId
+            : sites.firstOrNull?.id;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            FeatureSectionTitle(
+              title: context.l10n.emergencyBySite,
+              icon: Icons.emergency,
+              color: AppColors.stop,
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            if (snapshot.hasError) Text(context.l10n.emergencySitesFailed),
+            if (!snapshot.hasData && !snapshot.hasError)
+              const LinearProgressIndicator(),
+            if (snapshot.hasData && sites.isEmpty)
+              Text(context.l10n.emergencyNoSites),
+            if (sites.isNotEmpty) ...[
+              ChoiceList<String>(
+                label: context.l10n.emergencyProjectSite,
+                items: [
+                  for (final site in sites)
+                    ChoiceItem(
+                      value: site.id,
+                      title: site.name,
+                      subtitle: site.code.isEmpty ? null : site.code,
+                      icon: Icons.location_city,
+                    ),
+                ],
+                selected: selected,
+                onChanged: (value) => setState(() => _siteId = value),
+              ),
+              if (selected != null) ...[
+                const SizedBox(height: AppSpacing.sm),
+                SiteEmergencyContacts(
+                  key: ValueKey('emergency-$selected'),
+                  organizationId: widget.organizationId,
+                  siteId: selected,
+                  siteRepository: repository,
+                ),
+              ],
+            ],
+          ],
         );
       },
     );

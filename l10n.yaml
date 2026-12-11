@@ -1,0 +1,8 @@
+# Phase 3b: English/Kiswahili app strings — see lib/l10n/README.md.
+arb-dir: lib/l10n
+template-arb-file: app_en.arb
+output-dir: lib/l10n/generated
+output-localization-file: app_localizations.dart
+output-class: AppLocalizations
+nullable-getter: true
+untranslated-messages-file: build/l10n_untranslated.json

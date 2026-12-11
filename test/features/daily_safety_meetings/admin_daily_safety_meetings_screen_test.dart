@@ -20,6 +20,10 @@ import 'package:jva_safety/features/organizations/data/project_repository.dart';
 import 'package:jva_safety/features/organizations/data/site_repository.dart';
 import 'package:jva_safety/features/organizations/domain/organization.dart';
 import 'package:jva_safety/features/organizations/domain/organization_record_status.dart';
+import 'package:jva_safety/features/corrective_actions/domain/corrective_action_status.dart';
+import 'package:jva_safety/l10n/safety_labels.dart';
+
+import '../../helpers/test_locale.dart';
 
 /// Forces `watchAll()` to emit a stream error — reproduces the scenario
 /// where one malformed document (or a permission/index failure) throws
@@ -169,6 +173,10 @@ void main() {
     return ChangeNotifierProvider<SessionController>(
       create: (_) => _FakeSession(role: role, organizationId: organizationId),
       child: MaterialApp(
+        locale: TestLocale.locale,
+        supportedLocales: TestLocale.supported,
+        localizationsDelegates: TestLocale.delegates,
+        builder: TestLocale.builder,
         home: Scaffold(
           body: AdminDailySafetyMeetingsScreen(
             organization: organization,
@@ -734,6 +742,229 @@ void main() {
       );
       expect(find.text('No walking on wet sheets.'), findsOneWidget);
       expect(find.text('No safety points recorded.'), findsNothing);
+    });
+  });
+
+  group('Kiswahili (PHASE 3c)', () {
+    final sw = TestLocale.sw;
+
+    void swPhone(WidgetTester tester) {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester, height: 6000);
+    }
+
+    Future<_FakeReview> pumpReview(WidgetTester tester, AppRole role) async {
+      swPhone(tester);
+      final review = _FakeReview(
+        rows: [
+          _row('m-missing', 'missing'),
+          _row('m-sub', 'submitted', submissions: 2),
+          _row('m-ret', 'returned', reason: 'SYNTHETIC fix attendance'),
+        ],
+      );
+      await tester.pumpWidget(
+        wrap(role: role, organizationId: 'org-alpha', reviewService: review),
+      );
+      await tester.pumpAndSettle();
+      return review;
+    }
+
+    testWidgets('Site Manager: expected meetings translated on a 320px phone; '
+        'return (reason required) and accept still reach the server', (
+      tester,
+    ) async {
+      final review = await pumpReview(tester, AppRole.siteManager);
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.navDailySafetyMeetings), findsOneWidget);
+      expect(find.text(sw.ovTitle), findsOneWidget);
+      expect(find.text(sw.ovLast7), findsOneWidget);
+      expect(find.text(sw.ovStateMissing), findsOneWidget);
+      expect(find.text(sw.ovStateResubmitted(2)), findsOneWidget);
+      expect(find.text('1 ${sw.ovShortMissing}'), findsOneWidget);
+      expect(find.text(sw.ovForeman('SYNTHETIC Foreman')), findsWidgets);
+      // The reviewer's reason is shown as written.
+      expect(
+        find.text(sw.ovReturnedReason('SYNTHETIC fix attendance')),
+        findsOneWidget,
+      );
+      expect(find.text(sw.dsmCompletedMeetings), findsOneWidget);
+      expect(find.text('Expected meetings'), findsNothing);
+
+      await tester.tap(find.text(sw.ovReturnTitle));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.ovReturnLabel), findsOneWidget);
+      expect(find.text(sw.commonCancel), findsOneWidget);
+      await tester.tap(find.widgetWithText(ElevatedButton, sw.ovReturn));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.promptReasonRequired), findsOneWidget);
+      expect(review.calls, isEmpty);
+      await tester.enterText(find.byType(TextField), 'Alichelewa, hakukosa');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(ElevatedButton, sw.ovReturn));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.ovReturnedDone), findsOneWidget);
+      await tester.tap(find.widgetWithText(ElevatedButton, sw.ovAccept));
+      await tester.pumpAndSettle();
+      expect(review.calls, [
+        'return:m-sub:Alichelewa, hakukosa',
+        'accept:m-sub',
+      ]);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Safety Officer: the same list in Kiswahili, read-only', (
+      tester,
+    ) async {
+      await pumpReview(tester, AppRole.safetyOfficer);
+      expect(find.text(sw.ovStateMissing), findsOneWidget);
+      expect(find.text(sw.ovReturnTitle), findsNothing);
+      expect(find.text(sw.ovAccept), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a Foreman or worker is refused in Kiswahili', (tester) async {
+      swPhone(tester);
+      for (final role in [AppRole.foreman, AppRole.worker]) {
+        await tester.pumpWidget(wrap(role: role, organizationId: 'org-alpha'));
+        await tester.pumpAndSettle();
+        expect(find.text(sw.dsmNoPermission), findsOneWidget);
+        expect(find.text(sw.ovTitle), findsNothing);
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('an empty list is translated', (tester) async {
+      swPhone(tester);
+      await tester.pumpWidget(wrap(role: AppRole.admin));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.dsmNone), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a failed list is translated', (tester) async {
+      swPhone(tester);
+      await tester.pumpWidget(
+        wrap(
+          role: AppRole.admin,
+          meetingRepository: _ErroringMeetingRepository(
+            firestoreService: FirestoreService(firestore: firestore),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(sw.dsmLoadFailed), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the summary: sections, statuses and labels translated; '
+        'names, concerns and actions stay as recorded', (tester) async {
+      swPhone(tester);
+      await seedSite('site-1');
+      await seedProject('project-1');
+      await seedMeeting('meeting-1');
+      await firestore
+          .doc(
+            'organizations/org-alpha/daily_safety_meetings/meeting-1/'
+            'attendance/worker-2',
+          )
+          .set({
+            'meetingId': 'meeting-1',
+            'organizationId': 'org-alpha',
+            'siteId': 'site-1',
+            'workerId': 'worker-2',
+            'status': 'present',
+            'recordedAt': Timestamp.now(),
+            'recordedBy': tomas.uid,
+          });
+      await firestore
+          .doc(
+            'organizations/org-alpha/daily_safety_meetings/meeting-1/'
+            'concerns/concern-1',
+          )
+          .set({
+            'meetingId': 'meeting-1',
+            'organizationId': 'org-alpha',
+            'siteId': 'site-1',
+            'description': 'Unstable ladder at east wing.',
+            'category': 'safety',
+            'reportedBy': tomas.uid,
+            'status': 'open',
+            'createdAt': Timestamp.now(),
+          });
+      await firestore
+          .doc('organizations/org-alpha/corrective_actions/action-1')
+          .set({
+            'organizationId': 'org-alpha',
+            'projectId': 'project-1',
+            'siteId': 'site-1',
+            'meetingId': 'meeting-1',
+            'concernId': 'concern-1',
+            'title': 'Replace ladder',
+            'description': 'Remove and replace before use.',
+            'assignedTo': 'worker-2',
+            'assignedBy': tomas.uid,
+            'dueDate': Timestamp.fromDate(DateTime(2026, 8, 25)),
+            'status': 'open',
+            'evidenceRequired': false,
+            'createdAt': Timestamp.now(),
+            'updatedAt': Timestamp.now(),
+          });
+      const worker2 = OrganizationUser(
+        uid: 'worker-2',
+        name: 'Peter',
+        email: 'peter@example.com',
+        accountStatus: AccountStatus.active,
+        role: AppRole.worker,
+        organizationId: 'org-alpha',
+        siteIds: ['site-1'],
+      );
+
+      await tester.pumpWidget(
+        wrap(role: AppRole.admin, users: [tomas, worker2]),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text(sw.dsmProjectForeman('Test Project', 'Tomas')),
+        findsOneWidget,
+      );
+      expect(find.text(sw.dailyMeetingStatusCompleted), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('Test Site · 2026-08-21'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.dsmEyebrow.toUpperCase()), findsOneWidget);
+      expect(find.text(sw.mtgDetailsTitle), findsOneWidget);
+      expect(find.text(sw.mtgConcernCount(1)), findsOneWidget);
+      for (final text in [
+        sw.dsmInfo,
+        sw.dsmOrganization,
+        sw.dsmActivities,
+        sw.dsmAhas,
+        sw.dsmNoAha,
+        sw.dsmPoints,
+        sw.dsmAttendance(1, 1),
+        sw.fdConcerns,
+        sw.navCorrectiveActions,
+        sw.dsmEvidence,
+        sw.dsmNoEvidence,
+      ]) {
+        expect(find.text(text), findsWidgets, reason: text);
+      }
+      expect(find.text('Peter — ${sw.attendancePresent}'), findsOneWidget);
+      expect(
+        find.text('${sw.concernCategorySafety}: Unstable ladder at east wing.'),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Replace ladder — '
+          '${localizedCorrectiveActionStatus(sw, CorrectiveActionStatus.open)} '
+          '${sw.dsmActionAssigned('Peter')}',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Meeting Information'), findsNothing);
     });
   });
 }

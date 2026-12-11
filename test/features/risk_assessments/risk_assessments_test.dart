@@ -21,6 +21,8 @@ import 'package:jva_safety/features/risk_assessments/presentation/risk_assessmen
 import 'package:jva_safety/features/work_schedule/data/schedule_service.dart';
 import 'package:jva_safety/features/work_schedule/domain/schedule_models.dart';
 
+import '../../helpers/test_locale.dart';
+
 class _Session extends SessionController {
   _Session(this.role);
 
@@ -207,6 +209,10 @@ void main() {
   Widget page(AppRole role) => ChangeNotifierProvider<SessionController>(
     create: (_) => _Session(role),
     child: MaterialApp(
+      locale: TestLocale.locale,
+      supportedLocales: TestLocale.supported,
+      localizationsDelegates: TestLocale.delegates,
+      builder: TestLocale.builder,
       home: Scaffold(
         body: RiskAssessmentsScreen(
           repository: repository,
@@ -301,6 +307,12 @@ void main() {
       for (final role in [AppRole.siteManager, AppRole.admin]) {
         await tester.pumpWidget(page(role));
         await tester.pumpAndSettle();
+        if (find.text('Removals').evaluate().isEmpty) {
+          await tester.tap(
+            find.textContaining('archived standalone AHA record'),
+          );
+          await tester.pumpAndSettle();
+        }
         expect(find.text('Removals'), findsOneWidget);
         expect(find.text('Prepare AHA'), findsNothing);
         expect(find.byKey(const ValueKey('open-safety-plans')), findsOneWidget);
@@ -316,6 +328,8 @@ void main() {
       await seed('a2', status: 'draft', feature: 'Draft one');
       await seed('a3', siteId: 'site-2', feature: 'Other site');
       await tester.pumpWidget(page(AppRole.worker));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('archived standalone AHA record'));
       await tester.pumpAndSettle();
 
       expect(find.text('Removals'), findsOneWidget);
@@ -402,6 +416,8 @@ void main() {
       await tester.pumpWidget(page(AppRole.safetyOfficer));
       await tester.pumpAndSettle();
       expect(find.text('Draft one'), findsOneWidget);
+      await tester.tap(find.textContaining('archived standalone AHA record'));
+      await tester.pumpAndSettle();
       expect(find.text('Other site'), findsOneWidget);
       expect(find.text('Prepare AHA'), findsNothing);
     });
@@ -412,6 +428,10 @@ void main() {
       tall(tester);
       await tester.pumpWidget(page(role));
       await tester.pumpAndSettle();
+      if (find.text('Removals').evaluate().isEmpty) {
+        await tester.tap(find.textContaining('archived standalone AHA record'));
+        await tester.pumpAndSettle();
+      }
       await tester.tap(find.text('Removals'));
       await tester.pumpAndSettle();
     }
@@ -535,6 +555,150 @@ void main() {
         'Do the work',
         'Clean up',
       ]);
+    });
+  });
+
+  group('in Kiswahili at 320px with larger text', () {
+    final sw = TestLocale.sw;
+
+    testWidgets('a Safety Officer sees the list, drafts and archived records '
+        'translated; recorded content and statuses are unchanged', (
+      tester,
+    ) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester, height: 4000);
+      await seed('a1');
+      await seed('a2', status: 'draft', feature: 'Draft one');
+      await seed('a3', siteId: 'site-2', feature: 'Other site');
+      await tester.pumpWidget(page(AppRole.safetyOfficer));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.raTitle), findsOneWidget);
+      expect(find.text(sw.raDrafts(1)), findsOneWidget);
+      expect(find.text(sw.raDraftsSection), findsOneWidget);
+      expect(find.text(sw.riskStatusDraft), findsOneWidget);
+      expect(find.text(sw.raOpenSafetyPlans), findsOneWidget);
+      expect(find.text(sw.raNoRequirements), findsOneWidget);
+      expect(find.text('Draft one'), findsOneWidget);
+      expect(find.text('Prepare AHA'), findsNothing);
+
+      await tester.tap(find.text(sw.raShowArchived(2)));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.raArchivedNote), findsOneWidget);
+      expect(find.text(sw.riskStatusAccepted), findsNWidgets(2));
+      expect(find.text(sw.raSteps(1)), findsNothing);
+      expect(find.text('${sw.raSteps(1)} · ${sw.raHazards(1)}'), findsWidgets);
+      expect(find.text(sw.raPreparedBy('Giuseppe')), findsWidgets);
+      expect(find.text('Other site'), findsOneWidget);
+
+      final stored = await firestore
+          .doc('organizations/org/risk_assessments/a2')
+          .get();
+      expect(stored.data()!['status'], 'draft');
+      expect(stored.data()!['featureOfWork'], 'Draft one');
+    });
+
+    testWidgets('a Worker reads the published plan requirements', (
+      tester,
+    ) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester, height: 4000);
+      scheduleService.response = [
+        const ProjectPlanCatalogue(
+          projectId: 'project-1',
+          projectName: 'SYNTHETIC Roof Contract',
+          siteId: 'site-1',
+          siteName: 'SYNTHETIC Roof Site',
+          planId: 'plan-1',
+          versionId: 'version-3',
+          versionNumber: 3,
+          activities: [
+            CatalogueActivity(
+              activityItemId: 'activity-1',
+              name: 'SYNTHETIC install roof sheets',
+              blockMessages: [],
+              requirements: ActivityRequirements(
+                ppe: ['Harness'],
+                ahaItems: [
+                  ActivityAha(id: 'aha-1', title: 'SYNTHETIC roof AHA'),
+                ],
+                hazardItems: [
+                  ActivityPlanHazard(
+                    id: 'hazard-1',
+                    ahaItemId: 'aha-1',
+                    description: 'SYNTHETIC fall from roof',
+                    riskRating: 'High',
+                  ),
+                ],
+                controlItems: [
+                  ActivityPlanControl(
+                    id: 'control-1',
+                    hazardItemId: 'hazard-1',
+                    description: 'SYNTHETIC harness tied off',
+                    controlType: 'ppe',
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ];
+      await tester.pumpWidget(page(AppRole.worker));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.raRequirementsTitle), findsOneWidget);
+      expect(find.text(sw.raProjectSummary(1, 1)), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('plan-project-project-1')));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.raPlanVersion('3', 1)), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('plan-site-site-1')));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.raActivityRequirements), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('plan-activity-activity-1')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.raRequiredPpe), findsOneWidget);
+      expect(find.text(sw.raAha('SYNTHETIC roof AHA')), findsOneWidget);
+      expect(
+        find.text(sw.raHazard('SYNTHETIC fall from roof')),
+        findsOneWidget,
+      );
+      // The stored rating is shown as recorded.
+      expect(find.text(sw.raRiskRating('High')), findsOneWidget);
+      expect(
+        find.text(sw.raControl('SYNTHETIC harness tied off')),
+        findsOneWidget,
+      );
+      expect(find.text(sw.raControlType(sw.controlTypePpe)), findsOneWidget);
+    });
+
+    testWidgets('a Worker opens an AHA: details translated, steps as '
+        'recorded', (tester) async {
+      TestLocale.use(const Locale('sw'), scale: 1.3);
+      TestLocale.narrowPhone(tester, height: 4000);
+      await seed('a1');
+      await tester.pumpWidget(page(AppRole.worker));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(sw.raShowArchived(1)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Removals'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text(sw.raEyebrow.toUpperCase()), findsOneWidget);
+      expect(find.text(sw.riskStatusAccepted), findsOneWidget);
+      expect(find.text(sw.raRevision(1)), findsOneWidget);
+      expect(find.text(sw.commonPrintPdf), findsOneWidget);
+      expect(find.text(sw.raSite('Rosslyn Ridge')), findsOneWidget);
+      expect(find.text(sw.raCoversAll), findsOneWidget);
+      expect(find.text(sw.raPrincipalSteps), findsOneWidget);
+      expect(find.text(sw.raHazardsLabel), findsOneWidget);
+      expect(find.text(sw.raControlsLabel), findsOneWidget);
+      expect(find.text(sw.raEquipment), findsOneWidget);
+      expect(find.text(sw.raPreparedAccepted), findsOneWidget);
+      expect(find.text(sw.raNotAccepted), findsOneWidget);
+      expect(find.text('Remove roof sheets'), findsOneWidget);
+      expect(find.text('Falls from the roof edge'), findsOneWidget);
+      expect(find.text('Harness tied off'), findsOneWidget);
     });
   });
 }

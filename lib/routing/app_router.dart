@@ -1,3 +1,4 @@
+import '../l10n/l10n.dart';
 import '../features/man_hours/presentation/man_hours_screen.dart';
 import '../features/work_schedule/presentation/work_schedule_screen.dart';
 import '../features/learning_videos/presentation/briefings_screen.dart';
@@ -56,10 +57,10 @@ const Set<String> _publicRoutes = {AppRoutes.login, AppRoutes.register};
 
 /// The only routes an [AppRole.safetyOfficer] may open — see [authRedirect].
 ///
-/// PHASE 2 (organization-wide, READ-ONLY oversight): every screen here
-/// renders read-only for her (see `SessionController.isSafetyOversightReadOnly`
-/// and each screen's own gate), and the rules/callables enforce the same
-/// boundary. Deliberately absent: account review and user lists, Site and
+/// Organization-wide safety oversight: features render read-only except
+/// explicitly assigned safety-review actions such as plan, schedule and
+/// daily-briefing review; the callables enforce those boundaries.
+/// Deliberately absent: account review and user lists, Site and
 /// Activity Workers (workforce assignment), the learning library and
 /// meeting-point authoring, man-hours entry, Report a Safety Issue, and every
 /// other administration route.
@@ -331,16 +332,16 @@ GoRouter buildAppRouter(SessionController session) {
           ),
           GoRoute(
             path: AppRoutes.activeUsers,
-            builder: (context, state) => const OrganizationUsersScreen(
-              statuses: [AccountStatus.active],
-              title: 'Active Users',
+            builder: (context, state) => OrganizationUsersScreen(
+              statuses: const [AccountStatus.active],
+              title: context.l10n.navActiveUsers,
             ),
           ),
           GoRoute(
             path: AppRoutes.suspendedUsers,
-            builder: (context, state) => const OrganizationUsersScreen(
-              statuses: [AccountStatus.suspended, AccountStatus.rejected],
-              title: 'Suspended / Rejected Users',
+            builder: (context, state) => OrganizationUsersScreen(
+              statuses: const [AccountStatus.suspended, AccountStatus.rejected],
+              title: context.l10n.admSuspendedTitle,
             ),
           ),
           GoRoute(
@@ -436,6 +437,7 @@ GoRouter buildAppRouter(SessionController session) {
             path: AppRoutes.briefings,
             builder: (context, state) => BriefingsScreen(
               focusRequirementId: state.uri.queryParameters['requirement'],
+              focusDailyBriefingId: state.uri.queryParameters['dailyBriefing'],
             ),
           ),
           GoRoute(
