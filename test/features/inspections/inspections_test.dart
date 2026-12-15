@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
@@ -77,6 +79,58 @@ class _FakeService extends InspectionService {
       ],
     });
     return 'plan-1';
+  }
+
+  final createdFreeform = <String>[];
+
+  @override
+  String allocateInspectionId(String organizationId) => 'free-1';
+
+  @override
+  Future<InspectionAttachment> uploadInspectionAttachment({
+    required String organizationId,
+    required String inspectionId,
+    required String fileName,
+    required Uint8List bytes,
+    required String contentType,
+  }) async => InspectionAttachment(
+    fileName: fileName,
+    path: 'organizations/$organizationId/inspections/$inspectionId/$fileName',
+    contentType: contentType,
+    sizeBytes: bytes.length,
+  );
+
+  @override
+  Future<String> createFreeformInspection({
+    required String organizationId,
+    required String siteId,
+    required String title,
+    required List<({String title, List<String> points})> sections,
+    String? inspectionId,
+    List<InspectionAttachment> attachments = const [],
+  }) async {
+    createdFreeform.add(title);
+    await firestore.doc('organizations/org/inspections/free-1').set({
+      'organizationId': 'org',
+      'siteId': siteId,
+      'siteName': 'Italian Embassy',
+      'templateId': null,
+      'templateName': title,
+      'kind': 'freeform',
+      'status': 'inProgress',
+      'inspectorUid': 'foreman-1',
+      'items': [
+        for (final s in sections)
+          for (var i = 0; i < s.points.length; i++)
+            {
+              'id': 's1i${i + 1}',
+              'section': s.title,
+              'text': s.points[i],
+              'result': null,
+            },
+      ],
+    });
+    return 'free-1';
   }
 
   final signOffs = <String>[];
@@ -269,8 +323,8 @@ void main() {
           ),
         );
 
-    testWidgets('inspections come from the adopted Safety Plan: no checklist '
-        'to install or edit, and Start asks only for the site', (tester) async {
+    testWidgets('inspections are free-form: the inspector types the title, '
+        'sections and subsections — no predefined checklist', (tester) async {
       tall(tester);
       await firestore.doc('organizations/org/sites/site-1').set({
         'organizationId': 'org',
@@ -300,21 +354,46 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Install standard checklists'), findsNothing);
       expect(find.text('Checklists'), findsNothing);
-      expect(find.textContaining('controls adopted in the site'), findsOne);
+      expect(find.textContaining('written by the inspector'), findsOne);
 
       await tester.tap(find.text('Start inspection'));
       await tester.pumpAndSettle();
       expect(find.text('Checklist'), findsNothing);
       expect(
-        find.textContaining('controls adopted in its Safety Plan'),
+        find.textContaining("type the inspection's title"),
         findsOne,
       );
       // The Foreman's one site is chosen for them.
       await tester.tap(find.widgetWithText(FilledButton, 'Start'));
       await tester.pumpAndSettle();
-      expect(service.planStarts, ['site-1']);
+
+      // The free-form builder: title, one section, one subsection.
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Inspection title'),
+        'Scaffold check',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Section 1'),
+        'Scaffolding',
+      );
+      await tester.enterText(
+        find.byWidgetPredicate(
+          (w) =>
+              w is TextField &&
+              (w.decoration?.labelText?.startsWith('Type a subsection') ??
+                  false),
+        ),
+        'Ties fitted',
+      );
+      await tester.tap(find.text('Add subsection'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Create inspection'));
+      await tester.pumpAndSettle();
+
+      expect(service.createdFreeform, ['Scaffold check']);
+      expect(service.planStarts, isEmpty);
       expect(service.installs, 0);
-      expect(find.text('Guardrail fitted'), findsOneWidget);
+      expect(find.text('Ties fitted'), findsOneWidget);
     });
 
     testWidgets('the Site Manager is not offered a checklist editor either', (
@@ -334,7 +413,8 @@ void main() {
       await tester.pumpWidget(page(AppRole.worker, _FakeService(firestore)));
       await tester.pumpAndSettle();
       expect(
-        find.textContaining('carried out by Foremen and Site Managers'),
+        find.textContaining('carried out by Foremen, Site Managers and '
+            'Safety Officers'),
         findsOneWidget,
       );
     });
@@ -375,8 +455,8 @@ void main() {
       expect(find.text('Review & sign off'), findsNothing);
     });
 
-    testWidgets('a Safety Officer (Phase 2) sees submitted inspections '
-        'read-only — no sign-off, start, install or checklist editing', (
+    testWidgets('a Safety Officer sees submitted inspections and can start '
+        'their own free-form inspection — but cannot sign off', (
       tester,
     ) async {
       tall(tester);
@@ -395,7 +475,7 @@ void main() {
 
       expect(find.text('Awaiting sign-off'), findsWidgets);
       expect(find.text('Review & sign off'), findsNothing);
-      expect(find.text('Start inspection'), findsNothing);
+      expect(find.text('Start inspection'), findsOneWidget);
       expect(find.text('Checklists'), findsNothing);
       expect(find.text('Install standard checklists'), findsNothing);
       expect(find.text('Deficiency Log'), findsOneWidget);

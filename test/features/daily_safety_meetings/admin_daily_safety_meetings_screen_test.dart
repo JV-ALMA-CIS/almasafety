@@ -212,6 +212,7 @@ void main() {
         rows: [
           _row('m-missing', 'missing'),
           _row('m-sub', 'submitted', submissions: 2),
+          _row('m-pub', 'published', submissions: 2),
           _row('m-ret', 'returned', reason: 'SYNTHETIC fix attendance'),
         ],
       );
@@ -222,15 +223,20 @@ void main() {
       return review;
     }
 
-    testWidgets('the Site Manager sees missing, returned and resubmitted '
-        'meetings, and returns one with a reason or accepts it', (
-      tester,
-    ) async {
+    testWidgets('the Site Manager sees missing, returned, resubmitted '
+        'and published meetings; only a published one can be returned '
+        'with a reason or accepted', (tester) async {
       final review = await pumpAs(tester, AppRole.siteManager);
       expect(find.text('Expected meetings'), findsOneWidget);
       expect(find.text('Missing — no meeting recorded'), findsOneWidget);
       expect(
-        find.text('Resubmitted (submission 2) — awaiting review'),
+        find.text(
+          'Resubmitted (submission 2) — awaiting Safety Officer review',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Published — awaiting Site Manager acceptance'),
         findsOneWidget,
       );
       expect(find.text('Returned: SYNTHETIC fix attendance'), findsOneWidget);
@@ -246,17 +252,20 @@ void main() {
       await tester.tap(find.widgetWithText(ElevatedButton, 'Accept'));
       await tester.pumpAndSettle();
       expect(review.calls, [
-        'return:m-sub:SYNTHETIC late, not absent',
-        'accept:m-sub',
+        'return:m-pub:SYNTHETIC late, not absent',
+        'accept:m-pub',
       ]);
     });
 
-    testWidgets('a Safety Officer sees the same, read-only; the Admin does '
-        'not see it', (tester) async {
-      await pumpAs(tester, AppRole.safetyOfficer);
+    testWidgets('a Safety Officer sees the same and publishes the '
+        'submitted meeting; the Admin does not see it', (tester) async {
+      final review = await pumpAs(tester, AppRole.safetyOfficer);
       expect(find.text('Missing — no meeting recorded'), findsOneWidget);
       expect(find.text('Return for correction'), findsNothing);
       expect(find.text('Accept'), findsNothing);
+      await tester.tap(find.text('Publish'));
+      await tester.pumpAndSettle();
+      expect(review.calls, ['publish:m-sub']);
     });
 
     testWidgets('the Admin (no operational access) does not see it', (
@@ -759,6 +768,7 @@ void main() {
         rows: [
           _row('m-missing', 'missing'),
           _row('m-sub', 'submitted', submissions: 2),
+          _row('m-pub', 'published', submissions: 2),
           _row('m-ret', 'returned', reason: 'SYNTHETIC fix attendance'),
         ],
       );
@@ -806,17 +816,17 @@ void main() {
       await tester.tap(find.widgetWithText(ElevatedButton, sw.ovAccept));
       await tester.pumpAndSettle();
       expect(review.calls, [
-        'return:m-sub:Alichelewa, hakukosa',
-        'accept:m-sub',
+        'return:m-pub:Alichelewa, hakukosa',
+        'accept:m-pub',
       ]);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Safety Officer: the same list in Kiswahili, read-only', (
-      tester,
-    ) async {
+    testWidgets('Safety Officer: the same list in Kiswahili, with Publish '
+        'and no return/accept', (tester) async {
       await pumpReview(tester, AppRole.safetyOfficer);
       expect(find.text(sw.ovStateMissing), findsOneWidget);
+      expect(find.text(sw.ovPublish), findsOneWidget);
       expect(find.text(sw.ovReturnTitle), findsNothing);
       expect(find.text(sw.ovAccept), findsNothing);
       expect(tester.takeException(), isNull);
@@ -1007,4 +1017,8 @@ class _FakeReview extends MeetingReviewService {
   @override
   Future<void> accept(String org, String meetingId) async =>
       calls.add('accept:$meetingId');
+
+  @override
+  Future<void> publish(String org, String meetingId) async =>
+      calls.add('publish:$meetingId');
 }

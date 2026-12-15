@@ -29,6 +29,7 @@ import '../domain/safety_alert_status.dart';
 import '../../authentication/domain/app_role.dart';
 import '../../daily_safety_meetings/data/daily_safety_meeting_repository.dart';
 import '../../../core/widgets/mobile_title.dart';
+import '../../../core/widgets/safety_visual_cards.dart';
 
 /// The Safety Alerts screen.
 ///
@@ -537,49 +538,69 @@ class _SafetyAlertCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = _severityColor(alert.severity);
     final l10n = context.l10n;
-    return AccentCard(
-      color: color,
-      icon: _categoryIcon(alert.category),
-      title: alert.title,
-      dimmed: alert.isResolved,
-      badges: [
-        AccentBadge(
-          label: localizedAlertSeverity(l10n, alert.severity),
+    final isCritical = alert.severity == SafetyAlertSeverity.critical;
+    final needsActionNow =
+        isCritical || alert.severity == SafetyAlertSeverity.high;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (isCritical && !alert.isResolved) ...[
+          StopWarningBanner(
+            text: localizedAlertSeverity(l10n, alert.severity).toUpperCase(),
+            subtext: localizedAlertSeverityHint(l10n, alert.severity),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+        ],
+        AccentCard(
           color: color,
-        ),
-        AccentBadge(
-          label: localizedAlertStatus(l10n, alert.status),
-          color: _statusColor(alert.status),
-        ),
-      ],
-      body: alert.description,
-      details: [
-        AccentDetail(icon: Icons.place, text: siteName),
-        AccentDetail(
           icon: _categoryIcon(alert.category),
-          text: localizedAlertCategory(l10n, alert.category),
+          title: alert.title,
+          dimmed: alert.isResolved,
+          badges: [
+            AccentBadge(
+              label: localizedAlertSeverity(l10n, alert.severity),
+              color: color,
+            ),
+            AccentBadge(
+              label: localizedAlertStatus(l10n, alert.status),
+              color: _statusColor(alert.status),
+            ),
+          ],
+          body: alert.description,
+          details: [
+            AccentDetail(icon: Icons.place, text: siteName),
+            AccentDetail(
+              icon: _categoryIcon(alert.category),
+              text: localizedAlertCategory(l10n, alert.category),
+            ),
+            AccentDetail(
+              icon: Icons.schedule,
+              text: l10n.alReported(_formatDate(l10n, alert.createdAt)),
+            ),
+            if (needsActionNow && !alert.isResolved)
+              AccentDetail(
+                icon: Icons.priority_high,
+                text: localizedAlertSeverityHint(l10n, alert.severity),
+              ),
+          ],
+          actions: [
+            if (canManage && alert.isActive)
+              AccentButton(
+                label: l10n.alAcknowledge,
+                icon: Icons.visibility,
+                color: AppColors.warning,
+                outlined: true,
+                onPressed: isSaving ? null : onAcknowledge,
+              ),
+            if (canManage && !alert.isResolved)
+              AccentButton(
+                label: l10n.alResolve,
+                icon: Icons.check_circle,
+                color: AppColors.success,
+                onPressed: isSaving ? null : onResolve,
+              ),
+          ],
         ),
-        AccentDetail(
-          icon: Icons.schedule,
-          text: l10n.alReported(_formatDate(l10n, alert.createdAt)),
-        ),
-      ],
-      actions: [
-        if (canManage && alert.isActive)
-          AccentButton(
-            label: l10n.alAcknowledge,
-            icon: Icons.visibility,
-            color: AppColors.warning,
-            outlined: true,
-            onPressed: isSaving ? null : onAcknowledge,
-          ),
-        if (canManage && !alert.isResolved)
-          AccentButton(
-            label: l10n.alResolve,
-            icon: Icons.check_circle,
-            color: AppColors.success,
-            onPressed: isSaving ? null : onResolve,
-          ),
       ],
     );
   }

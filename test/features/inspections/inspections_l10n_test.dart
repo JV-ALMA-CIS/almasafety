@@ -74,6 +74,23 @@ class _FakeService extends InspectionService {
   }
 
   @override
+  String allocateInspectionId(String organizationId) => 'free-1';
+
+  @override
+  Future<String> createFreeformInspection({
+    required String organizationId,
+    required String siteId,
+    required String title,
+    required List<({String title, List<String> points})> sections,
+    String? inspectionId,
+    List<InspectionAttachment> attachments = const [],
+  }) async {
+    final error = startError;
+    if (error != null) throw error;
+    return 'free-1';
+  }
+
+  @override
   Future<void> recordItem({
     required String organizationId,
     required String inspectionId,
@@ -499,9 +516,8 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('the Safety Officer reads only: no start or sign-off', (
-      tester,
-    ) async {
+    testWidgets('the Safety Officer can start their own inspection but '
+        'cannot sign off', (tester) async {
       kiswahili(tester);
       await seedInspection(status: 'submitted', inspector: 'foreman-1');
       await tester.pumpWidget(
@@ -510,7 +526,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Daily site inspection'), findsWidgets);
-      expect(find.text(sw.inspStartInspection), findsNothing);
+      expect(find.text(sw.inspStartInspection), findsOneWidget);
       expect(find.text(sw.inspReviewSignOff), findsNothing);
       expect(find.text(sw.inspDeficiencyLog), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -560,6 +576,30 @@ void main() {
       expect(tester.takeException(), isNull);
 
       await tester.tap(find.widgetWithText(FilledButton, sw.inspStart));
+      await tester.pumpAndSettle();
+      // The free-form builder opens in Kiswahili; the refusal happens on
+      // create and shows the translated permission message.
+      expect(find.text(sw.inspFreeformTitle), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextField, sw.inspFreeformTitle),
+        'Ukaguzi wa kiunzi',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, '${sw.inspSection} 1'),
+        'Kiunzi',
+      );
+      await tester.enterText(
+        find.byWidgetPredicate(
+          (w) =>
+              w is TextField &&
+              (w.decoration?.labelText?.startsWith('Andika sehemu ndogo') ??
+                  false),
+        ),
+        'Vifungo vimefungwa',
+      );
+      await tester.tap(find.text(sw.fdAddSubsection));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(sw.inspCreateFreeform));
       await tester.pumpAndSettle();
       expect(find.text(sw.errorPermissionDenied), findsOneWidget);
       expect(find.text('Not allowed.'), findsNothing);

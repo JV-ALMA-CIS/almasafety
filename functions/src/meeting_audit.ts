@@ -46,6 +46,7 @@ export type MeetingAuditAction =
   // R4/P5 completion.
   | "meeting.summarySet"
   | "meeting.returnedForCorrection"
+  | "meeting.published"
   | "meeting.resubmitted"
   | "meeting.reviewAccepted";
 

@@ -2198,7 +2198,7 @@ class AppLocalizationsSw extends AppLocalizations {
 
   @override
   String get inspUnavailable =>
-      'Ukaguzi hufanywa na Mafomeni na Mameneja wa eneo.';
+      'Ukaguzi hufanywa na Mafomeni, Mameneja wa eneo na Maafisa wa Usalama.';
 
   @override
   String get inspSubtitle =>
@@ -2229,7 +2229,7 @@ class AppLocalizationsSw extends AppLocalizations {
 
   @override
   String get inspPlanNote =>
-      'Ukaguzi huangalia hatua za udhibiti zilizokubaliwa katika mpango wa usalama wa eneo kwa kazi iliyopangwa wiki hii — hakuna orodha nyingine ya kusakinisha au kujaza.';
+      'Ukaguzi huandikwa na mkaguzi: andika kichwa, sehemu na sehemu ndogo za ulichokagua hasa — hakuna orodha maalum ya kujaza.';
 
   @override
   String get inspYourInProgress => 'Ukaguzi wako unaoendelea';
@@ -2286,7 +2286,7 @@ class AppLocalizationsSw extends AppLocalizations {
 
   @override
   String get inspStartSubtitle =>
-      'Chagua eneo. Orodha ya ukaguzi ni hatua za udhibiti zilizokubaliwa katika mpango wa usalama wa eneo hilo kwa kazi iliyopangwa wiki hii.';
+      'Chagua eneo, kisha andika kichwa cha ukaguzi, sehemu na sehemu ndogo zake.';
 
   @override
   String get inspStart => 'Anza';
@@ -2579,7 +2579,7 @@ class AppLocalizationsSw extends AppLocalizations {
 
   @override
   String get mtgOrgNotSetUp =>
-      'JV ALMA CIS bado haijawekwa. Iweke kwanza kutoka Operesheni.';
+      'Hakuna shirika lililowekwa bado. Liweke kwanza kutoka Operesheni.';
 
   @override
   String get mtgOrgLoadFailed =>
@@ -2706,7 +2706,7 @@ class AppLocalizationsSw extends AppLocalizations {
 
   @override
   String get fdLedBody =>
-      'Afisa wa usalama huongoza pamoja na Meneja wa eneo, Fomeni na kikosi. Fomeni hurekodi hapa mahudhurio ya kikosi, hoja za usalama zilizozungumzwa na matokeo ya mkutano.';
+      'Afisa wa usalama huongoza pamoja na Meneja wa eneo, Fomeni na kikosi. Mtu aliyeongoza mazungumzo — Fomeni, Afisa wa Usalama au mkandarasi mdogo — hurekodi hapa mahudhurio, mada zilizozungumzwa (zilizoandikwa, pamoja na sehemu ndogo zake) na matokeo ya mkutano.';
 
   @override
   String get fdNotYetSent => 'Bado haujatumwa';
@@ -2812,6 +2812,54 @@ class AppLocalizationsSw extends AppLocalizations {
 
   @override
   String get fdTopicAdded => 'Mada imeongezwa.';
+
+  @override
+  String get fdSubsections => 'Sehemu ndogo';
+
+  @override
+  String get fdAddSubsection => 'Ongeza sehemu ndogo';
+
+  @override
+  String get fdSubsectionHint =>
+      'Andika sehemu ndogo, mfano chini ya Kiunzi: vifungo, sahani za msingi…';
+
+  @override
+  String get fdEditTopic => 'Hariri mada';
+
+  @override
+  String get fdTopicUpdated => 'Mada imesasishwa.';
+
+  @override
+  String get fdTopicRemoved => 'Mada imeondolewa.';
+
+  @override
+  String get fdReviewMeetings => 'Kagua mikutano iliyowasilishwa';
+
+  @override
+  String get fdAttachmentAdded => 'Kiambatisho kimeongezwa.';
+
+  @override
+  String get mtgSubcontractorSafetyOfficer =>
+      'Afisa Usalama wa Mkandarasi Mdogo';
+
+  @override
+  String get inspectionKindFreeform => 'Ukaguzi wa hiari';
+
+  @override
+  String get inspFreeformTitle => 'Kichwa cha ukaguzi';
+
+  @override
+  String get inspSection => 'Sehemu';
+
+  @override
+  String get inspAddSection => 'Ongeza sehemu';
+
+  @override
+  String get inspCreateFreeform => 'Unda ukaguzi';
+
+  @override
+  String get inspAttachmentsHelp =>
+      'Unaweza kuambatanisha skani au picha za ulichokagua (PDF au picha, hadi MB 10 kila moja).';
 
   @override
   String get fdAddAConcern => 'Ongeza hoja';
@@ -3084,6 +3132,19 @@ class AppLocalizationsSw extends AppLocalizations {
   String get ovShortAccepted => 'umekubaliwa';
 
   @override
+  String get ovShortPublished => 'imetangazwa';
+
+  @override
+  String get ovPublish => 'Tangaza';
+
+  @override
+  String get ovPublishedDone => 'Imetangazwa kwa Meneja wa Eneo.';
+
+  @override
+  String get ovStatePublished =>
+      'Imetangazwa — unasubiri kukubaliwa na Meneja wa Eneo';
+
+  @override
   String get ovStateMissing => 'Haupo — hakuna mkutano uliorekodiwa';
 
   @override
@@ -3103,7 +3164,7 @@ class AppLocalizationsSw extends AppLocalizations {
 
   @override
   String ovStateResubmitted(int n) {
-    return 'Umewasilishwa upya (uwasilishaji wa $n) — unasubiri kukaguliwa';
+    return 'Umewasilishwa upya (uwasilishaji wa $n) — unasubiri kukaguliwa na Afisa wa Usalama';
   }
 
   @override
@@ -3143,7 +3204,7 @@ class AppLocalizationsSw extends AppLocalizations {
 
   @override
   String get smUnavailable =>
-      'Mikutano ya usalama ya kila wiki na ya kila mwezi hurekodiwa na Mafomeni na Mameneja wa eneo.';
+      'Mikutano ya usalama ya kila wiki na ya kila mwezi hurekodiwa na Afisa Usalama.';
 
   @override
   String smRecorded(String kind) {
@@ -3295,6 +3356,114 @@ class AppLocalizationsSw extends AppLocalizations {
   String get smAddSubject => 'Ongeza mada';
 
   @override
+  String get smSubjectsOwn =>
+      'Andika mada mliyoshughulikia — kichwa cha kila mmoja, na hoja ndogo zake chini yake.';
+
+  @override
+  String get smSuggestedActivities =>
+      'Zilizopangwa wiki hii — gusa kuongeza kama mada:';
+
+  @override
+  String get smTopicSafetyConcerns => 'Masuala ya usalama';
+
+  @override
+  String get smTopicHazards => 'Hatari';
+
+  @override
+  String get smTopicPpe => 'PPE';
+
+  @override
+  String get smTopicActionsTaken => 'Hatua zilizochukuliwa';
+
+  @override
+  String get smTopicWorkActivities => 'Shughuli za kazi';
+
+  @override
+  String get smAddPoint => 'Ongeza hoja';
+
+  @override
+  String get smRemoveSubject => 'Ondoa mada';
+
+  @override
+  String get smMinutes => 'Dakika za kikao';
+
+  @override
+  String get smMinutesHint =>
+      'Dakika: masuala ya usalama, hatari, PPE, hatua zilizochukuliwa na shughuli za kazi zilizojadiliwa na kukubaliwa.';
+
+  @override
+  String get smMinutesItems => 'Yaliyojadiliwa na maamuzi';
+
+  @override
+  String get smMinutesDiscussed => 'Yaliyojadiliwa';
+
+  @override
+  String get smMinutesDecision => 'Uamuzi';
+
+  @override
+  String get smAddMinutesItem => 'Ongeza kipengele';
+
+  @override
+  String get smMinutesItemTitle => 'Kipengele';
+
+  @override
+  String get smActionText => 'Hatua';
+
+  @override
+  String get smMinutesActions => 'Hatua zilizokubaliwa';
+
+  @override
+  String get smActionOwner => 'Mwenye jukumu';
+
+  @override
+  String get smActionDue => 'Tarehe ya mwisho';
+
+  @override
+  String get smAddAction => 'Ongeza hatua';
+
+  @override
+  String get smMattersArising => 'Mambo yanayotokea';
+
+  @override
+  String get smNextMeeting => 'Kikao kijacho';
+
+  @override
+  String get smAttachmentsTitle => 'Viambatisho';
+
+  @override
+  String get smAddAttachment => 'Ongeza kiambatisho';
+
+  @override
+  String get smAttachmentsHelp =>
+      'Ambatisha fomu ya mahudhurio iliyotiwa saini kwenye karatasi, picha, au hati inayounga mkono (PDF au picha).';
+
+  @override
+  String get smSignaturesTitle => 'Saini';
+
+  @override
+  String get smSign => 'Tia saini';
+
+  @override
+  String get smSigned => 'Imewekwa saini';
+
+  @override
+  String get smSignatureTitle => 'Tia saini hapa';
+
+  @override
+  String get smClearSignature => 'Futa';
+
+  @override
+  String get smSignatureFailed => 'Saini haikuweza kunaswa. Tia saini tena.';
+
+  @override
+  String get smOpenAttachmentFailed =>
+      'Kiambatisho hicho hakikuweza kufunguliwa.';
+
+  @override
+  String get smAttachmentTooLarge =>
+      'Kiambatisho hicho ni kikubwa zaidi ya MB 10.';
+
+  @override
   String get smWhoAttended => 'Nani alihudhuria?';
 
   @override
@@ -3354,7 +3523,7 @@ class AppLocalizationsSw extends AppLocalizations {
       'Huna ruhusa ya kusimamia hoja za mikutano ya usalama.';
 
   @override
-  String get ptOrgNotSetUp => 'JV ALMA CIS bado haijawekwa.';
+  String get ptOrgNotSetUp => 'Hakuna shirika lililowekwa bado.';
 
   @override
   String get ptSubtitle =>
@@ -4676,6 +4845,19 @@ class AppLocalizationsSw extends AppLocalizations {
   }
 
   @override
+  String axAdoptedPartial(int adopted, int remaining, int sites, int parents) {
+    return 'Yamekubaliwa $adopted. Hayajawasilishwa: mapendekezo $remaining bado yanahitaji uamuzi — $sites mapendekezo nakala ya tovuti ya kutatua na $parents vipengele vinavyohitaji mzazi au kukataliwa.';
+  }
+
+  @override
+  String get axMultipleSitesChoose =>
+      'Mapendekezo kadhaa ya tovuti yanapingana. Kubali tovuti sahihi wewe mwenyewe (sahihisha maeneo yake kutoka kwenye Mpango wa Usalama ukihitaji) na kata mengine — kukubali kwa wingi hakutachagua kwa niaba yako.';
+
+  @override
+  String get axSiteAlreadyAdopted =>
+      'Toleo hili tayari lina tovuti yake iliyokubaliwa. Kata pendekezo hili nakala badala ya kulikubali.';
+
+  @override
   String get axTitle => 'Utoaji wa maudhui kwa AI (Gemini)';
 
   @override
@@ -4864,8 +5046,8 @@ class AppLocalizationsSw extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'Mapendekezo $count yamewekewa alama ya kukaguliwa.',
-      one: 'Pendekezo 1 limewekewa alama ya kukaguliwa.',
+      other: 'Mapendekezo $count yana matatizo yanayohitaji kukaguliwa.',
+      one: 'Pendekezo 1 lina tatizo linalohitaji kukaguliwa.',
     );
     return '$_temp0';
   }
@@ -4926,6 +5108,11 @@ class AppLocalizationsSw extends AppLocalizations {
   @override
   String axNeedParent(int count) {
     return '$count yanahitaji ukaguzi wa mzazi';
+  }
+
+  @override
+  String axSiteBlocked(int count) {
+    return '$count vinasubiri uamuzi wa tovuti';
   }
 
   @override
@@ -5214,6 +5401,26 @@ class AppLocalizationsSw extends AppLocalizations {
 
   @override
   String get sdCrew => 'Kikosi';
+
+  @override
+  String get sdCrewAuto =>
+      'Kikosi cha foreman huongezwa kiotomatiki. Rekebisha kwenye shughuli baadaye ukihitaji.';
+
+  @override
+  String get sdManualActivity => 'Ongeza shughuli ya mkono';
+
+  @override
+  String get sdManualName => 'Jina la shughuli';
+
+  @override
+  String get sdManualReason => 'Kwa nini haimo kwenye Mpango wa Usalama?';
+
+  @override
+  String get sdManualHint =>
+      'Shughuli za mkono huwa na alama na hukaguliwa na Afisa Usalama. Hazina muhtasari wa Mpango wa Usalama.';
+
+  @override
+  String get wpConfirmCrew => 'Thibitisha kikosi';
 
   @override
   String get sdUrgentReason =>
@@ -6672,7 +6879,7 @@ class AppLocalizationsSw extends AppLocalizations {
 
   @override
   String get paNotSetUp =>
-      'JV ALMA CIS bado haijawekwa, kwa hiyo huwezi kuidhinisha akaunti. Iweke kwanza kupitia Shughuli (Operations).';
+      'Hakuna shirika lililowekwa bado, kwa hiyo huwezi kuidhinisha akaunti. Liweke kwanza kupitia Shughuli (Operations).';
 
   @override
   String paApproved(String name, String role) {
@@ -6807,6 +7014,24 @@ class AppLocalizationsSw extends AppLocalizations {
   String get ouNone => 'Hakuna watumiaji wa kuonyesha.';
 
   @override
+  String get ouAllOrganizations => 'Mashirika yote';
+
+  @override
+  String ouAddAllUsers(String org) {
+    return 'Ongeza watumiaji wote kwenye $org';
+  }
+
+  @override
+  String ouAddAllBody(String org) {
+    return 'Kila mtumiaji amilifu wa shirika lingine ataongezwa pia kwenye $org akiwa na jukumu lile lile. Waliopo kwenye $org tayari watarukwa, na maeneo yatapewa baadaye.';
+  }
+
+  @override
+  String ouAddAllDone(int added, String org, int already, int skipped) {
+    return 'Watumiaji $added wameongezwa kwenye $org. Tayari wanachama: $already. Waliorukwa: $skipped.';
+  }
+
+  @override
   String ouChangeRoleTitle(String name) {
     return 'Badilisha jukumu la $name';
   }
@@ -6839,6 +7064,46 @@ class AppLocalizationsSw extends AppLocalizations {
 
   @override
   String get ouAssignmentSuspended => 'Upangaji: Umesitishwa';
+
+  @override
+  String get ouAssignSites => 'Panga maeneo';
+
+  @override
+  String ouAssignSitesTitle(String name) {
+    return 'Maeneo ya $name';
+  }
+
+  @override
+  String get ouAssignSitesHelp =>
+      'Chagua maeneo ambayo mtu huyu anaweza kufanya kazi katika shirika hili.';
+
+  @override
+  String get ouNoSitesOrg =>
+      'Hakuna maeneo katika shirika hili bado. Eneo huundwa kiotomatiki mpango wa usalama unapochapishwa.';
+
+  @override
+  String ouSitesUpdated(String name) {
+    return 'Maeneo ya $name yamesasishwa.';
+  }
+
+  @override
+  String get ouAddToOrganization => 'Ongeza kwenye shirika';
+
+  @override
+  String ouAddToOrgTitle(String name) {
+    return 'Ongeza $name kwenye shirika';
+  }
+
+  @override
+  String get ouOrganization => 'Shirika';
+
+  @override
+  String ouAddedToOrg(String name, String organization) {
+    return '$name ameongezwa kwenye $organization.';
+  }
+
+  @override
+  String get ouNoOrganizations => 'Hakuna mashirika yanayopatikana.';
 
   @override
   String get setHelpTitle => 'Unahitaji msaada kuhusu akaunti au ruhusa yako?';
@@ -7104,6 +7369,20 @@ class AppLocalizationsSw extends AppLocalizations {
   }
 
   @override
+  String get brTodayActivity => 'Kazi ya leo';
+
+  @override
+  String get brControlsTitle => 'Kinga za usalama';
+
+  @override
+  String get brBriefingTextTitle => 'Maelekezo ya leo';
+
+  @override
+  String alertMoreItems(int count) {
+    return '+$count zaidi';
+  }
+
+  @override
   String get brPersonAcknowledged => 'Amepokea';
 
   @override
@@ -7186,7 +7465,7 @@ class AppLocalizationsSw extends AppLocalizations {
   String get emergencyProjectSite => 'Eneo la mradi';
 
   @override
-  String get orgNotSetUp => 'JV ALMA CIS bado haijasanidiwa.';
+  String get orgNotSetUp => 'Hakuna shirika lililowekwa bado.';
 
   @override
   String get orgSetUpHint =>
@@ -8839,4 +9118,946 @@ class AppLocalizationsSw extends AppLocalizations {
   @override
   String get commonPdfFailed =>
       'Imeshindwa kuandaa PDF. Tafadhali jaribu tena.';
+
+  @override
+  String get wpTitle => 'Mpango wa Wiki';
+
+  @override
+  String get wpSubtitle =>
+      'Panga wiki kutoka kwenye Gantt, kisha uichapishe kwa vikundi vya kazi';
+
+  @override
+  String get wpNotStarted => 'Haijaanzishwa';
+
+  @override
+  String get wpDraft => 'Rasimu';
+
+  @override
+  String get wpPublished => 'Imechapishwa';
+
+  @override
+  String get wpNoBaselineTitle =>
+      'Hakuna Mpango wa Usalama uliochapishwa kwa eneo hili';
+
+  @override
+  String get wpNoBaselineBody =>
+      'Kazi inaweza kupangwa baada ya Mpango wa Usalama kuchapishwa.';
+
+  @override
+  String get wpGanttStaleTitle => 'Gantt ina toleo jipya zaidi';
+
+  @override
+  String get wpGanttStaleBody =>
+      'Toa toleo la sasa la Gantt kabla ya kupanga kutoka kwayo. Bado unaweza kuongeza shughuli kwa mkono.';
+
+  @override
+  String get wpPublishedTitle => 'Wiki hii imechapishwa';
+
+  @override
+  String get wpPublishedBody =>
+      'Vikundi vinaona kazi zao. Kila badiliko sasa linahitaji sababu.';
+
+  @override
+  String wpToPlan(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Za kupanga ($count)',
+      one: 'Za kupanga (1)',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String wpPlanned(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Zilizopangwa ($count)',
+      one: 'Zilizopangwa (1)',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String wpNeedsAttention(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Zinahitaji kushughulikiwa ($count)',
+      one: 'Inahitaji kushughulikiwa (1)',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get wpNothingYet =>
+      'Bado hakuna kilichopangwa. Mpangie Fomeni shughuli iliyo hapo juu.';
+
+  @override
+  String get wpNothingPlannedNoGantt =>
+      'Bado hakuna kilichopangwa. Tumia \"Ongeza shughuli\" kupanga kazi ya wiki hii.';
+
+  @override
+  String wpUndated(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Safu $count za Gantt hazina tarehe zilizo wazi; zikague katika ukaguzi wa Gantt.',
+      one:
+          'Safu 1 ya Gantt haina tarehe zilizo wazi; ikague katika ukaguzi wa Gantt.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get wpFromGantt => 'Kutoka kwenye Gantt';
+
+  @override
+  String get wpAssignForeman => 'Mpangie Fomeni';
+
+  @override
+  String get wpChangeForeman => 'Badilisha Fomeni';
+
+  @override
+  String get wpAdjustCrew => 'Rekebisha kikundi';
+
+  @override
+  String get wpAdjustCrewHint =>
+      'Weka alama kwa wanaofanya shughuli hii. Kikundi cha Fomeni kimeshawekewa alama; ongeza au ondoa watu kwa ajili ya shughuli hii tu.';
+
+  @override
+  String get wpCrewLabel => 'Kikundi cha shughuli hii';
+
+  @override
+  String get wpSaveCrew => 'Hifadhi kikundi';
+
+  @override
+  String get wpNoCrew => 'Bado hakuna kikundi';
+
+  @override
+  String get wpChooseForeman => 'Chagua Fomeni';
+
+  @override
+  String wpCrewCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Kikundi: wafanyakazi $count',
+      one: 'Kikundi: mfanyakazi 1',
+      zero: 'Bado hakuna kikundi',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get wpNoForemen => 'Bado hakuna Fomeni aliyepangiwa eneo hili.';
+
+  @override
+  String get wpMakeSafe => 'Dharura ya kuweka salama';
+
+  @override
+  String get wpUrgentMakeSafeWork => 'Kazi ya dharura ya kuweka salama';
+
+  @override
+  String get wpMore => 'Zaidi';
+
+  @override
+  String get wpEditDays => 'Hariri siku na watu';
+
+  @override
+  String get wpChangeReasonTitle => 'Sababu ya kubadilisha wiki iliyochapishwa';
+
+  @override
+  String wpPlannedDone(String activity) {
+    return 'Imepangwa: $activity';
+  }
+
+  @override
+  String get wpNoMatch =>
+      'Hakuna shughuli ya Mpango wa Usalama iliyochapishwa yenye jina hili.';
+
+  @override
+  String get wpMultipleMatches =>
+      'Zaidi ya shughuli moja iliyochapishwa ina jina hili.';
+
+  @override
+  String get wpAddActivity => 'Ongeza shughuli';
+
+  @override
+  String get wpCrews => 'Vikundi';
+
+  @override
+  String get wpCrewsTitle => 'Vikundi';
+
+  @override
+  String get wpCrewsHint =>
+      'Mpe kila mfanyakazi Fomeni mmoja mkuu katika mradi huu. Ukimpangia Fomeni shughuli, kikundi chake kinajumuishwa.';
+
+  @override
+  String get wpNoWorkers => 'Bado hakuna wafanyakazi waliopangiwa eneo hili.';
+
+  @override
+  String get wpNoPrimaryForeman => 'Hana Fomeni mkuu';
+
+  @override
+  String wpPrimaryForemanIs(String name) {
+    return 'Fomeni: $name';
+  }
+
+  @override
+  String wpPrimaryForemanFor(String name) {
+    return 'Fomeni mkuu wa $name';
+  }
+
+  @override
+  String get wpPublishWeek => 'Chapisha wiki';
+
+  @override
+  String wpPublishReady(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Shughuli $count zimepangwa',
+      one: 'Shughuli 1 imepangwa',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get wpPublishNeedsWork =>
+      'Panga angalau shughuli moja ili kuchapisha wiki.';
+
+  @override
+  String get wpPublishedHint => 'Imechapishwa. Mabadiliko yanahitaji sababu.';
+
+  @override
+  String get wpPublishTitle => 'Uchapishe wiki hii?';
+
+  @override
+  String wpPublishSummary(int count, int people) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Shughuli $count',
+      one: 'Shughuli 1',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      people,
+      locale: localeName,
+      other: 'watu $people',
+      one: 'mtu 1',
+    );
+    return '$_temp0 · $_temp1';
+  }
+
+  @override
+  String wpPublishMissingForeman(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Shughuli $count bado hazina Fomeni',
+      one: 'Shughuli 1 bado haina Fomeni',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get wpPublishAfter =>
+      'Vikundi vitaona kazi na maelekezo yao. Baada ya kuchapisha, kila badiliko linahitaji sababu.';
+
+  @override
+  String get wpNotYet => 'Bado';
+
+  @override
+  String get wpPublishedDone => 'Wiki imechapishwa.';
+
+  @override
+  String get navWeeklyPlanner => 'Mpango wa Wiki';
+
+  @override
+  String get navThisWeekOnSite => 'Wiki Hii Kazini';
+
+  @override
+  String get navReviews => 'Ukaguzi';
+
+  @override
+  String get navPlanReviews => 'Ukaguzi wa Mipango';
+
+  @override
+  String get twTitle => 'Wiki Hii Kazini';
+
+  @override
+  String get twSubtitle => 'Kazi iliyopangwa ya kila eneo, kusoma tu';
+
+  @override
+  String get inboxTitle => 'Ukaguzi';
+
+  @override
+  String get inboxSubtitle => 'Ukaguzi wa usalama wa kila wiki unaokusubiri';
+
+  @override
+  String dashSoPlanReviewsWaiting(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count vinasubiri',
+      one: '1 kinasubiri',
+      zero: 'Hakuna kinachosubiri',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get dashSoPlanReviewsBody =>
+      'Linganisha taarifa zilizotolewa kutoka kwenye Mpango wa Usalama na kurasa zake za chanzo, kisha uzithibitishe.';
+
+  @override
+  String get dashSoPlanReviewsNone =>
+      'Hakuna Mpango wa Usalama unaosubiri ukaguzi wako.';
+
+  @override
+  String get dashSoPlanReviewsError =>
+      'Imeshindwa kupakia ukaguzi wa Mipango ya Usalama. Tafadhali jaribu tena.';
+
+  @override
+  String dashSoPlanReviewItem(int items, String title, int version) {
+    String _temp0 = intl.Intl.pluralLogic(
+      items,
+      locale: localeName,
+      other: 'vipengele $items vya kuthibitisha',
+      one: 'kipengele 1 cha kuthibitisha',
+      zero: 'hakuna cha kuthibitisha',
+    );
+    return '$title · v$version · $_temp0';
+  }
+
+  @override
+  String get dashSoPlanReviewOpen => 'Kagua sasa';
+
+  @override
+  String get dashSoPlanReviewsOpenAll => 'Fungua Ukaguzi wa Mipango ya Usalama';
+
+  @override
+  String get dashSoBriefingsHint => 'Nani bado anahitaji maelekezo gani';
+
+  @override
+  String get dashSoReviewsHint => 'Ukaguzi wa usalama wa kila wiki';
+
+  @override
+  String dashSoReviewsWaiting(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Ukaguzi $count wa wiki unasubiri',
+      one: 'Ukaguzi 1 wa wiki unasubiri',
+      zero: 'Hakuna kinachosubiri',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get dashSoThisWeekHint => 'Kazi iliyopangwa ya kila eneo, kusoma tu';
+
+  @override
+  String get wpDuplicateRows =>
+      'Shughuli hii iko kwenye safu zaidi ya moja za Gantt wiki hii. Kagua Gantt, kisha uipange mara moja kwa \"Ongeza shughuli\".';
+
+  @override
+  String get alertCatA => 'Maelekezo ya kazi';
+
+  @override
+  String get alertCatB => 'Tahadhari ya dharura ya usalama';
+
+  @override
+  String get alertCatC => 'Kikumbusho cha kazi';
+
+  @override
+  String get alertCatD => 'Mafunzo na uthibitisho';
+
+  @override
+  String get alertEscalated => 'Ufuatiliaji: bado haijathibitishwa';
+
+  @override
+  String get alertAcknowledge => 'Thibitisha umeona';
+
+  @override
+  String get alertAcknowledged => 'Umethibitisha kuona';
+
+  @override
+  String get alertAckTitle => 'Thibitisha kuwa umeona tahadhari hii?';
+
+  @override
+  String get alertAckMeansSeen => 'Hii inarekodi tu kwamba umeiona.';
+
+  @override
+  String get alertAckNotControlled =>
+      'Haimaanishi kuwa hatari imedhibitiwa, kwamba hatua ya marekebisho imekamilika, au kwamba kazi inaweza kuendelea. Sitisha Kazi na ukaguzi wa ruhusa bado vinatumika.';
+
+  @override
+  String get alertAckNotCompleted =>
+      'Haihesabiwi kama kukamilisha maelekezo au mafunzo.';
+
+  @override
+  String get alertAckConfirm => 'Nimeiona';
+
+  @override
+  String alertFilterToAck(int count) {
+    return 'Za kuthibitisha ($count)';
+  }
+
+  @override
+  String get alertNoneToAck => 'Hakuna kinachosubiri uthibitisho wako.';
+
+  @override
+  String get alertSendTitle => 'Tuma tahadhari ya usalama';
+
+  @override
+  String get alertSendMessage => 'Ujumbe';
+
+  @override
+  String alertSentTo(int count) {
+    return 'Tahadhari imetumwa kwa watu $count.';
+  }
+
+  @override
+  String get alertWhoSeen => 'Nani ameiona';
+
+  @override
+  String alertAckSummary(int done, int total) {
+    return '$done kati ya $total wamethibitisha';
+  }
+
+  @override
+  String get alertAckSheetNote =>
+      'Kuthibitisha kunamaanisha kuona — si kwamba hatari imedhibitiwa au kazi inaweza kuendelea.';
+
+  @override
+  String get alertRecipientRead => 'Imefunguliwa, haijathibitishwa';
+
+  @override
+  String get alertRecipientUnread => 'Bado haijafunguliwa';
+
+  @override
+  String get alertUnnamed => 'Mtu asiye na jina';
+
+  @override
+  String get alertNobodyAlerted => 'Hakuna aliyetumiwa tahadhari hii.';
+
+  @override
+  String get navProjectInduction => 'Utangulizi wa Mradi';
+
+  @override
+  String get indSubtitleAdmin =>
+      'Andaa utangulizi kwa Kiingereza na Kiswahili, rekodi ukaguzi wa lugha wa AI, kisha uupitishe.';
+
+  @override
+  String get indSubtitleOfficer =>
+      'Kagua maana ya usalama ya kila toleo, endesha utangulizi na ufuatilie rejista.';
+
+  @override
+  String get indSubtitleManager =>
+      'Chapisha matoleo yaliyothibitishwa, endesha vikao vya utangulizi na uidhinishe watu wanaosubiri idhini.';
+
+  @override
+  String get indSubtitleCrew =>
+      'Utangulizi wa mradi wako. Unaukubali mwenyewe, kwa akaunti yako.';
+
+  @override
+  String get indProject => 'Mradi';
+
+  @override
+  String get indNoProjects => 'Bado hakuna miradi.';
+
+  @override
+  String get indTabContent => 'Maudhui';
+
+  @override
+  String get indTabRegister => 'Rejista';
+
+  @override
+  String get indStatusNotApplicable => 'Utangulizi haujaanza';
+
+  @override
+  String get indStatusNotInducted => 'Hajapata utangulizi – Hajaruhusiwa';
+
+  @override
+  String get indStatusAwaitingSignOff => 'Anasubiri idhini';
+
+  @override
+  String get indStatusGrandfathered => 'Ameidhinishwa';
+
+  @override
+  String get indStatusInducted => 'Amepata utangulizi';
+
+  @override
+  String get indStatusReAck => 'Anapaswa kukubali tena';
+
+  @override
+  String get indStatusExpired => 'Marudio yanahitajika – Hajaruhusiwa';
+
+  @override
+  String get indVersionDraft => 'Rasimu';
+
+  @override
+  String get indVersionAdopted => 'Imepitishwa – inasubiri Afisa wa usalama';
+
+  @override
+  String get indVersionVerified => 'Imethibitishwa – tayari kuchapishwa';
+
+  @override
+  String get indVersionPublished => 'Imechapishwa – ya sasa';
+
+  @override
+  String get indVersionSuperseded => 'Imebadilishwa';
+
+  @override
+  String indVersionTitle(int number) {
+    return 'Toleo $number';
+  }
+
+  @override
+  String get indNoVersions => 'Bado hakuna utangulizi kwa mradi huu.';
+
+  @override
+  String get indNewDraft => 'Rasimu mpya';
+
+  @override
+  String get indEditDraft => 'Hariri Kiingereza na Kiswahili';
+
+  @override
+  String get indEditKiswahili => 'Hariri Kiswahili';
+
+  @override
+  String get indRecordCheck => 'Rekodi ukaguzi wa lugha wa AI';
+
+  @override
+  String get indAdopt => 'Pitisha';
+
+  @override
+  String get indVerify => 'Thibitisha maana ya usalama';
+
+  @override
+  String get indReturn => 'Rudisha kwa Msimamizi wa mfumo';
+
+  @override
+  String get indPublish => 'Chapisha';
+
+  @override
+  String get indComplete => 'Lugha zote mbili zimekamilika';
+
+  @override
+  String get indIncomplete => 'Lugha zote mbili bado hazijakamilika';
+
+  @override
+  String get indChecked =>
+      'Ukaguzi wa lugha wa AI umerekodiwa kwa maandishi haya';
+
+  @override
+  String get indNotChecked =>
+      'Ukaguzi wa lugha wa AI unahitajika kwa maandishi haya';
+
+  @override
+  String indCheckFlagged(int count) {
+    return 'Mambo $count yamealamishwa na ukaguzi wa AI';
+  }
+
+  @override
+  String get indCheckNotice =>
+      'Ukaguzi wa ubora wa lugha wa AI pekee (wa muda). Hauidhinishi chochote, hauthibitishi maana ya usalama na si mbadala wa ukaguzi wa mzungumzaji asilia wa Kiswahili aliyehitimu.';
+
+  @override
+  String indReturnedReason(String reason) {
+    return 'Imerudishwa: $reason';
+  }
+
+  @override
+  String get indEditedBySo =>
+      'Afisa wa usalama alihariri Kiswahili. Afisa mwingine wa usalama lazima athibitishe toleo hili.';
+
+  @override
+  String get indYouCannotVerify =>
+      'Ulifanya kazi kwenye toleo hili, kwa hiyo Afisa mwingine wa usalama lazima alithibitishe.';
+
+  @override
+  String get indDone => 'Imekamilika.';
+
+  @override
+  String get indEnglish => 'Kiingereza';
+
+  @override
+  String get indKiswahili => 'Kiswahili';
+
+  @override
+  String get indFieldTitle => 'Kichwa';
+
+  @override
+  String get indFieldHeading => 'Kichwa cha sehemu';
+
+  @override
+  String get indFieldBody => 'Kile watu wanapaswa kujua';
+
+  @override
+  String get indAddSection => 'Ongeza sehemu';
+
+  @override
+  String get indRemoveSection => 'Ondoa sehemu';
+
+  @override
+  String indSectionNumber(int number) {
+    return 'Sehemu $number';
+  }
+
+  @override
+  String get indNoMachineTranslation =>
+      'Andika Kiswahili mwenyewe. Usitumie kamwe tafsiri ya mashine kwa maagizo ya usalama.';
+
+  @override
+  String get indSoEditNote =>
+      'Mabadiliko yako ya Kiswahili yanarudi kwa Msimamizi wa mfumo ili ayapitishe tena. Kisha Afisa mwingine wa usalama lazima ayathibitishe.';
+
+  @override
+  String get indEnglishReference => 'Kiingereza (kwa marejeo)';
+
+  @override
+  String get indCheckTitle => 'Ukaguzi wa ubora wa lugha wa AI';
+
+  @override
+  String get indCheckIntro =>
+      'Rekodi kile ukaguzi wa AI ulichobaini kwa maandishi ya toleo hili hasa. Mtu bado ndiye anayeamua: ukaguzi hauidhinishi chochote.';
+
+  @override
+  String get indCheckAreas => 'Maeneo yaliyokaguliwa (yote yanahitajika)';
+
+  @override
+  String get indAreaSpelling => 'Tahajia';
+
+  @override
+  String get indAreaGrammar => 'Sarufi';
+
+  @override
+  String get indAreaClarity => 'Uwazi';
+
+  @override
+  String get indAreaNaturalPhrasing => 'Lugha ya kawaida';
+
+  @override
+  String get indAreaConsistency => 'Uthabiti';
+
+  @override
+  String get indAreaEnglishAlignment => 'Maana sawa na Kiingereza';
+
+  @override
+  String get indFindings => 'Mambo yaliyoalamishwa';
+
+  @override
+  String get indAddFinding => 'Ongeza jambo lililoalamishwa';
+
+  @override
+  String get indFindingArea => 'Eneo';
+
+  @override
+  String get indFindingConcern => 'Kilichoalamishwa';
+
+  @override
+  String get indFindingSuggestion => 'Marekebisho yanayopendekezwa (si lazima)';
+
+  @override
+  String get indFindingUnsure => 'AI haikuwa na uhakika – mtu lazima aamue';
+
+  @override
+  String get indFindingSure => 'AI iliialamisha kwa uhakika';
+
+  @override
+  String get indNoFindings => 'Hakuna tatizo lililopatikana';
+
+  @override
+  String get indVerifyStatement =>
+      'Nimekagua kwamba Kiswahili kinabaki na maana ya usalama ya Kiingereza.';
+
+  @override
+  String get indReturnReason => 'Kinachohitaji kubadilishwa';
+
+  @override
+  String get indPublishTitle => 'Chapisha toleo hili?';
+
+  @override
+  String get indPublishFirst =>
+      'Kuanzia sasa, utangulizi unatumika kwenye mradi huu. Watu waliopo tayari wataorodheshwa kama Wanasubiri idhini. Kila atakayeongezwa baadaye lazima apate utangulizi kabla ya GO ya Kabla ya Kuanza.';
+
+  @override
+  String get indPublishNext =>
+      'Kila aliyepata utangulizi au kuidhinishwa kwenye toleo la awali atapaswa kukubali tena. GO yao ya Kabla ya Kuanza itakataliwa hadi walikubali toleo hili wenyewe. STOP inakubaliwa kila wakati.';
+
+  @override
+  String indShowIn(String language) {
+    return 'Onyesha kwa $language';
+  }
+
+  @override
+  String get indRegisterNotStarted =>
+      'Utangulizi haujaanza kwenye mradi huu. Unatumika toleo la kwanza likishachapishwa.';
+
+  @override
+  String get indRegisterEmpty =>
+      'Hakuna Fomeni wala Wafanyakazi kwenye maeneo ya mradi huu.';
+
+  @override
+  String get indChoosePeople => 'Chagua watu';
+
+  @override
+  String get indStartSession => 'Anzisha kikao cha utangulizi';
+
+  @override
+  String get indAssistingForeman => 'Fomeni anayesaidia (si lazima)';
+
+  @override
+  String get indNoAssistant => 'Hakuna Fomeni anayesaidia';
+
+  @override
+  String get indSignOff => 'Idhinisha kwa jina';
+
+  @override
+  String indSignOffConfirm(int count) {
+    return 'Idhinisha watu $count kwa majina? Kila idhini inarekodiwa kwa jina lako. Toleo jipya likichapishwa, lazima walikubali wenyewe.';
+  }
+
+  @override
+  String get indSignOffOnlyAwaiting =>
+      'Ni watu Wanaosubiri idhini pekee wanaoweza kuidhinishwa.';
+
+  @override
+  String indSessionOpen(int count) {
+    return 'Kikao kiko wazi kwa watu $count';
+  }
+
+  @override
+  String get indSessionHint =>
+      'Kila mtu anakubali mwenyewe: kwenye simu yake, au hapa kwa kuingia kwa akaunti yake.';
+
+  @override
+  String get indAckHere => 'Kubali hapa';
+
+  @override
+  String get indCloseSession => 'Funga kikao';
+
+  @override
+  String get indAddEvidence => 'Ongeza ushahidi';
+
+  @override
+  String get indEvidenceSafetyPlan => 'Mpango wa Usalama';
+
+  @override
+  String get indEvidenceDiscussion => 'Rekodi ya majadiliano';
+
+  @override
+  String get indEvidenceAcknowledgementForm => 'Fomu ya kukubali iliyosainiwa';
+
+  @override
+  String get indEvidenceConsentForm => 'Fomu ya idhini';
+
+  @override
+  String get indEvidenceOther => 'Nyingine';
+
+  @override
+  String get indPastSessions => 'Vikao vilivyopita na ushahidi';
+
+  @override
+  String indEvidenceAdded(Object count) {
+    return 'Faili $count limeambatishwa.';
+  }
+
+  @override
+  String get indAcknowledgedHere => 'Amekubali';
+
+  @override
+  String get indForemanNoAck =>
+      'Fomeni anaweza kusaidia, lakini kila mtu anakubali mwenyewe.';
+
+  @override
+  String get indAssistingTitle => 'Vikao vya utangulizi unavyosaidia';
+
+  @override
+  String get indAssistingNone =>
+      'Hakuna kikao kilichofunguliwa cha utangulizi kinachohitaji msaada wako sasa.';
+
+  @override
+  String indAssistedTitle(String name) {
+    return '$name anakubali';
+  }
+
+  @override
+  String indAssistedIntro(String name) {
+    return '$name anasoma kila kauli na kuingia hapa kwa barua pepe na nenosiri lake. Hakuna mwingine anayeweza kukubali kwa niaba yake.';
+  }
+
+  @override
+  String get indWrongAccount =>
+      'Hiyo ni akaunti tofauti. Mtu lazima aingie kwa akaunti yake mwenyewe.';
+
+  @override
+  String get indMyCleared => 'Umeruhusiwa kwenye mradi huu.';
+
+  @override
+  String get indMyAwaiting =>
+      'Ulikuwa kwenye mradi huu utangulizi ulipoanza. Hujazuiwa wakati unasubiri idhini.';
+
+  @override
+  String get indMyNotCleared =>
+      'Hadi utakapokubali, GO yako ya Kabla ya Kuanza itakataliwa. Unaweza kuripoti STOP wakati wowote.';
+
+  @override
+  String get indMyNoSession =>
+      'Muombe Meneja wa eneo au Afisa wa usalama aanzishe utangulizi wako.';
+
+  @override
+  String get indMyReadFirst =>
+      'Soma utangulizi, kisha thibitisha kila kauli mwenyewe.';
+
+  @override
+  String get indStatementReceivedMyself =>
+      'Nimepokea utangulizi huu wa mradi mwenyewe.';
+
+  @override
+  String get indStatementUnderstood =>
+      'Ninaelewa kanuni za eneo, hatari na mipango ya dharura niliyoelezwa.';
+
+  @override
+  String get indStatementHadChanceToAsk =>
+      'Nilipata nafasi ya kuuliza maswali.';
+
+  @override
+  String get indDeviceQuestion => 'Unatumia simu gani?';
+
+  @override
+  String get indDeviceOwn => 'Simu yangu mwenyewe';
+
+  @override
+  String get indDeviceShared => 'Simu ya pamoja ya eneo (nimeingia sasa hivi)';
+
+  @override
+  String get indAcknowledge => 'Kubali utangulizi wangu';
+
+  @override
+  String get indAcknowledged => 'Utangulizi wako umerekodiwa.';
+
+  @override
+  String get indSeparateNote =>
+      'Utangulizi wa mradi ni tofauti na maelekezo ya shughuli, mikutano ya usalama na arifa.';
+
+  @override
+  String indStatusLegend(String label, int count) {
+    return '$label: $count';
+  }
+
+  @override
+  String get preStartInductionTitle => 'Hujaruhusiwa – utangulizi wa mradi';
+
+  @override
+  String get preStartInductionNotInducted =>
+      'Hujakamilisha utangulizi wa mradi huu. GO haitakubaliwa hadi uukubali mwenyewe.';
+
+  @override
+  String get preStartInductionReAck =>
+      'Utangulizi wa mradi huu umesasishwa. Kubali toleo jipya mwenyewe kabla ya GO.';
+
+  @override
+  String get preStartInductionExpired =>
+      'Marudio ya utangulizi wako yanahitajika. GO haitakubaliwa hadi yafanyike.';
+
+  @override
+  String get preStartInductionStop =>
+      'Bado unaweza kuripoti STOP wakati wowote.';
+
+  @override
+  String get preStartOpenInduction => 'Fungua Utangulizi wa Mradi';
+
+  @override
+  String get preStartGoNotConfirmed =>
+      'Bado haijathibitishwa. GO hii imehifadhiwa kwenye simu yako pekee. Haijakubaliwa hadi huduma ya usalama iithibitishe utakapopata mtandao.';
+
+  @override
+  String get preStartGoWillBeRefused =>
+      'Utangulizi wako wa mradi haujakamilika, kwa hiyo GO hii itakataliwa itakapotumwa. Usianze kazi. Bado unaweza kuripoti STOP.';
+
+  @override
+  String get preStartGoRejectedTitle => 'GO yako haikukubaliwa';
+
+  @override
+  String get preStartGoRejectedInduction =>
+      'GO uliyohifadhi bila mtandao imekataliwa: hujaruhusiwa kwa sababu utangulizi wako wa mradi haujakamilika. Usianze kazi. Kamilisha utangulizi wako, kisha fanya ukaguzi tena. Bado unaweza kuripoti STOP.';
+
+  @override
+  String get preStartGoRejectedOther =>
+      'Ukaguzi uliouhifadhi bila mtandao umekataliwa na huduma ya usalama. Usianze kazi. Fungua orodha inayosubiri kuona sababu, kisha fanya ukaguzi tena.';
+
+  @override
+  String get preStartErrorInduction =>
+      'Hujaruhusiwa: utangulizi wako wa mradi haujakamilika. Huwezi kurekodi GO hadi uukubali. Bado unaweza kuripoti STOP.';
+
+  @override
+  String get indErrGeneric =>
+      'Hilo halikuweza kufanyika. Tafadhali jaribu tena.';
+
+  @override
+  String get indErrNotIndependent =>
+      'Huwezi kuthibitisha kazi uliyoifanya. Mkaguzi mwingine lazima aikague.';
+
+  @override
+  String get indErrNeedsCheck =>
+      'Kwanza rekodi ukaguzi wa lugha wa AI wa maandishi haya hasa.';
+
+  @override
+  String get indErrCheckStale =>
+      'Ukaguzi ulikuwa wa maandishi tofauti. Kagua maandishi ya sasa tena.';
+
+  @override
+  String get indErrInProgress =>
+      'Mradi huu tayari una toleo linaloendelea. Likamilishe au ulibadilishe.';
+
+  @override
+  String get indErrAlreadyInducted =>
+      'Mmoja wa waliochaguliwa tayari amepata utangulizi wa toleo la sasa.';
+
+  @override
+  String get indErrNotPublished => 'Kwanza chapisha utangulizi wa mradi huu.';
+
+  @override
+  String get indErrSessionClosed => 'Kikao hiki cha utangulizi kimefungwa.';
+
+  @override
+  String get indErrSessionOutdated =>
+      'Utangulizi umesasishwa. Omba kikao kipya cha toleo jipya.';
+
+  @override
+  String get indErrSharedSignIn =>
+      'Kwenye simu ya pamoja, toka na uingie mwenyewe, kisha ukubali ndani ya dakika 10.';
+
+  @override
+  String get indErrWorkerSignIn =>
+      'Mtu huyo lazima aingie mwenyewe, sasa hivi, ili akubali.';
+
+  @override
+  String get indErrSameKiswahili =>
+      'Hicho ni Kiswahili kilekile cha maandishi ya sasa.';
+
+  @override
+  String get indErrNotOnProject =>
+      'Kila aliyechaguliwa lazima awe Fomeni au Mfanyakazi aliye hai kwenye maeneo ya mradi huu.';
+
+  @override
+  String get indErrSelf => 'Huwezi kujipa utangulizi mwenyewe.';
+
+  @override
+  String get indErrIncomplete =>
+      'Lugha zote mbili lazima zikamilike, zikiwa na sehemu zilezile.';
+
+  @override
+  String get indErrNotAwaiting => 'Mmoja wa waliochaguliwa hasubiri idhini.';
+
+  @override
+  String vidWatchToEnd(int percent) {
+    return 'Imechezwa $percent % — tazama hadi zisizidi sekunde 2 ambazo hazijachezwa.';
+  }
 }

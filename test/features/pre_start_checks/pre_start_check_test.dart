@@ -321,10 +321,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(
-        find.textContaining('Pre-Start Check done - saved on this phone'),
-        findsOneWidget,
-      );
+      // UPGRADE PHASE 3b: a GO waiting to be sent is not shown as approved.
+      expect(find.textContaining('Not confirmed yet'), findsOneWidget);
       expect(find.text('Start Check'), findsNothing);
 
       // Signal back: it is sent and the card asks the server again.

@@ -33,6 +33,7 @@ import {onDocumentCreated, onDocumentUpdated} from
 import {onSchedule} from "firebase-functions/v2/scheduler";
 import * as logger from "firebase-functions/logger";
 import {NotificationType, createNotification} from "./notification_callable";
+import {AlertSpec} from "./alert_model";
 import {eligibleRecipients, withActiveAccounts} from
   "./notification_pipeline";
 import {notifyManagersPackageReady} from
@@ -68,7 +69,9 @@ export async function managersOf(organizationId: string): Promise<string[]> {
  * @param {string} organizationId the organization.
  * @return {Promise<string[]>} their uids.
  */
-async function safetyOfficersOf(organizationId: string): Promise<string[]> {
+export async function safetyOfficersOf(
+  organizationId: string
+): Promise<string[]> {
   const memberships = await getFirestore()
     .collectionGroup("memberships")
     .where("organizationId", "==", organizationId)
@@ -115,7 +118,7 @@ async function siteMembersAt(
  * @param {string} siteId the site.
  * @return {Promise<string[]>} their uids.
  */
-async function foremenAt(
+export async function foremenAt(
   organizationId: string,
   siteId: string
 ): Promise<string[]> {
@@ -148,6 +151,8 @@ async function notify(
     route?: string;
     idPrefix?: string;
     urgent?: boolean;
+    /** UPGRADE PHASE 2: the alert category A–D, when this is an alert. */
+    alert?: AlertSpec;
   }
 ): Promise<number> {
   let uids: string[];
@@ -174,6 +179,7 @@ async function notify(
           `${message.idPrefix}-${recipientUid}` :
           undefined,
         urgent: message.urgent,
+        alert: message.alert,
       });
       sent++;
     } catch (e) {
@@ -350,6 +356,9 @@ export async function hazardReported(
       type: "hazard",
       relatedEntityType: "hazard",
       relatedEntityId: hazardId,
+      alert: {kind: "hazardReported", siteId: siteId || null,
+        projectId: typeof hazard.projectId === "string" ?
+          hazard.projectId : null},
       title: fromInspection ?
         `Inspection deficiency at ${where}` :
         nearMiss ? `Near-miss reported at ${where}` :
@@ -390,6 +399,9 @@ export async function incidentReported(
       relatedEntityType: "incident",
       relatedEntityId: incidentId,
       urgent: true,
+      alert: {kind: "incidentReported", siteId: siteId || null,
+        projectId: typeof incident.projectId === "string" ?
+          incident.projectId : null},
       title: `INCIDENT reported at ${where}`,
       message: from(
         await nameOf(incident.reportedByUid),
@@ -425,6 +437,12 @@ export async function inspectionChanged(
     type: "inspection",
     relatedEntityType: "inspection",
     relatedEntityId: inspectionId,
+    // A failed inspection (any item not OK) is an immediate alert (B); a
+    // clean one stays a plain sign-off notification.
+    ...(notOk > 0 ? {alert: {kind: "inspectionFailed" as const,
+      siteId: typeof after.siteId === "string" ? after.siteId : null,
+      projectId: typeof after.projectId === "string" ?
+        after.projectId : null}} : {}),
     title: "Inspection awaiting your sign-off",
     message:
       `${after.templateName ?? "Inspection"} at ${after.siteName ?? "a site"}` +
@@ -497,6 +515,9 @@ export async function safetyAlertCreated(
       type: "safetyAlert",
       relatedEntityType: "safetyAlert",
       relatedEntityId: alertId,
+      alert: {kind: "safetyAlert", siteId: siteId || null,
+        projectId: typeof alert.projectId === "string" ?
+          alert.projectId : null},
       urgent: alert.severity === "critical" || alert.severity === "high",
       title: `${label} at ${where}: ${String(alert.title ?? "")}`
         .slice(0, 140),
@@ -566,6 +587,9 @@ export async function remindOrganization(
         type: "incident",
         relatedEntityType: "incident",
         relatedEntityId: doc.id,
+        alert: {kind: "incidentReportingOverdue",
+          siteId: typeof incident.siteId === "string" ?
+            incident.siteId : null},
         title: incident.reportingLevel == null ?
           "Incident still has no reporting level" :
           "Incident reporting OVERDUE",

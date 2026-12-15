@@ -16,13 +16,18 @@ import '../data/safety_plan_service.dart';
 import '../domain/ai_extraction_models.dart';
 import '../domain/safety_plan_models.dart';
 
-/// P6 — the Admin's review of Gemini's PROPOSALS for a plan version.
+/// P6 — the decider's review of Gemini's PROPOSALS for a plan version:
+/// the Admin, or the Safety Officer (who sorts the exceptions so the
+/// Admin who only uploaded the documents need not judge safety content).
 ///
-/// Every proposal is a suggestion: the Admin checks it against the cited
-/// page, then ADOPTS it (optionally correcting it first) or REJECTS it.
-/// An adopted proposal becomes an ordinary unverified item — verified only
-/// by the Safety Officer, exactly like a hand-transcribed one. The panel
-/// holds no rules; every check is the server's.
+/// Every proposal is a suggestion: the decider checks it against the
+/// cited page, then ADOPTS it (optionally correcting it first) or
+/// REJECTS it. An adopted proposal becomes an ordinary unverified item —
+/// verified only by the Safety Officer, exactly like a hand-transcribed
+/// one. The panel holds no rules; every check is the server's. Running
+/// an extraction and the adopt-all submit handoff stay Admin actions
+/// ([canRunExtraction] / [canSubmit]); a Safety Officer triages in draft
+/// and starts verification from the version screen.
 class AiExtractionPanel extends StatefulWidget {
   const AiExtractionPanel({
     super.key,
@@ -34,6 +39,8 @@ class AiExtractionPanel extends StatefulWidget {
     required this.service,
     this.onChanged,
     this.autoStart = false,
+    this.canRunExtraction = true,
+    this.canSubmit = true,
     this.hasGanttDocument = false,
     this.documents = const [],
   });
@@ -50,6 +57,15 @@ class AiExtractionPanel extends StatefulWidget {
 
   /// Whether the version is a draft (decisions and runs allowed).
   final bool editable;
+
+  /// Whether THIS user may run an extraction (Admin only server-side;
+  /// a Safety Officer triages the Admin's runs but cannot start one).
+  final bool canRunExtraction;
+
+  /// Whether adopt-all may hand the package straight to review
+  /// (Admin submit). A Safety Officer instead starts verification
+  /// from the version screen once triage is complete.
+  final bool canSubmit;
 
   /// The version's current items (to choose a parent).
   final List<PlanItem> items;
@@ -97,6 +113,7 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
       });
     }
     if (widget.autoStart &&
+        widget.canRunExtraction &&
         !_autoStarted &&
         state.gate.enabled &&
         widget.editable &&
@@ -164,28 +181,50 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
         widget.versionId,
         type: type,
       );
+      final skippedNote = r.skipped == 0
+          ? ''
+          : l10n.axSkippedNote(
+              r.skipped,
+              r.firstReason ?? l10n.axSkippedReview,
+            );
       if (isSection) {
-        message = l10n.axAdoptedSection(r.adopted, sectionTitle ?? '');
+        message = r.skipped == 0
+            ? l10n.axAdoptedSection(r.adopted, sectionTitle ?? '')
+            : '${l10n.axAdoptedSection(r.adopted, sectionTitle ?? '')}'
+                  '$skippedNote';
         return;
       }
-      // The officer receives adopted items; any skipped proposals are named
-      // explicitly so the Admin can judge whether they need correction.
-      try {
+      // Submission is attempted only when the reload proves nothing
+      // undecided remains — never on the strength of the adopted count
+      // alone. While proposals remain (skipped, parentless, duplicate
+      // sites), the server would rightly refuse submission, so say
+      // plainly what still needs a decision instead of failing loudly.
+      final fresh = await widget.service.aiExtraction(
+        widget.organizationId,
+        widget.planId,
+        widget.versionId,
+      );
+      final remaining = fresh.proposals
+          .where((p) => p.isItem && p.isUndecided)
+          .toList();
+      if (r.skipped == 0 && remaining.isEmpty) {
+        if (!widget.canSubmit) {
+          // A Safety Officer triaged: no Admin handoff to attempt.
+          // They start verification from the version screen.
+          message = l10n.axAdopted;
+          return;
+        }
         await widget.service.submitForReview(
           widget.organizationId,
           widget.planId,
           widget.versionId,
         );
-        final skipped = r.skipped == 0
-            ? ''
-            : l10n.axSkippedNote(
-                r.skipped,
-                r.firstReason ?? l10n.axSkippedReview,
-              );
-        message = l10n.axAdoptedSent(r.adopted, skipped);
-      } on AppException catch (e) {
-        message = l10n.axAdoptedNotSent(r.adopted, localizedError(l10n, e));
+        message = l10n.axAdoptedSent(r.adopted, '');
+        return;
       }
+      final sites = remaining.where((p) => p.type == 'site').length;
+      message =
+          '${l10n.axAdoptedPartial(r.adopted, remaining.length, sites, remaining.length - sites)}$skippedNote';
     }, message: () => message);
   }
 
@@ -222,7 +261,7 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
             ],
             if (latest != null) ...[
               const SizedBox(height: AppSpacing.sm),
-              _runCard(latest),
+              _runCard(latest, state.genuinelyFlagged),
             ],
             if (state.proposals.isNotEmpty) ...[
               const SizedBox(height: AppSpacing.md),
@@ -292,7 +331,7 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
               ),
           ],
           actions: [
-            if (widget.editable)
+            if (widget.editable && widget.canRunExtraction)
               FilledButton.icon(
                 onPressed: _ganttBusy || _busy
                     ? null
@@ -482,11 +521,23 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
             onPressed: _busy || state.running ? null : _adoptAll,
             icon: const Icon(Icons.done_all),
             label: Text(l10n.axAdoptAllEligible(eligibleToAdopt)),
+          )
+        else if (widget.editable && state.undecided > 0)
+          // Items remain but none is bulk-adoptable yet (for example
+          // the site proposals disagree, or parents are unresolved).
+          // Keep the action visible but disabled so its absence is
+          // explained by the column counts, not mistaken for removal.
+          FilledButton.icon(
+            key: const ValueKey('adopt-all'),
+            onPressed: null,
+            icon: const Icon(Icons.done_all),
+            label: Text(l10n.axAdoptAllEligible(eligibleToAdopt)),
           ),
         if (widget.editable)
           OutlinedButton.icon(
             key: const ValueKey('run-ai-extraction'),
-            onPressed: _busy || state.running || !gate.enabled
+            onPressed: _busy || state.running || !gate.enabled ||
+                    !widget.canRunExtraction
                 ? null
                 : () => _start(state),
             icon: const Icon(Icons.auto_awesome),
@@ -502,7 +553,7 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
     );
   }
 
-  Widget _runCard(AiExtractionRun run) {
+  Widget _runCard(AiExtractionRun run, int genuinelyFlagged) {
     final l10n = context.l10n;
     return AccentCard(
       color: run.failed
@@ -538,10 +589,13 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
               run.droppedReasons.first,
             ),
           ),
-        if (run.flaggedCount > 0)
+        // Only genuine flags count here: the stored run count also
+        // includes the informational AI-classification confirmations,
+        // which are not extraction errors.
+        if (genuinelyFlagged > 0)
           AccentDetail(
             icon: Icons.flag,
-            text: l10n.axFlagged(run.flaggedCount),
+            text: l10n.axFlagged(genuinelyFlagged),
           ),
         for (final w in run.warnings)
           AccentDetail(
@@ -649,27 +703,41 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
     );
   }
 
-  bool _bulkParentIsResolvable(
-    AiExtractionState state,
-    AiProposal proposal, [
-    Set<String>? visiting,
-  ]) {
-    if (!proposal.isItem || proposal.type == 'site') return true;
-    final seen = visiting ?? <String>{};
-    if (!seen.add(proposal.proposalId)) return false;
-    final linkedParent = state.byId(proposal.parentProposalId);
-    if (linkedParent?.status == 'adopted') return true;
-    if (linkedParent?.status == 'proposed') {
-      return _bulkParentIsResolvable(state, linkedParent!, seen);
+  bool _bulkParentIsResolvable(AiExtractionState state, AiProposal proposal) {
+    // Delegates to the domain rule that mirrors the server's bulk
+    // adoption exactly: a proposed chain ending at a non-canonical
+    // site, or at a parent the server left unresolved, is NOT
+    // bulk-adoptable even though every link exists. The counts come
+    // from the version's active items (the available parents).
+    final activeCounts = <String, int>{};
+    var activeSites = 0;
+    for (final i in widget.items) {
+      if (!i.isActive) continue;
+      activeCounts[i.type.name] = (activeCounts[i.type.name] ?? 0) + 1;
+      if (i.type == PlanItemType.site) activeSites++;
     }
-    if (proposal.type == 'workPackage' || proposal.type == 'emergencyInfo') {
-      return widget.items
-              .where((i) => i.isActive && i.type.name == 'site')
-              .length ==
-          1;
+    return bulkAdoptable(
+      proposal,
+      state.proposals,
+      activeSiteItemCount: activeSites,
+      activeItemCountByType: activeCounts,
+    );
+  }
+
+  BulkBlockReason _bulkBlockReason(AiExtractionState state, AiProposal proposal) {
+    final activeCounts = <String, int>{};
+    var activeSites = 0;
+    for (final i in widget.items) {
+      if (!i.isActive) continue;
+      activeCounts[i.type.name] = (activeCounts[i.type.name] ?? 0) + 1;
+      if (i.type == PlanItemType.site) activeSites++;
     }
-    return PlanItemType.fromId(proposal.type).parentTypeIds.length == 1 &&
-        _availableParents(proposal).length == 1;
+    return bulkBlockReason(
+      proposal,
+      state.proposals,
+      activeSiteItemCount: activeSites,
+      activeItemCountByType: activeCounts,
+    );
   }
 
   Widget _proposalColumn(
@@ -691,8 +759,15 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
           (p) => p.status == 'proposed' && _bulkParentIsResolvable(state, p),
         )
         .length;
-    final unresolved =
-        rows.where((p) => p.status == 'proposed').length - eligible;
+    final proposedRows = rows.where((p) => p.status == 'proposed').toList();
+    final siteBlocked = proposedRows
+        .where((p) => _bulkBlockReason(state, p) == BulkBlockReason.siteChoice)
+        .length;
+    final parentReview = proposedRows
+        .where(
+          (p) => _bulkBlockReason(state, p) == BulkBlockReason.parentReview,
+        )
+        .length;
     final l10n = context.l10n;
 
     return Column(
@@ -725,7 +800,10 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
                           Text(l10n.axTotal(total)),
                           Text(l10n.axReady(eligible)),
                           Text(l10n.axAdoptedCount(adopted)),
-                          Text(l10n.axNeedParent(unresolved)),
+                          if (parentReview > 0)
+                            Text(l10n.axNeedParent(parentReview)),
+                          if (siteBlocked > 0)
+                            Text(l10n.axSiteBlocked(siteBlocked)),
                         ],
                       ),
                       const SizedBox(height: AppSpacing.sm),
@@ -836,7 +914,21 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
         };
 
   Widget _proposalCard(AiExtractionState state, AiProposal p) {
-    final flagged = p.flags.isNotEmpty;
+    // Only genuine flags mark a card for attention; a proposal whose
+    // only flags are AI-classification confirmations renders like any
+    // other proposal (the confirmations still show as badges).
+    final flagged = p.hasGenuineFlags;
+    final siteAlreadyActive =
+        widget.items.any((i) => i.isActive && i.type == PlanItemType.site) ||
+        state.proposals.any((x) => x.type == 'site' && x.status == 'adopted');
+    final ambiguousSite =
+        p.type == 'site' &&
+        p.isUndecided &&
+        canonicalSiteProposalId(state.proposals) == null &&
+        state.proposals
+                .where((x) => x.type == 'site' && x.status == 'proposed')
+                .length >
+            1;
     final l10n = context.l10n;
     return AccentCard(
       color: p.status == 'adopted'
@@ -868,7 +960,9 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
         for (final f in p.flags)
           AccentBadge(
             label: localizedAiFlag(l10n, f),
-            color: AppColors.hazards,
+            // AI-classification confirmations are informational badges,
+            // never the hazards colour reserved for genuine flags.
+            color: f.isInformational ? AppColors.learning : AppColors.hazards,
           ),
       ],
       details: [
@@ -890,6 +984,16 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
           AccentDetail(icon: Icons.format_quote, text: p.sourceText!),
         for (final f in p.flags)
           AccentDetail(icon: Icons.flag_outlined, text: f.note),
+        if (ambiguousSite)
+          AccentDetail(
+            icon: Icons.warning_amber,
+            text: l10n.axMultipleSitesChoose,
+          ),
+        if (p.type == 'site' && siteAlreadyActive && p.status != 'adopted')
+          AccentDetail(
+            icon: Icons.info_outline,
+            text: l10n.axSiteAlreadyAdopted,
+          ),
         if (p.rejectReason != null)
           AccentDetail(
             icon: Icons.close,
@@ -903,11 +1007,15 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
       ],
       actions: [
         if (widget.editable && p.isUndecided) ...[
-          TextButton(
-            onPressed: _busy ? null : () => _adopt(state, p, edit: false),
-            child: Text(p.isItem ? l10n.axAdopt : l10n.axRaiseIssue),
-          ),
-          if (p.isItem)
+          // A duplicate site proposal is never independently adoptable
+          // once the version's site exists — it is rejected instead.
+          // The server enforces the same rule.
+          if (p.type != 'site' || !siteAlreadyActive)
+            TextButton(
+              onPressed: _busy ? null : () => _adopt(state, p, edit: false),
+              child: Text(p.isItem ? l10n.axAdopt : l10n.axRaiseIssue),
+            ),
+          if (p.isItem && (p.type != 'site' || !siteAlreadyActive))
             TextButton(
               onPressed: _busy ? null : () => _adopt(state, p, edit: true),
               child: Text(l10n.axCorrectAdopt),

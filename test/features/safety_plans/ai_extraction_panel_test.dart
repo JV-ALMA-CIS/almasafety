@@ -17,6 +17,10 @@ class _FakeService extends SafetyPlanService {
   final adopted = <Map<String, Object?>>[];
   final rejected = <Map<String, Object?>>[];
 
+  /// What the next adopt-all returns (partial success by default: none).
+  int adoptAllSkipped = 0;
+  List<({String proposalId, String? reason})> adoptAllSkippedDetails = const [];
+
   @override
   Future<AiExtractionState> aiExtraction(
     String org,
@@ -34,14 +38,40 @@ class _FakeService extends SafetyPlanService {
   }) async => calls.add('run:$region');
 
   @override
-  Future<({int adopted, int skipped, String? firstReason})> adoptAllAiProposals(
+  Future<
+    ({
+      int adopted,
+      int skipped,
+      String? firstReason,
+      List<({String proposalId, String? reason})> skippedDetails,
+    })
+  >
+  adoptAllAiProposals(
     String org,
     String plan,
     String version, {
     String? type,
   }) async {
     calls.add(type == null ? 'adoptAll' : 'adoptAll:$type');
-    return (adopted: 2, skipped: 0, firstReason: null);
+    if (adoptAllSkipped == 0) {
+      // Simulate the server: adopted proposals leave the undecided set,
+      // so the panel's reload sees exactly what submission requires.
+      final proposals = (data['proposals'] as List?)
+          ?.cast<Map<Object?, Object?>>();
+      if (proposals != null) {
+        for (final p in proposals) {
+          if (p['kind'] == 'item') p['status'] = 'adopted';
+        }
+      }
+    }
+    return (
+      adopted: 2,
+      skipped: adoptAllSkipped,
+      firstReason: adoptAllSkippedDetails.isEmpty
+          ? null
+          : adoptAllSkippedDetails.first.reason,
+      skippedDetails: adoptAllSkippedDetails,
+    );
   }
 
   @override
@@ -92,6 +122,7 @@ Map<Object?, Object?> _proposal(
   String status = 'proposed',
   String? parent,
   List<Map<String, String>> flags = const [],
+  int order = 0,
 }) => {
   'proposalId': id,
   'runId': 'run-1',
@@ -108,6 +139,7 @@ Map<Object?, Object?> _proposal(
   'flags': flags,
   'status': status,
   'parentProposalId': ?parent,
+  'order': order,
 };
 
 Map<Object?, Object?> _state({
@@ -170,6 +202,8 @@ Future<_FakeService> _pump(
   WidgetTester tester,
   Map<Object?, Object?> data, {
   bool editable = true,
+  bool canRunExtraction = true,
+  bool canSubmit = true,
   List<PlanItem> items = const [_aha],
   bool autoStart = false,
   Size size = const Size(1200, 4000),
@@ -192,6 +226,8 @@ Future<_FakeService> _pump(
             planId: 'plan',
             versionId: 'v',
             editable: editable,
+            canRunExtraction: canRunExtraction,
+            canSubmit: canSubmit,
             items: items,
             service: service,
             autoStart: autoStart,
@@ -337,6 +373,29 @@ void main() {
       find.textContaining('sent the package to the Safety Officer'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('Safety Officer triage: run is disabled and Adopt All does '
+      'not attempt the Admin submit handoff', (tester) async {
+    final service = await _pump(
+      tester,
+      _state(
+        proposals: [
+          _proposal('p-wp', 'workPackage', {'name': 'SYNTHETIC Roof works'}),
+          _proposal('p-act', 'activity', {'name': 'SYNTHETIC strip sheets'}),
+        ],
+      ),
+      items: const [_site, _aha],
+      canRunExtraction: false,
+      canSubmit: false,
+    );
+    final run = tester.widget<OutlinedButton>(
+      find.byKey(const ValueKey('run-ai-extraction')),
+    );
+    expect(run.onPressed, isNull);
+    await tester.tap(find.byKey(const ValueKey('adopt-all')));
+    await tester.pumpAndSettle();
+    expect(service.calls, ['adoptAll']);
   });
 
   testWidgets('AI findings are advisory notes: never bulk-adopted, never '
@@ -750,6 +809,183 @@ void main() {
       'europe-west4',
     );
     expect(AiExtractionState.fromMap({}).runRegion, isNull);
+  });
+
+  testWidgets('AI-classification confirmations are informational: the run '
+      'counts only genuine issues, and the confirmation badge still shows', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _state(
+        proposals: [
+          _proposal(
+            'p-ctl',
+            'control',
+            {'description': 'SYNTHETIC harness', 'controlType': 'ppe'},
+            flags: [
+              {
+                'type': 'aiClassification',
+                'note':
+                    '"controlType: ppe" is the model\'s classification. '
+                    'Confirm it.',
+                'origin': 'validator',
+              },
+            ],
+          ),
+          _proposal(
+            'p-wp',
+            'workPackage',
+            {'name': 'SYNTHETIC Roof works'},
+            flags: [
+              {
+                'type': 'notVerbatim',
+                'note': 'Check it against the page.',
+                'origin': 'validator',
+              },
+            ],
+          ),
+        ],
+      ),
+    );
+    // The stored run count uses the older meaning; the panel counts
+    // genuinely-flagged proposals itself: exactly the notVerbatim one.
+    expect(
+      find.textContaining('1 proposal(s) have issues to check'),
+      findsOneWidget,
+    );
+    await _expandType(tester, 'control');
+    // The confirmation is still visible — as information, not an error.
+    expect(find.text('AI classification'), findsOneWidget);
+  });
+
+  testWidgets('Adopt All with skipped proposals reports partial success '
+      'and does NOT submit for review', (tester) async {
+    final service = await _pump(
+      tester,
+      _state(
+        proposals: [
+          _proposal('p-wp', 'workPackage', {'name': 'SYNTHETIC Roof works'}),
+          _proposal(
+            'p-site-a',
+            'site',
+            {'name': 'SYNTHETIC Site A'},
+            order: 0,
+            flags: [
+              {
+                'type': 'conflict',
+                'note': 'SYNTHETIC titles differ.',
+                'origin': 'model',
+              },
+            ],
+          ),
+          _proposal('p-site-b', 'site', {'name': 'SYNTHETIC Site B'}, order: 1),
+          _proposal(
+            'p-ctl',
+            'control',
+            {'description': 'SYNTHETIC orphan control'},
+            flags: [
+              {
+                'type': 'parentUnresolved',
+                'note': 'No hazard was identified for this control.',
+                'origin': 'validator',
+              },
+            ],
+          ),
+        ],
+      ),
+      items: const [_site],
+    );
+    // Only the work package is bulk-adoptable (the site item exists);
+    // the server skips the conflicting sites and the orphan control.
+    service.adoptAllSkipped = 2;
+    service.adoptAllSkippedDetails = [
+      (proposalId: 'p-site-a', reason: 'Several site proposals disagree.'),
+      (proposalId: 'p-ctl', reason: 'No active parent can be determined.'),
+    ];
+    await tester.tap(find.byKey(const ValueKey('adopt-all')));
+    await tester.pumpAndSettle();
+    expect(service.calls, contains('adoptAll'));
+    expect(service.calls, isNot(contains('submit')));
+    expect(find.textContaining('Not submitted'), findsOneWidget);
+    expect(find.textContaining('duplicate site proposal(s)'), findsOneWidget);
+  });
+
+  testWidgets('conflicting site proposals are never bulk-adoptable: '
+      'Adopt All is disabled, and each card says a person must choose', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _state(
+        proposals: [
+          _proposal(
+            'p-site-a',
+            'site',
+            {'name': 'SYNTHETIC Site A'},
+            order: 0,
+            flags: [
+              {
+                'type': 'conflict',
+                'note': 'SYNTHETIC titles differ.',
+                'origin': 'model',
+              },
+            ],
+          ),
+          _proposal('p-site-b', 'site', {'name': 'SYNTHETIC Site B'}, order: 1),
+          _proposal('p-wp', 'workPackage', {
+            'name': 'SYNTHETIC Roof works',
+          }, parent: 'p-site-a'),
+          _proposal('p-ctl', 'control', {
+            'description': 'SYNTHETIC orphaned control',
+          }, flags: [
+            {
+              'type': 'parentUnresolved',
+              'note': 'No hazard was identified for this control.',
+              'origin': 'validator',
+            },
+          ], order: 2),
+        ],
+      ),
+      items: const [],
+    );
+    // Proposal order alone must not pick the identity: nothing in the
+    // version is bulk-adoptable until a person adopts a site. The
+    // action stays visible but disabled (never silently removed).
+    final adoptAll = tester.widget<FilledButton>(
+      find.byKey(const ValueKey('adopt-all')),
+    );
+    expect(adoptAll.onPressed, isNull);
+    expect(find.text('Adopt All Eligible (0)'), findsOneWidget);
+    // The Safety Plan column's three proposals wait for the site
+    // choice; only the genuinely orphaned control needs parent review.
+    expect(find.textContaining('3 wait for the site choice'), findsOneWidget);
+    expect(find.textContaining('1 need parent review'), findsOneWidget);
+    await _expandType(tester, 'site');
+    expect(
+      find.textContaining('Several site proposals disagree'),
+      findsNWidgets(2),
+    );
+    // The explicit human choice remains available on each card.
+    expect(find.text('Adopt'), findsNWidgets(2));
+  });
+
+  testWidgets('once the site exists, a duplicate site proposal cannot be '
+      'adopted — it shows why, and offers only rejection', (tester) async {
+    await _pump(
+      tester,
+      _state(
+        proposals: [
+          _proposal('p-site-b', 'site', {'name': 'SYNTHETIC duplicate site'}),
+        ],
+      ),
+      items: const [_site],
+    );
+    await _expandType(tester, 'site');
+    expect(find.textContaining('already has its site adopted'), findsOneWidget);
+    expect(find.text('Adopt'), findsNothing);
+    expect(find.text('Correct & adopt'), findsNothing);
+    expect(find.text('Reject'), findsOneWidget);
   });
 
   testWidgets('Kiswahili (Phase 3c): proposals, flags and actions are '

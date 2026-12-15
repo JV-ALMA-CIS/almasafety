@@ -1,6 +1,8 @@
 // P5 — the Foreman's field day from the weekly schedule, the
 // schedule-linked meeting workspace and the worker's scheduled Pre-Start
 // card. SYNTHETIC data; every service is a local fake.
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jva_safety/core/errors/app_exception.dart';
@@ -12,6 +14,8 @@ import 'package:jva_safety/features/daily_safety_meetings/domain/daily_safety_me
 import 'package:jva_safety/features/daily_safety_meetings/domain/field_day.dart';
 import 'package:jva_safety/features/daily_safety_meetings/domain/meeting_attendance.dart';
 import 'package:jva_safety/features/daily_safety_meetings/domain/meeting_attendance_status.dart';
+import 'package:jva_safety/features/daily_safety_meetings/domain/meeting_evidence.dart';
+import 'package:jva_safety/features/daily_safety_meetings/domain/meeting_evidence_type.dart';
 import 'package:jva_safety/features/daily_safety_meetings/domain/meeting_foreman_point.dart';
 import 'package:jva_safety/features/daily_safety_meetings/presentation/scheduled_field_day.dart';
 import 'package:jva_safety/features/pre_start_checks/domain/pre_start_check.dart';
@@ -144,6 +148,10 @@ class _FakeAttendance extends MeetingAttendanceService {
 class _FakeMeeting extends DailySafetyMeetingService {
   final completed = <(PreStartOutcome?, String?)>[];
   final summaries = <String>[];
+  final savedPoints = <(String, String, List<String>)>[];
+  final removedPoints = <String>[];
+  final removedEvidence = <String>[];
+  final uploadedEvidence = <String>[];
 
   @override
   Future<void> setMeetingSummary({
@@ -151,6 +159,45 @@ class _FakeMeeting extends DailySafetyMeetingService {
     required String meetingId,
     required String summary,
   }) async => summaries.add(summary);
+
+  @override
+  Future<void> saveMeetingForemanPoint({
+    required String organizationId,
+    required String meetingId,
+    required String pointId,
+    required String title,
+    String? note,
+    List<String> subPoints = const [],
+    String? activityId,
+  }) async => savedPoints.add((pointId, title, subPoints));
+
+  @override
+  Future<void> removeMeetingForemanPoint({
+    required String organizationId,
+    required String meetingId,
+    required String pointId,
+  }) async => removedPoints.add(pointId);
+
+  @override
+  Future<String> uploadMeetingEvidence({
+    required String organizationId,
+    required String meetingId,
+    required String fileName,
+    required Uint8List bytes,
+    required String fileType,
+    required MeetingEvidenceType evidenceType,
+    String? description,
+  }) async {
+    uploadedEvidence.add(fileName);
+    return 'ev-1';
+  }
+
+  @override
+  Future<void> removeMeetingEvidence({
+    required String organizationId,
+    required String meetingId,
+    required String evidenceId,
+  }) async => removedEvidence.add(evidenceId);
 
   @override
   Future<void> completeDailySafetyMeeting(
@@ -193,13 +240,18 @@ class _NoData implements ScheduledMeetingData {
   @override
   Stream<List<MeetingForemanPoint>> topics(String o, String id) =>
       Stream.value(const []);
+
+  @override
+  Stream<List<MeetingEvidence>> evidence(String o, String id) =>
+      Stream.value(const []);
 }
 
 class _Data implements ScheduledMeetingData {
-  _Data(this.m, [this.records = const []]);
+  _Data(this.m, [this.records = const [], this.topicPoints = const []]);
 
   final DailySafetyMeeting m;
   final List<MeetingAttendance> records;
+  final List<MeetingForemanPoint> topicPoints;
 
   @override
   Stream<DailySafetyMeeting?> meeting(String o, String id) => Stream.value(m);
@@ -210,6 +262,10 @@ class _Data implements ScheduledMeetingData {
 
   @override
   Stream<List<MeetingForemanPoint>> topics(String o, String id) =>
+      Stream.value(topicPoints);
+
+  @override
+  Stream<List<MeetingEvidence>> evidence(String o, String id) =>
       Stream.value(const []);
 }
 
@@ -437,6 +493,7 @@ void main() {
       WidgetTester tester,
       DailySafetyMeeting m, [
       List<MeetingAttendance> records = const [],
+      List<MeetingForemanPoint> topicPoints = const [],
     ]) async {
       fieldDay = _FakeFieldDay(_dayMap());
       attendance = _FakeAttendance();
@@ -452,7 +509,7 @@ void main() {
             attendance: attendance,
             meeting: meeting,
             concerns: _FakeConcerns(),
-            data: _Data(m, records),
+            data: _Data(m, records, topicPoints),
           ),
         ),
       );
@@ -517,6 +574,63 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Save'));
       await tester.pumpAndSettle();
       expect(meeting.summaries, ['SYNTHETIC summary']);
+    });
+
+    testWidgets('a submitted meeting stays editable: typed subsections '
+        'are shown, can be edited and the topic removed', (tester) async {
+      await open(
+        tester,
+        _meeting(
+          status: 'completed',
+          extra: {
+            'review': {'state': 'submitted'},
+          },
+        ),
+        const [],
+        const [
+          MeetingForemanPoint(
+            id: 'p-1',
+            meetingId: 'm-1',
+            organizationId: 'org',
+            siteId: 'site-1',
+            title: 'Scaffolding',
+            subPoints: ['Ties fitted', 'Base plates level'],
+          ),
+        ],
+      );
+      expect(find.text('SYNTHETIC Ties fitted'), findsNothing);
+      expect(find.text('Ties fitted'), findsOneWidget);
+      expect(find.text('Base plates level'), findsOneWidget);
+      expect(find.text('Add topic'), findsOneWidget);
+
+      await tester.tap(find.text('Edit topic: Scaffolding'));
+      await tester.pumpAndSettle();
+      expect(find.text('Subsections'), findsOneWidget);
+      await tester.enterText(
+        find.byWidgetPredicate(
+          (w) =>
+              w is TextField &&
+              (w.decoration?.labelText?.startsWith('Type a subsection') ??
+                  false),
+        ),
+        'Toe boards fitted',
+      );
+      await tester.tap(find.text('Add subsection'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+      expect(meeting.savedPoints, hasLength(1));
+      expect(meeting.savedPoints.single.$1, 'p-1');
+      expect(meeting.savedPoints.single.$2, 'Scaffolding');
+      expect(meeting.savedPoints.single.$3, [
+        'Ties fitted',
+        'Base plates level',
+        'Toe boards fitted',
+      ]);
+
+      await tester.tap(find.text('Remove: Scaffolding'));
+      await tester.pumpAndSettle();
+      expect(meeting.removedPoints, ['p-1']);
     });
 
     testWidgets('a returned meeting shows the reason and stays editable', (

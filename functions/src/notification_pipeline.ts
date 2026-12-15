@@ -75,6 +75,14 @@ import * as logger from "firebase-functions/logger";
 import {HttpsError, onCall} from "firebase-functions/v2/https";
 import {onSchedule} from "firebase-functions/v2/scheduler";
 import {demoBoundaryViolation} from "./demo_isolation";
+import {
+  AlertSpec,
+  MAX_GROUP_ITEMS,
+  MAX_ITEM_LABEL,
+  alertCategoryOf,
+  alertGroupId,
+  isGrouped,
+} from "./alert_model";
 import {PushAttempt, pushToRecipient} from "./push_callable";
 
 // ---------------------------------------------------------------------------
@@ -213,7 +221,16 @@ export interface PublishParams {
   route?: string;
   id?: string;
   urgent?: boolean;
+  /**
+   * UPGRADE PHASE 2: makes this notification an alert of category A–D
+   * (alert_model.ts). Absent for plain workflow notifications, whose inbox
+   * document is unchanged.
+   */
+  alert?: AlertSpec;
 }
+
+const alertGroupsPath = (org: string) => `organizations/${org}/alert_groups`;
+const alertHistoryPath = (org: string) => `organizations/${org}/alert_history`;
 
 /**
  * Why [recipientUid] must not receive a notification of [org], or null.
@@ -295,10 +312,70 @@ export async function publishNotification(
   const pushRef = db.doc(
     `${deliveriesPath(org)}/${deliveryId(eventId, "push")}`);
 
+  // UPGRADE PHASE 2: the alert, if this is one, and its group pointer.
+  const alert = params.alert;
+  const category = alert ? alertCategoryOf(alert) : null;
+  if (alert && !category) {
+    throw new Error("publishNotification: unknown alert kind.");
+  }
+  const group = alert && isGrouped(alert) ? alert.group : undefined;
+  const groupRef = group ? db.doc(`${alertGroupsPath(org)}/` +
+    alertGroupId(params.recipientUid, group.key)) : null;
+  const item = group ? {key: group.item.key.slice(0, 200),
+    label: group.item.label.slice(0, MAX_ITEM_LABEL)} : null;
+
+  let resultId = ref.id;
   const created = await db.runTransaction(async (tx) => {
-    const [existing, existingEvent] = await tx.getAll(ref, eventRef);
+    const [existing, existingEvent, groupSnap] = await tx.getAll(
+      ref, eventRef, ...(groupRef ? [groupRef] : []));
     if (existing.exists || existingEvent.exists) return false;
     const now = FieldValue.serverTimestamp();
+    // GROUPING (A, C, D): fold into the recipient's open alert of this
+    // group while it is still unread and unacknowledged — no new push.
+    const pointer = groupSnap?.exists ? groupSnap.data() ?? {} : {};
+    // Every fixed id already sent in this group (folded items never get
+    // their own document, so this is what keeps a re-run from resending).
+    const sentIds: string[] = Array.isArray(pointer.sentIds) ?
+      pointer.sentIds : [];
+    if (groupRef && group && item && groupSnap?.exists) {
+      if (params.id && sentIds.includes(params.id)) {
+        resultId = String(pointer.notificationId ?? ref.id);
+        return false;
+      }
+      const openRef = typeof pointer.notificationId === "string" ?
+        collection.doc(pointer.notificationId) : null;
+      const open = openRef ? (await tx.get(openRef)).data() : undefined;
+      if (openRef && open && open.isRead === false && open.alert &&
+        open.alert.acknowledgedAt == null) {
+        const items: Array<{key: string; label: string}> =
+          Array.isArray(open.alert.items) ? [...open.alert.items] : [];
+        if (!items.some((i) => i.key === item.key) &&
+          items.length < MAX_GROUP_ITEMS) {
+          items.push(item);
+        }
+        tx.update(openRef, {
+          "title": group.title(items.length),
+          "message": group.message(items.map((i) => i.label)),
+          "alert.items": items,
+          "alert.count": items.length,
+          // Several items open the list, not one item's page.
+          ...(items.length > 1 ? {relatedEntityId: null} : {}),
+          "updatedAt": now,
+        });
+        tx.update(groupRef, {
+          ...(params.id ? {sentIds: FieldValue.arrayUnion(params.id)} : {}),
+          updatedAt: now,
+        });
+        tx.create(db.collection(alertHistoryPath(org)).doc(), {
+          organizationId: org, notificationId: openRef.id,
+          recipientUid: params.recipientUid, kind: alert?.kind,
+          category, action: "grouped", itemKey: item.key,
+          actorUid: null, at: now,
+        });
+        resultId = openRef.id;
+        return false;
+      }
+    }
     tx.create(ref, {
       organizationId: org,
       recipientUid: params.recipientUid,
@@ -311,7 +388,36 @@ export async function publishNotification(
       isRead: false,
       createdAt: now,
       readAt: null,
+      ...(alert ? {alert: {
+        category,
+        kind: alert.kind,
+        siteId: alert.siteId ?? null,
+        projectId: alert.projectId ?? null,
+        items: item ? [item] : [],
+        count: item ? 1 : 0,
+        open: true,
+        acknowledgedAt: null,
+        escalationLevel: 0,
+        ...(alert.escalatedFrom ? {escalatedFrom: alert.escalatedFrom} : {}),
+      }} : {}),
     });
+    if (alert) {
+      if (groupRef && group) {
+        tx.set(groupRef, {
+          organizationId: org, recipientUid: params.recipientUid,
+          groupKey: group.key.slice(0, 300), notificationId: ref.id,
+          sentIds: [...sentIds, ...(params.id ? [params.id] : [])]
+            .slice(-200),
+          createdAt: now, updatedAt: now,
+        });
+      }
+      tx.create(db.collection(alertHistoryPath(org)).doc(), {
+        organizationId: org, notificationId: ref.id,
+        recipientUid: params.recipientUid, kind: alert.kind, category,
+        action: "created", itemKey: item?.key ?? null,
+        siteId: alert.siteId ?? null, actorUid: null, at: now,
+      });
+    }
     tx.create(eventRef, {
       organizationId: org,
       type: params.type,
@@ -324,6 +430,7 @@ export async function publishNotification(
       recipientUid: params.recipientUid,
       channels: ["inApp", "push"],
       urgent: params.urgent === true,
+      ...(alert ? {alertCategory: category, alertKind: alert.kind} : {}),
       createdAt: now,
     });
     const base = {
@@ -354,7 +461,7 @@ export async function publishNotification(
     });
     return true;
   });
-  if (!created) return ref.id;
+  if (!created) return resultId;
 
   // Also to the recipient's phones/browsers — best effort, never throws.
   // The recipient was checked above, moments ago.

@@ -23,9 +23,16 @@
  * the old learning `safety_requirements`) no longer adds questions or
  * decides the worker's site: a check needs scheduled work today.
  *
+ * PROJECT INDUCTION (UPGRADE PHASE 3a, P3-1): a GO (or GO-corrected) is
+ * REFUSED while the worker is not inducted on the project of today's
+ * scheduled work, or their re-acknowledgement or refresher is due. Someone
+ * AWAITING SIGN-OFF (B1) is not refused. A STOP is ALWAYS accepted. The
+ * induction is its own record: nothing here changes it.
+ *
  * WHAT THIS DOES NOT DO (deliberately, for the first field release)
  *
- * The check WARNS; it never blocks. `recordMeetingAttendance` does not read
+ * Apart from project induction (above), the check WARNS; it never blocks.
+ * `recordMeetingAttendance` does not read
  * it, so a worker who has not done it — or who answered STOP — can still be
  * marked present. The Foreman sees every worker's result on the crew card
  * and decides.
@@ -56,6 +63,8 @@ import {isSafetyOversightMembership} from "./safety_oversight";
 import {meetingAuditEntry} from "./meeting_audit";
 import {changeConcerns} from "./meeting_concern_count";
 import {readMembership, todaysMeetingDate} from "./field_day_context";
+import {projectInductionStatus} from "./induction_status";
+import {INDUCTION_BLOCK_MESSAGES} from "./induction_model";
 
 /** The three possible results of a check — and of a crew's meeting. */
 export const PRE_START_OUTCOMES = ["go", "goCorrected", "stop"] as const;
@@ -559,8 +568,33 @@ export const getMyPreStartCheck = onCall(async (request) => {
       null,
     // P5: the scheduled activities and their record-only statuses.
     schedule: context.schedule ? scheduleView(context.schedule) : null,
+    // UPGRADE PHASE 3a (P3-1): whether a GO will be accepted; STOP always
+    // is.
+    induction: await inductionView(organizationId, context.projectId,
+      worker.uid),
   };
 });
+
+/**
+ * UPGRADE PHASE 3a: the worker's induction on [projectId], as the app
+ * shows it before the check: whether a GO can be accepted, and why not.
+ *
+ * @param {string} organizationId the organization.
+ * @param {string | null} projectId the project of today's work.
+ * @param {string} uid the worker.
+ * @return {Promise<object>} the status.
+ */
+async function inductionView(
+  organizationId: string, projectId: string | null, uid: string
+): Promise<{status: string; goAllowed: boolean; reason: string | null}> {
+  if (!projectId) {
+    return {status: "notApplicable", goAllowed: true, reason: null};
+  }
+  const {status, block} = await projectInductionStatus(organizationId,
+    projectId, uid, new Date());
+  return {status, goAllowed: block === null,
+    reason: block ? INDUCTION_BLOCK_MESSAGES[block] : null};
+}
 
 /**
  * Submits the caller's check for today. `answers` must contain exactly one
@@ -678,6 +712,16 @@ export const submitPreStartCheck = onCall(async (request) => {
       answers.some((a) => a.answer === "fixed") ? "goCorrected" :
         "go";
 
+  // UPGRADE PHASE 3a (P3-1, B1, B2): refuse a GO while the worker is not
+  // cleared by project induction. A STOP is always accepted.
+  const induction = await inductionView(organizationId, context.projectId,
+    worker.uid);
+  if (outcome !== "stop" && !induction.goAllowed) {
+    throw new HttpsError("failed-precondition",
+      `${induction.reason} You can't record a GO until then. You can ` +
+        "still report a STOP if something is unsafe.");
+  }
+
   const check = {
     organizationId,
     workerUid: worker.uid,
@@ -691,6 +735,8 @@ export const submitPreStartCheck = onCall(async (request) => {
     issueCount: answers.filter((a) => a.answer !== "yes").length,
     meetingId: null as string | null,
     concernId: null as string | null,
+    // UPGRADE PHASE 3a: the induction status when submitted (a snapshot).
+    inductionStatus: induction.status,
     submittedAt: FieldValue.serverTimestamp(),
     createdAt: FieldValue.serverTimestamp(),
     // P5: which scheduled activities this check was for, and what their
@@ -726,6 +772,8 @@ export const submitPreStartCheck = onCall(async (request) => {
         "today. Check their Pre-Start answers before work begins.",
       relatedEntityType: "preStartCheck",
       relatedEntityId: checkRef.id,
+      // UPGRADE PHASE 2: an immediate alert (B), never grouped.
+      alert: {kind: "preStartStop", siteId: context.siteId},
     })));
   }
 

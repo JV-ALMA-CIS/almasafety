@@ -145,16 +145,21 @@ void main() {
   });
   test("prints the Foreman's own points after the library's, marked, with "
       'the activity and what was discussed', () async {
-    MeetingForemanPoint own(String title, {String? note, String? activity}) =>
-        MeetingForemanPoint(
-          id: title,
-          meetingId: 'm1',
-          organizationId: 'org',
-          siteId: 'site-1',
-          title: title,
-          note: note,
-          activityId: activity,
-        );
+    MeetingForemanPoint own(
+      String title, {
+      String? note,
+      String? activity,
+      List<String> subPoints = const [],
+    }) => MeetingForemanPoint(
+      id: title,
+      meetingId: 'm1',
+      organizationId: 'org',
+      siteId: 'site-1',
+      title: title,
+      note: note,
+      subPoints: subPoints,
+      activityId: activity,
+    );
     final report = dailyMeetingReport(
       meeting: timed,
       siteName: 'Rosslyn Ridge',
@@ -164,19 +169,28 @@ void main() {
       pointTitles: const {'height': 'Working at Height'},
       pointNotes: const {},
       foremanPoints: [
-        own('Wet sheets', note: 'Wait until dry', activity: 'roof'),
-        own('Housekeeping'),
+        own(
+          'Wet sheets',
+          note: 'Wait until dry',
+          activity: 'roof',
+          subPoints: ['Check edges', 'Re-cover overnight'],
+        ),
+        own('Housekeeping', subPoints: ['Sweep walkways']),
       ],
       attendance: const [],
       concerns: const [],
       correctiveActions: const [],
       nameFor: (_) => null,
+      recorderDesignationLabel: 'Subcontractor Safety Officer',
     );
 
     expect(report.points, [
       ('Working at Height', null),
-      ('Wet sheets (added by Foreman, about Roofing)', 'Wait until dry'),
-      ('Housekeeping (added by Foreman)', null),
+      (
+        'Wet sheets (added by Foreman, about Roofing)',
+        'Wait until dry; Check edges; Re-cover overnight',
+      ),
+      ('Housekeeping (added by Foreman)', 'Sweep walkways'),
     ]);
     final text = _pdfText(
       await buildDailyMeetingPdf(
@@ -187,5 +201,7 @@ void main() {
     );
     expect(text, contains('Wet sheets (added by Foreman, about Roofing)'));
     expect(text, contains('Wait until dry'));
+    expect(text, contains('Check edges'));
+    expect(text, contains('Fred Foreman (Subcontractor Safety Officer)'));
   });
 }

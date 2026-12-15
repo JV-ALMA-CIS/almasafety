@@ -267,9 +267,6 @@ void main() {
         expect(localizedMeetingKind(en, k), k.label);
         expect(localizedMeetingSchedule(en, k), k.schedule);
         expect(localizedMeetingAudience(en, k), k.audience);
-        for (final topic in k.defaultTopics) {
-          expect(localizedMeetingTopic(en, topic), topic);
-        }
       }
       for (final s in DailySafetyMeetingStatus.values) {
         expect(localizedDailyMeetingStatus(en, s), s.label);
@@ -326,18 +323,6 @@ void main() {
       }
     });
 
-    test('checklist subjects: shown translated, typed subjects unchanged', () {
-      for (final k in SafetyMeetingKind.values) {
-        final shown = [
-          for (final topic in k.defaultTopics) localizedMeetingTopic(sw, topic),
-        ];
-        expect(shown.toSet(), hasLength(k.defaultTopics.length));
-        for (var i = 0; i < shown.length; i++) {
-          expect(shown[i], isNot(k.defaultTopics[i]));
-        }
-      }
-      expect(localizedMeetingTopic(sw, 'Heat stress'), 'Heat stress');
-    });
   });
 
   group('Safety Plans and schedules', () {

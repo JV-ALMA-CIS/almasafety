@@ -16,11 +16,13 @@ import 'package:jva_safety/features/work_schedule/presentation/work_schedule_scr
 import 'package:jva_safety/routing/app_router.dart';
 import 'package:jva_safety/routing/app_routes.dart';
 
-/// R3 work schedule screen. ALL MATERIAL IS SYNTHETIC. The fake service
-/// stands in for the R3 callables; the screen holds no rules, so these
-/// tests check what each role is OFFERED and that the server's clearance,
-/// outstanding briefings, make-safe status and switch-over state are shown
-/// as given — never presented as "cleared" when the server says otherwise.
+/// R3 work schedule screen — READ-ONLY since Upgrade Phase 1 (the Site
+/// Manager plans in the Weekly Planner, see weekly_planner_screen_test).
+/// ALL MATERIAL IS SYNTHETIC. These tests check that no role is offered a
+/// planning action here, that the Safety Officer sees "This Week on Site"
+/// with no make-safe queue (G4), and that the server's clearance,
+/// outstanding briefings and switch-over state are shown as given — never
+/// presented as "cleared" when the server says otherwise.
 
 const _org = 'org-alpha';
 const _week = '2026-11-30';
@@ -117,28 +119,10 @@ Map<String, Object?> _view({
   'names': {'f-1': 'Faith Foreman', 'w-1': 'Wanjiru Worker'},
 };
 
+/// Every write records itself: the read-only screen must send none.
 class _FakeService extends ScheduleService {
-  _FakeService(
-    this.view, {
-    this.records = const [],
-    this.catalogueData = const {
-      'baseline': {'versionNumber': 1},
-      'activities': [
-        {
-          'activityItemId': 'a-1',
-          'name': 'SYNTHETIC formwork',
-          'blockMessages': [],
-          'requirements': {
-            'workPackageName': 'SYNTHETIC structure',
-            'trade': 'Carpentry',
-          },
-        },
-      ],
-    },
-  });
+  _FakeService(this.view);
   final Map<String, Object?> view;
-  final List<Map<String, Object?>> records;
-  final Map<String, Object?> catalogueData;
   final calls = <String>[];
 
   @override
@@ -146,13 +130,10 @@ class _FakeService extends ScheduleService {
       ScheduleWeekView.fromMap(view);
 
   @override
-  Future<ScheduleCatalogue> catalogue(String o, String s) async =>
-      ScheduleCatalogue.fromMap(catalogueData);
-
-  @override
-  Future<List<MakeSafeRecord>> makeSafeRecords(String org) async => [
-    for (final r in records) MakeSafeRecord.fromMap(r),
-  ];
+  Future<ScheduleCatalogue> catalogue(String o, String s) async {
+    calls.add('catalogue');
+    return ScheduleCatalogue.fromMap(const {});
+  }
 
   @override
   Future<void> retrySwitchOver(String org, String siteId) async {
@@ -226,171 +207,66 @@ Future<void> _pump(
   await tester.pumpAndSettle();
 }
 
+const _planningActions = [
+  'Publish week',
+  'Assign Foreman',
+  'Change Foreman',
+  'Adjust crew',
+  'Add activity',
+  'Crews',
+  'Schedule an activity',
+  'Schedule another activity',
+  'Issue the week',
+  'Change',
+  'Cancel',
+  'Open this week',
+  'Retry switch-over',
+  'Review',
+];
+
 void main() {
-  test('planning any day opens the next full work week', () {
-    expect(initialScheduleWeekOf(DateTime(2026, 12, 6)), '2026-12-07');
-    expect(initialScheduleWeekOf(DateTime(2026, 12, 5)), '2026-12-07');
-    expect(initialScheduleWeekOf(DateTime(2026, 12, 2)), '2026-12-07');
-    expect(initialScheduleWeekOf(DateTime(2026, 12, 4)), '2026-12-07');
+  test('planning any day opens the current week ("schedule it for Friday")', () {
+    expect(initialScheduleWeekOf(DateTime(2026, 12, 6)), '2026-11-30');
+    expect(initialScheduleWeekOf(DateTime(2026, 12, 5)), '2026-11-30');
+    expect(initialScheduleWeekOf(DateTime(2026, 12, 2)), '2026-11-30');
+    expect(initialScheduleWeekOf(DateTime(2026, 12, 4)), '2026-11-30');
+    expect(initialScheduleWeekOf(DateTime(2026, 12, 7)), '2026-12-07');
   });
 
-  testWidgets('the Site Manager gets the planner actions', (tester) async {
-    final service = _FakeService(
-      _view(canSchedule: true, entries: [_entry(executable: true)]),
-    );
-    await _pump(tester, AppRole.siteManager, service);
-    expect(find.text('Schedule another activity'), findsOneWidget);
-    expect(find.text('Issue the week'), findsOneWidget);
-    expect(find.text('Change'), findsOneWidget);
-    expect(find.text('Cancel'), findsOneWidget);
-    expect(find.text('Cleared for work'), findsOneWidget);
+  test('"This Week on Site" opens the current week', () {
+    expect(currentWeekOf(DateTime(2026, 12, 6)), '2026-11-30');
+    expect(currentWeekOf(DateTime(2026, 12, 7)), '2026-12-07');
+  });
+
+  test('catalogue activities sort by natural work-package order (WP-01 '
+      'first), duplicate WP-01 items both kept and adjacent', () {
+    CatalogueActivity activity(String id, String wp, String name) =>
+        CatalogueActivity(
+          activityItemId: id,
+          name: name,
+          blockMessages: const [],
+          requirements: ActivityRequirements(workPackageName: wp),
+        );
+    final activities = [
+      activity('a-3', 'WP-03', 'Steel fixing'),
+      activity('a-10', 'WP-10', 'Painting'),
+      activity('a-1b', 'WP-01', 'Formwork'),
+      activity('a-2', 'WP-02', 'Rebar'),
+      activity('a-1a', 'WP-01', 'Excavation'),
+    ]..sort(compareCatalogueActivities);
     expect(
-      find.text('Site time zone: Africa/Nairobi · today 2026-11-30'),
-      findsOneWidget,
+      [for (final a in activities) a.activityItemId],
+      ['a-1a', 'a-1b', 'a-2', 'a-3', 'a-10'],
     );
+    expect(compareNatural('WP-2', 'WP-10'), isNegative);
+    expect(compareNatural('WP-01', 'WP-01'), 0);
   });
-
-  testWidgets(
-    'activity catalogue reflects scheduled work in the selected week',
-    (tester) async {
-      final service = _FakeService(
-        _view(canSchedule: true, entries: [_entry(executable: true)]),
-      );
-      await _pump(tester, AppRole.siteManager, service);
-      expect(find.text('Activities for this week'), findsOneWidget);
-      expect(find.textContaining('Scheduled this week'), findsOneWidget);
-      expect(find.widgetWithText(Chip, 'Scheduled'), findsOneWidget);
-      expect(find.widgetWithText(Chip, 'Not scheduled'), findsNothing);
-    },
-  );
 
   testWidgets('the week label opens a calendar date picker', (tester) async {
-    final service = _FakeService(_view(canSchedule: true));
-    await _pump(tester, AppRole.siteManager, service);
+    await _pump(tester, AppRole.safetyOfficer, _FakeService(_view()));
     await tester.tap(find.text('Week of $_week'));
     await tester.pumpAndSettle();
     expect(find.byType(DatePickerDialog), findsOneWidget);
-  });
-
-  testWidgets(
-    'the Site Manager sees published baseline activities before opening a week',
-    (tester) async {
-      final service = _FakeService(_view(canSchedule: true, hasWeek: false));
-      await _pump(tester, AppRole.siteManager, service);
-      expect(find.text('Activities for this week'), findsOneWidget);
-      expect(find.byKey(const ValueKey('catalogue-a-1')), findsOneWidget);
-      expect(find.text('SYNTHETIC formwork'), findsOneWidget);
-      expect(find.textContaining('Published baseline v1'), findsOneWidget);
-      expect(find.text('Open this week'), findsOneWidget);
-    },
-  );
-
-  testWidgets('the Site Manager can open an empty week', (tester) async {
-    final service = _FakeService(_view(canSchedule: true, hasWeek: false));
-    await _pump(tester, AppRole.siteManager, service);
-    await tester.tap(find.text('Open this week'));
-    await tester.pumpAndSettle();
-    expect(service.calls, ['open:$_week']);
-  });
-
-  testWidgets('the Site Manager can save a draft activity before a Foreman '
-      'is available, and sees that assignment is needed before issuing', (
-    tester,
-  ) async {
-    final service = _FakeService(
-      _view(canSchedule: true),
-      catalogueData: const {
-        'baseline': {'versionNumber': 1},
-        'foremen': [],
-        'workers': [],
-        'activities': [
-          {
-            'activityItemId': 'a-1',
-            'name': 'SYNTHETIC formwork',
-            'blockMessages': [],
-            'requirements': {'workPackageName': 'SYNTHETIC structure'},
-          },
-        ],
-      },
-    );
-    await _pump(tester, AppRole.siteManager, service);
-    await tester.tap(find.text('Schedule an activity'));
-    await tester.pumpAndSettle();
-    final dialog = find.byType(AlertDialog);
-    await tester.tap(
-      find.descendant(of: dialog, matching: find.text('SYNTHETIC formwork')),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('schedule-day-2026-11-30')));
-    await tester.pumpAndSettle();
-    expect(
-      find.textContaining('assign a site Foreman before issuing'),
-      findsOneWidget,
-    );
-    final scheduleButton = tester.widget<ElevatedButton>(
-      find.widgetWithText(ElevatedButton, 'Schedule'),
-    );
-    expect(scheduleButton.onPressed, isNotNull);
-    await tester.tap(find.widgetWithText(ElevatedButton, 'Schedule'));
-    await tester.pumpAndSettle();
-    expect(service.calls, ['schedule:a-1:2026-11-30:null']);
-  });
-
-  testWidgets('the Site Manager can select and schedule multiple activities', (
-    tester,
-  ) async {
-    final service = _FakeService(
-      _view(canSchedule: true),
-      catalogueData: {
-        'baseline': {'versionNumber': 1},
-        'activities': [
-          {
-            'activityItemId': 'a-1',
-            'name': 'SYNTHETIC formwork',
-            'blockMessages': [],
-            'requirements': {'workPackageName': 'SYNTHETIC structure'},
-          },
-          {
-            'activityItemId': 'a-2',
-            'name': 'SYNTHETIC rebar',
-            'blockMessages': [],
-            'requirements': {'workPackageName': 'SYNTHETIC structure'},
-          },
-        ],
-      },
-    );
-    await _pump(tester, AppRole.siteManager, service);
-    await tester.tap(find.text('Schedule an activity'));
-    await tester.pumpAndSettle();
-    final dialog = find.byType(AlertDialog);
-    await tester.tap(
-      find.descendant(of: dialog, matching: find.text('SYNTHETIC formwork')),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(of: dialog, matching: find.text('SYNTHETIC rebar')),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('schedule-day-2026-11-30')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('schedule-day-2026-12-01')));
-    await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<ElevatedButton>(
-            find.widgetWithText(ElevatedButton, 'Schedule 2 activities'),
-          )
-          .onPressed,
-      isNotNull,
-    );
-    await tester.tap(
-      find.widgetWithText(ElevatedButton, 'Schedule 2 activities'),
-    );
-    await tester.pumpAndSettle();
-    expect(service.calls, [
-      'schedule:a-1:2026-11-30,2026-12-01:null',
-      'schedule:a-2:2026-11-30,2026-12-01:null',
-    ]);
   });
 
   for (final role in [AppRole.foreman, AppRole.worker]) {
@@ -400,17 +276,12 @@ void main() {
       expect(find.text('SYNTHETIC formwork'), findsOneWidget);
       expect(find.text('Foreman: Faith Foreman'), findsOneWidget);
       expect(find.text('PPE: Helmet'), findsOneWidget);
-      for (final action in [
-        'Schedule an activity',
-        'Issue the week',
-        'Change',
-        'Cancel',
-        'Open this week',
-        'Retry switch-over',
-      ]) {
+      expect(find.text('Cleared for work'), findsOneWidget);
+      for (final action in _planningActions) {
         expect(find.text(action), findsNothing, reason: action);
       }
       expect(find.text('Urgent make-safe records'), findsNothing);
+      expect(service.calls, isEmpty);
     });
   }
 
@@ -419,7 +290,6 @@ void main() {
   ) async {
     final service = _FakeService(
       _view(
-        canSchedule: true,
         entries: [
           _entry(
             outstanding: ['w-1'],
@@ -428,7 +298,7 @@ void main() {
         ],
       ),
     );
-    await _pump(tester, AppRole.siteManager, service);
+    await _pump(tester, AppRole.safetyOfficer, service);
     expect(find.text('Cleared for work'), findsNothing);
     expect(find.text('Not cleared'), findsOneWidget);
     expect(find.text('1 briefing(s) outstanding'), findsOneWidget);
@@ -439,61 +309,72 @@ void main() {
     );
   });
 
-  testWidgets('a stale week shows the switch-over banner, locks planning '
-      'and offers the Site Manager a retry', (tester) async {
+  testWidgets('a stale week shows the switch-over banner with no retry '
+      'action (the Site Manager retries from the Weekly Planner)', (
+    tester,
+  ) async {
     final service = _FakeService(
       _view(
-        canSchedule: true,
         onCurrentBaseline: false,
         rebase: {'status': 'failed', 'error': 'SYNTHETIC failure'},
         entries: [_entry()],
       ),
     );
-    await _pump(tester, AppRole.siteManager, service);
+    await _pump(tester, AppRole.safetyOfficer, service);
     expect(
       find.text('This week was planned against a superseded baseline'),
       findsOneWidget,
     );
     expect(find.textContaining('SYNTHETIC failure'), findsOneWidget);
-    expect(find.text('Schedule an activity'), findsNothing);
-    expect(find.text('Issue the week'), findsNothing);
-    expect(find.text('Change'), findsNothing);
-    await tester.tap(find.text('Retry switch-over'));
-    await tester.pumpAndSettle();
-    expect(service.calls, ['retry:site-1']);
+    expect(find.text('Retry switch-over'), findsNothing);
+    expect(service.calls, isEmpty);
   });
 
-  testWidgets('the Safety Officer sees schedules read-only and the '
-      'make-safe review queue', (tester) async {
+  testWidgets('G4: the Safety Officer sees "This Week on Site" read-only, '
+      'with no make-safe queue or review action', (tester) async {
     final service = _FakeService(
       _view(
         entries: [
           _entry(kind: 'urgentMakeSafe', review: {'status': 'pendingReview'}),
         ],
       ),
-      records: [
-        {
-          'scheduleId': 'site-1_$_week',
-          'entryId': 'e-1',
-          'siteId': 'site-1',
-          'activityName': 'SYNTHETIC formwork',
-          'days': ['2026-12-01'],
-          'reason': 'SYNTHETIC loose panel',
-          'review': {'status': 'pendingReview'},
-        },
-      ],
     );
     await _pump(tester, AppRole.safetyOfficer, service);
-    expect(find.text('Schedule an activity'), findsNothing);
-    expect(find.text('Cancel'), findsNothing);
-    expect(find.text('Urgent make-safe records'), findsOneWidget);
-    expect(find.text('Awaiting your review'), findsOneWidget);
+    expect(find.text('This Week on Site'), findsOneWidget);
+    expect(find.text("Each site's planned work, read-only"), findsOneWidget);
+    for (final action in _planningActions) {
+      expect(find.text(action), findsNothing, reason: action);
+    }
+    expect(find.text('Urgent make-safe records'), findsNothing);
+    expect(find.text('Awaiting your review'), findsNothing);
+    // The make-safe entry stays visible, and never as "cleared".
+    expect(find.text('Urgent make-safe'), findsOneWidget);
+    expect(find.text('SYNTHETIC formwork'), findsOneWidget);
     expect(
-      find.text('Urgent make-safe · awaiting Safety Officer review'),
+      find.text('Make-safe reason: SYNTHETIC loose panel'),
       findsOneWidget,
     );
     expect(find.text('Cleared for work'), findsNothing);
-    expect(find.text('Review'), findsOneWidget);
+    expect(service.calls, isEmpty);
+  });
+
+  testWidgets('a make-safe review recorded before G4 stays visible as '
+      'history', (tester) async {
+    await _pump(
+      tester,
+      AppRole.safetyOfficer,
+      _FakeService(
+        _view(
+          entries: [
+            _entry(
+              kind: 'urgentMakeSafe',
+              review: {'status': 'reviewed', 'outcome': 'acceptable'},
+            ),
+          ],
+        ),
+      ),
+    );
+    expect(find.textContaining('Urgent make-safe · reviewed'), findsOneWidget);
   });
 
   testWidgets('the Admin is told schedules are not part of its role', (
@@ -505,31 +386,48 @@ void main() {
     expect(find.text('SYNTHETIC formwork'), findsNothing);
   });
 
-  group('the work schedule route', () {
-    test('the Admin is redirected away', () {
-      expect(
-        authRedirect(
-          AuthStatus.authenticated,
-          AppRoutes.workSchedule,
-          isPlatformAdministrator: true,
-        ),
-        AppRoutes.dashboard,
-      );
-      expect(
-        systemAdministratorRoutes,
-        isNot(contains(AppRoutes.workSchedule)),
-      );
+  group('the schedule routes', () {
+    test('the Admin is redirected away from every schedule route', () {
+      for (final route in [
+        AppRoutes.workSchedule,
+        AppRoutes.thisWeekOnSite,
+        AppRoutes.reviews,
+      ]) {
+        expect(
+          authRedirect(
+            AuthStatus.authenticated,
+            route,
+            isPlatformAdministrator: true,
+          ),
+          AppRoutes.dashboard,
+          reason: route,
+        );
+        expect(systemAdministratorRoutes, isNot(contains(route)));
+      }
     });
 
-    test('Safety Officer, Site Manager, Foreman and Worker reach it', () {
+    test('G4: the Safety Officer reaches "This Week on Site" and Reviews, '
+        'never the planning route', () {
       expect(
         authRedirect(
           AuthStatus.authenticated,
           AppRoutes.workSchedule,
           isSafetyOfficer: true,
         ),
-        isNull,
+        AppRoutes.dashboard,
       );
+      expect(safetyOfficerRoutes, isNot(contains(AppRoutes.workSchedule)));
+      for (final route in [AppRoutes.thisWeekOnSite, AppRoutes.reviews]) {
+        expect(
+          authRedirect(AuthStatus.authenticated, route, isSafetyOfficer: true),
+          isNull,
+          reason: route,
+        );
+      }
+    });
+
+    test('Site Manager, Foreman and Worker reach the work schedule but '
+        'not the Safety Officer pages', () {
       expect(
         authRedirect(
           AuthStatus.authenticated,
@@ -542,6 +440,22 @@ void main() {
         authRedirect(AuthStatus.authenticated, AppRoutes.workSchedule),
         isNull,
       );
+      for (final route in [AppRoutes.thisWeekOnSite, AppRoutes.reviews]) {
+        expect(
+          authRedirect(
+            AuthStatus.authenticated,
+            route,
+            canManageOrgContent: true,
+          ),
+          AppRoutes.dashboard,
+          reason: route,
+        );
+        expect(
+          authRedirect(AuthStatus.authenticated, route),
+          AppRoutes.dashboard,
+          reason: route,
+        );
+      }
     });
   });
 
@@ -570,13 +484,12 @@ void main() {
       'safetyReview': {'status': 'pending', 'openBlocking': 1},
     };
 
-    testWidgets('the Site Manager sees the review state and can open it', (
-      tester,
-    ) async {
+    testWidgets('the Safety Officer sees the review state and can open '
+        'it', (tester) async {
       await _pump(
         tester,
-        AppRole.siteManager,
-        _FakeService(_view(canSchedule: true, entries: [reviewed(_entry())])),
+        AppRole.safetyOfficer,
+        _FakeService(_view(entries: [reviewed(_entry())])),
       );
       expect(find.text('Awaiting safety review'), findsOneWidget);
       expect(find.text('1 blocking finding(s)'), findsOneWidget);
@@ -612,10 +525,9 @@ void main() {
   ) async {
     await _pump(
       tester,
-      AppRole.siteManager,
+      AppRole.safetyOfficer,
       _FakeService(
         _view(
-          canSchedule: true,
           entries: [
             {
               ..._entry(),
@@ -636,50 +548,35 @@ void main() {
   });
 
   group('Kiswahili (Phase 3c)', () {
-    testWidgets('the Site Manager plans in Kiswahili at 320px, large text', (
-      tester,
-    ) async {
+    testWidgets('the Safety Officer sees "This Week on Site" in Kiswahili '
+        'at 320px, large text', (tester) async {
       TestLocale.use(const Locale('sw'), scale: 1.3);
       final service = _FakeService(
-        _view(canSchedule: true, entries: [_entry(executable: true)]),
+        _view(
+          entries: [
+            _entry(executable: true),
+            _entry(id: 'e-2', kind: 'urgentMakeSafe'),
+          ],
+        ),
       );
-      await _pump(tester, AppRole.siteManager, service, narrow: true);
+      await _pump(tester, AppRole.safetyOfficer, service, narrow: true);
       final sw = TestLocale.sw;
       for (final label in [
-        sw.wsTitle,
-        sw.wsScheduleAnother,
-        sw.wsIssueWeek,
-        sw.wsChange,
-        sw.wsCancel,
+        sw.twTitle,
+        sw.twSubtitle,
         sw.wsCleared,
-        sw.wsActivitiesTitle,
+        sw.wpMakeSafe,
         sw.wsWeekOf(_week),
       ]) {
         expect(find.text(label), findsWidgets, reason: label);
       }
-      expect(find.text('Issue the week'), findsNothing);
+      expect(find.text('This Week on Site'), findsNothing);
+      expect(find.text(sw.wsMakeSafeRecords), findsNothing);
+      expect(find.text(sw.wsReview), findsNothing);
       // Activity names and people stay as stored.
       expect(find.text('SYNTHETIC formwork'), findsWidgets);
-      expect(find.text(sw.wsForeman('Faith Foreman')), findsOneWidget);
+      expect(find.text(sw.wsForeman('Faith Foreman')), findsWidgets);
       expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('the schedule dialog is translated', (tester) async {
-      TestLocale.use(const Locale('sw'), scale: 1.3);
-      final service = _FakeService(
-        _view(canSchedule: true, entries: [_entry(executable: true)]),
-      );
-      await _pump(tester, AppRole.siteManager, service, narrow: true);
-      final sw = TestLocale.sw;
-      await tester.ensureVisible(find.text(sw.wsScheduleAnother));
-      await tester.tap(find.text(sw.wsScheduleAnother));
-      await tester.pumpAndSettle();
-      expect(find.text(sw.sdScheduleWork), findsOneWidget);
-      expect(find.text(sw.sdEntryType), findsOneWidget);
-      expect(find.text(sw.sdMakeSafe), findsOneWidget);
-      expect(tester.takeException(), isNull);
-      await tester.tap(find.text(sw.commonCancel).last);
-      await tester.pumpAndSettle();
     });
 
     for (final role in [AppRole.foreman, AppRole.worker]) {
@@ -695,6 +592,9 @@ void main() {
         expect(find.text(sw.wsSubCrew), findsOneWidget);
         expect(find.text(sw.wsPpe('Helmet')), findsOneWidget);
         for (final action in [
+          sw.wpPublishWeek,
+          sw.wpAssignForeman,
+          sw.wpAddActivity,
           sw.wsScheduleOne,
           sw.wsIssueWeek,
           sw.wsChange,
@@ -705,38 +605,6 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
-
-    testWidgets('the Safety Officer sees the make-safe queue in Kiswahili', (
-      tester,
-    ) async {
-      TestLocale.use(const Locale('sw'), scale: 1.3);
-      final service = _FakeService(
-        _view(
-          entries: [
-            _entry(kind: 'urgentMakeSafe', review: {'status': 'pendingReview'}),
-          ],
-        ),
-        records: [
-          {
-            'scheduleId': 'site-1_$_week',
-            'entryId': 'e-1',
-            'siteId': 'site-1',
-            'activityName': 'SYNTHETIC formwork',
-            'days': ['2026-12-01'],
-            'reason': 'SYNTHETIC loose panel',
-            'review': {'status': 'pendingReview'},
-          },
-        ],
-      );
-      await _pump(tester, AppRole.safetyOfficer, service, narrow: true);
-      final sw = TestLocale.sw;
-      expect(find.text(sw.wsMakeSafeRecords), findsOneWidget);
-      expect(find.text(sw.wsAwaitingYourReview), findsOneWidget);
-      expect(find.text(sw.wsReview), findsOneWidget);
-      expect(find.text(sw.wsScheduleOne), findsNothing);
-      expect(find.text('SYNTHETIC loose panel'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
 
     testWidgets('the Admin is told in Kiswahili that schedules are not its '
         'role', (tester) async {

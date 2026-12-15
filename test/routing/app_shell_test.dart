@@ -502,6 +502,10 @@ void main() {
         // retired learning library, requirements and compliance screens.
         'Crew Briefings',
         'Safety Video Library',
+        // UPGRADE PHASE 1: her review work and the read-only week.
+        'Safety Plan Reviews',
+        'Reviews',
+        'This Week on Site',
         'Analytics',
         'Reports',
       ]) {
@@ -523,6 +527,10 @@ void main() {
         'Crew Compliance',
         'Safety Requirements',
         'Learning Compliance',
+        // G4: she does not own scheduling.
+        'Schedules & Make-safe',
+        'Work Schedule',
+        'Weekly Planner',
       ]) {
         expect(find.text(hidden), findsNothing, reason: '$hidden is hidden');
       }
@@ -559,10 +567,20 @@ void main() {
       await tester.pumpAndSettle();
       final bar = find.byType(NavigationBar);
       expect(bar, findsOneWidget);
-      for (final tab in ['Home', 'Meetings', 'Hazards', 'Insights']) {
+      // UPGRADE PHASE 1: her priorities — Safety Plan Reviews first, then
+      // Crew Briefings and the Reviews inbox. No schedule tab (G4).
+      for (final tab in ['Home', 'Plan Reviews', 'Briefings', 'Reviews']) {
         expect(
           find.descendant(of: bar, matching: find.text(tab)),
           findsOneWidget,
+          reason: tab,
+        );
+      }
+      for (final tab in ['Work Schedule', 'Weekly Planner', 'Schedule']) {
+        expect(
+          find.descendant(of: bar, matching: find.text(tab)),
+          findsNothing,
+          reason: tab,
         );
       }
     });

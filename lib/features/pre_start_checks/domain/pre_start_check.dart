@@ -93,6 +93,31 @@ class PreStartSubmission {
 
 /// The signed-in worker's check for today: either the [questions] still to
 /// answer, or the [submission] already made (a worker checks once a day).
+/// UPGRADE PHASE 3b: the worker's project induction as Pre-Start sees it
+/// (P3-1, B1, B2). When [goAllowed] is false the server refuses a GO; a
+/// STOP is always accepted.
+class PreStartInduction {
+  const PreStartInduction({required this.status, required this.goAllowed});
+
+  /// The server's effective status id, e.g. `notInducted`.
+  final String status;
+  final bool goAllowed;
+
+  static PreStartInduction? fromMap(Object? raw) {
+    if (raw is! Map) return null;
+    final status = raw['status'];
+    return PreStartInduction(
+      status: status is String ? status : '',
+      goAllowed: raw['goAllowed'] != false,
+    );
+  }
+}
+
+/// Whether [message] is the server's refusal of a GO because the worker's
+/// project induction is not complete (`submitPreStartCheck`).
+bool isInductionGoRefusal(String? message) =>
+    message != null && message.contains("You can't record a GO until then");
+
 class MyPreStartCheck {
   const MyPreStartCheck({
     required this.date,
@@ -100,6 +125,7 @@ class MyPreStartCheck {
     required this.questions,
     this.submission,
     this.schedule,
+    this.induction,
   });
 
   final String date;
@@ -110,6 +136,9 @@ class MyPreStartCheck {
   /// P5: today's scheduled activities and their record-only statuses;
   /// null when the worker has nothing scheduled (the legacy check).
   final PreStartSchedule? schedule;
+
+  /// UPGRADE PHASE 3b: null on an older server (treated as cleared).
+  final PreStartInduction? induction;
 
   bool get isDone => submission != null;
 
@@ -131,6 +160,7 @@ class MyPreStartCheck {
           ? PreStartSubmission.fromMap(submission)
           : null,
       schedule: PreStartSchedule.fromMap(map['schedule']),
+      induction: PreStartInduction.fromMap(map['induction']),
     );
   }
 }

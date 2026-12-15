@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../../../l10n/l10n.dart';
 import '../../../l10n/safety_labels.dart';
 
@@ -5,9 +7,13 @@ import 'inspection_pdf.dart';
 import '../../../core/reports/report_context.dart';
 import '../../../core/reports/print_report_button.dart';
 import '../../../core/reports/pdf_report.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher_string.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/session_controller.dart';
@@ -17,10 +23,14 @@ import '../../../core/theme/app_text_styles.dart';
 import '../../../core/widgets/accent_card.dart';
 import '../../../core/widgets/feature_header.dart';
 import '../../../core/widgets/live_stream_builder.dart';
+import '../../../core/widgets/project_site_picker.dart';
 import '../../../routing/app_routes.dart';
 import '../../authentication/domain/app_role.dart';
 import '../../authentication/presentation/auth_error_banner.dart';
+import '../../organizations/data/project_repository.dart';
 import '../../organizations/data/site_repository.dart';
+import '../../organizations/domain/organization_record_status.dart';
+import '../../organizations/domain/site.dart';
 import '../../organizations/presentation/report_site_picker.dart';
 import '../data/inspection_repository.dart';
 import '../data/inspection_service.dart';
@@ -45,12 +55,16 @@ class InspectionsScreen extends StatefulWidget {
     this.repository,
     this.service,
     this.siteRepository,
+    this.projectRepository,
   });
 
   /// Injected in tests.
   final InspectionRepository? repository;
   final InspectionService? service;
   final SiteRepository? siteRepository;
+
+  /// Project-first start picker source; injected in tests.
+  final ProjectRepository? projectRepository;
 
   @override
   State<InspectionsScreen> createState() => _InspectionsScreenState();
@@ -83,6 +97,7 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
           organizationId: organizationId,
           service: _service,
           siteRepository: widget.siteRepository,
+          projectRepository: widget.projectRepository,
         ),
       ),
     );
@@ -141,17 +156,17 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
     final isManager =
         isPlatformAdmin || role == AppRole.admin || role == AppRole.siteManager;
     final isForeman = role == AppRole.foreman;
-    // PHASE 2: a Safety Officer sees every inspection, its findings and its
-    // sign-off state, read-only — no starting, checklist editing, installing
-    // or signing off (all of which stay manager/foreman-only).
-    final readOnly = session.isSafetyOversightReadOnly;
-    final seesAll = isManager || readOnly;
+    // A Safety Officer sees every inspection AND writes their own
+    // free-form inspections (title, sections and subsections typed by
+    // the inspector — there is no predefined checklist any more).
+    final isOfficer = role == AppRole.safetyOfficer;
+    final readOnly = session.isSafetyOversightReadOnly && !isOfficer;
+    final canStart = isManager || isForeman || isOfficer;
+    final seesAll = isManager || isOfficer || readOnly;
     final mySiteIds = session.activeMembership?.siteIds ?? const <String>[];
     final l10n = context.l10n;
 
-    if (organizationId == null ||
-        uid == null ||
-        !(isManager || isForeman || readOnly)) {
+    if (organizationId == null || uid == null || !canStart) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.lg),
@@ -243,7 +258,7 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
                 const SizedBox(height: AppSpacing.md),
                 AuthErrorBanner(message: _errorMessage!),
               ],
-              if (!readOnly) ...[
+              if (canStart) ...[
                 const SizedBox(height: AppSpacing.md),
                 Text(l10n.inspPlanNote, style: AppTextStyles.bodyMedium),
               ],
@@ -325,7 +340,7 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
               ],
             ],
           ),
-          floatingActionButton: !readOnly
+          floatingActionButton: canStart
               ? FloatingActionButton.extended(
                   heroTag: 'start-inspection',
                   backgroundColor: AppColors.inspections,
@@ -420,18 +435,22 @@ class InspectionCard extends StatelessWidget {
   }
 }
 
-/// Picks the site, then starts an inspection of the adopted Safety Plan
-/// controls for its scheduled work this week.
+/// Picks the site, then opens the free-form builder where the inspector
+/// types the inspection's title, sections and subsections.
 class _StartInspectionScreen extends StatefulWidget {
   const _StartInspectionScreen({
     required this.organizationId,
     required this.service,
     this.siteRepository,
+    this.projectRepository,
   });
 
   final String organizationId;
   final InspectionService service;
   final SiteRepository? siteRepository;
+
+  /// Project-first picker source; injected in tests.
+  final ProjectRepository? projectRepository;
 
   @override
   State<_StartInspectionScreen> createState() => _StartInspectionScreenState();
@@ -439,40 +458,55 @@ class _StartInspectionScreen extends StatefulWidget {
 
 class _StartInspectionScreenState extends State<_StartInspectionScreen> {
   String? _siteId;
-  bool _isStarting = false;
-  String? _errorMessage;
+  late final Stream<List<Site>> _sites = _watch();
+
+  Stream<List<Site>> _watch() {
+    try {
+      final repository =
+          widget.siteRepository ??
+          SiteRepository(
+            firestoreService: FirestoreService(),
+            organizationId: widget.organizationId,
+          );
+      final session = context.read<SessionController>();
+      // A Safety Officer inspects any site (null = all); everyone
+      // else only their assigned sites — see reportableSiteIds.
+      final siteIds =
+          session.activeMembership?.role == AppRole.safetyOfficer
+              ? null
+              : reportableSiteIds(
+                  isPlatformAdministrator:
+                      session.profile?.isPlatformAdministrator ?? false,
+                  role: session.activeMembership?.role,
+                  assignedSiteIds:
+                      session.activeMembership?.siteIds ?? const [],
+                );
+      return siteIds == null
+          ? repository.watchAll()
+          : repository.watchByIds(siteIds);
+    } on Object catch (e) {
+      return Stream.error(e);
+    }
+  }
 
   Future<void> _start() async {
     final siteId = _siteId;
     if (siteId == null) return;
-    setState(() {
-      _isStarting = true;
-      _errorMessage = null;
-    });
-    try {
-      final id = await widget.service.startFromPlan(
-        organizationId: widget.organizationId,
-        siteId: siteId,
-      );
-      if (mounted) Navigator.of(context).pop(id);
-    } on AppException catch (e) {
-      if (mounted) {
-        setState(() => _errorMessage = localizedError(context.l10n, e));
-      }
-    } finally {
-      if (mounted) setState(() => _isStarting = false);
-    }
+    final id = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => _CreateInspectionScreen(
+          organizationId: widget.organizationId,
+          siteId: siteId,
+          service: widget.service,
+        ),
+      ),
+    );
+    if (id != null && mounted) Navigator.of(context).pop(id);
   }
 
   @override
   Widget build(BuildContext context) {
     final session = context.watch<SessionController>();
-    final siteIds = reportableSiteIds(
-      isPlatformAdministrator:
-          session.profile?.isPlatformAdministrator ?? false,
-      role: session.activeMembership?.role,
-      assignedSiteIds: session.activeMembership?.siteIds ?? const [],
-    );
     final l10n = context.l10n;
     return Scaffold(
       appBar: AppBar(title: MobileTitle(l10n.inspStartPageTitle)),
@@ -485,23 +519,55 @@ class _StartInspectionScreenState extends State<_StartInspectionScreen> {
             icon: Icons.playlist_add_check,
             color: AppColors.inspections,
           ),
-          if (_errorMessage != null) ...[
-            const SizedBox(height: AppSpacing.md),
-            AuthErrorBanner(message: _errorMessage!),
-          ],
           const SizedBox(height: AppSpacing.md),
-          FeatureSectionTitle(
-            title: l10n.commonSite,
-            icon: Icons.location_city,
-            color: AppColors.projects,
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          ReportSitePicker(
-            organizationId: widget.organizationId,
-            siteIds: siteIds,
-            selectedSiteId: _siteId,
-            onChanged: (id) => setState(() => _siteId = id),
-            siteRepository: widget.siteRepository,
+          // Project first: pick the project once; a single-site
+          // project needs no site choice at all.
+          StreamBuilder<List<Site>>(
+            stream: _sites,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Text(
+                  l10n.siteLoadFailed,
+                  style: AppTextStyles.bodyMedium,
+                );
+              }
+              final sites =
+                  [
+                    for (final site in snapshot.data ?? const <Site>[])
+                      if (site.status ==
+                              OrganizationRecordStatus.active ||
+                          site.id == _siteId)
+                        site,
+                  ]..sort(
+                    (a, b) =>
+                        a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+                  );
+              if (snapshot.connectionState == ConnectionState.waiting &&
+                  sites.isEmpty) {
+                return const LinearProgressIndicator();
+              }
+              if (sites.isEmpty) {
+                return Text(
+                  l10n.siteNoneToReport,
+                  style: AppTextStyles.bodyMedium,
+                );
+              }
+              return ProjectSitePicker(
+                organizationId: widget.organizationId,
+                uid: session.profile?.uid ?? '',
+                sites: sites,
+                selectedSiteId: _siteId,
+                projectRepository:
+                    widget.projectRepository ??
+                    (Firebase.apps.isEmpty
+                        ? null
+                        : ProjectRepository(
+                            firestoreService: FirestoreService(),
+                            organizationId: widget.organizationId,
+                          )),
+                onSiteChanged: (id) => setState(() => _siteId = id),
+              );
+            },
           ),
           const SizedBox(height: AppSpacing.xl),
           SizedBox(
@@ -511,13 +577,297 @@ class _StartInspectionScreenState extends State<_StartInspectionScreen> {
                 backgroundColor: AppColors.inspections,
                 foregroundColor: Colors.white,
               ),
-              onPressed: _siteId == null || _isStarting ? null : _start,
+              onPressed: _siteId == null ? null : _start,
               icon: const Icon(Icons.play_arrow),
               label: Text(l10n.inspStart),
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// One typed section of a free-form inspection: a title plus the
+/// subsections typed under it.
+class _SectionDraft {
+  final titleCtrl = TextEditingController();
+  final pointCtrl = TextEditingController();
+  final points = <String>[];
+
+  void dispose() {
+    titleCtrl.dispose();
+    pointCtrl.dispose();
+  }
+}
+
+/// One picked-but-not-yet-uploaded attachment file.
+typedef _PendingInspectionFile =
+    ({String name, Uint8List bytes, String contentType});
+
+/// The free-form builder: the inspector types the inspection title and
+/// its sections/subsections (no predefined checklist — a topic like
+/// scaffolding has several subsections to write out), optionally
+/// attaches scans/photos, then creates the inspection and lands in the
+/// run screen to answer each subsection OK / Not OK / N/A.
+class _CreateInspectionScreen extends StatefulWidget {
+  const _CreateInspectionScreen({
+    required this.organizationId,
+    required this.siteId,
+    required this.service,
+  });
+
+  final String organizationId;
+  final String siteId;
+  final InspectionService service;
+
+  @override
+  State<_CreateInspectionScreen> createState() =>
+      _CreateInspectionScreenState();
+}
+
+class _CreateInspectionScreenState extends State<_CreateInspectionScreen> {
+  final _titleCtrl = TextEditingController();
+  final _sections = <_SectionDraft>[_SectionDraft()];
+  final _pendingFiles = <_PendingInspectionFile>[];
+  bool _isCreating = false;
+  String? _errorMessage;
+
+  static const _maxAttachmentBytes = 10 * 1024 * 1024;
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    for (final draft in _sections) {
+      draft.dispose();
+    }
+    super.dispose();
+  }
+
+  void _addPoint(_SectionDraft draft) {
+    final text = draft.pointCtrl.text.trim();
+    if (text.isEmpty) return;
+    setState(() {
+      draft.points.add(text);
+      draft.pointCtrl.clear();
+    });
+  }
+
+  Future<void> _pickFiles() async {
+    final l10n = context.l10n;
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
+      withData: true,
+      allowMultiple: true,
+    );
+    if (result == null || !mounted) return;
+    for (final file in result.files) {
+      final bytes = file.bytes;
+      if (bytes == null) continue;
+      if (bytes.length > _maxAttachmentBytes) {
+        setState(() => _errorMessage = l10n.smAttachmentTooLarge);
+        continue;
+      }
+      final ext = (file.extension ?? '').toLowerCase();
+      final contentType = switch (ext) {
+        'pdf' => 'application/pdf',
+        'png' => 'image/png',
+        _ => 'image/jpeg',
+      };
+      setState(
+        () => _pendingFiles.add((
+          name: file.name,
+          bytes: bytes,
+          contentType: contentType,
+        )),
+      );
+    }
+  }
+
+  Future<void> _create() async {
+    final l10n = context.l10n;
+    final title = _titleCtrl.text.trim();
+    final sections = <({String title, List<String> points})>[];
+    for (final draft in _sections) {
+      final sectionTitle = draft.titleCtrl.text.trim();
+      if (sectionTitle.isEmpty || draft.points.isEmpty) {
+        setState(
+          () => _errorMessage =
+              '${l10n.inspSection}: $sectionTitle — ${l10n.fdSubsections}',
+        );
+        return;
+      }
+      sections.add((title: sectionTitle, points: [...draft.points]));
+    }
+    if (title.isEmpty || sections.isEmpty) {
+      setState(() => _errorMessage = l10n.inspFreeformTitle);
+      return;
+    }
+    setState(() {
+      _isCreating = true;
+      _errorMessage = null;
+    });
+    try {
+      final inspectionId = widget.service.allocateInspectionId(
+        widget.organizationId,
+      );
+      final attachments = <InspectionAttachment>[];
+      if (inspectionId.isNotEmpty) {
+        for (final file in _pendingFiles) {
+          attachments.add(
+            await widget.service.uploadInspectionAttachment(
+              organizationId: widget.organizationId,
+              inspectionId: inspectionId,
+              fileName: file.name,
+              bytes: file.bytes,
+              contentType: file.contentType,
+            ),
+          );
+        }
+      }
+      final id = await widget.service.createFreeformInspection(
+        organizationId: widget.organizationId,
+        siteId: widget.siteId,
+        title: title,
+        sections: sections,
+        inspectionId: inspectionId.isEmpty ? null : inspectionId,
+        attachments: attachments,
+      );
+      if (mounted) Navigator.of(context).pop(id);
+    } on AppException catch (e) {
+      if (mounted) {
+        setState(() => _errorMessage = localizedError(context.l10n, e));
+      }
+    } finally {
+      if (mounted) setState(() => _isCreating = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Scaffold(
+      appBar: AppBar(title: MobileTitle(l10n.inspStartHeader)),
+      body: ListView(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        children: [
+          TextField(
+            controller: _titleCtrl,
+            decoration: InputDecoration(
+              labelText: l10n.inspFreeformTitle,
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          for (var i = 0; i < _sections.length; i++) ...[
+            _sectionEditor(i, _sections[i]),
+            const SizedBox(height: AppSpacing.md),
+          ],
+          OutlinedButton.icon(
+            onPressed: () => setState(() => _sections.add(_SectionDraft())),
+            icon: const Icon(Icons.add),
+            label: Text(l10n.inspAddSection),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Text(l10n.smAttachmentsTitle, style: AppTextStyles.bodyLarge),
+          const SizedBox(height: AppSpacing.xs),
+          Text(l10n.inspAttachmentsHelp, style: AppTextStyles.bodyMedium),
+          const SizedBox(height: AppSpacing.sm),
+          for (final file in _pendingFiles)
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.attach_file),
+              title: Text(file.name),
+              trailing: IconButton(
+                icon: const Icon(Icons.close),
+                onPressed: () => setState(() => _pendingFiles.remove(file)),
+              ),
+            ),
+          OutlinedButton.icon(
+            onPressed: _pickFiles,
+            icon: const Icon(Icons.attach_file),
+            label: Text(l10n.smAddAttachment),
+          ),
+          if (_errorMessage != null) ...[
+            const SizedBox(height: AppSpacing.md),
+            AuthErrorBanner(message: _errorMessage!),
+          ],
+          const SizedBox(height: AppSpacing.xl),
+          SizedBox(
+            height: AppSpacing.minTouchTarget,
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.inspections,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: _isCreating ? null : _create,
+              icon: const Icon(Icons.play_arrow),
+              label: Text(l10n.inspCreateFreeform),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sectionEditor(int index, _SectionDraft draft) {
+    final l10n = context.l10n;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: draft.titleCtrl,
+                decoration: InputDecoration(
+                  labelText: '${l10n.inspSection} ${index + 1}',
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ),
+            if (_sections.length > 1)
+              IconButton(
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () => setState(() {
+                  _sections.removeAt(index);
+                  draft.dispose();
+                }),
+              ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        for (final point in draft.points)
+          ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.subdirectory_arrow_right, size: 18),
+            title: Text(point),
+            trailing: IconButton(
+              icon: const Icon(Icons.close),
+              onPressed: () => setState(() => draft.points.remove(point)),
+            ),
+          ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: draft.pointCtrl,
+              decoration: InputDecoration(
+                labelText: l10n.fdSubsectionHint,
+                border: const OutlineInputBorder(),
+              ),
+              onSubmitted: (_) => _addPoint(draft),
+            ),
+            TextButton(
+              onPressed: () => _addPoint(draft),
+              child: Text(l10n.fdAddSubsection),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -554,6 +904,24 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen> {
   late final InspectionService _service = widget.service ?? InspectionService();
   bool _isSaving = false;
   String? _errorMessage;
+
+  Future<void> _openAttachment(
+    BuildContext context,
+    InspectionAttachment attachment,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final failedText = context.l10n.smOpenAttachmentFailed;
+    try {
+      final url = await FirebaseStorage.instance
+          .ref(attachment.path)
+          .getDownloadURL();
+      if (!await launchUrlString(url)) {
+        messenger.showSnackBar(SnackBar(content: Text(failedText)));
+      }
+    } on Object {
+      messenger.showSnackBar(SnackBar(content: Text(failedText)));
+    }
+  }
 
   Future<void> _signOff() async {
     final note = await showDialog<String>(
@@ -735,6 +1103,28 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen> {
                   ],
                 ),
                 const SizedBox(height: AppSpacing.sm),
+              ],
+              if (inspection.attachments.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.md),
+                FeatureSectionTitle(
+                  title: l10n.smAttachmentsTitle,
+                  icon: Icons.attach_file,
+                  color: AppColors.inspections,
+                  count: inspection.attachments.length,
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                for (final attachment in inspection.attachments)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      attachment.isImage
+                          ? Icons.image_outlined
+                          : Icons.picture_as_pdf_outlined,
+                    ),
+                    title: Text(attachment.fileName),
+                    onTap: () => _openAttachment(context, attachment),
+                  ),
               ],
               const SizedBox(height: AppSpacing.md),
               FeatureSectionTitle(

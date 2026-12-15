@@ -104,6 +104,7 @@ class AppShell extends StatelessWidget {
             canReviewDailySafetyMeetings: canReviewDailySafetyMeetings,
             canManageSafetyLearningLibrary: canManageSafetyLearningLibrary,
             isForeman: membershipRole == AppRole.foreman,
+            isSiteManager: membershipRole == AppRole.siteManager,
           );
 
     final parent = parentOf(matchedLocation, routerState.extra);
@@ -172,6 +173,7 @@ class AppShell extends StatelessWidget {
     AppRoutes.manageSiteWorkers => 'Site Workers',
     AppRoutes.learningVideos => 'Safety Videos',
     AppRoutes.briefings => 'Briefings',
+    AppRoutes.projectInduction => 'Project Induction',
     AppRoutes.sites => 'Sites',
     AppRoutes.reportSafetyIssue => 'Report a Safety Issue',
     AppRoutes.hazards => 'Hazards',
@@ -195,6 +197,9 @@ class AppShell extends StatelessWidget {
     AppRoutes.suspendedUsers => 'Suspended Users',
     AppRoutes.workers => 'My Workers',
     AppRoutes.settings => 'Settings',
+    AppRoutes.workSchedule => 'Work Schedule',
+    AppRoutes.thisWeekOnSite => 'This Week on Site',
+    AppRoutes.reviews => 'Reviews',
     _ => AppConstants.appName,
   };
 
@@ -338,32 +343,47 @@ class AppShell extends StatelessWidget {
       ],
     ),
     if (active) ...const [
+      // UPGRADE PHASE 1: her work in priority order — Safety Plan
+      // reviews first, then crew briefings, the Reviews inbox and a
+      // read-only view of this week's work. No scheduling (G4).
       NavSection(
         title: 'Operations',
         entries: [
           NavSectionEntry(
-            icon: Icons.apartment_outlined,
-            selectedIcon: Icons.apartment,
-            label: 'Projects',
-            route: AppRoutes.projects,
-            color: AppColors.projects,
+            icon: Icons.menu_book_outlined,
+            selectedIcon: Icons.menu_book,
+            label: 'Safety Plan Reviews',
+            route: AppRoutes.safetyPlans,
+            color: AppColors.riskAssessments,
           ),
-          // R3: every site's schedule, read-only, and make-safe reviews.
-          NavSectionEntry(
-            icon: Icons.calendar_month_outlined,
-            selectedIcon: Icons.calendar_month,
-            label: 'Schedules & Make-safe',
-            route: AppRoutes.workSchedule,
-            color: AppColors.projects,
-          ),
-          // R4: who still needs which briefing; video versions and
-          // decisions (read-only); questions and concerns.
           NavSectionEntry(
             icon: Icons.play_lesson_outlined,
             selectedIcon: Icons.play_lesson,
             label: 'Crew Briefings',
             route: AppRoutes.briefings,
             color: AppColors.videos,
+          ),
+          // UPGRADE PHASE 3b: verify induction content, run inductions.
+          NavSectionEntry(
+            icon: Icons.school_outlined,
+            selectedIcon: Icons.school,
+            label: 'Project Induction',
+            route: AppRoutes.projectInduction,
+            color: AppColors.learning,
+          ),
+          NavSectionEntry(
+            icon: Icons.inbox_outlined,
+            selectedIcon: Icons.inbox,
+            label: 'Reviews',
+            route: AppRoutes.reviews,
+            color: AppColors.riskAssessments,
+          ),
+          NavSectionEntry(
+            icon: Icons.calendar_month_outlined,
+            selectedIcon: Icons.calendar_month,
+            label: 'This Week on Site',
+            route: AppRoutes.thisWeekOnSite,
+            color: AppColors.projects,
           ),
           NavSectionEntry(
             icon: Icons.video_library_outlined,
@@ -379,13 +399,12 @@ class AppShell extends StatelessWidget {
             route: AppRoutes.learningConcerns,
             color: AppColors.videos,
           ),
-          // R2: versions awaiting the independent review.
           NavSectionEntry(
-            icon: Icons.menu_book_outlined,
-            selectedIcon: Icons.menu_book,
-            label: 'Safety Plan Reviews',
-            route: AppRoutes.safetyPlans,
-            color: AppColors.riskAssessments,
+            icon: Icons.apartment_outlined,
+            selectedIcon: Icons.apartment,
+            label: 'Projects',
+            route: AppRoutes.projects,
+            color: AppColors.projects,
           ),
         ],
       ),
@@ -545,6 +564,14 @@ class AppShell extends StatelessWidget {
           route: AppRoutes.learningVideos,
           color: AppColors.videos,
         ),
+        // UPGRADE PHASE 3b: induction content (draft, AI check, adopt).
+        NavSectionEntry(
+          icon: Icons.school_outlined,
+          selectedIcon: Icons.school,
+          label: 'Project Induction',
+          route: AppRoutes.projectInduction,
+          color: AppColors.learning,
+        ),
       ],
     ),
     NavSection(
@@ -595,26 +622,27 @@ class AppShell extends StatelessWidget {
       route: AppRoutes.dashboard,
       color: AppColors.dashboard,
     ),
+    // UPGRADE PHASE 1: her first task — reviewing Safety Plan extractions.
     NavSectionEntry(
-      icon: Icons.fact_check_outlined,
-      selectedIcon: Icons.fact_check,
-      label: 'Meetings',
-      route: AppRoutes.dailySafetyMeetings,
-      color: AppColors.meetings,
+      icon: Icons.menu_book_outlined,
+      selectedIcon: Icons.menu_book,
+      label: 'Plan Reviews',
+      route: AppRoutes.safetyPlans,
+      color: AppColors.riskAssessments,
     ),
     NavSectionEntry(
-      icon: Icons.warning_amber_outlined,
-      selectedIcon: Icons.warning_amber,
-      label: 'Hazards',
-      route: AppRoutes.hazards,
-      color: AppColors.hazards,
+      icon: Icons.play_lesson_outlined,
+      selectedIcon: Icons.play_lesson,
+      label: 'Briefings',
+      route: AppRoutes.briefings,
+      color: AppColors.videos,
     ),
     NavSectionEntry(
-      icon: Icons.bar_chart_outlined,
-      selectedIcon: Icons.bar_chart,
-      label: 'Insights',
-      route: AppRoutes.analytics,
-      color: AppColors.analytics,
+      icon: Icons.inbox_outlined,
+      selectedIcon: Icons.inbox,
+      label: 'Reviews',
+      route: AppRoutes.reviews,
+      color: AppColors.riskAssessments,
     ),
   ];
 
@@ -655,6 +683,7 @@ class AppShell extends StatelessWidget {
     required bool canReviewDailySafetyMeetings,
     required bool canManageSafetyLearningLibrary,
     required bool isForeman,
+    bool isSiteManager = false,
   }) {
     final showOperations = canManageOrgContent || canReviewDailySafetyMeetings;
     final showInsights = canManageOrgContent;
@@ -698,10 +727,11 @@ class AppShell extends StatelessWidget {
       NavSection(
         title: 'Work',
         entries: [
-          const NavSectionEntry(
+          // UPGRADE PHASE 1: the Site Manager's Weekly Planner.
+          NavSectionEntry(
             icon: Icons.calendar_month_outlined,
             selectedIcon: Icons.calendar_month,
-            label: 'Work Schedule',
+            label: isSiteManager ? 'Weekly Planner' : 'Work Schedule',
             route: AppRoutes.workSchedule,
             color: AppColors.projects,
           ),
@@ -713,6 +743,15 @@ class AppShell extends StatelessWidget {
             label: 'Briefings',
             route: AppRoutes.briefings,
             color: AppColors.videos,
+          ),
+          // UPGRADE PHASE 3b: the Site Manager runs inductions; Foremen
+          // and Workers acknowledge their own.
+          const NavSectionEntry(
+            icon: Icons.school_outlined,
+            selectedIcon: Icons.school,
+            label: 'Project Induction',
+            route: AppRoutes.projectInduction,
+            color: AppColors.learning,
           ),
           // The published safety videos, watchable by everyone.
           const NavSectionEntry(

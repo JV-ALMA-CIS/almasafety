@@ -16,13 +16,16 @@ import '../../../core/services/notification_tap_handler.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../authentication/domain/app_role.dart';
 import '../../authentication/presentation/auth_error_banner.dart';
+import '../../organizations/presentation/report_site_picker.dart';
 import '../data/notification_repository.dart';
 import '../data/notification_service.dart';
 import '../domain/app_notification.dart';
 import '../domain/notification_type.dart';
 import '../../../core/widgets/color_choice_chips.dart';
 import '../../../core/widgets/feature_header.dart';
+import '../../../core/widgets/safety_visual_cards.dart';
 import '../../../core/widgets/status_badge.dart';
 
 /// The signed-in user's own notification list.
@@ -147,8 +150,77 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     }
   }
 
-  /// Only unread notifications are listed.
-  bool _unreadOnly = false;
+  /// UPGRADE PHASE 2: acknowledged here but not yet confirmed by the
+  /// server — shown as acknowledged straight away.
+  final Set<String> _acknowledgedLocally = {};
+
+  /// UPGRADE PHASE 2: asks the person to confirm, with what acknowledging
+  /// does NOT mean, then records it. Acknowledging only records that they
+  /// have seen the alert; it never controls a hazard, completes a corrective
+  /// action, clears work or completes a briefing — the server changes
+  /// nothing else.
+  Future<void> _acknowledge(
+    String organizationId,
+    AppNotification notification,
+  ) async {
+    final alert = notification.alert;
+    if (alert == null) return;
+    final confirmed = await showAcknowledgeAlertSheet(context, alert);
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _acknowledgedLocally.add(notification.id);
+      _readLocally.add(notification.id);
+      _error = null;
+    });
+    try {
+      await _service.acknowledgeAlert(
+        organizationId: organizationId,
+        notificationId: notification.id,
+      );
+    } on AppException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _acknowledgedLocally.remove(notification.id);
+        if (!notification.isRead) _readLocally.remove(notification.id);
+        _error = e;
+      });
+    }
+  }
+
+  /// Which notifications are listed.
+  _InboxFilter _filter = _InboxFilter.all;
+
+  /// Safety Officer: compose and send a safety alert to one site's
+  /// Foremen and crew (the server checks the role and recipients).
+  Future<void> _sendAlert(String organizationId) async {
+    final l10n = context.l10n;
+    final draft = await showDialog<({String siteId, String title, String message})>(
+      context: context,
+      builder: (_) => _SendSafetyAlertDialog(organizationId: organizationId),
+    );
+    if (draft == null || !mounted) return;
+    setState(() {
+      _isSaving = true;
+      _error = null;
+    });
+    try {
+      final sent = await _service.sendSafetyAlert(
+        organizationId: organizationId,
+        siteId: draft.siteId,
+        title: draft.title,
+        message: draft.message,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(l10n.alertSentTo(sent))));
+    } on AppException catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e);
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
 
   /// Bumped by Retry: a new key opens a new subscription.
   int _attempt = 0;
@@ -184,7 +256,21 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             n.isRead || _readLocally.contains(n.id);
         final unread = notifications.where((n) => !isRead(n)).toList();
         final unreadCount = unread.length;
-        final shown = _unreadOnly ? unread : notifications;
+        bool isAcknowledged(AppNotification n) =>
+            (n.alert?.isAcknowledged ?? false) ||
+            _acknowledgedLocally.contains(n.id);
+        final hasAlerts = notifications.any((n) => n.alert != null);
+        final toAcknowledge = notifications
+            .where((n) => n.alert != null && !isAcknowledged(n))
+            .toList();
+        final shown = switch (_filter) {
+          _InboxFilter.all => notifications,
+          _InboxFilter.unread => unread,
+          _InboxFilter.toAcknowledge => toAcknowledge,
+        };
+        final role = sessionController.activeMembership?.role;
+        final canSeeAcknowledgements =
+            role == AppRole.siteManager || role == AppRole.safetyOfficer;
         final now = DateTime.now();
         final days = groupNotificationsByDay(shown, now);
 
@@ -218,6 +304,20 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       ),
               ),
               const SizedBox(height: AppSpacing.md),
+              if (role == AppRole.safetyOfficer)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FilledButton.icon(
+                      onPressed: _isSaving
+                          ? null
+                          : () => _sendAlert(organizationId),
+                      icon: const Icon(Icons.campaign_outlined),
+                      label: Text(l10n.alertSendTitle),
+                    ),
+                  ),
+                ),
               if (_error != null) ...[
                 AuthErrorBanner(
                   message: localizedNotificationError(l10n, _error!),
@@ -254,31 +354,42 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   ),
                 ),
               if (notifications.isNotEmpty) ...[
-                ColorChoiceChips<bool>(
+                ColorChoiceChips<_InboxFilter>(
                   choices: [
                     ColorChoice(
-                      value: false,
+                      value: _InboxFilter.all,
                       label: l10n.notifFilterAll(notifications.length),
                       color: AppColors.primaryBright,
                       icon: Icons.inbox,
                     ),
                     ColorChoice(
-                      value: true,
+                      value: _InboxFilter.unread,
                       label: l10n.notifFilterUnread(unreadCount),
                       color: AppColors.safetyAlerts,
                       icon: Icons.mark_email_unread,
                     ),
+                    if (hasAlerts)
+                      ColorChoice(
+                        value: _InboxFilter.toAcknowledge,
+                        label: l10n.alertFilterToAck(toAcknowledge.length),
+                        color: AppColors.stop,
+                        icon: Icons.visibility,
+                      ),
                   ],
-                  selected: _unreadOnly,
-                  onSelected: (value) => setState(() => _unreadOnly = value),
+                  selected: _filter,
+                  onSelected: (value) => setState(() => _filter = value),
                 ),
                 const SizedBox(height: AppSpacing.sm),
               ],
-              if (_unreadOnly && notifications.isNotEmpty && unread.isEmpty)
+              if (_filter != _InboxFilter.all &&
+                  notifications.isNotEmpty &&
+                  shown.isEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
                   child: Text(
-                    l10n.notifNoUnread,
+                    _filter == _InboxFilter.unread
+                        ? l10n.notifNoUnread
+                        : l10n.alertNoneToAck,
                     style: AppTextStyles.bodyMedium,
                     textAlign: TextAlign.center,
                   ),
@@ -300,6 +411,19 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     isRead: isRead(notification),
                     isSaving: _isSaving,
                     onTap: () => _open(organizationId, notification),
+                    isAcknowledged: isAcknowledged(notification),
+                    onAcknowledge: () =>
+                        _acknowledge(organizationId, notification),
+                    onWhoHasSeen:
+                        canSeeAcknowledgements &&
+                            canViewAlertAcknowledgements(notification)
+                        ? () => showAlertAcknowledgementsSheet(
+                            context,
+                            service: _service,
+                            organizationId: organizationId,
+                            notification: notification,
+                          )
+                        : null,
                   ),
                   const SizedBox(height: AppSpacing.sm),
                 ],
@@ -312,18 +436,26 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 }
 
+enum _InboxFilter { all, unread, toAcknowledge }
+
 class _NotificationCard extends StatelessWidget {
   const _NotificationCard({
     required this.notification,
     required this.isRead,
     required this.isSaving,
     required this.onTap,
+    this.isAcknowledged = false,
+    this.onAcknowledge,
+    this.onWhoHasSeen,
   });
 
   final AppNotification notification;
   final bool isRead;
   final bool isSaving;
   final VoidCallback onTap;
+  final bool isAcknowledged;
+  final VoidCallback? onAcknowledge;
+  final VoidCallback? onWhoHasSeen;
 
   IconData get _typeIcon => switch (notification.type) {
     AppNotificationType.safetyAlert => Icons.campaign,
@@ -357,7 +489,11 @@ class _NotificationCard extends StatelessWidget {
     final isUnread = !isRead;
     final l10n = context.l10n;
     final color = _typeColor;
+    final alert = notification.alert;
     final surface = Theme.of(context).colorScheme.surface;
+    final isImmediate = alert?.category == AlertCategory.immediate;
+    final isStopWork = notification.type == AppNotificationType.stopWork;
+    final criticalLike = isImmediate || isStopWork;
 
     return Card(
       margin: EdgeInsets.zero,
@@ -367,8 +503,10 @@ class _NotificationCard extends StatelessWidget {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: BorderSide(
-          color: color.withValues(alpha: isUnread ? 0.7 : 0.25),
-          width: isUnread ? 1.5 : 1,
+          color: criticalLike
+              ? AppColors.stop
+              : color.withValues(alpha: isUnread ? 0.7 : 0.25),
+          width: criticalLike ? 2 : (isUnread ? 1.5 : 1),
         ),
       ),
       child: InkWell(
@@ -403,6 +541,19 @@ class _NotificationCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      if (criticalLike) ...[
+                        StopWarningBanner(
+                          text: isImmediate
+                              ? (alert!.escalated
+                                    ? l10n.alertEscalated
+                                    : alertCategoryLabel(l10n, alert.category))
+                              : localizedNotificationType(
+                                  l10n,
+                                  notification.type,
+                                ),
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                      ],
                       Row(
                         children: [
                           Expanded(
@@ -417,11 +568,75 @@ class _NotificationCard extends StatelessWidget {
                             StatusBadge(label: l10n.notifNew, color: color),
                         ],
                       ),
+                      if (alert != null) ...[
+                        const SizedBox(height: AppSpacing.xs),
+                        Wrap(
+                          spacing: AppSpacing.xs,
+                          runSpacing: AppSpacing.xs,
+                          children: [
+                            // The STOP banner above already carries this
+                            // label for urgent alerts; repeating it as a
+                            // badge would only dilute it.
+                            if (!criticalLike)
+                              StatusBadge(
+                                label: alert.escalated
+                                    ? l10n.alertEscalated
+                                    : alertCategoryLabel(l10n, alert.category),
+                                color: alertCategoryColor(alert.category),
+                              ),
+                            if (isAcknowledged)
+                              StatusBadge(
+                                label: l10n.alertAcknowledged,
+                                color: AppColors.go,
+                              ),
+                          ],
+                        ),
+                      ],
                       const SizedBox(height: AppSpacing.xs),
                       Text(
                         notification.message,
                         style: AppTextStyles.bodyMedium,
                       ),
+                      if (alert != null && alert.items.isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        for (final item in alert.items.take(4))
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(
+                                  _typeIcon,
+                                  size: 16,
+                                  color: AppColors.readable(
+                                    color,
+                                    Theme.of(context).brightness,
+                                  ),
+                                ),
+                                const SizedBox(width: AppSpacing.xs),
+                                Expanded(
+                                  child: Text(
+                                    item,
+                                    style: AppTextStyles.bodyMedium.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        if (alert.items.length > 4)
+                          Padding(
+                            padding: const EdgeInsets.only(
+                              top: AppSpacing.xs,
+                              left: 24,
+                            ),
+                            child: Text(
+                              l10n.alertMoreItems(alert.items.length - 4),
+                              style: AppTextStyles.label,
+                            ),
+                          ),
+                      ],
                       const SizedBox(height: AppSpacing.xs),
                       Row(
                         children: [
@@ -436,6 +651,50 @@ class _NotificationCard extends StatelessWidget {
                           ),
                         ],
                       ),
+                      if (alert != null &&
+                          ((!isAcknowledged && onAcknowledge != null) ||
+                              onWhoHasSeen != null)) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        Wrap(
+                          spacing: AppSpacing.sm,
+                          runSpacing: AppSpacing.xs,
+                          children: [
+                            if (!isAcknowledged && onAcknowledge != null)
+                              SizedBox(
+                                width: isImmediate ? double.infinity : null,
+                                child: FilledButton.icon(
+                                  key: ValueKey(
+                                    'acknowledge-${notification.id}',
+                                  ),
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: color,
+                                    foregroundColor: AppColors.onColor(color),
+                                    minimumSize: const Size(
+                                      0,
+                                      AppSpacing.minTouchTarget,
+                                    ),
+                                  ),
+                                  onPressed: isSaving ? null : onAcknowledge,
+                                  icon: const Icon(Icons.visibility),
+                                  label: Text(l10n.alertAcknowledge),
+                                ),
+                              ),
+                            if (onWhoHasSeen != null)
+                              OutlinedButton.icon(
+                                key: ValueKey('who-seen-${notification.id}'),
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(
+                                    0,
+                                    AppSpacing.minTouchTarget,
+                                  ),
+                                ),
+                                onPressed: onWhoHasSeen,
+                                icon: const Icon(Icons.groups),
+                                label: Text(l10n.alertWhoSeen),
+                              ),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -629,6 +888,326 @@ String? routeForNotification(AppNotification notification) {
           ? AppRoutes.briefings
           : '${AppRoutes.briefings}?dailyBriefing=${notification.relatedEntityId}',
     'safetyPlan' => AppRoutes.safetyPlans,
+    'workSchedule' => AppRoutes.workSchedule,
     _ => null,
   };
+}
+
+/// UPGRADE PHASE 2: an alert category in the user's language.
+String alertCategoryLabel(AppLocalizations l10n, AlertCategory c) =>
+    switch (c) {
+      AlertCategory.activityBriefing => l10n.alertCatA,
+      AlertCategory.immediate => l10n.alertCatB,
+      AlertCategory.activityReminder => l10n.alertCatC,
+      AlertCategory.training => l10n.alertCatD,
+    };
+
+/// UPGRADE PHASE 2: each alert category in its own colour; urgent alerts
+/// in the Stop colour.
+Color alertCategoryColor(AlertCategory c) => switch (c) {
+  AlertCategory.activityBriefing => AppColors.meetings,
+  AlertCategory.immediate => AppColors.stop,
+  AlertCategory.activityReminder => AppColors.riskAssessments,
+  AlertCategory.training => AppColors.learning,
+};
+
+/// UPGRADE PHASE 2: the records whose urgent alerts a Site Manager or
+/// Safety Officer may look up — the same list the server accepts
+/// (`ACK_VIEW_SOURCES` in `alert_engine.ts`).
+const alertAcknowledgementSources = {
+  'hazard',
+  'incident',
+  'stopWork',
+  'safetyAlert',
+  'inspection',
+  'preStartCheck',
+  'dailySafetyMeeting',
+};
+
+/// UPGRADE PHASE 2: whether [n] is an urgent alert about one record whose
+/// acknowledgements can be looked up. The server checks the role.
+bool canViewAlertAcknowledgements(AppNotification n) =>
+    n.alert?.category == AlertCategory.immediate &&
+    !(n.alert?.escalated ?? false) &&
+    n.relatedEntityId != null &&
+    alertAcknowledgementSources.contains(n.relatedEntityType);
+
+/// UPGRADE PHASE 2: asks the person to confirm they have seen [alert], and
+/// says plainly what that does NOT mean. True when they confirm.
+Future<bool?> showAcknowledgeAlertSheet(BuildContext context, AlertInfo alert) {
+  final l10n = context.l10n;
+  final color = alertCategoryColor(alert.category);
+  final urgent = alert.category == AlertCategory.immediate;
+  return showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (sheetContext) => SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg,
+          0,
+          AppSpacing.lg,
+          AppSpacing.lg,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AlertSeverityHeader(
+              icon: urgent ? Icons.front_hand : Icons.campaign,
+              color: color,
+              title: alertCategoryLabel(l10n, alert.category),
+              subtitle: alert.escalated ? l10n.alertEscalated : null,
+              critical: urgent,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Text(l10n.alertAckTitle, style: AppTextStyles.titleLarge),
+            const SizedBox(height: AppSpacing.md),
+            Text(l10n.alertAckMeansSeen, style: AppTextStyles.bodyLarge),
+            const SizedBox(height: AppSpacing.sm),
+            Container(
+              key: const ValueKey('alert-ack-disclaimer'),
+              padding: const EdgeInsets.all(AppSpacing.md),
+              decoration: BoxDecoration(
+                color: AppColors.stop.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: AppColors.stop.withValues(alpha: 0.4),
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.info_outline, color: AppColors.stop),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      urgent
+                          ? l10n.alertAckNotControlled
+                          : l10n.alertAckNotCompleted,
+                      style: AppTextStyles.bodyMedium,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            FilledButton.icon(
+              key: const ValueKey('alert-ack-confirm'),
+              style: FilledButton.styleFrom(
+                backgroundColor: color,
+                foregroundColor: AppColors.onColor(color),
+                minimumSize: const Size.fromHeight(AppSpacing.minTouchTarget),
+              ),
+              onPressed: () => Navigator.of(sheetContext).pop(true),
+              icon: const Icon(Icons.visibility),
+              label: Text(l10n.alertAckConfirm),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(AppSpacing.minTouchTarget),
+              ),
+              onPressed: () => Navigator.of(sheetContext).pop(false),
+              child: Text(l10n.commonCancel),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// UPGRADE PHASE 2: for a Site Manager or Safety Officer, who was sent the
+/// urgent alerts about [notification]'s record and who has acknowledged
+/// (seen) them. Acknowledged never means controlled — the sheet says so.
+Future<void> showAlertAcknowledgementsSheet(
+  BuildContext context, {
+  required NotificationService service,
+  required String organizationId,
+  required AppNotification notification,
+}) {
+  final future = service.alertAcknowledgements(
+    organizationId: organizationId,
+    relatedEntityType: notification.relatedEntityType!,
+    relatedEntityId: notification.relatedEntityId!,
+  );
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (sheetContext) {
+      final l10n = sheetContext.l10n;
+      return SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.8,
+          ),
+          child: FutureBuilder<AlertAcknowledgements>(
+            future: future,
+            builder: (context, snapshot) {
+              final children = <Widget>[
+                Text(l10n.alertWhoSeen, style: AppTextStyles.titleLarge),
+                const SizedBox(height: AppSpacing.xs),
+                Text(l10n.alertAckSheetNote, style: AppTextStyles.bodyMedium),
+                const SizedBox(height: AppSpacing.md),
+              ];
+              final error = snapshot.error;
+              final data = snapshot.data;
+              if (error != null) {
+                children.add(
+                  AuthErrorBanner(
+                    message: error is AppException
+                        ? localizedNotificationError(l10n, error)
+                        : l10n.notifUpdateFailed,
+                  ),
+                );
+              } else if (data == null) {
+                children.add(
+                  const Padding(
+                    padding: EdgeInsets.all(AppSpacing.lg),
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
+                );
+              } else if (data.recipients.isEmpty) {
+                children.add(
+                  Text(l10n.alertNobodyAlerted, style: AppTextStyles.bodyLarge),
+                );
+              } else {
+                children.add(
+                  StatusBadge(
+                    label: l10n.alertAckSummary(
+                      data.acknowledged,
+                      data.alerted,
+                    ),
+                    color: data.acknowledged == data.alerted
+                        ? AppColors.go
+                        : AppColors.stop,
+                  ),
+                );
+                children.add(const SizedBox(height: AppSpacing.sm));
+                for (final r in data.recipients) {
+                  final acknowledged = r.acknowledgedAt != null;
+                  children.add(
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        acknowledged
+                            ? Icons.check_circle
+                            : r.readAt != null
+                            ? Icons.drafts
+                            : Icons.mark_email_unread,
+                        color: acknowledged ? AppColors.go : AppColors.stop,
+                      ),
+                      title: Text(r.name.isEmpty ? l10n.alertUnnamed : r.name),
+                      subtitle: Text(
+                        acknowledged
+                            ? '${l10n.alertAcknowledged} · '
+                                  '${localizedNotificationTime(l10n, r.acknowledgedAt)}'
+                            : r.readAt != null
+                            ? l10n.alertRecipientRead
+                            : l10n.alertRecipientUnread,
+                      ),
+                    ),
+                  );
+                }
+              }
+              return ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  0,
+                  AppSpacing.lg,
+                  AppSpacing.lg,
+                ),
+                children: children,
+              );
+            },
+          ),
+        ),
+      );
+    },
+  );
+}
+
+/// Safety Officer composes an alert: site, title, message. Sent to
+/// the site's Foremen and crew; each recipient acknowledges
+/// ("seen") in their inbox like every other alert.
+class _SendSafetyAlertDialog extends StatefulWidget {
+  const _SendSafetyAlertDialog({required this.organizationId});
+
+  final String organizationId;
+
+  @override
+  State<_SendSafetyAlertDialog> createState() => _SendSafetyAlertDialogState();
+}
+
+class _SendSafetyAlertDialogState extends State<_SendSafetyAlertDialog> {
+  final _title = TextEditingController();
+  final _message = TextEditingController();
+  String? _siteId;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _message.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final ready =
+        _siteId != null &&
+        _title.text.trim().isNotEmpty &&
+        _message.text.trim().isNotEmpty;
+    return AlertDialog(
+      title: Text(l10n.alertSendTitle),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ReportSitePicker(
+              organizationId: widget.organizationId,
+              siteIds: null,
+              selectedSiteId: _siteId,
+              onChanged: (id) => setState(() => _siteId = id),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            TextField(
+              controller: _title,
+              maxLength: 140,
+              decoration: InputDecoration(labelText: l10n.alertSendTitle),
+              onChanged: (_) => setState(() {}),
+            ),
+            TextField(
+              controller: _message,
+              maxLines: 4,
+              maxLength: 2000,
+              decoration: InputDecoration(labelText: l10n.alertSendMessage),
+              onChanged: (_) => setState(() {}),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.commonCancel),
+        ),
+        FilledButton(
+          onPressed: !ready
+              ? null
+              : () => Navigator.of(context).pop((
+                  siteId: _siteId!,
+                  title: _title.text.trim(),
+                  message: _message.text.trim(),
+                )),
+          child: Text(l10n.alertSendTitle),
+        ),
+      ],
+    );
+  }
 }

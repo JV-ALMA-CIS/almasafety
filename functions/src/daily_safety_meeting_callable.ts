@@ -146,7 +146,9 @@
  * transaction, so lists can show the total without reading the points.
  * `pointId` is chosen by the app, so a point saved with no signal and sent
  * twice is only stored once. Adding is allowed after completion (like
- * concerns and evidence); editing and removing are `inProgress`-only.
+ * concerns and evidence), and until the Safety Officer ACCEPTS the
+ * submitted meeting; editing and removing are likewise open to the
+ * recorder (or the organization's Safety Officer) until acceptance.
  *
  * EVIDENCE
  *
@@ -171,14 +173,16 @@
  * moment they complete the meeting on their phone; forcing them to keep
  * the meeting artificially `inProgress` until every photo is uploaded would
  * be worse for real field use than allowing evidence to arrive afterward.
- * This is why `addMeetingEvidence` calls the plain `requireOwnMeeting` (no
- * status check), not `requireInProgressOwnMeeting` — every other write
- * callable in this file uses the latter. Evidence METADATA is otherwise
+ * This is why `addMeetingEvidence` calls `requireMeetingEditor` without
+ * `assertMeetingEditable` — evidence may be added even to an accepted
+ * meeting. Evidence METADATA is otherwise
  * immutable once written (no `updateMeetingEvidence` exists at all — a
  * wrong caption means delete-and-re-add, never a silent edit).
- * `removeMeetingEvidence`, by contrast, IS gated on `inProgress` — evidence
- * on a completed meeting may still be added to, but never removed, exactly
- * like `corrective_actions`' own "no delete" rule for a permanent record.
+ * `removeMeetingEvidence`, by contrast, is refused once the meeting is
+ * PUBLISHED or ACCEPTED — before publication (including after submission)
+ * the recorder and the Safety Officer may still correct the record;
+ * publication to the Site Manager freezes it, exactly like
+ * `corrective_actions`' own "no delete" rule for a permanent record.
  *
  * D7 TRANSITION (R4/P5 completion, 2026-12-01): ATTENDANCE IS INDEPENDENT
  * OF LEARNING. The legacy "Needed today" learning gates described below
@@ -379,6 +383,47 @@ export async function requireActiveForeman(
   organizationId: string,
   siteId: string
 ): Promise<string> {
+  return (await requireActiveRecorder(request, organizationId, siteId)).uid;
+}
+
+/** Who may record a daily safety meeting, and how they are displayed. */
+export interface ActiveRecorder {
+  uid: string;
+  role: string;
+  workerType: string | null;
+  /** Display designation stored on the meeting: the role id, except a
+   * subcontractor-type recorder, who is shown as
+   * "subcontractorSafetyOfficer" (D-4: the subcontractor's Safety Officer
+   * works through the existing Foreman account — a displayed designation
+   * only, never wider access). */
+  designation: string;
+}
+
+/**
+ * Authorizes the caller to RECORD a daily safety meeting at [siteId] —
+ * three recorder shapes, all checked against the caller's own stored
+ * membership server-side:
+ *
+ * - an active `foreman` with [siteId] in their own `siteIds` (the classic
+ *   recorder; a subcontractor's Safety Officer uses this same Foreman
+ *   account and is displayed as such — D-4);
+ * - an active `safetyOfficer` of the organization (company Safety Officer
+ *   recording at any site — their `siteIds` are always empty by design,
+ *   so the site check is the site-exists check at the call site);
+ * - an active `worker` whose `workerType` is `subcontractor`, with
+ *   [siteId] in their own `siteIds` (a subcontractor crew member running
+ *   their own crew's toolbox talk, never another crew's).
+ *
+ * @param {CallableRequest} request the incoming callable request.
+ * @param {string} organizationId the organization the action targets.
+ * @param {string} siteId the site the action targets.
+ * @return {Promise<ActiveRecorder>} the authorized recorder.
+ */
+export async function requireActiveRecorder(
+  request: CallableRequest,
+  organizationId: string,
+  siteId: string
+): Promise<ActiveRecorder> {
   const uid = request.auth?.uid;
   if (!uid) throw denied();
 
@@ -387,23 +432,114 @@ export async function requireActiveForeman(
   if (!snapshot.exists || !profile) throw denied();
   if (profile.accountStatus !== "active") throw denied();
 
-  // Role, organization membership and siteIds all live on the caller's own
-  // membership document for THIS organization under the multi-organization
-  // model, not on scalar profile fields — a Foreman may hold more than one
-  // membership, so their role/site-access is necessarily per-organization.
   const membershipSnapshot = await getFirestore()
     .doc(`users/${uid}/memberships/${organizationId}`)
     .get();
   const membership = membershipSnapshot.data();
   if (!membershipSnapshot.exists || !membership) throw denied();
   if (membership.status !== "active") throw denied();
-  if (membership.role !== "foreman") throw denied();
 
+  const role = typeof membership.role === "string" ? membership.role : "";
+  const workerType = typeof membership.workerType === "string" ?
+    membership.workerType :
+    null;
   const siteIds: unknown = membership.siteIds;
-  const hasSiteAccess = Array.isArray(siteIds) && siteIds.includes(siteId);
-  if (!hasSiteAccess) throw denied();
+  const atSite = Array.isArray(siteIds) && siteIds.includes(siteId);
 
-  return uid;
+  const isForeman = role === "foreman" && atSite;
+  const isSafetyOfficer = role === "safetyOfficer";
+  const isSubcontractorWorker =
+    role === "worker" && workerType === "subcontractor" && atSite;
+  if (!isForeman && !isSafetyOfficer && !isSubcontractorWorker) {
+    throw denied();
+  }
+
+  return {
+    uid,
+    role,
+    workerType,
+    designation: workerType === "subcontractor" ?
+      "subcontractorSafetyOfficer" :
+      role,
+  };
+}
+
+/**
+ * Whether [uid] holds an active `safetyOfficer` membership in
+ * [organizationId] — the company Safety Officer who receives submitted
+ * daily meetings and may still edit one before accepting it.
+ *
+ * @param {string} organizationId the organization.
+ * @param {string} uid the caller.
+ * @return {Promise<boolean>} true for an active Safety Officer.
+ */
+async function isOrganizationSafetyOfficer(
+  organizationId: string,
+  uid: string
+): Promise<boolean> {
+  const membership = (
+    await getFirestore().doc(`users/${uid}/memberships/${organizationId}`)
+      .get()
+  ).data();
+  return membership?.status === "active" &&
+    membership?.role === "safetyOfficer";
+}
+
+/**
+ * Loads a meeting for an EDIT: the meeting's own recorder, or the
+ * organization's Safety Officer. Unlike [requireOwnMeeting] this does
+ * not decide editability — [assertMeetingEditable] does, so evidence
+ * can be added by an editor even after acceptance while summary and
+ * topics cannot.
+ *
+ * @param {string} organizationId the organization the action targets.
+ * @param {string} id the meeting's id.
+ * @param {string} callerUid the caller's own uid.
+ * @return {Promise<FirebaseFirestore.DocumentData>} the meeting's data.
+ */
+async function requireMeetingEditor(
+  organizationId: string,
+  id: string,
+  callerUid: string
+): Promise<FirebaseFirestore.DocumentData> {
+  const snapshot = await getFirestore()
+    .doc(`organizations/${organizationId}/daily_safety_meetings/${id}`)
+    .get();
+  const meeting = snapshot.data();
+  if (!snapshot.exists || !meeting) {
+    throw new HttpsError("not-found", "That meeting no longer exists.");
+  }
+  if (meeting.organizationId !== organizationId) {
+    throw new HttpsError(
+      "failed-precondition",
+      "That meeting does not belong to the given organization."
+    );
+  }
+  if (meeting.foremanId === callerUid) return meeting;
+  if (await isOrganizationSafetyOfficer(organizationId, callerUid)) {
+    return meeting;
+  }
+  throw denied();
+}
+
+/**
+ * Refuses edits to a meeting the Safety Officer has already PUBLISHED —
+ * publication to the Site Manager freezes the summary and topics (and
+ * acceptance, the Site Manager's sign-off, keeps them frozen).
+ *
+ * @param {FirebaseFirestore.DocumentData} meeting the loaded meeting.
+ */
+function assertMeetingEditable(
+  meeting: FirebaseFirestore.DocumentData
+): void {
+  if (meeting.review?.state === "accepted" ||
+      meeting.review?.state === "published") {
+    throw new HttpsError(
+      "failed-precondition",
+      "That meeting has already been published and can no longer " +
+      "be changed."
+    );
+  }
 }
 
 /**
@@ -881,6 +1017,9 @@ export const completeDailySafetyMeeting = onCall(async (request) => {
       message: `The Foreman stopped work for the crew: ${crewOutcomeNote}`,
       relatedEntityType: "dailySafetyMeeting",
       relatedEntityId: id,
+      // UPGRADE PHASE 2: an immediate alert (B), never grouped.
+      alert: {kind: "crewStop", siteId: typeof meeting.siteId === "string" ?
+        meeting.siteId : null},
     })));
   }
 
@@ -1161,8 +1300,9 @@ export const recordMeetingAttendance = onCall(async (request) => {
 
 /**
  * The Foreman's SUMMARY of their meeting (what was discussed and decided;
- * plain text, at most 2000 characters, stored verbatim). Own meeting,
- * in progress (including one returned for correction). Audited.
+ * plain text, at most 2000 characters, stored verbatim). Recorder or
+ * Safety Officer editor, until accepted (including one returned for
+ * correction). Audited.
  */
 export const setMeetingSummary = onCall(async (request) => {
   const organizationId = requireString(request, "organizationId");
@@ -1175,12 +1315,9 @@ export const setMeetingSummary = onCall(async (request) => {
   const summary = raw.trim();
   const foremanId = request.auth?.uid;
   if (!foremanId) throw denied();
-  const meeting = await requireOwnMeeting(organizationId, meetingId,
+  const meeting = await requireMeetingEditor(organizationId, meetingId,
     foremanId);
-  if (meeting.status !== "inProgress") {
-    throw new HttpsError("failed-precondition",
-      "That meeting has already been completed.");
-  }
+  assertMeetingEditable(meeting);
   if (meeting.summary === summary) return {meetingId, summary};
   const db = getFirestore();
   const audit = meetingAuditEntry({organizationId, meetingId,
@@ -1620,6 +1757,47 @@ function requirePointId(request: CallableRequest): string {
   return pointId;
 }
 
+const FOREMAN_POINT_MAX_SUBPOINTS = 20;
+const FOREMAN_POINT_SUBPOINT_MAX = 300;
+
+/**
+ * Reads the typed subsections under one of the recorder's own points —
+ * e.g. under the topic "Scaffolding": "Base plates on sole boards",
+ * "Ties to the building every 4 m", ... Free text in whatever language
+ * the meeting was discussed in, stored verbatim. Absent means none.
+ *
+ * @param {CallableRequest} request the incoming callable request.
+ * @return {string[]} the validated subsections.
+ */
+function requireSubPoints(request: CallableRequest): string[] {
+  const raw = (request.data ?? {}).subPoints;
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw) || raw.length > FOREMAN_POINT_MAX_SUBPOINTS) {
+    throw new HttpsError(
+      "invalid-argument",
+      `subPoints must list at most ${FOREMAN_POINT_MAX_SUBPOINTS} items.`
+    );
+  }
+  const subPoints: string[] = [];
+  for (const value of raw) {
+    if (typeof value !== "string") {
+      throw new HttpsError("invalid-argument",
+        "Every subsection must be text.");
+    }
+    const trimmed = value.trim();
+    if (!trimmed) continue;
+    if (trimmed.length > FOREMAN_POINT_SUBPOINT_MAX) {
+      throw new HttpsError(
+        "invalid-argument",
+        `Every subsection must be ${FOREMAN_POINT_SUBPOINT_MAX} ` +
+          "characters or fewer."
+      );
+    }
+    subPoints.push(trimmed);
+  }
+  return subPoints;
+}
+
 /**
  * Reads a free-text argument and refuses it when longer than [max].
  *
@@ -1650,7 +1828,8 @@ function requireMaxLength(
  * - A new `pointId` adds the point, on an in-progress OR completed meeting.
  * - An existing `pointId` with exactly the stored values is a no-op success:
  *   the same point sent again after a dropped signal.
- * - An existing `pointId` with different values edits it, `inProgress`-only.
+ * - An existing `pointId` with different values edits it (recorder or
+ *   Safety Officer, until the meeting is accepted).
  *
  * `activityId`, when given, must be one of the meeting's own activities.
  */
@@ -1668,12 +1847,15 @@ export const saveMeetingForemanPoint = onCall(async (request) => {
     "What was discussed",
     FOREMAN_POINT_NOTE_MAX
   ) ?? null;
+  const subPoints = requireSubPoints(request);
   const activityId = optionalString(request, "activityId") ?? null;
 
   const foremanId = request.auth?.uid;
   if (!foremanId) throw denied();
 
-  const meeting = await requireOwnMeeting(organizationId, meetingId, foremanId);
+  const meeting = await requireMeetingEditor(organizationId, meetingId,
+    foremanId);
+  assertMeetingEditable(meeting);
   const db = getFirestore();
   const meetingRef = db.doc(
     `organizations/${organizationId}/daily_safety_meetings/${meetingId}`
@@ -1683,19 +1865,19 @@ export const saveMeetingForemanPoint = onCall(async (request) => {
 
   await db.runTransaction(async (transaction) => {
     const existing = (await transaction.get(ref)).data();
+    const existingSubPoints: string[] = Array.isArray(existing?.subPoints) ?
+      existing.subPoints.filter(
+        (value: unknown): value is string => typeof value === "string"
+      ) :
+      [];
     if (
       existing &&
       existing.title === title &&
       (existing.note ?? null) === note &&
-      (existing.activityId ?? null) === activityId
+      (existing.activityId ?? null) === activityId &&
+      JSON.stringify(existingSubPoints) === JSON.stringify(subPoints)
     ) {
       return;
-    }
-    if (existing && afterCompletion) {
-      throw new HttpsError(
-        "failed-precondition",
-        "That meeting has already been completed."
-      );
     }
     // Checked only when the link changes, so an edit to the title or note
     // still saves after the linked activity was taken off the meeting.
@@ -1719,7 +1901,8 @@ export const saveMeetingForemanPoint = onCall(async (request) => {
 
     const now = FieldValue.serverTimestamp();
     if (existing) {
-      transaction.update(ref, {title, note, activityId, updatedAt: now});
+      transaction.update(ref, {title, note, subPoints, activityId,
+        updatedAt: now});
     } else {
       transaction.set(ref, {
         meetingId,
@@ -1727,6 +1910,7 @@ export const saveMeetingForemanPoint = onCall(async (request) => {
         siteId: meeting.siteId,
         title,
         note,
+        subPoints,
         activityId,
         recordedBy: foremanId,
         createdAt: now,
@@ -1750,10 +1934,12 @@ export const saveMeetingForemanPoint = onCall(async (request) => {
           pointId,
           titleChanged: existing.title !== title,
           noteChanged: (existing.note ?? null) !== note,
+          subPointCount: subPoints.length,
           ...changedFields({activityId: existing.activityId ?? null},
             {activityId}),
         } :
-        {pointId, activityId, hasNote: note !== null, afterCompletion},
+        {pointId, activityId, hasNote: note !== null,
+          subPointCount: subPoints.length, afterCompletion},
     });
     transaction.set(audit.ref, audit.data);
   });
@@ -1774,7 +1960,9 @@ export const removeMeetingForemanPoint = onCall(async (request) => {
   const foremanId = request.auth?.uid;
   if (!foremanId) throw denied();
 
-  await requireInProgressOwnMeeting(organizationId, meetingId, foremanId);
+  const meetingToEdit = await requireMeetingEditor(organizationId, meetingId,
+    foremanId);
+  assertMeetingEditable(meetingToEdit);
   const db = getFirestore();
   const meetingRef = db.doc(
     `organizations/${organizationId}/daily_safety_meetings/${meetingId}`
@@ -1880,10 +2068,10 @@ export const addMeetingEvidence = onCall(async (request) => {
   const uploaderId = request.auth?.uid;
   if (!uploaderId) throw denied();
 
-  // Deliberately requireOwnMeeting, NOT requireInProgressOwnMeeting — see
-  // this file's header note on EVIDENCE for why a completed meeting still
-  // accepts new evidence.
-  const meeting = await requireOwnMeeting(
+  // Deliberately requireMeetingEditor WITHOUT assertMeetingEditable —
+  // see this file's header note on EVIDENCE for why a completed meeting
+  // still accepts new evidence, even once accepted.
+  const meeting = await requireMeetingEditor(
     organizationId,
     meetingId,
     uploaderId
@@ -1927,11 +2115,12 @@ export const addMeetingEvidence = onCall(async (request) => {
 });
 
 /**
- * Removes one piece of evidence's metadata from an IN-PROGRESS meeting.
- * Unlike `addMeetingEvidence`, this is gated on `inProgress` — evidence on
- * a completed meeting may still be added to, but never removed, matching
- * `corrective_actions`' "no delete" rule for a permanent record. See this
- * file's header note on EVIDENCE.
+ * Removes one piece of evidence's metadata from a meeting that is not
+ * yet ACCEPTED — after submission the recorder (or the Safety Officer)
+ * may still correct the record, and acceptance freezes it. Unlike
+ * `addMeetingEvidence`, removal of a frozen record is refused, matching
+ * `corrective_actions`' "no delete" rule for a permanent record. See
+ * this file's header note on EVIDENCE.
  *
  * This deletes ONLY the Firestore metadata row — the underlying Storage
  * file is left in place (mirrors how removing other records in this
@@ -1947,7 +2136,9 @@ export const removeMeetingEvidence = onCall(async (request) => {
   const foremanId = request.auth?.uid;
   if (!foremanId) throw denied();
 
-  await requireInProgressOwnMeeting(organizationId, meetingId, foremanId);
+  const meetingToEdit = await requireMeetingEditor(organizationId, meetingId,
+    foremanId);
+  assertMeetingEditable(meetingToEdit);
 
   const ref = getFirestore().doc(
     `organizations/${organizationId}/daily_safety_meetings/${meetingId}` +

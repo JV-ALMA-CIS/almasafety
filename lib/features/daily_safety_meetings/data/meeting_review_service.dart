@@ -29,7 +29,7 @@ class OversightRow {
   final List<String> activityNames;
 
   /// missing | overdue | returned | notStarted | inProgress | submitted |
-  /// accepted
+  /// published | accepted
   final String state;
   final int submissionCount;
   final String? correctionReason;
@@ -45,8 +45,10 @@ class OversightRow {
     'inProgress' => 'In progress',
     'submitted' =>
       submissionCount > 1
-          ? 'Resubmitted (submission $submissionCount) — awaiting review'
+          ? 'Resubmitted (submission $submissionCount) — awaiting Safety '
+                'Officer review'
           : 'Submitted — awaiting review',
+    'published' => 'Published — awaiting Site Manager acceptance',
     'accepted' => 'Reviewed and accepted',
     _ => state,
   };
@@ -117,6 +119,12 @@ class MeetingReviewService {
     'meetingId': meetingId,
     'reason': reason,
   });
+
+  /// Safety Officer: publish a submitted meeting to the Site Manager.
+  Future<void> publish(String org, String meetingId) => _call(
+    'publishDailySafetyMeeting',
+    {'organizationId': org, 'meetingId': meetingId},
+  );
 
   Future<void> accept(String org, String meetingId) => _call(
     'acceptMeetingReview',

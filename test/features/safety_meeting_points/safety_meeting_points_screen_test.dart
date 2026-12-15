@@ -9,6 +9,7 @@ import 'package:jva_safety/core/services/session_controller.dart';
 import 'package:jva_safety/features/activities/data/activity_repository.dart';
 import 'package:jva_safety/features/authentication/domain/account_status.dart';
 import 'package:jva_safety/features/authentication/domain/app_role.dart';
+import 'package:jva_safety/features/authentication/domain/membership.dart';
 import 'package:jva_safety/features/authentication/domain/user_profile.dart';
 import 'package:jva_safety/features/organizations/data/organization_repository.dart';
 import 'package:jva_safety/features/organizations/data/project_repository.dart';
@@ -55,23 +56,31 @@ class _FakeAdminService extends SafetyMeetingPointAdminService {
 }
 
 class _FakeSession extends SessionController {
-  _FakeSession({required AppRole? role, this._organizationId = 'org-alpha'})
-    : _profile = UserProfile(
-        uid: 'admin-uid',
-        name: 'Admin',
-        email: 'admin@example.com',
-        accountStatus: AccountStatus.active,
-        platformRole: role,
-      );
+  _FakeSession({
+    required AppRole? role,
+    this._organizationId = 'org-alpha',
+    this.membership,
+  }) : _profile = UserProfile(
+         uid: 'admin-uid',
+         name: 'Admin',
+         email: 'admin@example.com',
+         accountStatus: AccountStatus.active,
+         platformRole: role,
+       );
 
   final UserProfile _profile;
   final String? _organizationId;
+  final Membership? membership;
 
   @override
   UserProfile? get profile => _profile;
 
   @override
   String? get activeOrganizationId => _organizationId;
+
+  @override
+  Membership? membershipFor(String organizationId) =>
+      membership?.organizationId == organizationId ? membership : null;
 }
 
 void main() {
@@ -383,6 +392,157 @@ void main() {
         findsNothing,
       );
       expect(find.text('Safety Meeting Points'), findsOneWidget);
+    });
+
+    testWidgets('with two organizations an Admin picks via the selector '
+        'and operations are scoped to the pick (Demo)', (tester) async {
+      await firestore.doc('organizations/org-alpha').set({
+        'name': 'JV Alma CIS',
+        'code': 'CODE-org-alpha',
+        'status': 'active',
+        'createdAt': Timestamp.now(),
+        'updatedAt': Timestamp.now(),
+      });
+      await firestore.doc('organizations/demo').set({
+        'name': 'Demo',
+        'code': 'DEMO',
+        'status': 'active',
+        'createdAt': Timestamp.now(),
+        'updatedAt': Timestamp.now(),
+      });
+      final service = _FakeAdminService();
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<SessionController>(
+          create: (_) =>
+              _FakeSession(role: AppRole.admin, organizationId: null),
+          child: MaterialApp(
+            localizationsDelegates: TestLocale.delegates,
+            supportedLocales: TestLocale.supported,
+            locale: TestLocale.locale,
+            home: Scaffold(
+              body: SafetyMeetingPointsScreen(
+                adminService: service,
+                organizationRepository: OrganizationRepository(
+                  firestoreService: FirestoreService(firestore: firestore),
+                ),
+                repository: SafetyMeetingPointRepository(
+                  firestoreService: FirestoreService(firestore: firestore),
+                  organizationId: 'org-alpha',
+                ),
+                activityRepository: ActivityRepository(
+                  firestoreService: FirestoreService(firestore: firestore),
+                  organizationId: 'org-alpha',
+                ),
+                projectRepository: ProjectRepository(
+                  firestoreService: FirestoreService(firestore: firestore),
+                  organizationId: 'org-alpha',
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Two organizations: explicit choice, no "not set up" dead end.
+      expect(find.text('Demo'), findsOneWidget);
+      expect(find.textContaining('has been set up yet'), findsNothing);
+
+      await tester.ensureVisible(find.text('Demo'));
+      await tester.tap(find.text('Demo'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Add meeting point'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Title'),
+        'Demo Point',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Category'),
+        'Safety',
+      );
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Create'));
+      await tester.pumpAndSettle();
+
+      expect(service.createCalls, hasLength(1));
+      expect(service.createCalls.single.organizationId, 'demo');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a Site Manager member stays scoped to their membership '
+        'organization with no selector', (tester) async {
+      await firestore.doc('organizations/org-alpha').set({
+        'name': 'JV Alma CIS',
+        'code': 'CODE-org-alpha',
+        'status': 'active',
+        'createdAt': Timestamp.now(),
+        'updatedAt': Timestamp.now(),
+      });
+      await firestore.doc('organizations/demo').set({
+        'name': 'Demo',
+        'code': 'DEMO',
+        'status': 'active',
+        'createdAt': Timestamp.now(),
+        'updatedAt': Timestamp.now(),
+      });
+      await firestore
+          .doc('organizations/org-alpha/safety_meeting_points/point-1')
+          .set({
+            'organizationId': 'org-alpha',
+            'title': 'Ladder Safety',
+            'category': 'Safety',
+            'status': 'active',
+            'applicableActivities': <String>[],
+            'applicableRisks': <String>[],
+            'createdAt': Timestamp.now(),
+            'updatedAt': Timestamp.now(),
+          });
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<SessionController>(
+          create: (_) => _FakeSession(
+            role: AppRole.siteManager,
+            organizationId: 'org-alpha',
+            membership: Membership(
+              organizationId: 'org-alpha',
+              role: AppRole.siteManager,
+              status: MembershipStatus.active,
+            ),
+          ),
+          child: MaterialApp(
+            localizationsDelegates: TestLocale.delegates,
+            supportedLocales: TestLocale.supported,
+            locale: TestLocale.locale,
+            home: Scaffold(
+              body: SafetyMeetingPointsScreen(
+                adminService: _FakeAdminService(),
+                organizationRepository: OrganizationRepository(
+                  firestoreService: FirestoreService(firestore: firestore),
+                ),
+                repository: SafetyMeetingPointRepository(
+                  firestoreService: FirestoreService(firestore: firestore),
+                  organizationId: 'org-alpha',
+                ),
+                activityRepository: ActivityRepository(
+                  firestoreService: FirestoreService(firestore: firestore),
+                  organizationId: 'org-alpha',
+                ),
+                projectRepository: ProjectRepository(
+                  firestoreService: FirestoreService(firestore: firestore),
+                  organizationId: 'org-alpha',
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Demo'), findsNothing);
+      expect(find.text('Ladder Safety'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 

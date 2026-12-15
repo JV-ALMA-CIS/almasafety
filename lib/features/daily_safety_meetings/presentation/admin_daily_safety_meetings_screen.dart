@@ -282,6 +282,8 @@ class _AdminDailySafetyMeetingsScreenState
                       MeetingOversightPanel(
                         organizationId: widget.organization.id,
                         canReview: membershipRole == AppRole.siteManager,
+                        canPublish:
+                            membershipRole == AppRole.safetyOfficer,
                         service: widget.reviewService,
                       ),
                       const SizedBox(height: AppSpacing.lg),
@@ -414,10 +416,9 @@ class _AdminMeetingCard extends StatelessWidget {
       details: [
         AccentDetail(
           icon: Icons.person,
-          text: l10n.dsmProjectForeman(
-            projectName,
-            foremanName ?? meeting.foremanId,
-          ),
+          text:
+              '${l10n.dsmProjectForeman(projectName, foremanName ?? meeting.foremanId)}'
+              '${localizedRecorderDesignation(l10n, meeting.recorderDesignation).isEmpty ? '' : ' · ${localizedRecorderDesignation(l10n, meeting.recorderDesignation)}'}',
         ),
         AccentDetail(
           icon: Icons.checklist,
@@ -731,12 +732,18 @@ class _DailySafetyMeetingSummaryScreenState
                                                                   .project
                                                                   ?.name ??
                                                               meeting.projectId,
-                                                          foremanName:
+                                                            foremanName:
                                                               _nameFor(
                                                                 meeting
                                                                     .foremanId,
                                                               ) ??
                                                               'Foreman',
+                                                          recorderDesignationLabel:
+                                                              localizedRecorderDesignation(
+                                                                l10n,
+                                                                meeting
+                                                                    .recorderDesignation,
+                                                              ),
                                                           activityNames: {
                                                             for (final a
                                                                 in activitiesById
@@ -793,8 +800,8 @@ class _DailySafetyMeetingSummaryScreenState
                                               ),
                                               _InfoRow(
                                                 l10n.dsmForeman,
-                                                _nameFor(meeting.foremanId) ??
-                                                    meeting.foremanId,
+                                                '${_nameFor(meeting.foremanId) ?? meeting.foremanId}'
+                                                '${localizedRecorderDesignation(l10n, meeting.recorderDesignation).isEmpty ? '' : ' · ${localizedRecorderDesignation(l10n, meeting.recorderDesignation)}'}',
                                               ),
                                               _InfoRow(
                                                 l10n.dsmStatus,

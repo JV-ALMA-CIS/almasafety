@@ -13,6 +13,62 @@ List<Map<Object?, Object?>> _maps(Object? v) => [
     if (item is Map) item,
 ];
 
+/// Natural (numeric-aware) comparison: "WP-01" sorts before "WP-02"
+/// before "WP-10", unlike a plain lexicographic compare. Used to order
+/// catalogue activities by work package, then name, so WP-01 is at the
+/// TOP of the pickers instead of wherever the extraction left it
+/// (previously WP-03 could sit above WP-01 and the Site Manager had to
+/// scroll a 40+ activity list to find the earliest package).
+int compareNatural(String a, String b) {
+  final chunksA = _naturalChunks(a.toLowerCase());
+  final chunksB = _naturalChunks(b.toLowerCase());
+  final length = chunksA.length < chunksB.length
+      ? chunksA.length
+      : chunksB.length;
+  for (var i = 0; i < length; i++) {
+    final x = chunksA[i];
+    final y = chunksB[i];
+    final xn = int.tryParse(x);
+    final yn = int.tryParse(y);
+    final compared = (xn != null && yn != null)
+        ? xn.compareTo(yn)
+        : x.compareTo(y);
+    if (compared != 0) return compared;
+  }
+  return chunksA.length.compareTo(chunksB.length);
+}
+
+List<String> _naturalChunks(String value) {
+  final chunks = <String>[];
+  final buffer = StringBuffer();
+  var digit = false;
+  for (var i = 0; i < value.length; i++) {
+    final isDigit = int.tryParse(value[i]) != null;
+    if (i > 0 && isDigit != digit) {
+      chunks.add(buffer.toString());
+      buffer.clear();
+    }
+    digit = isDigit;
+    buffer.write(value[i]);
+  }
+  if (buffer.isNotEmpty) chunks.add(buffer.toString());
+  return chunks;
+}
+
+/// Activities ordered by work package (natural order), then name.
+/// Duplicate-named activities (two extracted "WP-01" items) keep both
+/// entries, adjacent, each still separately schedulable by id.
+int compareCatalogueActivities(CatalogueActivity a, CatalogueActivity b) {
+  final byPackage = compareNatural(
+    a.requirements.workPackageName ?? '',
+    b.requirements.workPackageName ?? '',
+  );
+  if (byPackage != 0) return byPackage;
+  final byName = compareNatural(a.name, b.name);
+  if (byName != 0) return byName;
+  return a.activityItemId.compareTo(b.activityItemId);
+}
+
 /// A person on the site, for the planner's pickers.
 class SchedulePerson {
   const SchedulePerson({required this.uid, required this.name});
@@ -219,7 +275,7 @@ class ScheduleCatalogue {
               blockMessages: _list(a['blockMessages']),
               requirements: ActivityRequirements.fromMap(a['requirements']),
             ),
-      ],
+      ]..sort(compareCatalogueActivities),
     );
   }
 }
@@ -266,7 +322,7 @@ class ProjectPlanCatalogue {
             blockMessages: _list(a['blockMessages']),
             requirements: ActivityRequirements.fromMap(a['requirements']),
           ),
-      ],
+      ]..sort(compareCatalogueActivities),
     );
   }
 }
@@ -308,6 +364,7 @@ class ScheduleEntry {
     required this.requirements,
     this.trade,
     this.makeSafeReason,
+    this.manualReason,
     this.makeSafeReviewOutcome,
     this.cancellationReason,
     this.safetyReview,
@@ -317,6 +374,13 @@ class ScheduleEntry {
   final String activityItemId;
   final String activityName;
   final bool isMakeSafe;
+
+  /// A Site-Manager-added activity that is not in the Safety Plan
+  /// (server kind `manual`, mandatory reason kept in [manualReason],
+  /// no baseline activity and no briefings).
+  final String? manualReason;
+
+  bool get isManual => manualReason != null;
   final List<String> days;
   final String foremanUid;
   final List<String> crewUids;
@@ -347,6 +411,7 @@ class ScheduleEntry {
     requirements: ActivityRequirements.fromMap(m['requirements']),
     trade: _s(m['trade']),
     makeSafeReason: _s(m['makeSafeReason']),
+    manualReason: m['kind'] == 'manual' ? _s(m['manualReason']) : null,
     makeSafeReviewOutcome: _s(_map(m['makeSafeReview'])['outcome']),
     cancellationReason: _s(m['cancellationReason']),
     safetyReview: EntrySafetyReviewSummary.fromMap(m['safetyReview']),
@@ -424,41 +489,59 @@ class ScheduleWeekView {
   }
 }
 
-/// One urgent make-safe record for the Safety Officer's review.
-class MakeSafeRecord {
-  const MakeSafeRecord({
-    required this.scheduleId,
-    required this.entryId,
+/// UPGRADE PHASE 1: a site's Foremen and Workers with each Worker's
+/// primary Foreman on the site's project (`getSiteCrews`, Site Manager
+/// only). A crew only PRE-FILLS a schedule entry; the server checks every
+/// person again when the entry is saved.
+class SiteCrews {
+  const SiteCrews({
     required this.siteId,
-    required this.activityName,
-    required this.days,
-    required this.reason,
-    required this.reviewStatus,
-    this.reviewOutcome,
+    required this.projectId,
+    required this.foremen,
+    required this.workers,
   });
 
-  final String scheduleId;
-  final String entryId;
   final String siteId;
-  final String activityName;
-  final List<String> days;
-  final String reason;
-  final String reviewStatus;
-  final String? reviewOutcome;
+  final String projectId;
+  final List<SchedulePerson> foremen;
+  final List<CrewWorker> workers;
 
-  bool get pending => reviewStatus != 'reviewed';
+  /// The Workers whose primary Foreman is [foremanUid].
+  List<String> crewOf(String foremanUid) => [
+    for (final w in workers)
+      if (w.primaryForemanUid == foremanUid) w.uid,
+  ];
 
-  static MakeSafeRecord fromMap(Map<Object?, Object?> m) {
-    final review = _map(m['review']);
-    return MakeSafeRecord(
-      scheduleId: m['scheduleId'] as String,
-      entryId: m['entryId'] as String,
-      siteId: _s(m['siteId']) ?? '',
-      activityName: _s(m['activityName']) ?? '',
-      days: _list(m['days']),
-      reason: _s(m['reason']) ?? '',
-      reviewStatus: _s(review['status']) ?? 'pendingReview',
-      reviewOutcome: _s(review['outcome']),
-    );
-  }
+  String nameOf(String uid) =>
+      foremen.where((p) => p.uid == uid).firstOrNull?.name ??
+      workers.where((p) => p.uid == uid).firstOrNull?.name ??
+      uid;
+
+  static SiteCrews fromMap(Map<Object?, Object?> m) => SiteCrews(
+    siteId: _s(m['siteId']) ?? '',
+    projectId: _s(m['projectId']) ?? '',
+    foremen: SchedulePerson.listFrom(m['foremen']),
+    workers: [
+      for (final w in _maps(m['workers']))
+        if (w['uid'] is String)
+          CrewWorker(
+            uid: w['uid'] as String,
+            name: _s(w['name']) ?? '',
+            primaryForemanUid: _s(w['primaryForemanUid']),
+          ),
+    ],
+  );
+}
+
+/// One Worker on a site and their primary Foreman, if any.
+class CrewWorker {
+  const CrewWorker({
+    required this.uid,
+    required this.name,
+    this.primaryForemanUid,
+  });
+
+  final String uid;
+  final String name;
+  final String? primaryForemanUid;
 }

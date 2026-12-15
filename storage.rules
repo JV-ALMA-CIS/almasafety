@@ -119,6 +119,24 @@ service firebase.storage {
       allow create, update: if isSignedIn() && isUnderSizeLimit();
     }
 
+    // Weekly/monthly safety meeting attachments and signature sheets,
+    // uploaded by the recording Safety Officer before `recordSafetyMeeting`
+    // verifies them server-side against the bucket (authorization lives in
+    // the callable — see this file's header).
+    match /organizations/{organizationId}/safety_meetings/{rest=**} {
+      allow get: if isSignedIn();
+      allow create, update: if isSignedIn() && isUnderSizeLimit();
+    }
+
+    // Project induction evidence (Safety Plan copies, discussion records,
+    // signed acknowledgement and consent forms), uploaded by the
+    // conducting Safety Officer / Site Manager before
+    // `attachInductionEvidence` verifies them server-side.
+    match /organizations/{organizationId}/induction_sessions/{rest=**} {
+      allow get: if isSignedIn();
+      allow create, update: if isSignedIn() && isUnderSizeLimit();
+    }
+
     // The Safety Learning library's own files (JVA videos, documents):
     //   organizations/{organizationId}/safety_learning/{uploadId}/{fileName}
     //

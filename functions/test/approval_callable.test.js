@@ -31,6 +31,7 @@ let reinstateSuspendedAccount;
 let suspendMembership;
 let reinstateMembership;
 let addOrganizationMembership;
+let addAllActiveUsersToOrganization;
 
 beforeAll(() => {
   process.env.GCLOUD_PROJECT = PROJECT_ID;
@@ -51,6 +52,7 @@ beforeAll(() => {
     suspendMembership,
     reinstateMembership,
     addOrganizationMembership,
+    addAllActiveUsersToOrganization,
   } = require("../lib/approval_callable"));
 });
 
@@ -871,5 +873,94 @@ describe("Worker cannot approve users (cross-callable)", () => {
         callRequest("worker-1", {uid: "pending-1", organizationId: ORG_A})
       )
     ).rejects.toThrow(/permission/);
+  });
+});
+
+describe("default organization + bulk placement", () => {
+  async function seedDefaultOrg() {
+    await db.doc(`organizations/${ORG_A}`).set({
+      name: "JV ALMA",
+      code: "JV-ALMA",
+      status: "active",
+      managedBy: [],
+      isDefaultOrganization: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+  }
+
+  test("an Admin approving with no organizationId lands the user in " +
+    "the default organization", async () => {
+    await seedDefaultOrg();
+    await seedProfile("admin-1", {platformRole: "admin"});
+    await seedPending("pending-1");
+
+    const result = await approvePendingAccount.run(
+      callRequest("admin-1", {uid: "pending-1", role: "safetyOfficer"})
+    );
+
+    expect(result.organizationId).toBe(ORG_A);
+    expect((await getUserProfile("pending-1")).accountStatus).toBe("active");
+    expect((await getMembership("pending-1", ORG_A)).role)
+      .toBe("safetyOfficer");
+  });
+
+  test("an explicit organizationId still wins over the default",
+    async () => {
+      await seedDefaultOrg();
+      await seedOrg(ORG_B);
+      await seedProfile("admin-1", {platformRole: "admin"});
+      await seedPending("pending-1");
+
+      const result = await approvePendingAccount.run(
+        callRequest("admin-1", {
+          uid: "pending-1", role: "siteManager", organizationId: ORG_B})
+      );
+
+      expect(result.organizationId).toBe(ORG_B);
+      expect(await getMembership("pending-1", ORG_A)).toBeUndefined();
+      expect((await getMembership("pending-1", ORG_B)).role)
+        .toBe("siteManager");
+    });
+
+  test("bulk placement copies roles, skips members/admins/no-source, " +
+    "and starts sites empty; a non-Admin caller is refused", async () => {
+    await seedDefaultOrg();
+    await seedOrg(ORG_B);
+    await seedProfile("admin-1", {platformRole: "admin"});
+    await seedProfile("admin-2", {platformRole: "admin"});
+    // A: foreman of the default org with a site — copied, sites cleared.
+    await seedProfile("user-a");
+    await seedMembership("user-a", ORG_A, "foreman", ["site-1"]);
+    // B: already in the target — skipped as a member.
+    await seedProfile("user-b");
+    await seedMembership("user-b", ORG_B, "worker", ["site-9"]);
+    // C: Safety Officer of the default org — copied as Safety Officer.
+    await seedProfile("user-c");
+    await seedMembership("user-c", ORG_A, "safetyOfficer");
+    // D: active but belongs nowhere — skipped (no role to copy).
+    await seedProfile("user-d");
+    // E: suspended — not even considered.
+    await seedProfile("user-e", {accountStatus: "suspended"});
+    await seedMembership("user-e", ORG_A, "worker", ["site-1"]);
+
+    const result = await addAllActiveUsersToOrganization.run(
+      callRequest("admin-1", {organizationId: ORG_B})
+    );
+    expect(result).toMatchObject({organizationId: ORG_B, added: 2,
+      alreadyMembers: 1, skippedPlatformAdmins: 1,
+      skippedNoActiveMembership: 1,
+      skippedIneligibleSafetyOfficers: 0});
+    const a = await getMembership("user-a", ORG_B);
+    expect(a.role).toBe("foreman");
+    expect(a.siteIds).toEqual([]);
+    expect((await getMembership("user-c", ORG_B)).role)
+      .toBe("safetyOfficer");
+    expect(await getMembership("admin-2", ORG_B)).toBeUndefined();
+    expect(await getMembership("user-d", ORG_B)).toBeUndefined();
+
+    await expect(addAllActiveUsersToOrganization.run(
+      callRequest("user-a", {organizationId: ORG_B}))).rejects
+      .toThrow(/permission/);
   });
 });

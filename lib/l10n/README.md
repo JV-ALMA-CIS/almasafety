@@ -51,6 +51,14 @@ how-to). `localizedAccountError` translates the services' fixed English
 failure messages (AuthService, UserProfileRepository,
 AccountApprovalService) by matching them exactly; English shows the
 message unchanged.
+Upgrade Phase 1 adds `wp…` (the Site Manager's Weekly Planner and the
+Crews page), `tw…` ("This Week on Site", the Safety Officer's read-only
+week), `inbox…` (the Safety Officer's Reviews inbox), more `dashSo…` keys
+(her priority cards) and `navWeeklyPlanner`, `navThisWeekOnSite`,
+`navReviews` and `navPlanReviews`. Retired with the separate make-safe
+review (G4) and the old Site Manager schedule page, but kept so nothing
+else breaks: `wsMakeSafe…` queue keys, `wsAwaitingYourReview`,
+`wsReview…`, the `sd…` review-dialog keys and `navSchedulesMakeSafe`.
 Daily briefings and site emergency contacts add `br…` (Briefings page and
 the daily briefings panel), `briefingStatus…`, `visual…` (briefing
 illustrations) and more `emergency…` keys (built-in call labels and the
@@ -445,6 +453,10 @@ notifications and the camera, and Analytics and Reports):
 | Switch-over (baseline) | Uhamishaji | "Transfer"; confirm |
 | Blocking / advisory (findings) | Linazuia / La ushauri | Confirm |
 | In-person briefing route | Njia ya maelekezo ana kwa ana | Confirm; see "Briefings" above |
+| Today's activity (briefing cards) | Kazi ya leo | "Kazi" is also "work"; confirm it reads as the scheduled activity |
+| Safety controls (briefing cards) | Kinga za usalama | "Kinga" is used for controls elsewhere; confirm the heading reads naturally |
+| Today's briefing (briefing cards) | Maelekezo ya leo | See "Briefings" above |
+| +{count} more (grouped alerts) | +{count} zaidi | Confirm "zaidi" reads as "more items" |
 | Contract (plans grouped by contract) | Mkataba | Confirm |
 | Workspace | Sehemu ya kazi | Confirm |
 | Material (amendment impact) | athari kubwa | "Big effect"; confirm the legal sense of "material" |
@@ -595,6 +607,13 @@ notifications and the camera, and Analytics and Reports):
 | Created / Resolved {date} | Iliundwa / Ilitatuliwa {date} | Confirm |
 | Admins and Site Managers (access message) | Wasimamizi wa mfumo na Mameneja wa eneo | Plural of the role names |
 | Could not prepare the PDF (print failure) | Imeshindwa kuandaa PDF | Confirm "kuandaa" for "prepare" |
+| Weekly Planner | Mpango wa Wiki | Upgrade Phase 1; "mpango" is also "plan" in Mpango wa Usalama (Safety Plan) |
+| Publish week | Chapisha wiki | Confirm "chapisha" (print/publish) reads as "send to the crews" |
+| Assign Foreman / primary Foreman | Mpangie Fomeni / Fomeni mkuu | Uses "Fomeni" as elsewhere; "mkuu" means "main" |
+| Crew / Crews | Kikundi / Vikundi | Confirm the site word for a Foreman's crew |
+| This Week on Site | Wiki Hii Kazini | "At work"; confirm it reads as "on site" |
+| Reviews (inbox) | Ukaguzi | Same word as "Inspection"; see the "Inspection" row |
+| Plan Reviews | Ukaguzi wa Mipango | See above |
 
 Safety instructions are never translated automatically. A record's own
 wording, people's and site names, descriptions, notes, root causes,

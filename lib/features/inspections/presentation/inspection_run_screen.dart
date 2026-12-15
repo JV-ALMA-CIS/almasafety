@@ -4,8 +4,11 @@ import '../../../l10n/safety_labels.dart';
 import '../../../core/offline/saved_on_phone_note.dart';
 import 'dart:async';
 
+import 'package:file_picker/file_picker.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher_string.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -65,6 +68,7 @@ class _InspectionRunScreenState extends State<InspectionRunScreen> {
   bool _isSubmitting = false;
   String? _errorMessage;
   String? _uploadingItemId;
+  bool _isAddingAttachment = false;
 
   /// True once an answer had to be kept on this phone for lack of signal.
   bool _savedOffline = false;
@@ -152,6 +156,67 @@ class _InspectionRunScreenState extends State<InspectionRunScreen> {
       }
     } finally {
       if (mounted) setState(() => _uploadingItemId = null);
+    }
+  }
+
+  Future<void> _openAttachment(InspectionAttachment attachment) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final failedText = context.l10n.smOpenAttachmentFailed;
+    try {
+      final url = await FirebaseStorage.instance
+          .ref(attachment.path)
+          .getDownloadURL();
+      if (!await launchUrlString(url)) {
+        messenger.showSnackBar(SnackBar(content: Text(failedText)));
+      }
+    } on Object {
+      messenger.showSnackBar(SnackBar(content: Text(failedText)));
+    }
+  }
+
+  Future<void> _addAttachment() async {
+    final l10n = context.l10n;
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
+      withData: true,
+    );
+    final file = result?.files.singleOrNull;
+    final bytes = file?.bytes;
+    if (file == null || bytes == null || !mounted) return;
+    if (bytes.length > 10 * 1024 * 1024) {
+      setState(() => _errorMessage = l10n.smAttachmentTooLarge);
+      return;
+    }
+    final ext = (file.extension ?? '').toLowerCase();
+    final contentType = switch (ext) {
+      'pdf' => 'application/pdf',
+      'png' => 'image/png',
+      _ => 'image/jpeg',
+    };
+    setState(() {
+      _isAddingAttachment = true;
+      _errorMessage = null;
+    });
+    try {
+      final attachment = await _service.uploadInspectionAttachment(
+        organizationId: widget.organizationId,
+        inspectionId: widget.inspectionId,
+        fileName: file.name,
+        bytes: bytes,
+        contentType: contentType,
+      );
+      await _service.addInspectionAttachments(
+        organizationId: widget.organizationId,
+        inspectionId: widget.inspectionId,
+        attachments: [attachment],
+      );
+    } on AppException catch (e) {
+      if (mounted) {
+        setState(() => _errorMessage = localizedError(context.l10n, e));
+      }
+    } finally {
+      if (mounted) setState(() => _isAddingAttachment = false);
     }
   }
 
@@ -340,6 +405,36 @@ class _InspectionRunScreenState extends State<InspectionRunScreen> {
                   const SizedBox(height: AppSpacing.sm),
                 ],
               ],
+              const SizedBox(height: AppSpacing.md),
+              FeatureSectionTitle(
+                title: l10n.smAttachmentsTitle,
+                icon: Icons.attach_file,
+                color: AppColors.inspections,
+                count: inspection.attachments.length,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              if (inspection.attachments.isEmpty)
+                Text(l10n.inspAttachmentsHelp, style: AppTextStyles.bodyMedium),
+              for (final attachment in inspection.attachments)
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    attachment.isImage
+                        ? Icons.image_outlined
+                        : Icons.picture_as_pdf_outlined,
+                  ),
+                  title: Text(attachment.fileName),
+                  onTap: () => _openAttachment(attachment),
+                ),
+              const SizedBox(height: AppSpacing.sm),
+              OutlinedButton.icon(
+                onPressed: _isAddingAttachment || _isSubmitting
+                    ? null
+                    : _addAttachment,
+                icon: const Icon(Icons.attach_file),
+                label: Text(l10n.smAddAttachment),
+              ),
               const SizedBox(height: AppSpacing.xl),
             ],
           ),

@@ -31,8 +31,13 @@ export const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
 export const MIN_DURATION_SECONDS = 10;
 export const MAX_DURATION_SECONDS = 30 * 60;
 
-/** The share of a video that must have been played to count as watched. */
-export const WATCHED_COVERAGE = 0.9;
+/**
+ * UPGRADE PHASE 3 (G5, P3-8): a video counts as watched only when at most
+ * this many seconds of it were left unplayed — the same rule in the app
+ * and on the server. It is checked only when someone acknowledges, so an
+ * acknowledgement already recorded under the earlier 90 % rule stays valid.
+ */
+export const MAX_UNPLAYED_SECONDS = 2;
 
 /**
  * A video version's lifecycle. `draft → inReview → approved → published
@@ -212,6 +217,41 @@ export function coverageOf(
   if (durationSeconds <= 0) return 0;
   const covered = segments.reduce((sum, [s, e]) => sum + (e - s), 0);
   return Math.min(1, Math.round((covered / durationSeconds) * 1000) / 1000);
+}
+
+/**
+ * UPGRADE PHASE 3 (G5): the seconds of a [durationSeconds]-long video the
+ * merged [segments] leave unplayed (never negative).
+ *
+ * @param {Array<Array<number>>} segments merged, non-overlapping segments.
+ * @param {number} durationSeconds the video's length.
+ * @return {number} the unplayed seconds.
+ */
+export function unplayedSeconds(
+  segments: readonly number[][],
+  durationSeconds: number
+): number {
+  if (!(durationSeconds > 0)) return 0;
+  const covered = segments.reduce((sum, [s, e]) =>
+    sum + Math.max(0, Math.min(e, durationSeconds) - Math.max(0, s)), 0);
+  return Math.max(0, durationSeconds - covered);
+}
+
+/**
+ * UPGRADE PHASE 3 (G5, P3-8): whether [segments] cover the whole video but
+ * at most [MAX_UNPLAYED_SECONDS].
+ *
+ * @param {Array<Array<number>>} segments merged, non-overlapping segments.
+ * @param {number} durationSeconds the video's length.
+ * @return {boolean} true when fully watched.
+ */
+export function isFullyWatched(
+  segments: readonly number[][],
+  durationSeconds: number
+): boolean {
+  if (!(durationSeconds > 0)) return false;
+  return unplayedSeconds(segments, durationSeconds) <=
+    MAX_UNPLAYED_SECONDS + 1e-9;
 }
 
 /** One source citation on a baseline item. */

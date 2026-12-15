@@ -3,8 +3,11 @@ import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/errors/app_exception.dart';
+import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/widgets/accent_card.dart';
+import '../../../core/widgets/safety_visual_cards.dart';
 import '../data/daily_briefing_service.dart';
 import 'construction_safety_visual.dart';
 
@@ -237,6 +240,13 @@ class _DailyBriefingsPanelState extends State<DailyBriefingsPanel> {
         (widget.role == 'worker' || widget.role == 'foreman') &&
         item.status == 'published' &&
         !item.acknowledged;
+    final l10n = context.l10n;
+    final controlMappings = item.visualMappings
+        .where((m) => m.visualId != 'ppe')
+        .toList();
+    final ppeMappings = item.visualMappings
+        .where((m) => m.visualId == 'ppe')
+        .toList();
     return Card(
       key: ValueKey('daily-briefing-${item.id}'),
       margin: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -251,12 +261,21 @@ class _DailyBriefingsPanelState extends State<DailyBriefingsPanel> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.calendar_today_outlined),
+                const AccentIconBadge(
+                  color: AppColors.meetings,
+                  icon: Icons.calendar_today_outlined,
+                ),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      Text(
+                        l10n.brTodayActivity,
+                        style: AppTextStyles.label.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
                       Text(
                         '${item.day} · ${item.activityName}',
                         style: AppTextStyles.titleLarge,
@@ -271,20 +290,46 @@ class _DailyBriefingsPanelState extends State<DailyBriefingsPanel> {
                 ),
               ],
             ),
-            const SizedBox(height: AppSpacing.sm),
-            for (final mapping in item.visualMappings)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: SizedBox.square(
-                  dimension: 56,
-                  child: ConstructionSafetyVisual(visualId: mapping.visualId),
-                ),
-                title: Text(
-                  localizedBriefingVisual(context.l10n, mapping.visualId),
-                ),
-                subtitle: Text(mapping.control),
+            if (controlMappings.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.md),
+              SafetySectionHeading(
+                icon: Icons.shield_outlined,
+                color: AppColors.correctiveActions,
+                text: l10n.brControlsTitle,
               ),
-            const SizedBox(height: AppSpacing.xs),
+              const SizedBox(height: AppSpacing.sm),
+              for (final mapping in controlMappings)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                  child: SafetyControlCard(
+                    visual: ConstructionSafetyVisual(
+                      visualId: mapping.visualId,
+                      dimension: 72,
+                    ),
+                    label: localizedBriefingVisual(l10n, mapping.visualId),
+                    text: mapping.control,
+                  ),
+                ),
+            ],
+            if (ppeMappings.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.sm),
+              PpeDisplay(
+                heading: localizedBriefingVisual(l10n, 'ppe'),
+                items: [for (final m in ppeMappings) m.control],
+                visual: const ConstructionSafetyVisual(
+                  visualId: 'ppe',
+                  dimension: 72,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+            ],
+            const SizedBox(height: AppSpacing.md),
+            SafetySectionHeading(
+              icon: Icons.menu_book,
+              color: AppColors.meetings,
+              text: l10n.brBriefingTextTitle,
+            ),
+            const SizedBox(height: AppSpacing.sm),
             if (canReview || _selectedLanguage == 'English')
               _language(
                 'English',
@@ -305,30 +350,23 @@ class _DailyBriefingsPanelState extends State<DailyBriefingsPanel> {
                     widget.role == 'siteManager' ||
                     widget.role == 'foreman') &&
                 item.recipientStatus.isNotEmpty) ...[
-              const Divider(),
-              Text(
-                context.l10n.brAcks(
+              const SizedBox(height: AppSpacing.md),
+              AcknowledgementSection(
+                heading: l10n.brAcks(
                   item.acknowledgedCount,
                   item.recipientCount,
                 ),
-                style: AppTextStyles.label,
+                entries: [
+                  for (final recipient in item.recipientStatus)
+                    AckEntry(
+                      name: recipient.name,
+                      acknowledged: recipient.acknowledged,
+                      statusLabel: recipient.acknowledged
+                          ? l10n.brPersonAcknowledged
+                          : l10n.brPersonPending,
+                    ),
+                ],
               ),
-              for (final recipient in item.recipientStatus)
-                ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    recipient.acknowledged
-                        ? Icons.check_circle_outline
-                        : Icons.hourglass_empty,
-                  ),
-                  title: Text(recipient.name),
-                  subtitle: Text(
-                    recipient.acknowledged
-                        ? context.l10n.brPersonAcknowledged
-                        : context.l10n.brPersonPending,
-                  ),
-                ),
             ],
             if (item.reviewNote?.isNotEmpty == true)
               Text(context.l10n.brReviewNoteLine(item.reviewNote!)),
@@ -352,13 +390,28 @@ class _DailyBriefingsPanelState extends State<DailyBriefingsPanel> {
                   ),
                 ],
               ),
-            if (canAcknowledge)
-              FilledButton.icon(
-                onPressed: _busy ? null : () => _acknowledge(item),
-                icon: const Icon(Icons.check_circle_outline),
-                label: Text(context.l10n.brAcknowledge),
+            if (canAcknowledge) ...[
+              const SizedBox(height: AppSpacing.md),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(56),
+                  ),
+                  onPressed: _busy ? null : () => _acknowledge(item),
+                  icon: const Icon(Icons.check_circle_outline),
+                  label: Text(l10n.brAcknowledge),
+                ),
               ),
-            if (item.acknowledged) Text(context.l10n.brYouAcknowledged),
+            ],
+            if (item.acknowledged)
+              Row(
+                children: [
+                  const Icon(Icons.check_circle, color: AppColors.go),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(child: Text(l10n.brYouAcknowledged)),
+                ],
+              ),
           ],
         ),
       ),

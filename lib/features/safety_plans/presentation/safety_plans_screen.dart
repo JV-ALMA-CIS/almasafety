@@ -21,13 +21,13 @@ import '../../organizations/data/organization_repository.dart';
 import '../../organizations/data/project_repository.dart';
 import '../../organizations/data/site_repository.dart';
 import '../../organizations/domain/project.dart';
-import '../../organizations/domain/site.dart';
 import '../data/safety_plan_repository.dart';
 import '../data/safety_plan_service.dart';
 import '../domain/safety_plan_models.dart';
 import 'plan_intake.dart';
 import 'plan_documents_panel.dart';
 import '../../../core/widgets/async_error_view.dart';
+import '../../../core/widgets/organization_scope_selector.dart';
 
 /// Who is looking at the Safety Plan screens. Decided from the session for
 /// DISPLAY only — the callables and rules enforce every boundary.
@@ -47,21 +47,6 @@ SafetyPlanViewer safetyPlanViewerOf(SessionController session) {
     AppRole.siteManager => SafetyPlanViewer.siteManager,
     _ => SafetyPlanViewer.none,
   };
-}
-
-/// Resolves the organization: the active membership's, or — for the
-/// org-less Admin — the single JV ALMA CIS organization.
-Future<String?> resolveSafetyPlanOrganization(
-  SessionController session,
-  OrganizationRepository? repository,
-) async {
-  final active = session.activeOrganizationId;
-  if (active != null) return active;
-  final organizations =
-      await (repository ??
-              OrganizationRepository(firestoreService: FirestoreService()))
-          .getAll();
-  return organizations.length == 1 ? organizations.single.id : null;
 }
 
 /// R2 — the Safety Plans landing page.
@@ -97,8 +82,15 @@ class SafetyPlansScreen extends StatefulWidget {
 
 class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
   late final SafetyPlanService _service = widget.service ?? SafetyPlanService();
-  Future<String?>? _organization;
   Future<List<PlanVersionSummary>>? _queue;
+  // The organization an Admin (org-less by construction — no membership,
+  // so `activeOrganizationId` is always null for them) has chosen via
+  // [OrganizationScopeSelector], the same pattern ProjectsRouterScreen
+  // uses. Members never set this: their organization is their active
+  // membership's. (Previously this screen auto-resolved an Admin to the
+  // SOLE organization and showed "not set up" the moment a second
+  // organization existed.)
+  String? _selectedOrganizationId;
   final Map<String, Future<String>> _planContexts = {};
   final Map<String, SafetyPlanRepository> _planRepositories = {};
   final Map<String, ProjectRepository> _projectRepositories = {};
@@ -353,15 +345,6 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
     );
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _organization ??= resolveSafetyPlanOrganization(
-      context.read<SessionController>(),
-      widget.organizationRepository,
-    );
-  }
-
   void _loadQueue(String organizationId) {
     final viewer = safetyPlanViewerOf(context.read<SessionController>());
     _queue = viewer == SafetyPlanViewer.siteManager
@@ -371,7 +354,8 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final viewer = safetyPlanViewerOf(context.watch<SessionController>());
+    final session = context.watch<SessionController>();
+    final viewer = safetyPlanViewerOf(session);
     if (viewer == SafetyPlanViewer.none) {
       return Center(
         child: Padding(
@@ -384,38 +368,38 @@ class _SafetyPlansScreenState extends State<SafetyPlansScreen> {
         ),
       );
     }
-    return FutureBuilder<String?>(
-      future: _organization,
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return AsyncErrorView(
-            error: snapshot.error,
-            onRetry: () => setState(() {
-              _organization = resolveSafetyPlanOrganization(
-                context.read<SessionController>(),
-                widget.organizationRepository,
-              );
-            }),
-          );
-        }
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        final organizationId = snapshot.data;
-        if (organizationId == null) {
-          return Center(
-            child: Text(
-              context.l10n.ptOrgNotSetUp,
-              style: AppTextStyles.bodyMedium,
-            ),
-          );
-        }
-        if (_queue == null) {
-          _loadQueue(organizationId);
-        }
-        return _buildBody(context, viewer, organizationId);
-      },
-    );
+    // Organization resolution: a member acts in their active
+    // membership's organization; an Admin (org-less) picks one
+    // explicitly via [OrganizationScopeSelector] — the same pattern
+    // ProjectsRouterScreen uses — so any number of organizations can
+    // coexist. The chosen id scopes everything below (queue loading,
+    // plan repositories, upload/intake, version navigation).
+    final organizationId =
+        session.activeOrganizationId ??
+        (viewer == SafetyPlanViewer.admin ? _selectedOrganizationId : null);
+    if (organizationId == null) {
+      if (viewer == SafetyPlanViewer.admin) {
+        return Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: OrganizationScopeSelector(
+            selectedOrganizationId: _selectedOrganizationId,
+            onChanged: (value) =>
+                setState(() => _selectedOrganizationId = value),
+            repository: widget.organizationRepository,
+          ),
+        );
+      }
+      return Center(
+        child: Text(
+          context.l10n.ptOrgNotSetUp,
+          style: AppTextStyles.bodyMedium,
+        ),
+      );
+    }
+    if (_queue == null) {
+      _loadQueue(organizationId);
+    }
+    return _buildBody(context, viewer, organizationId);
   }
 
   Widget _buildBody(

@@ -3719,7 +3719,7 @@ abstract class AppLocalizations {
   /// Phase 3c: inspections and the Deficiency Log.
   ///
   /// In en, this message translates to:
-  /// **'Inspections are carried out by Foremen and Site Managers.'**
+  /// **'Inspections are carried out by Foremen, Site Managers and Safety Officers.'**
   String get inspUnavailable;
 
   /// Phase 3c: inspections and the Deficiency Log.
@@ -3749,7 +3749,7 @@ abstract class AppLocalizations {
   /// Phase 3c: inspections and the Deficiency Log.
   ///
   /// In en, this message translates to:
-  /// **'Inspections check the controls adopted in the site\'s Safety Plan for the work scheduled this week — no separate checklist to install or tick.'**
+  /// **'Inspections are written by the inspector: type the title, sections and subsections for what you actually inspected — there is no fixed checklist to tick.'**
   String get inspPlanNote;
 
   /// Phase 3c: inspections and the Deficiency Log.
@@ -3833,7 +3833,7 @@ abstract class AppLocalizations {
   /// Phase 3c: inspections and the Deficiency Log.
   ///
   /// In en, this message translates to:
-  /// **'Choose the site. The checklist is the controls adopted in its Safety Plan for the work scheduled this week.'**
+  /// **'Choose the site, then type the inspection\'s title, sections and subsections.'**
   String get inspStartSubtitle;
 
   /// Phase 3c: inspections and the Deficiency Log.
@@ -4307,7 +4307,7 @@ abstract class AppLocalizations {
   /// Phase 3c: daily, weekly and monthly meetings.
   ///
   /// In en, this message translates to:
-  /// **'JV ALMA CIS has not been set up yet. Set it up from Operations first.'**
+  /// **'No organisation has been set up yet. Set it up from Operations first.'**
   String get mtgOrgNotSetUp;
 
   /// Phase 3c: daily, weekly and monthly meetings.
@@ -4493,7 +4493,7 @@ abstract class AppLocalizations {
   /// Phase 3c: daily, weekly and monthly meetings.
   ///
   /// In en, this message translates to:
-  /// **'The Safety Officer leads with the Site Manager, Foreman and crew. The Foreman records crew attendance, covered safety points and the meeting outcome here.'**
+  /// **'The Safety Officer leads with the Site Manager, Foreman and crew. Whoever led the talk — Foreman, Safety Officer or subcontractor — records attendance, the topics discussed (typed, with their subsections) and the outcome here.'**
   String get fdLedBody;
 
   /// Phase 3c: daily, weekly and monthly meetings.
@@ -4681,6 +4681,96 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Topic added.'**
   String get fdTopicAdded;
+
+  /// Phase 3c: daily, weekly and monthly meetings.
+  ///
+  /// In en, this message translates to:
+  /// **'Subsections'**
+  String get fdSubsections;
+
+  /// Phase 3c: daily, weekly and monthly meetings.
+  ///
+  /// In en, this message translates to:
+  /// **'Add subsection'**
+  String get fdAddSubsection;
+
+  /// Phase 3c: daily, weekly and monthly meetings.
+  ///
+  /// In en, this message translates to:
+  /// **'Type a subsection, e.g. under Scaffolding: ties, base plates…'**
+  String get fdSubsectionHint;
+
+  /// Phase 3c: daily, weekly and monthly meetings.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit topic'**
+  String get fdEditTopic;
+
+  /// Phase 3c: daily, weekly and monthly meetings.
+  ///
+  /// In en, this message translates to:
+  /// **'Topic updated.'**
+  String get fdTopicUpdated;
+
+  /// Phase 3c: daily, weekly and monthly meetings.
+  ///
+  /// In en, this message translates to:
+  /// **'Topic removed.'**
+  String get fdTopicRemoved;
+
+  /// Phase 3c: daily, weekly and monthly meetings.
+  ///
+  /// In en, this message translates to:
+  /// **'Review submitted meetings'**
+  String get fdReviewMeetings;
+
+  /// Phase 3c: daily, weekly and monthly meetings.
+  ///
+  /// In en, this message translates to:
+  /// **'Attachment added.'**
+  String get fdAttachmentAdded;
+
+  /// Phase 3c: daily, weekly and monthly meetings.
+  ///
+  /// In en, this message translates to:
+  /// **'Subcontractor Safety Officer'**
+  String get mtgSubcontractorSafetyOfficer;
+
+  /// Phase 3c: daily, weekly and monthly meetings.
+  ///
+  /// In en, this message translates to:
+  /// **'Free-form inspection'**
+  String get inspectionKindFreeform;
+
+  /// Phase 3c: daily, weekly and monthly meetings.
+  ///
+  /// In en, this message translates to:
+  /// **'Inspection title'**
+  String get inspFreeformTitle;
+
+  /// Phase 3c: daily, weekly and monthly meetings.
+  ///
+  /// In en, this message translates to:
+  /// **'Section'**
+  String get inspSection;
+
+  /// Phase 3c: daily, weekly and monthly meetings.
+  ///
+  /// In en, this message translates to:
+  /// **'Add section'**
+  String get inspAddSection;
+
+  /// Phase 3c: daily, weekly and monthly meetings.
+  ///
+  /// In en, this message translates to:
+  /// **'Create inspection'**
+  String get inspCreateFreeform;
+
+  /// Phase 3c: daily, weekly and monthly meetings.
+  ///
+  /// In en, this message translates to:
+  /// **'You can attach scans or photos of what you inspected (PDF or image, up to 10 MB each).'**
+  String get inspAttachmentsHelp;
 
   /// Phase 3c: daily, weekly and monthly meetings.
   ///
@@ -5150,6 +5240,30 @@ abstract class AppLocalizations {
   /// **'accepted'**
   String get ovShortAccepted;
 
+  /// No description provided for @ovShortPublished.
+  ///
+  /// In en, this message translates to:
+  /// **'published'**
+  String get ovShortPublished;
+
+  /// No description provided for @ovPublish.
+  ///
+  /// In en, this message translates to:
+  /// **'Publish'**
+  String get ovPublish;
+
+  /// No description provided for @ovPublishedDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Published to the Site Manager.'**
+  String get ovPublishedDone;
+
+  /// No description provided for @ovStatePublished.
+  ///
+  /// In en, this message translates to:
+  /// **'Published — awaiting Site Manager acceptance'**
+  String get ovStatePublished;
+
   /// Phase 3c: daily, weekly and monthly meetings.
   ///
   /// In en, this message translates to:
@@ -5189,7 +5303,7 @@ abstract class AppLocalizations {
   /// Phase 3c: daily, weekly and monthly meetings.
   ///
   /// In en, this message translates to:
-  /// **'Resubmitted (submission {n}) — awaiting review'**
+  /// **'Resubmitted (submission {n}) — awaiting Safety Officer review'**
   String ovStateResubmitted(int n);
 
   /// Phase 3c: daily, weekly and monthly meetings.
@@ -5255,7 +5369,7 @@ abstract class AppLocalizations {
   /// Phase 3c: daily, weekly and monthly meetings.
   ///
   /// In en, this message translates to:
-  /// **'Weekly and monthly safety meetings are recorded by Foremen and Site Managers.'**
+  /// **'Weekly and monthly safety meetings are recorded by the Safety Officer.'**
   String get smUnavailable;
 
   /// Phase 3c: daily, weekly and monthly meetings.
@@ -5504,6 +5618,210 @@ abstract class AppLocalizations {
   /// **'Add subject'**
   String get smAddSubject;
 
+  /// Safety meetings: free-form subjects entered by the Safety Officer.
+  ///
+  /// In en, this message translates to:
+  /// **'Write the subjects you covered — a title for each one, with its sub-points underneath.'**
+  String get smSubjectsOwn;
+
+  /// No description provided for @smSuggestedActivities.
+  ///
+  /// In en, this message translates to:
+  /// **'Scheduled this week — tap to add as a subject:'**
+  String get smSuggestedActivities;
+
+  /// No description provided for @smTopicSafetyConcerns.
+  ///
+  /// In en, this message translates to:
+  /// **'Safety concerns'**
+  String get smTopicSafetyConcerns;
+
+  /// No description provided for @smTopicHazards.
+  ///
+  /// In en, this message translates to:
+  /// **'Hazards'**
+  String get smTopicHazards;
+
+  /// No description provided for @smTopicPpe.
+  ///
+  /// In en, this message translates to:
+  /// **'PPE'**
+  String get smTopicPpe;
+
+  /// No description provided for @smTopicActionsTaken.
+  ///
+  /// In en, this message translates to:
+  /// **'Actions taken'**
+  String get smTopicActionsTaken;
+
+  /// No description provided for @smTopicWorkActivities.
+  ///
+  /// In en, this message translates to:
+  /// **'Work activities'**
+  String get smTopicWorkActivities;
+
+  /// Safety meetings: a sub-point under a subject.
+  ///
+  /// In en, this message translates to:
+  /// **'Add point'**
+  String get smAddPoint;
+
+  /// Safety meetings: remove a subject from the form.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove subject'**
+  String get smRemoveSubject;
+
+  /// Monthly meeting notes written as minutes.
+  ///
+  /// In en, this message translates to:
+  /// **'Minutes'**
+  String get smMinutes;
+
+  /// Monthly meeting minutes guidance.
+  ///
+  /// In en, this message translates to:
+  /// **'The minutes: safety concerns, hazards, PPE, actions taken and work activities discussed and agreed.'**
+  String get smMinutesHint;
+
+  /// Monthly structured minutes: agenda items section.
+  ///
+  /// In en, this message translates to:
+  /// **'Items discussed & decisions'**
+  String get smMinutesItems;
+
+  /// Monthly minutes: what was discussed under an item.
+  ///
+  /// In en, this message translates to:
+  /// **'Discussed'**
+  String get smMinutesDiscussed;
+
+  /// Monthly minutes: what was decided under an item.
+  ///
+  /// In en, this message translates to:
+  /// **'Decision'**
+  String get smMinutesDecision;
+
+  /// Monthly minutes: add an agenda item.
+  ///
+  /// In en, this message translates to:
+  /// **'Add item'**
+  String get smAddMinutesItem;
+
+  /// Monthly minutes: agenda item title.
+  ///
+  /// In en, this message translates to:
+  /// **'Item'**
+  String get smMinutesItemTitle;
+
+  /// Monthly minutes: what must be done.
+  ///
+  /// In en, this message translates to:
+  /// **'Action'**
+  String get smActionText;
+
+  /// Monthly structured minutes: actions section.
+  ///
+  /// In en, this message translates to:
+  /// **'Actions agreed'**
+  String get smMinutesActions;
+
+  /// Monthly minutes: the person responsible for an action.
+  ///
+  /// In en, this message translates to:
+  /// **'Owner'**
+  String get smActionOwner;
+
+  /// Monthly minutes: an action's due date.
+  ///
+  /// In en, this message translates to:
+  /// **'Due date'**
+  String get smActionDue;
+
+  /// Monthly minutes: add an action.
+  ///
+  /// In en, this message translates to:
+  /// **'Add action'**
+  String get smAddAction;
+
+  /// Monthly minutes: matters arising.
+  ///
+  /// In en, this message translates to:
+  /// **'Matters arising'**
+  String get smMattersArising;
+
+  /// Monthly minutes: the next meeting's date.
+  ///
+  /// In en, this message translates to:
+  /// **'Next meeting'**
+  String get smNextMeeting;
+
+  /// Files attached to a safety meeting record.
+  ///
+  /// In en, this message translates to:
+  /// **'Attachments'**
+  String get smAttachmentsTitle;
+
+  /// Attach a PDF or image to a safety meeting.
+  ///
+  /// In en, this message translates to:
+  /// **'Add attachment'**
+  String get smAddAttachment;
+
+  /// Safety meeting attachments guidance.
+  ///
+  /// In en, this message translates to:
+  /// **'Attach a signed paper attendance form, a photo, or a supporting document (PDF or image).'**
+  String get smAttachmentsHelp;
+
+  /// In-app attendee signatures for a monthly meeting.
+  ///
+  /// In en, this message translates to:
+  /// **'Signatures'**
+  String get smSignaturesTitle;
+
+  /// Capture an attendee signature in the app.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign'**
+  String get smSign;
+
+  /// This attendee has signed in the app.
+  ///
+  /// In en, this message translates to:
+  /// **'Signed'**
+  String get smSigned;
+
+  /// Signature pad dialog title.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign here'**
+  String get smSignatureTitle;
+
+  /// Clear the signature pad.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get smClearSignature;
+
+  /// Capturing the drawn signature as an image failed.
+  ///
+  /// In en, this message translates to:
+  /// **'The signature could not be captured. Please sign again.'**
+  String get smSignatureFailed;
+
+  /// A meeting attachment failed to open.
+  ///
+  /// In en, this message translates to:
+  /// **'That attachment could not be opened.'**
+  String get smOpenAttachmentFailed;
+
+  /// A safety meeting attachment exceeded the size limit.
+  ///
+  /// In en, this message translates to:
+  /// **'That attachment is larger than 10 MB.'**
+  String get smAttachmentTooLarge;
+
   /// Phase 3c: daily, weekly and monthly meetings.
   ///
   /// In en, this message translates to:
@@ -5609,7 +5927,7 @@ abstract class AppLocalizations {
   /// Phase 3c: daily, weekly and monthly meetings.
   ///
   /// In en, this message translates to:
-  /// **'JV ALMA CIS has not been set up yet.'**
+  /// **'No organisation has been set up yet.'**
   String get ptOrgNotSetUp;
 
   /// Phase 3c: daily, weekly and monthly meetings.
@@ -7786,6 +8104,24 @@ abstract class AppLocalizations {
   /// Phase 3c: Safety Plans and schedules.
   ///
   /// In en, this message translates to:
+  /// **'Adopted {adopted}. Not submitted: {remaining} proposal(s) still need a decision — {sites} duplicate site proposal(s) to resolve and {parents} item(s) needing a parent or rejection.'**
+  String axAdoptedPartial(int adopted, int remaining, int sites, int parents);
+
+  /// Phase 3c: Safety Plans and schedules.
+  ///
+  /// In en, this message translates to:
+  /// **'Several site proposals disagree. Adopt the correct site yourself (correct its fields from the Safety Plan if needed) and reject the others — bulk adoption will not choose for you.'**
+  String get axMultipleSitesChoose;
+
+  /// Phase 3c: Safety Plans and schedules.
+  ///
+  /// In en, this message translates to:
+  /// **'This version already has its site adopted. Reject this duplicate proposal instead of adopting it.'**
+  String get axSiteAlreadyAdopted;
+
+  /// Phase 3c: Safety Plans and schedules.
+  ///
+  /// In en, this message translates to:
   /// **'AI extraction (Gemini)'**
   String get axTitle;
 
@@ -8050,7 +8386,7 @@ abstract class AppLocalizations {
   /// Phase 3c: Safety Plans and schedules.
   ///
   /// In en, this message translates to:
-  /// **'{count, plural, other{{count} proposal(s) flagged for checking.}}'**
+  /// **'{count, plural, other{{count} proposal(s) have issues to check.}}'**
   String axFlagged(int count);
 
   /// Phase 3c: Safety Plans and schedules.
@@ -8142,6 +8478,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count} need parent review'**
   String axNeedParent(int count);
+
+  /// Phase 3c: Safety Plans and schedules.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} wait for the site choice'**
+  String axSiteBlocked(int count);
 
   /// Phase 3c: Safety Plans and schedules.
   ///
@@ -8634,6 +8976,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Crew'**
   String get sdCrew;
+
+  /// Schedule dialog: crew follows the chosen Foreman; no manual crew picking while planning.
+  ///
+  /// In en, this message translates to:
+  /// **'The Foreman\'s crew is added automatically. Adjust it on the activity afterwards if needed.'**
+  String get sdCrewAuto;
+
+  /// Planner button/dialog title for an activity not in the Safety Plan.
+  ///
+  /// In en, this message translates to:
+  /// **'Add manual activity'**
+  String get sdManualActivity;
+
+  /// Free-text name of a manual (not-in-plan) activity.
+  ///
+  /// In en, this message translates to:
+  /// **'Activity name'**
+  String get sdManualName;
+
+  /// Mandatory reason for scheduling a manual activity.
+  ///
+  /// In en, this message translates to:
+  /// **'Why is it not in the Safety Plan?'**
+  String get sdManualReason;
+
+  /// Manual activity warning in the planner dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Manual activities are flagged and reviewed by the Safety Officer. They have no Safety Plan briefings.'**
+  String get sdManualHint;
+
+  /// Foreman action confirming/adjusting his entry's crew.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm crew'**
+  String get wpConfirmCrew;
 
   /// Phase 3c: Safety Plans and schedules.
   ///
@@ -10995,7 +11373,7 @@ abstract class AppLocalizations {
   /// Phase 3c: sign-in, registration, account approval and settings.
   ///
   /// In en, this message translates to:
-  /// **'JV ALMA CIS has not been set up yet, so you cannot approve accounts. Set it up from Operations first.'**
+  /// **'No organisation has been set up yet, so you cannot approve accounts. Set it up from Operations first.'**
   String get paNotSetUp;
 
   /// Phase 3c: sign-in, registration, account approval and settings.
@@ -11190,6 +11568,30 @@ abstract class AppLocalizations {
   /// **'No users to show.'**
   String get ouNone;
 
+  /// No description provided for @ouAllOrganizations.
+  ///
+  /// In en, this message translates to:
+  /// **'All organizations'**
+  String get ouAllOrganizations;
+
+  /// No description provided for @ouAddAllUsers.
+  ///
+  /// In en, this message translates to:
+  /// **'Add all users to {org}'**
+  String ouAddAllUsers(String org);
+
+  /// No description provided for @ouAddAllBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Every active user who belongs to another organization will also be added to {org} with the same role. Users already in {org} are skipped, and sites are assigned afterwards.'**
+  String ouAddAllBody(String org);
+
+  /// No description provided for @ouAddAllDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Added {added} users to {org}. Already members: {already}. Skipped: {skipped}.'**
+  String ouAddAllDone(int added, String org, int already, int skipped);
+
   /// Phase 3c: sign-in, registration, account approval and settings.
   ///
   /// In en, this message translates to:
@@ -11249,6 +11651,66 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Assignment: Suspended'**
   String get ouAssignmentSuspended;
+
+  /// Phase 3c: sign-in, registration, account approval and settings.
+  ///
+  /// In en, this message translates to:
+  /// **'Assign sites'**
+  String get ouAssignSites;
+
+  /// Phase 3c: sign-in, registration, account approval and settings.
+  ///
+  /// In en, this message translates to:
+  /// **'Sites for {name}'**
+  String ouAssignSitesTitle(String name);
+
+  /// Phase 3c: sign-in, registration, account approval and settings.
+  ///
+  /// In en, this message translates to:
+  /// **'Tick the sites this person may work at in this organization.'**
+  String get ouAssignSitesHelp;
+
+  /// Phase 3c: sign-in, registration, account approval and settings.
+  ///
+  /// In en, this message translates to:
+  /// **'No sites in this organization yet. A site is created automatically when a safety plan is published.'**
+  String get ouNoSitesOrg;
+
+  /// Phase 3c: sign-in, registration, account approval and settings.
+  ///
+  /// In en, this message translates to:
+  /// **'{name}\'s sites were updated.'**
+  String ouSitesUpdated(String name);
+
+  /// Phase 3c: sign-in, registration, account approval and settings.
+  ///
+  /// In en, this message translates to:
+  /// **'Add to organization'**
+  String get ouAddToOrganization;
+
+  /// Phase 3c: sign-in, registration, account approval and settings.
+  ///
+  /// In en, this message translates to:
+  /// **'Add {name} to an organization'**
+  String ouAddToOrgTitle(String name);
+
+  /// Phase 3c: sign-in, registration, account approval and settings.
+  ///
+  /// In en, this message translates to:
+  /// **'Organization'**
+  String get ouOrganization;
+
+  /// Phase 3c: sign-in, registration, account approval and settings.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} was added to {organization}.'**
+  String ouAddedToOrg(String name, String organization);
+
+  /// Phase 3c: sign-in, registration, account approval and settings.
+  ///
+  /// In en, this message translates to:
+  /// **'No organizations available.'**
+  String get ouNoOrganizations;
 
   /// Phase 3c: sign-in, registration, account approval and settings.
   ///
@@ -11676,6 +12138,30 @@ abstract class AppLocalizations {
   /// **'Individual acknowledgements ({done}/{total})'**
   String brAcks(int done, int total);
 
+  /// Phase 3c visual briefings: the briefing card's activity heading.
+  ///
+  /// In en, this message translates to:
+  /// **'Today\'s activity'**
+  String get brTodayActivity;
+
+  /// Phase 3c visual briefings: heading over the pictured controls.
+  ///
+  /// In en, this message translates to:
+  /// **'Safety controls'**
+  String get brControlsTitle;
+
+  /// Phase 3c visual briefings: heading over the briefing text.
+  ///
+  /// In en, this message translates to:
+  /// **'Today\'s briefing'**
+  String get brBriefingTextTitle;
+
+  /// Phase 3c visual alerts: more grouped alert items than are shown.
+  ///
+  /// In en, this message translates to:
+  /// **'+{count} more'**
+  String alertMoreItems(int count);
+
   /// Phase 3c: daily briefings and site emergency contacts.
   ///
   /// In en, this message translates to:
@@ -11835,7 +12321,7 @@ abstract class AppLocalizations {
   /// Phase 3c: organizations, projects, sites and workforce.
   ///
   /// In en, this message translates to:
-  /// **'JV ALMA CIS has not been set up yet.'**
+  /// **'No organisation has been set up yet.'**
   String get orgNotSetUp;
 
   /// Phase 3c: organizations, projects, sites and workforce.
@@ -14519,6 +15005,1476 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not prepare the PDF. Please try again.'**
   String get commonPdfFailed;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Weekly Planner'**
+  String get wpTitle;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Plan the week from the Gantt, then publish it to the crews'**
+  String get wpSubtitle;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Not started'**
+  String get wpNotStarted;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Draft'**
+  String get wpDraft;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Published'**
+  String get wpPublished;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'No published Safety Plan for this site'**
+  String get wpNoBaselineTitle;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Work can be planned once the Safety Plan is published.'**
+  String get wpNoBaselineBody;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'The Gantt has a newer revision'**
+  String get wpGanttStaleTitle;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Extract the current Gantt revision before planning from it. You can still add activities by hand.'**
+  String get wpGanttStaleBody;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'This week is published'**
+  String get wpPublishedTitle;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Crews can see their work. Every change now needs a reason.'**
+  String get wpPublishedBody;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{To plan (1)} other{To plan ({count})}}'**
+  String wpToPlan(int count);
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Planned (1)} other{Planned ({count})}}'**
+  String wpPlanned(int count);
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Needs attention (1)} other{Needs attention ({count})}}'**
+  String wpNeedsAttention(int count);
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing planned yet. Assign a Foreman to an activity above.'**
+  String get wpNothingYet;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing planned yet. Use \"Add activity\" to plan work for this week.'**
+  String get wpNothingPlannedNoGantt;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 Gantt row has no clear dates; check it in the Gantt review.} other{{count} Gantt rows have no clear dates; check them in the Gantt review.}}'**
+  String wpUndated(int count);
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'From the Gantt'**
+  String get wpFromGantt;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Assign Foreman'**
+  String get wpAssignForeman;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Change Foreman'**
+  String get wpChangeForeman;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Adjust crew'**
+  String get wpAdjustCrew;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Tick who works on this activity. The Foreman\'s crew is ticked already; add or remove people only for this activity.'**
+  String get wpAdjustCrewHint;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Crew for this activity'**
+  String get wpCrewLabel;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Save crew'**
+  String get wpSaveCrew;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'No crew yet'**
+  String get wpNoCrew;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the Foreman'**
+  String get wpChooseForeman;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{No crew yet} =1{Crew: 1 worker} other{Crew: {count} workers}}'**
+  String wpCrewCount(int count);
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'No Foreman is assigned to this site yet.'**
+  String get wpNoForemen;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Urgent make-safe'**
+  String get wpMakeSafe;
+
+  /// Planner button opening the separate urgent make-safe dialog (distinct from the make-safe badge on entries).
+  ///
+  /// In en, this message translates to:
+  /// **'Urgent make-safe work'**
+  String get wpUrgentMakeSafeWork;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'More'**
+  String get wpMore;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit days and people'**
+  String get wpEditDays;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason for changing a published week'**
+  String get wpChangeReasonTitle;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Planned: {activity}'**
+  String wpPlannedDone(String activity);
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'No published Safety Plan activity has this name.'**
+  String get wpNoMatch;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'More than one published activity has this name.'**
+  String get wpMultipleMatches;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Add activity'**
+  String get wpAddActivity;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Crews'**
+  String get wpCrews;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Crews'**
+  String get wpCrewsTitle;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Give each worker one primary Foreman on this project. Assigning an activity to a Foreman then brings their crew.'**
+  String get wpCrewsHint;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'No workers are assigned to this site yet.'**
+  String get wpNoWorkers;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'No primary Foreman'**
+  String get wpNoPrimaryForeman;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Foreman: {name}'**
+  String wpPrimaryForemanIs(String name);
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Primary Foreman for {name}'**
+  String wpPrimaryForemanFor(String name);
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Publish week'**
+  String get wpPublishWeek;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 activity planned} other{{count} activities planned}}'**
+  String wpPublishReady(int count);
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Plan at least one activity to publish the week.'**
+  String get wpPublishNeedsWork;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Published. Changes need a reason.'**
+  String get wpPublishedHint;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Publish this week?'**
+  String get wpPublishTitle;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 activity} other{{count} activities}} · {people, plural, =1{1 person} other{{people} people}}'**
+  String wpPublishSummary(int count, int people);
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 activity has no Foreman yet} other{{count} activities have no Foreman yet}}'**
+  String wpPublishMissingForeman(int count);
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Crews will see their work and briefings. After publishing, every change needs a reason.'**
+  String get wpPublishAfter;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Not yet'**
+  String get wpNotYet;
+
+  /// Upgrade Phase 1: Site Manager Weekly Planner.
+  ///
+  /// In en, this message translates to:
+  /// **'Week published.'**
+  String get wpPublishedDone;
+
+  /// Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site.
+  ///
+  /// In en, this message translates to:
+  /// **'Weekly Planner'**
+  String get navWeeklyPlanner;
+
+  /// Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site.
+  ///
+  /// In en, this message translates to:
+  /// **'This Week on Site'**
+  String get navThisWeekOnSite;
+
+  /// Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site.
+  ///
+  /// In en, this message translates to:
+  /// **'Reviews'**
+  String get navReviews;
+
+  /// Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site.
+  ///
+  /// In en, this message translates to:
+  /// **'Plan Reviews'**
+  String get navPlanReviews;
+
+  /// Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site.
+  ///
+  /// In en, this message translates to:
+  /// **'This Week on Site'**
+  String get twTitle;
+
+  /// Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site.
+  ///
+  /// In en, this message translates to:
+  /// **'Each site\'s planned work, read-only'**
+  String get twSubtitle;
+
+  /// Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site.
+  ///
+  /// In en, this message translates to:
+  /// **'Reviews'**
+  String get inboxTitle;
+
+  /// Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site.
+  ///
+  /// In en, this message translates to:
+  /// **'Weekly safety reviews waiting for you'**
+  String get inboxSubtitle;
+
+  /// Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{Nothing waiting} =1{1 waiting} other{{count} waiting}}'**
+  String dashSoPlanReviewsWaiting(int count);
+
+  /// Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the information extracted from the Safety Plan against its source pages, then verify it.'**
+  String get dashSoPlanReviewsBody;
+
+  /// Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site.
+  ///
+  /// In en, this message translates to:
+  /// **'No Safety Plan is waiting for your review.'**
+  String get dashSoPlanReviewsNone;
+
+  /// Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the Safety Plan reviews. Please try again.'**
+  String get dashSoPlanReviewsError;
+
+  /// Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site.
+  ///
+  /// In en, this message translates to:
+  /// **'{title} · v{version} · {items, plural, =0{nothing to verify} =1{1 item to verify} other{{items} items to verify}}'**
+  String dashSoPlanReviewItem(int items, String title, int version);
+
+  /// Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site.
+  ///
+  /// In en, this message translates to:
+  /// **'Review now'**
+  String get dashSoPlanReviewOpen;
+
+  /// Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Safety Plan Reviews'**
+  String get dashSoPlanReviewsOpenAll;
+
+  /// Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site.
+  ///
+  /// In en, this message translates to:
+  /// **'Who still needs which briefing'**
+  String get dashSoBriefingsHint;
+
+  /// Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site.
+  ///
+  /// In en, this message translates to:
+  /// **'Weekly safety reviews'**
+  String get dashSoReviewsHint;
+
+  /// Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{Nothing waiting} =1{1 weekly review waiting} other{{count} weekly reviews waiting}}'**
+  String dashSoReviewsWaiting(int count);
+
+  /// Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site.
+  ///
+  /// In en, this message translates to:
+  /// **'Each site\'s planned work, read-only'**
+  String get dashSoThisWeekHint;
+
+  /// Weekly Planner: several Gantt rows resolve to one published activity
+  ///
+  /// In en, this message translates to:
+  /// **'This activity appears in more than one Gantt row this week. Check the Gantt, then plan it once with \"Add activity\".'**
+  String get wpDuplicateRows;
+
+  /// Upgrade Phase 2: alert categories and acknowledgement.
+  ///
+  /// In en, this message translates to:
+  /// **'Activity briefing'**
+  String get alertCatA;
+
+  /// Upgrade Phase 2: alert categories and acknowledgement.
+  ///
+  /// In en, this message translates to:
+  /// **'Urgent safety alert'**
+  String get alertCatB;
+
+  /// Upgrade Phase 2: alert categories and acknowledgement.
+  ///
+  /// In en, this message translates to:
+  /// **'Activity reminder'**
+  String get alertCatC;
+
+  /// Upgrade Phase 2: alert categories and acknowledgement.
+  ///
+  /// In en, this message translates to:
+  /// **'Training & acknowledgement'**
+  String get alertCatD;
+
+  /// Upgrade Phase 2: alert categories and acknowledgement.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow-up: not yet acknowledged'**
+  String get alertEscalated;
+
+  /// Upgrade Phase 2: alert categories and acknowledgement.
+  ///
+  /// In en, this message translates to:
+  /// **'Acknowledge'**
+  String get alertAcknowledge;
+
+  /// Upgrade Phase 2: alert categories and acknowledgement.
+  ///
+  /// In en, this message translates to:
+  /// **'Acknowledged'**
+  String get alertAcknowledged;
+
+  /// Upgrade Phase 2: alert categories and acknowledgement.
+  ///
+  /// In en, this message translates to:
+  /// **'Acknowledge this alert?'**
+  String get alertAckTitle;
+
+  /// Upgrade Phase 2: alert categories and acknowledgement.
+  ///
+  /// In en, this message translates to:
+  /// **'This only records that you have seen it.'**
+  String get alertAckMeansSeen;
+
+  /// Upgrade Phase 2: alert categories and acknowledgement.
+  ///
+  /// In en, this message translates to:
+  /// **'It does not mean the hazard is controlled, that a corrective action is complete, or that work can continue. Stop Work and clearance checks still apply.'**
+  String get alertAckNotControlled;
+
+  /// Upgrade Phase 2: alert categories and acknowledgement.
+  ///
+  /// In en, this message translates to:
+  /// **'It does not count as completing the briefing or training.'**
+  String get alertAckNotCompleted;
+
+  /// Upgrade Phase 2: alert categories and acknowledgement.
+  ///
+  /// In en, this message translates to:
+  /// **'I have seen it'**
+  String get alertAckConfirm;
+
+  /// Upgrade Phase 2: alert categories and acknowledgement.
+  ///
+  /// In en, this message translates to:
+  /// **'To acknowledge ({count})'**
+  String alertFilterToAck(int count);
+
+  /// Upgrade Phase 2: alert categories and acknowledgement.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing is waiting for your acknowledgement.'**
+  String get alertNoneToAck;
+
+  /// Safety Officer sends an alert to a site's crew.
+  ///
+  /// In en, this message translates to:
+  /// **'Send safety alert'**
+  String get alertSendTitle;
+
+  /// Safety Officer alert message.
+  ///
+  /// In en, this message translates to:
+  /// **'Message'**
+  String get alertSendMessage;
+
+  /// Confirmation after a Safety Officer sends an alert.
+  ///
+  /// In en, this message translates to:
+  /// **'Alert sent to {count} people.'**
+  String alertSentTo(int count);
+
+  /// Upgrade Phase 2: alert categories and acknowledgement.
+  ///
+  /// In en, this message translates to:
+  /// **'Who has seen it'**
+  String get alertWhoSeen;
+
+  /// Upgrade Phase 2: alert categories and acknowledgement.
+  ///
+  /// In en, this message translates to:
+  /// **'{done} of {total} acknowledged'**
+  String alertAckSummary(int done, int total);
+
+  /// Upgrade Phase 2: alert categories and acknowledgement.
+  ///
+  /// In en, this message translates to:
+  /// **'Acknowledged means seen — not that the hazard is controlled or that work can continue.'**
+  String get alertAckSheetNote;
+
+  /// Upgrade Phase 2: alert categories and acknowledgement.
+  ///
+  /// In en, this message translates to:
+  /// **'Opened, not acknowledged'**
+  String get alertRecipientRead;
+
+  /// Upgrade Phase 2: alert categories and acknowledgement.
+  ///
+  /// In en, this message translates to:
+  /// **'Not opened yet'**
+  String get alertRecipientUnread;
+
+  /// Upgrade Phase 2: alert categories and acknowledgement.
+  ///
+  /// In en, this message translates to:
+  /// **'Unnamed person'**
+  String get alertUnnamed;
+
+  /// Upgrade Phase 2: alert categories and acknowledgement.
+  ///
+  /// In en, this message translates to:
+  /// **'Nobody has been sent this alert.'**
+  String get alertNobodyAlerted;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Project Induction'**
+  String get navProjectInduction;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Prepare the induction in English and Kiswahili, record the AI language check, then adopt it.'**
+  String get indSubtitleAdmin;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Check each version\'s safety meaning, run inductions and follow the register.'**
+  String get indSubtitleOfficer;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Publish verified versions, run induction sessions and sign off people awaiting sign-off.'**
+  String get indSubtitleManager;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Your project induction. You acknowledge it yourself, on your own account.'**
+  String get indSubtitleCrew;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Project'**
+  String get indProject;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'No projects yet.'**
+  String get indNoProjects;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Content'**
+  String get indTabContent;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Register'**
+  String get indTabRegister;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Induction not started'**
+  String get indStatusNotApplicable;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Not inducted – Not cleared'**
+  String get indStatusNotInducted;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Awaiting sign-off'**
+  String get indStatusAwaitingSignOff;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Signed off'**
+  String get indStatusGrandfathered;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Inducted'**
+  String get indStatusInducted;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Re-acknowledgement due'**
+  String get indStatusReAck;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresher due – Not cleared'**
+  String get indStatusExpired;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Draft'**
+  String get indVersionDraft;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Adopted – waiting for a Safety Officer'**
+  String get indVersionAdopted;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Verified – ready to publish'**
+  String get indVersionVerified;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Published – current'**
+  String get indVersionPublished;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Replaced'**
+  String get indVersionSuperseded;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Version {number}'**
+  String indVersionTitle(int number);
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'No induction yet for this project.'**
+  String get indNoVersions;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'New draft'**
+  String get indNewDraft;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit English and Kiswahili'**
+  String get indEditDraft;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit Kiswahili'**
+  String get indEditKiswahili;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Record AI language check'**
+  String get indRecordCheck;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Adopt'**
+  String get indAdopt;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Verify safety meaning'**
+  String get indVerify;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Return to the Admin'**
+  String get indReturn;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Publish'**
+  String get indPublish;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Both languages complete'**
+  String get indComplete;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Both languages are not complete yet'**
+  String get indIncomplete;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'AI language check recorded for this text'**
+  String get indChecked;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'AI language check needed for this text'**
+  String get indNotChecked;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} items flagged by the AI check'**
+  String indCheckFlagged(int count);
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'AI language-quality check only (interim). It approves nothing, does not verify safety meaning and is not a substitute for review by a qualified native Kiswahili speaker.'**
+  String get indCheckNotice;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Returned: {reason}'**
+  String indReturnedReason(String reason);
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'A Safety Officer edited the Kiswahili. A different Safety Officer must verify this version.'**
+  String get indEditedBySo;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'You worked on this version, so another Safety Officer must verify it.'**
+  String get indYouCannotVerify;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Done.'**
+  String get indDone;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'English'**
+  String get indEnglish;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Kiswahili'**
+  String get indKiswahili;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Title'**
+  String get indFieldTitle;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Section heading'**
+  String get indFieldHeading;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'What people must know'**
+  String get indFieldBody;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Add section'**
+  String get indAddSection;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove section'**
+  String get indRemoveSection;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Section {number}'**
+  String indSectionNumber(int number);
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Write the Kiswahili yourself. Never use machine translation for safety instructions.'**
+  String get indNoMachineTranslation;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Your Kiswahili changes go back to the Admin to adopt again. A different Safety Officer must then verify them.'**
+  String get indSoEditNote;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'English (for reference)'**
+  String get indEnglishReference;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'AI language-quality check'**
+  String get indCheckTitle;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Record what the AI check found for exactly this version\'s text. A person still decides: the check approves nothing.'**
+  String get indCheckIntro;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Areas the check covered (all are required)'**
+  String get indCheckAreas;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Spelling'**
+  String get indAreaSpelling;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Grammar'**
+  String get indAreaGrammar;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Clarity'**
+  String get indAreaClarity;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Natural phrasing'**
+  String get indAreaNaturalPhrasing;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Consistency'**
+  String get indAreaConsistency;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Same meaning as the English'**
+  String get indAreaEnglishAlignment;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Flagged items'**
+  String get indFindings;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a flagged item'**
+  String get indAddFinding;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Area'**
+  String get indFindingArea;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'What was flagged'**
+  String get indFindingConcern;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggested correction (optional)'**
+  String get indFindingSuggestion;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'The AI was unsure – a person must decide'**
+  String get indFindingUnsure;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'The AI flagged it with confidence'**
+  String get indFindingSure;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'No issues found'**
+  String get indNoFindings;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'I have checked that the Kiswahili keeps the safety meaning of the English.'**
+  String get indVerifyStatement;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'What needs changing'**
+  String get indReturnReason;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Publish this version?'**
+  String get indPublishTitle;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'From now on, induction applies on this project. People already on it are listed as Awaiting sign-off. Everyone added later must be inducted before a Pre-Start GO.'**
+  String get indPublishFirst;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Everyone inducted or signed off on an earlier version becomes Re-acknowledgement due. Their Pre-Start GO is refused until they acknowledge this version themselves. STOP is always accepted.'**
+  String get indPublishNext;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Show in {language}'**
+  String indShowIn(String language);
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Induction has not started on this project. It applies once the first version is published.'**
+  String get indRegisterNotStarted;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'No Foremen or Workers on this project\'s sites.'**
+  String get indRegisterEmpty;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose people'**
+  String get indChoosePeople;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Start induction session'**
+  String get indStartSession;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Assisting Foreman (optional)'**
+  String get indAssistingForeman;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'No assisting Foreman'**
+  String get indNoAssistant;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign off by name'**
+  String get indSignOff;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign off {count} people by name? Each sign-off is recorded with your name. When a new version is published they must acknowledge it themselves.'**
+  String indSignOffConfirm(int count);
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Only people Awaiting sign-off can be signed off.'**
+  String get indSignOffOnlyAwaiting;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Session open for {count} people'**
+  String indSessionOpen(int count);
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Each person acknowledges for themselves: on their own phone, or here by signing in with their own account.'**
+  String get indSessionHint;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Acknowledge here'**
+  String get indAckHere;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Close session'**
+  String get indCloseSession;
+
+  /// Induction: attach Safety Plan/discussion/signed forms to a session.
+  ///
+  /// In en, this message translates to:
+  /// **'Add evidence'**
+  String get indAddEvidence;
+
+  /// Induction evidence kind: the project's Safety Plan.
+  ///
+  /// In en, this message translates to:
+  /// **'Safety Plan'**
+  String get indEvidenceSafetyPlan;
+
+  /// Induction evidence kind: what was discussed.
+  ///
+  /// In en, this message translates to:
+  /// **'Discussion record'**
+  String get indEvidenceDiscussion;
+
+  /// Induction evidence kind: signed acknowledgement form.
+  ///
+  /// In en, this message translates to:
+  /// **'Signed acknowledgement form'**
+  String get indEvidenceAcknowledgementForm;
+
+  /// Induction evidence kind: consent form.
+  ///
+  /// In en, this message translates to:
+  /// **'Consent form'**
+  String get indEvidenceConsentForm;
+
+  /// Induction evidence kind: other.
+  ///
+  /// In en, this message translates to:
+  /// **'Other'**
+  String get indEvidenceOther;
+
+  /// Induction register: closed sessions with evidence.
+  ///
+  /// In en, this message translates to:
+  /// **'Past sessions & evidence'**
+  String get indPastSessions;
+
+  /// Induction evidence attached confirmation.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} file(s) attached.'**
+  String indEvidenceAdded(Object count);
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Acknowledged'**
+  String get indAcknowledgedHere;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'A Foreman may help, but each person acknowledges for themselves.'**
+  String get indForemanNoAck;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Induction sessions you are assisting'**
+  String get indAssistingTitle;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'No open induction session needs your help right now.'**
+  String get indAssistingNone;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} acknowledges'**
+  String indAssistedTitle(String name);
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} reads each statement and signs in here with their own email and password. Nobody else may acknowledge for them.'**
+  String indAssistedIntro(String name);
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'That is a different account. The person must sign in with their own account.'**
+  String get indWrongAccount;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'You are cleared on this project.'**
+  String get indMyCleared;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'You were on this project when induction started. You are not blocked while you await sign-off.'**
+  String get indMyAwaiting;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Until you acknowledge, your Pre-Start GO is refused. You can always report a STOP.'**
+  String get indMyNotCleared;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask your Site Manager or Safety Officer to start your induction.'**
+  String get indMyNoSession;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Read the induction, then confirm each statement yourself.'**
+  String get indMyReadFirst;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'I received this project induction myself.'**
+  String get indStatementReceivedMyself;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'I understand the site rules, hazards and emergency arrangements explained to me.'**
+  String get indStatementUnderstood;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'I had the chance to ask questions.'**
+  String get indStatementHadChanceToAsk;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Which phone are you using?'**
+  String get indDeviceQuestion;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'My own phone'**
+  String get indDeviceOwn;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'A shared site phone (I signed in just now)'**
+  String get indDeviceShared;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Acknowledge my induction'**
+  String get indAcknowledge;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Your induction is recorded.'**
+  String get indAcknowledged;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Project induction is separate from activity briefings, safety meetings and alerts.'**
+  String get indSeparateNote;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'{label}: {count}'**
+  String indStatusLegend(String label, int count);
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Not cleared – project induction'**
+  String get preStartInductionTitle;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'You have not completed this project\'s induction. A GO will not be accepted until you acknowledge it yourself.'**
+  String get preStartInductionNotInducted;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'This project\'s induction has been updated. Acknowledge the new version yourself before a GO.'**
+  String get preStartInductionReAck;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Your induction refresher is due. A GO will not be accepted until it is renewed.'**
+  String get preStartInductionExpired;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'You can still report a STOP at any time.'**
+  String get preStartInductionStop;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Project Induction'**
+  String get preStartOpenInduction;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Not confirmed yet. This GO is saved on your phone only. It is not approved until the safety service confirms it once you have signal.'**
+  String get preStartGoNotConfirmed;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Your project induction is not complete, so this GO will be refused when it is sent. Do not start work. You can still report a STOP.'**
+  String get preStartGoWillBeRefused;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Your GO was not accepted'**
+  String get preStartGoRejectedTitle;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'The GO you saved without signal was refused: you are not cleared because your project induction is not complete. Do not start work. Complete your induction, then do the check again. You can still report a STOP.'**
+  String get preStartGoRejectedInduction;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'The check you saved without signal was refused by the safety service. Do not start work. Open the waiting list to see why, then do the check again.'**
+  String get preStartGoRejectedOther;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'You are not cleared: your project induction is not complete. You can\'t record a GO until you acknowledge it. You can still report a STOP.'**
+  String get preStartErrorInduction;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'That could not be done. Please try again.'**
+  String get indErrGeneric;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'You can\'t verify work you carried out. Another reviewer must check it.'**
+  String get indErrNotIndependent;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Record the AI language check of exactly this text first.'**
+  String get indErrNeedsCheck;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'The check was for different text. Check the current text again.'**
+  String get indErrCheckStale;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'This project already has a version in progress. Finish or change that one.'**
+  String get indErrInProgress;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Someone chosen is already inducted on the current version.'**
+  String get indErrAlreadyInducted;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Publish this project\'s induction first.'**
+  String get indErrNotPublished;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'This induction session has closed.'**
+  String get indErrSessionClosed;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'The induction has been updated. Ask for a new session on the new version.'**
+  String get indErrSessionOutdated;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'On a shared phone, sign out and sign in yourself, then acknowledge within 10 minutes.'**
+  String get indErrSharedSignIn;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'The person must sign in themselves, just now, to acknowledge.'**
+  String get indErrWorkerSignIn;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'That is the same Kiswahili as the current text.'**
+  String get indErrSameKiswahili;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Everyone chosen must be an active Foreman or Worker on this project\'s sites.'**
+  String get indErrNotOnProject;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'You can\'t induct yourself.'**
+  String get indErrSelf;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Both languages must be complete, with the same sections.'**
+  String get indErrIncomplete;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Someone chosen is not awaiting sign-off.'**
+  String get indErrNotAwaiting;
+
+  /// UPGRADE PHASE 3b: project induction.
+  ///
+  /// In en, this message translates to:
+  /// **'Played {percent} % — watch until no more than 2 seconds are left unplayed.'**
+  String vidWatchToEnd(int percent);
 }
 
 class _AppLocalizationsDelegate

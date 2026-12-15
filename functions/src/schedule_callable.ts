@@ -41,9 +41,11 @@
  *    on the site's current baseline, it cannot be issued or changed.
  *  - Dates are read in the SITE's time zone (`sites/{id}.timeZone`, IANA;
  *    default Africa/Nairobi).
- *  - An urgent make-safe entry goes to the Safety Officers' independent
- *    REVIEW ([listMakeSafeRecords], [reviewMakeSafeEntry]); the review is
- *    recorded but authorises nothing.
+ *  - UPGRADE PHASE 1 (G4): the separate Safety Officer make-safe review
+ *    is RETIRED. New make-safe entries carry no review state, and
+ *    [reviewMakeSafeEntry] refuses; reviews recorded before stay on their
+ *    entries as history. The make-safe rules above (one day, a reason,
+ *    never normal work, never resumes a Stop Work) are unchanged.
  *  - A scheduled activity is never CLEARED for execution while anyone
  *    assigned to it has a briefing requirement still `required`.
  */
@@ -69,6 +71,7 @@ import {
   prepareSafetyReviewRebase,
 } from "./safety_review_callable";
 import {currentSiteMonday} from "./safety_review_model";
+import {projectInductionStatuses} from "./induction_status";
 import {
   ActiveStop,
   BLOCK_MESSAGES,
@@ -1053,14 +1056,22 @@ export const populateScheduleFromGantt = onCall(async (request) => {
 export const scheduleActivity = onCall(async (request) => {
   const organizationId = arg(request, "organizationId");
   const scheduleId = arg(request, "scheduleId");
-  const activityItemId = arg(request, "activityItemId", 128);
+  const kind = (request.data ?? {}).kind ?? "normal";
+  if (kind !== "normal" && kind !== "urgentMakeSafe" && kind !== "manual") {
+    throw new HttpsError("invalid-argument",
+      "kind must be normal, urgentMakeSafe or manual.");
+  }
+  const isManual = kind === "manual";
+  const activityItemId = isManual ?
+    optionalArg(request, "activityItemId", 128) :
+    arg(request, "activityItemId", 128);
+  const manualName = optionalArg(request, "activityName", 200);
+  if (isManual && !manualName) {
+    throw new HttpsError("invalid-argument",
+      "A manual activity needs its name.");
+  }
   const foremanUid = optionalArg(request, "foremanUid", 128);
   const crewUids = requireCrew((request.data ?? {}).crewUids);
-  const kind = (request.data ?? {}).kind ?? "normal";
-  if (kind !== "normal" && kind !== "urgentMakeSafe") {
-    throw new HttpsError("invalid-argument",
-      "kind must be normal or urgentMakeSafe.");
-  }
   const reason = optionalArg(request, "reason");
   const ganttRunId = optionalArg(request, "ganttRunId", 128);
   const ganttProposalId = optionalArg(request, "ganttProposalId", 128);
@@ -1071,6 +1082,14 @@ export const scheduleActivity = onCall(async (request) => {
   if ((ganttRunId && !/^[A-Za-z0-9_-]{1,128}$/.test(ganttRunId)) ||
     (ganttProposalId && !/^[A-Za-z0-9_-]{1,128}$/.test(ganttProposalId))) {
     throw new HttpsError("invalid-argument", "Gantt source id is invalid.");
+  }
+  if (isManual && (ganttRunId || ganttProposalId)) {
+    throw new HttpsError("invalid-argument",
+      "A manual activity has no Gantt source.");
+  }
+  if (isManual && !reason) {
+    throw new HttpsError("invalid-argument",
+      "A manual activity needs the reason it is not in the Safety Plan.");
   }
   const uid = await requireScheduler(request, organizationId);
   const db = getFirestore();
@@ -1125,9 +1144,14 @@ export const scheduleActivity = onCall(async (request) => {
         sourceText: proposal.sourceText ?? null};
     }
     const stops = await loadActiveStops(tx, organizationId, week.siteId);
+    const baselineActivityId = activityItemId ?? "";
     const blocks = scheduleBlocks({activeBaseline: baseline, items,
-      activityId: activityItemId, activeStops: stops});
-    if (kind === "normal") {
+      activityId: baselineActivityId, activeStops: stops});
+    if (isManual) {
+      // Manual activity: not in the Safety Plan, so no baseline blocks
+      // apply. The mandatory reason (checked above) + the entry flag
+      // are the control; the Safety Officer reviews it weekly.
+    } else if (kind === "normal") {
       refuseIfBlocked(blocks);
     } else {
       // Make-safe: never outside the baseline, never unverified content.
@@ -1150,11 +1174,11 @@ export const scheduleActivity = onCall(async (request) => {
       throw new HttpsError("invalid-argument",
         "This week has been issued: give the reason for the change.");
     }
-    const duplicate = await tx.get(ref.collection("entries")
+    const duplicate = isManual ? null : await tx.get(ref.collection("entries")
       .where("activityItemId", "==", activityItemId)
       .where("status", "==", "scheduled")
       .where("kind", "==", kind).limit(1));
-    if (!duplicate.empty) {
+    if (duplicate && !duplicate.empty) {
       throw new HttpsError("already-exists",
         "That activity is already scheduled this week; change it instead.");
     }
@@ -1163,32 +1187,31 @@ export const scheduleActivity = onCall(async (request) => {
     const entryRef = ref.collection("entries").doc();
     const assignedPeople = [...(foremanUid ? [foremanUid] : []), ...crewUids];
     let writeBriefings: (() => void) | undefined;
-    if (assignedPeople.length > 0) {
+    if (assignedPeople.length > 0 && !isManual) {
       writeBriefings = await prepareBriefings(tx, {
         organizationId, siteId: week.siteId, planId: baseline?.planId,
-        versionId: baseline?.versionId, activityItemId,
+        versionId: baseline?.versionId, activityItemId: baselineActivityId,
         entryId: entryRef.id,
-        workTypeKeys: workTypesForActivity(items, activityItemId),
+        workTypeKeys: workTypesForActivity(items, baselineActivityId),
       }, assignedPeople.map((u) => ({uid: u, reason: "initial" as const})));
     }
 
-    const requirements = activityRequirements(items, activityItemId);
+    const requirements = activityRequirements(items,
+      activityItemId ?? "");
     const activity = items.find((i) => i.id === activityItemId);
     const entry = {
       organizationId,
       siteId: week.siteId,
       scheduleId,
       weekStart: week.weekStart,
-      activityItemId,
-      activityName: activity?.fields.name ?? "",
+      activityItemId: isManual ? null : activityItemId,
+      activityName: isManual ? manualName : activity?.fields.name ?? "",
       kind,
-      authorizesNormalWork: kind === "normal",
+      authorizesNormalWork: kind !== "urgentMakeSafe",
+      manualReason: isManual ? reason : null,
       makeSafeReason: kind === "urgentMakeSafe" ? reason : null,
-      // Every make-safe record goes to the Safety Officers' independent
-      // review; the review authorises nothing.
-      makeSafeReview: kind === "urgentMakeSafe" ?
-        {status: "pendingReview"} :
-        null,
+      // UPGRADE PHASE 1 (G4): the separate make-safe review is retired.
+      makeSafeReview: null,
       days,
       foremanUid,
       crewUids,
@@ -1208,23 +1231,28 @@ export const scheduleActivity = onCall(async (request) => {
     tx.update(ref, {entryCount: FieldValue.increment(1),
       updatedAt: FieldValue.serverTimestamp()});
     writeBriefings?.();
-    recordHistory(tx, ref, {kind: kind === "normal" ?
-      "entryScheduled" : "makeSafeRecorded", entryId: entryRef.id,
+    recordHistory(tx, ref, {kind: isManual ? "manualEntryScheduled" :
+      kind === "normal" ? "entryScheduled" : "makeSafeRecorded",
+    entryId: entryRef.id,
     actorUid: uid, reason, before: null, after: tracked(entry)});
     audit(tx, {organizationId, scheduleId, actorUid: uid,
-      action: kind === "normal" ?
-        "schedule.activityScheduled" :
-        "schedule.makeSafeRecorded",
+      action: isManual ? "schedule.manualActivityScheduled" :
+        kind === "normal" ?
+          "schedule.activityScheduled" :
+          "schedule.makeSafeRecorded",
       metadata: {entryId: entryRef.id, activityItemId, kind}});
     return {entryId: entryRef.id, versionId: baseline?.versionId as string,
-      people: assignedPeople};
+      people: isManual ? [] : assignedPeople};
   });
   // R4: settle the new requirements against existing evidence (e.g. a
   // video already acknowledged). Left `required` on failure — the safe side.
-  await reconcileQuietly(() => reconcileForActivity(organizationId, {
-    baselineVersionId: created.versionId, activityItemId,
-    workerUids: created.people}, {cause: "scheduled", actorUid: uid}),
-  {organizationId, scheduleId});
+  // Manual activities have no baseline requirements to settle.
+  if (activityItemId) {
+    await reconcileQuietly(() => reconcileForActivity(organizationId, {
+      baselineVersionId: created.versionId, activityItemId,
+      workerUids: created.people}, {cause: "scheduled", actorUid: uid}),
+    {organizationId, scheduleId});
+  }
   return {scheduleId, entryId: created.entryId};
 });
 
@@ -1250,7 +1278,7 @@ export const updateScheduledActivity = onCall(async (request) => {
     if (entry.status !== "scheduled") {
       throw precondition("Only scheduled work can be changed.");
     }
-    if (entry.kind !== "normal") {
+    if (entry.kind !== "normal" && entry.kind !== "manual") {
       throw precondition("A make-safe entry can only be cancelled.");
     }
     if (week.status === "issued" && !reason) {
@@ -1260,8 +1288,10 @@ export const updateScheduledActivity = onCall(async (request) => {
     const {baseline, items} = await loadBaseline(tx, organizationId,
       week.siteId);
     const stops = await loadActiveStops(tx, organizationId, week.siteId);
-    refuseIfBlocked(scheduleBlocks({activeBaseline: baseline, items,
-      activityId: entry.activityItemId, activeStops: stops}));
+    if (entry.kind !== "manual") {
+      refuseIfBlocked(scheduleBlocks({activeBaseline: baseline, items,
+        activityId: entry.activityItemId, activeStops: stops}));
+    }
     const days = data.days === undefined ? entry.days :
       requireDays(data.days, week.weekStart, today);
     const foremanUid = data.foremanUid === undefined ?
@@ -1285,7 +1315,7 @@ export const updateScheduledActivity = onCall(async (request) => {
     const recipients = [...(foremanUid ? [foremanUid] : []), ...crewUids];
     const added = recipients.filter((u) => !previous.has(u));
     let writeBriefings: (() => void) | undefined;
-    if (added.length > 0) {
+    if (added.length > 0 && entry.kind !== "manual") {
       writeBriefings = await prepareBriefings(tx, {
         organizationId, siteId: week.siteId, planId: baseline?.planId,
         versionId: entry.baselineVersionId,
@@ -1305,6 +1335,94 @@ export const updateScheduledActivity = onCall(async (request) => {
       activityItemId: entry.activityItemId as string, added};
   });
   if (changed.added.length > 0) {
+    await reconcileQuietly(() => reconcileForActivity(organizationId, {
+      baselineVersionId: changed.versionId,
+      activityItemId: changed.activityItemId, workerUids: changed.added},
+    {cause: "scheduled", actorUid: uid}), {organizationId, scheduleId});
+  }
+  return {scheduleId, entryId};
+});
+
+/**
+ * The entry's own FOREMAN (or the Site Manager) confirms or adjusts
+ * its crew: the Site Manager picks the Foreman while planning —
+ * never forty crew names — and the Foreman finalises who of his
+ * people actually does the work. Only the crew can change here:
+ * days, Foreman and activity are untouched. A change on an issued
+ * week needs a reason, whoever makes it. People added get their
+ * briefings prepared exactly as a Site Manager change prepares them.
+ */
+export const confirmScheduleCrew = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  const scheduleId = arg(request, "scheduleId");
+  const entryId = arg(request, "entryId", 128);
+  const crewUids = requireCrew((request.data ?? {}).crewUids);
+  const reason = optionalArg(request, "reason");
+  const uid = request.auth?.uid;
+  if (!uid) throw denied();
+  const db = getFirestore();
+  const [profile, membership] = await Promise.all([
+    db.doc(`users/${uid}`).get(),
+    db.doc(`users/${uid}/memberships/${organizationId}`).get(),
+  ]);
+  if (profile.data()?.accountStatus !== "active") throw denied();
+  const member = membership.data();
+  const isScheduler =
+    operationalScope(member)?.kind === "organization";
+  const changed = await db.runTransaction(async (tx) => {
+    const {ref, week} = await loadWeek(tx, organizationId, scheduleId);
+    const entryRef = ref.collection("entries").doc(entryId);
+    const entry = (await tx.get(entryRef)).data();
+    if (!entry) throw new HttpsError("not-found", "That entry is gone.");
+    const isOwnForeman = member?.status === "active" &&
+      member.role === "foreman" && entry.foremanUid === uid &&
+      Array.isArray(member.siteIds) &&
+      member.siteIds.includes(week.siteId);
+    if (!isScheduler && !isOwnForeman) throw denied();
+    if (entry.status !== "scheduled") {
+      throw precondition("Only scheduled work can be changed.");
+    }
+    if (entry.kind === "urgentMakeSafe") {
+      throw precondition("A make-safe entry can only be cancelled.");
+    }
+    if (week.status === "issued" && !reason) {
+      throw new HttpsError("invalid-argument",
+        "This week has been issued: give the reason for the change.");
+    }
+    const {baseline, items} = await loadBaseline(tx, organizationId,
+      week.siteId);
+    const foremanUid = typeof entry.foremanUid === "string" &&
+      entry.foremanUid ? entry.foremanUid : null;
+    await requirePeople(tx, organizationId, week.siteId, foremanUid,
+      crewUids);
+    const before = tracked(entry);
+    const after = {...before, crewUids};
+    if (JSON.stringify(before) === JSON.stringify(after)) {
+      throw new HttpsError("invalid-argument", "Nothing was changed.");
+    }
+    const previous = new Set([entry.foremanUid, ...(entry.crewUids ?? [])]
+      .filter((p): p is string => typeof p === "string" && p.length > 0));
+    const added = crewUids.filter((u) => !previous.has(u));
+    let writeBriefings: (() => void) | undefined;
+    if (added.length > 0 && entry.kind !== "manual") {
+      writeBriefings = await prepareBriefings(tx, {
+        organizationId, siteId: week.siteId, planId: baseline?.planId,
+        versionId: entry.baselineVersionId,
+        activityItemId: entry.activityItemId, entryId,
+        workTypeKeys: workTypesForActivity(items, entry.activityItemId),
+      }, added.map((u) => ({uid: u, reason: "initial" as const})));
+    }
+    tx.update(entryRef, {crewUids,
+      updatedAt: FieldValue.serverTimestamp()});
+    writeBriefings?.();
+    recordHistory(tx, ref, {kind: "crewConfirmed", entryId, actorUid: uid,
+      reason, before, after});
+    audit(tx, {organizationId, scheduleId, actorUid: uid,
+      action: "schedule.crewConfirmed", metadata: {entryId, reason}});
+    return {versionId: entry.baselineVersionId as string,
+      activityItemId: entry.activityItemId as string, added};
+  });
+  if (changed.added.length > 0 && changed.activityItemId) {
     await reconcileQuietly(() => reconcileForActivity(organizationId, {
       baselineVersionId: changed.versionId,
       activityItemId: changed.activityItemId, workerUids: changed.added},
@@ -1403,13 +1521,14 @@ export const getScheduledActivityStatus = onCall(async (request) => {
     week.siteId);
   const stops = await loadActiveStops(null, organizationId, week.siteId);
   return entryStatus(organizationId, scheduleId, entry, entryId, baseline,
-    items, stops, currentSiteMonday(site));
+    items, stops, currentSiteMonday(site), projectOf(site));
 });
 
 /**
  * Whether [entry] is CLEARED for execution as normal work now: scheduled,
- * normal (not make-safe), on the current baseline, not blocked, and with
- * no assigned person's briefing still `required`.
+ * normal (not make-safe), on the current baseline, not blocked, with
+ * no assigned person's briefing still `required`, and (UPGRADE PHASE 3a)
+ * every assigned person cleared by project induction.
  *
  * @param {string} organizationId the organization.
  * @param {string} scheduleId the entry's week.
@@ -1419,6 +1538,7 @@ export const getScheduledActivityStatus = onCall(async (request) => {
  * @param {BaselineItem[]} items that version's items.
  * @param {ActiveStop[]} stops the site's active stops.
  * @param {string} currentMonday the site's current Monday (site time zone).
+ * @param {string | null} projectId the site's project (UPGRADE PHASE 3a).
  * @return {Promise<object>} the status.
  */
 async function entryStatus(
@@ -1429,7 +1549,8 @@ async function entryStatus(
   baseline: Data | null,
   items: BaselineItem[],
   stops: ActiveStop[],
-  currentMonday: string
+  currentMonday: string,
+  projectId: string | null = null
 ): Promise<Record<string, unknown>> {
   const blocks: ScheduleBlock[] = scheduleBlocks({activeBaseline: baseline,
     items, activityId: entry.activityItemId, activeStops: stops});
@@ -1452,6 +1573,19 @@ async function entryStatus(
     .map((d) => d.data().workerUid as string)
     .filter((uid) => people.includes(uid))
     .sort();
+  // UPGRADE PHASE 3a (P3-1, B1, B2): project induction — its own check.
+  // Not inducted, re-acknowledgement due or expired → "Not inducted – Not
+  // cleared"; awaiting sign-off is shown but never blocks. Publishing a
+  // week stays allowed (provisional assignment).
+  const induction = projectId ? await projectInductionStatuses(
+    organizationId, projectId, [...new Set(people)].sort(), new Date()) :
+    new Map<string, string>();
+  const notInducted = [...induction.entries()]
+    .filter(([, s]) => s === "notInducted" || s === "reAcknowledgementDue" ||
+      s === "expired")
+    .map(([uid, status]) => ({uid, status}));
+  const awaitingInductionSignOff = [...induction.entries()]
+    .filter(([, s]) => s === "awaitingSignOff").map(([uid]) => uid);
   const reasons = [
     ...blocks.map((b) => BLOCK_MESSAGES[b]),
     ...(typeof entry.foremanUid === "string" && entry.foremanUid ? [] :
@@ -1463,6 +1597,10 @@ async function entryStatus(
       [`${outstandingBriefings.length} assigned ` +
         `${outstandingBriefings.length === 1 ? "person has" : "people have"}` +
         " a briefing still outstanding."]),
+    ...(notInducted.length === 0 ? [] :
+      [`${notInducted.length} assigned ` +
+        `${notInducted.length === 1 ? "person is" : "people are"}` +
+        " not inducted on this project (Not inducted – Not cleared)."]),
   ];
   return {
     entryId,
@@ -1470,8 +1608,21 @@ async function entryStatus(
     makeSafeOnly: entry.kind === "urgentMakeSafe",
     blocks,
     outstandingBriefings,
+    notInducted,
+    awaitingInductionSignOff,
     reasons,
   };
+}
+
+/**
+ * UPGRADE PHASE 3a: the project of [site], or null.
+ *
+ * @param {Data | undefined | null} site the site.
+ * @return {string | null} the project id.
+ */
+function projectOf(site: Data | undefined | null): string | null {
+  return typeof site?.projectId === "string" && site.projectId ?
+    site.projectId : null;
 }
 
 // ------------------------------------------------------------- rebasing
@@ -1679,8 +1830,9 @@ export const retryScheduleRebase = onCall(async (request) => {
 // ------------------------------------------------------ make-safe review
 
 /**
- * Every urgent make-safe record in the organization, for the Safety
- * Officers' independent review. Safety Officer only.
+ * Every urgent make-safe record in the organization, with any review
+ * recorded before the separate review was retired (UPGRADE PHASE 1, G4).
+ * Safety Officer only; no longer used by the app.
  */
 export const listMakeSafeRecords = onCall(async (request) => {
   const organizationId = arg(request, "organizationId");
@@ -1709,42 +1861,16 @@ export const listMakeSafeRecords = onCall(async (request) => {
 });
 
 /**
- * A Safety Officer's independent review of a make-safe record:
- * `acknowledged` or `concernRaised`, with a note. It is recorded and
- * audited, and AUTHORISES NOTHING: it does not make the entry normal work
- * and does not resume any Stop Work.
+ * RETIRED (UPGRADE PHASE 1, G4): the separate Safety Officer review of a
+ * make-safe record. Callers are still authorized first (so other roles
+ * keep the opaque refusal); a Safety Officer is then told it is retired.
+ * Nothing is written. Reviews recorded before stay on their entries.
  */
 export const reviewMakeSafeEntry = onCall(async (request) => {
   const organizationId = arg(request, "organizationId");
-  const scheduleId = arg(request, "scheduleId");
-  const entryId = arg(request, "entryId", 128);
-  const outcome = (request.data ?? {}).outcome;
-  if (outcome !== "acknowledged" && outcome !== "concernRaised") {
-    throw new HttpsError("invalid-argument",
-      "outcome must be acknowledged or concernRaised.");
-  }
-  const note = arg(request, "note", 2000);
-  const uid = await requireOverseer(request, organizationId);
-  const weekRef = getFirestore()
-    .doc(`organizations/${organizationId}/work_schedules/${scheduleId}`);
-  await getFirestore().runTransaction(async (tx) => {
-    const entryRef = weekRef.collection("entries").doc(entryId);
-    const entry = (await tx.get(entryRef)).data();
-    if (!entry || entry.kind !== "urgentMakeSafe") {
-      throw new HttpsError("not-found", "That make-safe record is gone.");
-    }
-    tx.update(entryRef, {
-      makeSafeReview: {status: "reviewed", outcome, note, reviewedBy: uid,
-        reviewedAt: FieldValue.serverTimestamp()},
-      updatedAt: FieldValue.serverTimestamp(),
-    });
-    recordHistory(tx, weekRef, {kind: "makeSafeReviewed", entryId,
-      actorUid: uid, reason: note, before: entry.makeSafeReview ?? null,
-      after: {status: "reviewed", outcome}});
-    audit(tx, {organizationId, scheduleId, actorUid: uid,
-      action: "schedule.makeSafeReviewed", metadata: {entryId, outcome}});
-  });
-  return {scheduleId, entryId, outcome};
+  await requireOverseer(request, organizationId);
+  throw precondition("The separate make-safe review has been retired. " +
+    "Raise any concern through a hazard, corrective action or Stop Work.");
 });
 
 // ----------------------------------------------------------- week view
@@ -1793,7 +1919,7 @@ export const getScheduleWeekView = onCall(async (request) => {
     if (crewOnly && !onIt.includes(uid)) continue;
     onIt.forEach((p) => people.add(p));
     const status = await entryStatus(organizationId, weekRef.id, e, doc.id,
-      baseline, items, stops, currentMonday);
+      baseline, items, stops, currentMonday, projectOf(site));
     entries.push({
       entryId: doc.id,
       activityItemId: e.activityItemId,

@@ -56,6 +56,7 @@ class DailySafetyMeeting {
     this.startedLocalTime,
     this.submissionCount = 0,
     this.reviewState,
+    this.recorderDesignation,
     this.correction,
     this.returns = const [],
   });
@@ -72,6 +73,14 @@ class DailySafetyMeeting {
   /// submitted | returned | accepted (null for a meeting never submitted
   /// under the review process).
   final String? reviewState;
+
+  /// How the recorder is displayed on the record — the role id
+  /// (`foreman`, `safetyOfficer`, `worker`), except a subcontractor-type
+  /// recorder, shown as `subcontractorSafetyOfficer` (D-4's displayed
+  /// designation for the subcontractor's Safety Officer working through
+  /// the shared Foreman account). Null on meetings recorded before
+  /// designations existed.
+  final String? recorderDesignation;
 
   /// The Site Manager's open request for correction, while returned.
   final MeetingCorrection? correction;
@@ -284,6 +293,7 @@ class DailySafetyMeeting {
       startedLocalTime: data['startedLocalTime'] as String?,
       submissionCount: (data['submissionCount'] as num?)?.toInt() ?? 0,
       reviewState: (data['review'] as Map?)?['state'] as String?,
+      recorderDesignation: data['recorderDesignation'] as String?,
       correction: MeetingCorrection.tryFrom(data['correction']),
       returns: [
         for (final r in (data['returns'] as List?) ?? const [])

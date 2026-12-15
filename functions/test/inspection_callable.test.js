@@ -19,7 +19,8 @@ beforeAll(() => {
   if (!process.env.FIRESTORE_EMULATOR_HOST) {
     process.env.FIRESTORE_EMULATOR_HOST = "127.0.0.1:8080";
   }
-  app = getApps()[0] ?? initializeApp({projectId: PROJECT_ID});
+  app = getApps()[0] ?? initializeApp({projectId: PROJECT_ID,
+    storageBucket: `${PROJECT_ID}.appspot.com`});
   db = getFirestore(app);
   fns = require("../lib/inspection_callable");
 });
@@ -90,6 +91,7 @@ beforeEach(async () => {
   await seedPerson("manager-b", "siteManager", [], "Giuseppe Ferrante");
   await seedPerson("foreman-a", "foreman", ["site-1"], "Fred Foreman");
   await seedPerson("worker-a", "worker", ["site-1"]);
+  await seedPerson("officer-a", "safetyOfficer", [], "Olivia Officer");
 });
 
 describe("templates", () => {
@@ -476,4 +478,116 @@ describe("plan-derived inspections (startPlanInspection)", () => {
       await expect(fns.startPlanInspection.run(
         call("foreman-b", {siteId: "site-1"}))).rejects.toThrow();
     });
+});
+
+describe("free-form inspections", () => {
+  const sections = [
+    {title: "Scaffolding", points: ["Ties fitted", "Base plates level"]},
+    {title: "Housekeeping", points: ["Walkways clear"]},
+  ];
+
+  async function createFreeform(uid, over = {}) {
+    return fns.createFreeformInspection.run(call(uid, {
+      siteId: "site-1",
+      title: "Scaffold check",
+      sections,
+      ...over,
+    }));
+  }
+
+  test("the Foreman types the title, sections and subsections — stored " +
+    "as ordinary check items in the same run flow", async () => {
+    const {id, itemCount} =
+      await createFreeform("foreman-a", {inspectionId: "free-form-1"});
+    expect(id).toBe("free-form-1");
+    expect(itemCount).toBe(3);
+    const i = await getInspection(id);
+    expect(i.kind).toBe("freeform");
+    expect(i.templateId).toBeNull();
+    expect(i.templateName).toBe("Scaffold check");
+    expect(i.inspectorUid).toBe("foreman-a");
+    expect(i.attachments).toEqual([]);
+    expect(i.items.map((x) => [x.id, x.section, x.text, x.result])).toEqual([
+      ["s1i1", "Scaffolding", "Ties fitted", null],
+      ["s1i2", "Scaffolding", "Base plates level", null],
+      ["s2i1", "Housekeeping", "Walkways clear", null],
+    ]);
+    expect(i.items[0].hazardCategory).toBe("other");
+    // And it answers/submits like any other inspection.
+    await answerAll("foreman-a", id);
+    await fns.submitInspection.run(call("foreman-a", {inspectionId: id}));
+    expect((await getInspection(id)).status).toBe("submitted");
+  });
+
+  test("the Safety Officer can start one at any site; a Worker or a " +
+    "Foreman of another site cannot", async () => {
+    const {id} = await createFreeform("officer-a", {
+      siteId: "site-2", inspectionId: "free-form-officer"});
+    const i = await getInspection(id);
+    expect(i.siteName).toBe("Other site");
+    expect(i.inspectorUid).toBe("officer-a");
+    await expect(createFreeform("worker-a")).rejects.toThrow(/permission/);
+    await seedPerson("foreman-b", "foreman", ["site-2"]);
+    await expect(createFreeform("foreman-b")).rejects.toThrow(/permission/);
+  });
+
+  test("sections and subsections are required", async () => {
+    await expect(createFreeform("foreman-a", {sections: []}))
+      .rejects.toThrow(/sections/);
+    await expect(createFreeform("foreman-a",
+      {sections: [{title: "Empty", points: []}]}))
+      .rejects.toThrow(/at least one subsection/);
+    await expect(createFreeform("foreman-a",
+      {sections: [{title: "S", points: ["  "]}]}))
+      .rejects.toThrow(/needs text/);
+  });
+
+  test("attachments uploaded under the inspection folder are verified " +
+    "and recorded; an unuploaded one is refused", async () => {
+    const {getStorage} = require("firebase-admin/storage");
+    const bucket = getStorage(app).bucket();
+    const path =
+      `organizations/${ORG_A}/inspections/free-form-att1/photo.pdf`;
+    await bucket.file(path)
+      .save("%PDF-fake", {contentType: "application/pdf"});
+    const {id} = await createFreeform("foreman-a", {
+      inspectionId: "free-form-att1",
+      attachments: [{fileName: "photo.pdf", path,
+        contentType: "application/pdf"}],
+    });
+    const i = await getInspection(id);
+    expect(i.attachments).toEqual([{fileName: "photo.pdf", path,
+      contentType: "application/pdf", sizeBytes: 9}]);
+    await expect(createFreeform("foreman-a", {
+      inspectionId: "free-form-att2",
+      attachments: [{fileName: "missing.pdf",
+        path: `organizations/${ORG_A}/inspections/free-form-att2/missing.pdf`,
+        contentType: "application/pdf"}],
+    })).rejects.toThrow(/not uploaded/);
+  });
+
+  test("run-level attachments: only the inspector, only while in " +
+    "progress", async () => {
+    const {getStorage} = require("firebase-admin/storage");
+    const bucket = getStorage(app).bucket();
+    const {id} = await createFreeform("foreman-a",
+      {inspectionId: "free-form-run1"});
+    const path =
+      `organizations/${ORG_A}/inspections/${id}/sheet.png`;
+    await bucket.file(path).save("png-bytes", {contentType: "image/png"});
+    const attachments =
+      [{fileName: "sheet.png", path, contentType: "image/png"}];
+    await expect(fns.addInspectionAttachments.run(
+      call("manager-a", {inspectionId: id, attachments})))
+      .rejects.toThrow(/permission/);
+    const result = await fns.addInspectionAttachments.run(
+      call("foreman-a", {inspectionId: id, attachments}));
+    expect(result.attachmentCount).toBe(1);
+    expect((await getInspection(id)).attachments).toHaveLength(1);
+    await answerAll("foreman-a", id);
+    await fns.submitInspection.run(call("foreman-a", {inspectionId: id}));
+    await expect(fns.addInspectionAttachments.run(
+      call("foreman-a", {inspectionId: id, attachments})))
+      .rejects.toThrow(/permission/);
+  });
 });

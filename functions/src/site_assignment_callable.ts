@@ -67,6 +67,7 @@ import {
   requireOrganizationScopedManagerOrForeman,
 } from "./organization_callable";
 import {SAFETY_OFFICER_ROLE} from "./account_approval";
+import {prepareInductionBreaks, siteIdsOf} from "./induction_breaks";
 
 /**
  * Reads and validates a required non-empty string argument. Mirrors
@@ -215,9 +216,16 @@ export const assignWorkerToSite = onCall(async (request) => {
   const db = getFirestore();
   const membershipRef = db
     .doc(`users/${uid}/memberships/${organizationId}`);
+  // C1: joining a project records an induction break in the same commit.
+  const before = (await membershipRef.get()).data();
+  const breaks = await prepareInductionBreaks({organizationId, uid,
+    actorUid: actor.uid, cause: "membership.siteAssigned", before,
+    after: before && {...before,
+      siteIds: [...new Set([...siteIdsOf(before), siteId])]}});
   // Site access decides what the person can read: the change and its audit
   // record are written together (PHASE 2 SECURITY).
   const batch = db.batch();
+  breaks.apply(batch);
   batch.update(membershipRef, {
     siteIds: FieldValue.arrayUnion(siteId),
     updatedAt: FieldValue.serverTimestamp(),
@@ -259,9 +267,17 @@ export const removeWorkerFromSite = onCall(async (request) => {
   const db = getFirestore();
   const membershipRef = db
     .doc(`users/${uid}/memberships/${organizationId}`);
+  // C1: leaving a project's last site ends induction clearance there, in
+  // the same commit.
+  const before = (await membershipRef.get()).data();
+  const breaks = await prepareInductionBreaks({organizationId, uid,
+    actorUid: actor.uid, cause: "membership.siteRemoved", before,
+    after: before && {...before,
+      siteIds: siteIdsOf(before).filter((s) => s !== siteId)}});
   // Site access decides what the person can read: the change and its audit
   // record are written together (PHASE 2 SECURITY).
   const batch = db.batch();
+  breaks.apply(batch);
   batch.update(membershipRef, {
     siteIds: FieldValue.arrayRemove(siteId),
     updatedAt: FieldValue.serverTimestamp(),

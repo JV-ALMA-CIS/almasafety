@@ -20,7 +20,6 @@ import 'package:jva_safety/features/authentication/domain/membership.dart';
 import 'package:jva_safety/features/authentication/domain/user_profile.dart';
 import 'package:jva_safety/features/organizations/data/organization_repository.dart';
 import 'package:jva_safety/features/organizations/data/project_repository.dart';
-import 'package:jva_safety/features/organizations/data/site_repository.dart';
 import 'package:jva_safety/features/safety_plans/data/safety_plan_repository.dart';
 import 'package:jva_safety/features/safety_plans/data/safety_plan_service.dart';
 import 'package:jva_safety/features/safety_plans/domain/safety_plan_models.dart';
@@ -39,8 +38,9 @@ import 'package:jva_safety/features/safety_plans/presentation/safety_plans_scree
 const _org = 'org-alpha';
 
 class _Session extends SessionController {
-  _Session(this.role);
+  _Session(this.role, {this.organizationId = _org});
   final AppRole role;
+  final String organizationId;
 
   @override
   UserProfile? get profile => UserProfile(
@@ -54,7 +54,7 @@ class _Session extends SessionController {
   Membership? get _membership => role == AppRole.admin
       ? null
       : Membership(
-          organizationId: _org,
+          organizationId: organizationId,
           role: role,
           status: MembershipStatus.active,
         );
@@ -92,9 +92,13 @@ class _FakeService extends SafetyPlanService {
   final PlanVersionSummary _summaryValue;
   final List<String> calls = [];
 
+  /// Organization ids the queue loads were scoped to, in call order.
+  final List<String> queueOrganizations = [];
+
   @override
   Future<List<PlanVersionSummary>> reviewQueue(String organizationId) async {
     calls.add('reviewQueue');
+    queueOrganizations.add(organizationId);
     return queue;
   }
 
@@ -103,6 +107,7 @@ class _FakeService extends SafetyPlanService {
     String organizationId,
   ) async {
     calls.add('publicationQueue');
+    queueOrganizations.add(organizationId);
     return queue;
   }
 
@@ -288,9 +293,9 @@ Future<FakeFirebaseFirestore> _seed({
   return db;
 }
 
-Widget _wrap(AppRole role, Widget child) =>
+Widget _wrap(AppRole role, Widget child, {_Session? session}) =>
     ChangeNotifierProvider<SessionController>(
-      create: (_) => _Session(role),
+      create: (_) => session ?? _Session(role),
       child: MaterialApp(
         locale: TestLocale.locale,
         supportedLocales: TestLocale.supported,
@@ -426,6 +431,131 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('SYNTHETIC unpublished plan'), findsOneWidget);
+    });
+
+    testWidgets('an Admin with two organizations picks one via the '
+        'selector and the queue is scoped to the pick (Demo)', (tester) async {
+      final db = await _seed(versionStatus: 'draft');
+      await db.doc('organizations/demo').set({
+        'name': 'Demo',
+        'code': 'DEMO',
+        'status': 'active',
+      });
+      final service = _FakeService();
+      tester.view.physicalSize = const Size(900, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _wrap(
+          AppRole.admin,
+          SafetyPlansScreen(
+            service: service,
+            repository: SafetyPlanRepository(
+              organizationId: _org,
+              firestoreService: FirestoreService(firestore: db),
+            ),
+            organizationRepository: OrganizationRepository(
+              firestoreService: FirestoreService(firestore: db),
+            ),
+            projectRepository: ProjectRepository(
+              firestoreService: FirestoreService(firestore: db),
+              organizationId: _org,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Two organizations exist: no silent auto-resolution, no
+      // "not set up" dead end — the Admin chooses explicitly.
+      expect(find.text('Demo'), findsOneWidget);
+      expect(find.textContaining('has been set up yet'), findsNothing);
+      expect(service.queueOrganizations, isEmpty);
+
+      await tester.tap(find.text('Demo'));
+      await tester.pumpAndSettle();
+
+      expect(service.queueOrganizations, ['demo']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('an Admin selecting JV ALMA CIS scopes the queue to it', (
+      tester,
+    ) async {
+      final db = await _seed(versionStatus: 'draft');
+      await db.doc('organizations/demo').set({
+        'name': 'Demo',
+        'code': 'DEMO',
+        'status': 'active',
+      });
+      final service = _FakeService();
+      tester.view.physicalSize = const Size(900, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _wrap(
+          AppRole.admin,
+          SafetyPlansScreen(
+            service: service,
+            repository: SafetyPlanRepository(
+              organizationId: _org,
+              firestoreService: FirestoreService(firestore: db),
+            ),
+            organizationRepository: OrganizationRepository(
+              firestoreService: FirestoreService(firestore: db),
+            ),
+            projectRepository: ProjectRepository(
+              firestoreService: FirestoreService(firestore: db),
+              organizationId: _org,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('JV').last);
+      await tester.pumpAndSettle();
+
+      expect(service.queueOrganizations, [_org]);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a member is scoped to their membership organization '
+        'with no selector', (tester) async {
+      final db = await _seed(versionStatus: 'draft');
+      await db.doc('organizations/demo').set({
+        'name': 'Demo',
+        'code': 'DEMO',
+        'status': 'active',
+      });
+      final service = _FakeService();
+      tester.view.physicalSize = const Size(900, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _wrap(
+          AppRole.siteManager,
+          SafetyPlansScreen(
+            service: service,
+            repository: SafetyPlanRepository(
+              organizationId: 'demo',
+              firestoreService: FirestoreService(firestore: db),
+            ),
+            organizationRepository: OrganizationRepository(
+              firestoreService: FirestoreService(firestore: db),
+            ),
+            projectRepository: ProjectRepository(
+              firestoreService: FirestoreService(firestore: db),
+              organizationId: 'demo',
+            ),
+          ),
+          session: _Session(AppRole.siteManager, organizationId: 'demo'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Demo'), findsNothing);
+      expect(service.queueOrganizations, ['demo']);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('the Admin creates plans and sees work in progress', (
@@ -1112,6 +1242,10 @@ void main() {
       final db = await _seed(versionStatus: 'draft');
       await pump(tester, AppRole.safetyOfficer, db, _FakeService());
       expect(find.byKey(const ValueKey('officer-waiting')), findsOne);
+      expect(
+        find.byKey(const ValueKey('officer-start-review-hero')),
+        findsOneWidget,
+      );
       expect(find.byKey(const ValueKey('officer-verify-not-yet')), findsOne);
       expect(find.text('Verify'), findsNothing);
     });

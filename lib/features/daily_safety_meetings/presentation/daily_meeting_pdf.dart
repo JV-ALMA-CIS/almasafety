@@ -31,12 +31,18 @@ class DailyMeetingReport {
     this.attendance = const [],
     this.concerns = const [],
     this.correctiveActions = const [],
+    this.recorderDesignationLabel,
   });
 
   final String siteName;
   final String projectName;
   final String date;
   final String foremanName;
+
+  /// Who recorded the meeting, already localized by the caller (e.g.
+  /// "Subcontractor Safety Officer"), or null/empty when the meeting
+  /// predates recorder designation.
+  final String? recorderDesignationLabel;
   final String status;
 
   /// Nairobi clock times, e.g. "06:45". Null when not recorded.
@@ -113,7 +119,14 @@ Future<Uint8List> buildDailyMeetingPdf({
             ),
             pw.TableRow(
               children: [
-                PdfReport.field('Foreman', report.foremanName),
+                PdfReport.field(
+                  'Foreman',
+                  report.recorderDesignationLabel == null ||
+                          report.recorderDesignationLabel!.isEmpty
+                      ? report.foremanName
+                      : '${report.foremanName} '
+                            '(${report.recorderDesignationLabel})',
+                ),
                 PdfReport.field('Status', report.status),
                 PdfReport.field('Crew result', report.crewResult),
               ],
@@ -175,7 +188,13 @@ Future<Uint8List> buildDailyMeetingPdf({
         heading('CORRECTIVE ACTIONS'),
         PdfReport.bullets(report.correctiveActions),
         pw.SizedBox(height: 22),
-        PdfReport.signatureLine('Foreman', report.foremanName),
+        PdfReport.signatureLine(
+          report.recorderDesignationLabel == null ||
+                  report.recorderDesignationLabel!.isEmpty
+              ? 'Foreman'
+              : report.recorderDesignationLabel!,
+          report.foremanName,
+        ),
       ],
     ),
   );
@@ -205,13 +224,21 @@ DailyMeetingReport dailyMeetingReport({
   List<MeetingForemanPoint> foremanPoints = const [],
   required List<MeetingAttendance> attendance,
   required List<MeetingConcern> concerns,
-  required List<CorrectiveAction> correctiveActions,
+  required   List<CorrectiveAction> correctiveActions,
   required String? Function(String uid) nameFor,
+  String? recorderDesignationLabel,
 }) {
   String attendanceLabel(MeetingAttendance record) =>
       record.briefedInPerson && record.status == MeetingAttendanceStatus.present
       ? '${record.status.label} (briefed in person)'
       : record.status.label;
+  String? pointNote(MeetingForemanPoint point) {
+    final parts = [
+      ?point.note,
+      if (point.subPoints.isNotEmpty) point.subPoints.join('; '),
+    ];
+    return parts.isEmpty ? null : parts.join('; ');
+  }
   final startTime = meeting.startTime;
   final endTime = meeting.endTime;
   return DailyMeetingReport(
@@ -219,6 +246,7 @@ DailyMeetingReport dailyMeetingReport({
     projectName: projectName,
     date: meeting.date,
     foremanName: foremanName,
+    recorderDesignationLabel: recorderDesignationLabel,
     status: meeting.status.label,
     startTime: startTime == null ? null : meetingClock(startTime),
     endTime: endTime == null ? null : meetingClock(endTime),
@@ -246,7 +274,7 @@ DailyMeetingReport dailyMeetingReport({
               null => '',
             }})',
           ].join(' '),
-          point.note,
+          pointNote(point),
         ),
     ],
     ahasCovered: [

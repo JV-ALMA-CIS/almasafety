@@ -50,7 +50,8 @@ async function seedMember(uid, role, siteIds = [], status = "active") {
 async function inbox(uid) {
   const snapshot = await db.collection(`organizations/${ORG}/notifications`)
     .where("recipientUid", "==", uid).get();
-  return snapshot.docs.map((d) => d.data());
+  // Each document's id with its data: tests open a notification by id.
+  return snapshot.docs.map((d) => ({id: d.id, ...d.data()}));
 }
 
 async function allRecipients() {

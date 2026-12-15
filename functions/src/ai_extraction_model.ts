@@ -324,7 +324,7 @@ export function normalizeExtraction(
       continue;
     }
     if (!parent || !wanted.includes(parent.type)) {
-      item.parentRef = null;
+      if (parent) item.parentRef = null;
       item.flags.push({type: "parentUnresolved", origin: "validator",
         note: `No ${wanted.join(" or ")} was identified for this ` +
           `${item.type}. Choose its parent when adopting.`});

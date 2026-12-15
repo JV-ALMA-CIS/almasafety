@@ -19,6 +19,7 @@ class ScheduleForm {
     this.activityItemId,
     this.makeSafe = false,
     this.reason,
+    this.manualName,
   });
 
   final String? activityItemId;
@@ -28,9 +29,28 @@ class ScheduleForm {
   final List<String> crewUids;
   final bool makeSafe;
   final String? reason;
+
+  /// Non-null for a MANUAL activity (not in the Safety Plan): the
+  /// Site Manager's typed name; [reason] is why it is missing there.
+  final String? manualName;
+
+  bool get isManual => manualName != null;
 }
 
 /// Schedules an activity ([existing] null) or changes [existing].
+///
+/// [crews], when given (the planner always gives it), changes the
+/// people flow to the one the Site Manager asked for: pick the
+/// Foreman ONLY — that Foreman's crew (their primary-Foreman workers
+/// on this site) is filled in automatically, and individuals are
+/// adjusted afterwards on the activity card, never by ticking the
+/// whole site crew (potentially 200 people across projects) here.
+///
+/// [urgentMakeSafeOnly] is the separate emergency path: an urgent
+/// make-safe entry (one activity, one day, reason required — the only
+/// entry allowed while an activity is blocked, and it never
+/// authorises normal work). Normal scheduling never shows a
+/// "Type of entry" choice at all.
 Future<ScheduleForm?> showScheduleForm(
   BuildContext context, {
   required ScheduleCatalogue catalogue,
@@ -40,6 +60,8 @@ Future<ScheduleForm?> showScheduleForm(
   ScheduleEntry? existing,
   String? initialActivityItemId,
   List<String> initialDays = const [],
+  SiteCrews? crews,
+  bool urgentMakeSafeOnly = false,
 }) => showDialog<ScheduleForm>(
   context: context,
   builder: (_) => _ScheduleDialog(
@@ -50,6 +72,8 @@ Future<ScheduleForm?> showScheduleForm(
     existing: existing,
     initialActivityItemId: initialActivityItemId,
     initialDays: initialDays,
+    crews: crews,
+    urgentMakeSafeOnly: urgentMakeSafeOnly,
   ),
 );
 
@@ -62,6 +86,8 @@ class _ScheduleDialog extends StatefulWidget {
     this.existing,
     this.initialActivityItemId,
     this.initialDays = const [],
+    this.crews,
+    this.urgentMakeSafeOnly = false,
   });
 
   final ScheduleCatalogue catalogue;
@@ -72,12 +98,18 @@ class _ScheduleDialog extends StatefulWidget {
   final String? initialActivityItemId;
   final List<String> initialDays;
 
+  /// Site crews for the Foreman-only flow (see [showScheduleForm]).
+  final SiteCrews? crews;
+
+  /// True only on the separate urgent make-safe path.
+  final bool urgentMakeSafeOnly;
+
   @override
   State<_ScheduleDialog> createState() => _ScheduleDialogState();
 }
 
 class _ScheduleDialogState extends State<_ScheduleDialog> {
-  late String? _activityId =
+  late final String? _activityId =
       widget.existing?.activityItemId ?? widget.initialActivityItemId;
   late Set<String> _activityIds = {
     if (widget.existing == null && widget.initialActivityItemId != null)
@@ -91,7 +123,7 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
       ? widget.existing!.foremanUid
       : null;
   late Set<String> _crew = {...?widget.existing?.crewUids};
-  bool _makeSafe = false;
+  late final bool _makeSafe = widget.urgentMakeSafeOnly;
   final _reason = TextEditingController();
 
   bool get _changing => widget.existing != null;
@@ -127,6 +159,8 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
       title: Text(
         _changing
             ? l10n.sdChangeTitle
+            : _makeSafe
+            ? l10n.sdMakeSafe
             : selectedActivities.length > 1
             ? l10n.sdScheduleN(selectedActivities.length)
             : l10n.sdScheduleWork,
@@ -166,26 +200,12 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
                     ),
                   ),
                 const SizedBox(height: AppSpacing.md),
-                ChoiceList<bool>(
-                  label: l10n.sdEntryType,
-                  allowDeselect: false,
-                  items: [
-                    ChoiceItem(
-                      value: false,
-                      title: l10n.sdNormal,
-                      subtitle: l10n.sdNormalSub,
-                    ),
-                    ChoiceItem(
-                      value: true,
-                      title: l10n.sdMakeSafe,
-                      subtitle: l10n.sdMakeSafeSub,
-                    ),
-                  ],
-                  selected: _makeSafe,
-                  onChanged: (v) => setState(() {
-                    _makeSafe = v ?? false;
-                  }),
-                ),
+                // No "Type of entry" choice here: this dialog is
+                // either normal planned work, or — only when opened
+                // from the planner's separate Urgent make-safe
+                // button — an urgent make-safe entry. The Site
+                // Manager planning the week never has to decide
+                // what "make-safe" means to schedule ordinary work.
               ],
               if (_makeSafe && selectedActivities.length > 1)
                 Padding(
@@ -283,7 +303,19 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
                     ChoiceItem(value: p.uid, title: p.name),
                 ],
                 selected: _foremanUid,
-                onChanged: (v) => setState(() => _foremanUid = v),
+                onChanged: (v) => setState(() {
+                  // Picking a (new) Foreman brings their crew with
+                  // them — the Site Manager never ticks individual
+                  // crew members while planning. When editing and
+                  // the Foreman is unchanged, the entry's crew
+                  // (including anyone adjusted onto it) is kept.
+                  if (widget.crews != null && v != _foremanUid) {
+                    _crew = {
+                      if (v != null) ...widget.crews!.crewOf(v),
+                    };
+                  }
+                  _foremanUid = v;
+                }),
               ),
               if (_foremanUid == null)
                 Padding(
@@ -297,16 +329,33 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
                     ),
                   ),
                 ),
-              const SizedBox(height: AppSpacing.md),
-              MultiChoiceList<String>(
-                label: l10n.sdCrew,
-                items: [
-                  for (final p in widget.catalogue.workers)
-                    ChoiceItem(value: p.uid, title: p.name),
-                ],
-                selected: _crew,
-                onChanged: (v) => setState(() => _crew = v),
-              ),
+              if (widget.crews != null) ...[
+                const SizedBox(height: AppSpacing.md),
+                // Foreman-only flow: the crew is the Foreman's and
+                // is adjusted on the activity card afterwards.
+                Text(
+                  l10n.wpCrewCount(_crew.length),
+                  style: AppTextStyles.titleLarge,
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  l10n.sdCrewAuto,
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ] else ...[
+                const SizedBox(height: AppSpacing.md),
+                MultiChoiceList<String>(
+                  label: l10n.sdCrew,
+                  items: [
+                    for (final p in widget.catalogue.workers)
+                      ChoiceItem(value: p.uid, title: p.name),
+                  ],
+                  selected: _crew,
+                  onChanged: (v) => setState(() => _crew = v),
+                ),
+              ],
               if (needsReason)
                 TextField(
                   controller: _reason,
@@ -356,83 +405,170 @@ class _ScheduleDialogState extends State<_ScheduleDialog> {
   }
 }
 
-/// The Safety Officer's review of a make-safe record.
-Future<({bool concern, String note})?> showMakeSafeReview(
-  BuildContext context,
-  MakeSafeRecord record,
-) => showDialog(
+/// MANUAL activity: work the Site Manager must schedule although it
+/// is not in the Safety Plan (missing activity, or a sub-activity the
+/// extraction never listed). Name + mandatory reason + days + ONE
+/// Foreman (crew follows him, as everywhere in the planner). The
+/// server flags it `manual`, prepares no briefings for it, and the
+/// Safety Officer's weekly review sees it.
+Future<ScheduleForm?> showManualActivityForm(
+  BuildContext context, {
+  required ScheduleCatalogue catalogue,
+  required List<String> weekDays,
+  required String today,
+  required bool weekIssued,
+  SiteCrews? crews,
+}) => showDialog<ScheduleForm>(
   context: context,
-  builder: (_) => _ReviewDialog(record: record),
+  builder: (_) => _ManualActivityDialog(
+    catalogue: catalogue,
+    weekDays: weekDays,
+    today: today,
+    weekIssued: weekIssued,
+    crews: crews,
+  ),
 );
 
-class _ReviewDialog extends StatefulWidget {
-  const _ReviewDialog({required this.record});
-  final MakeSafeRecord record;
+class _ManualActivityDialog extends StatefulWidget {
+  const _ManualActivityDialog({
+    required this.catalogue,
+    required this.weekDays,
+    required this.today,
+    required this.weekIssued,
+    this.crews,
+  });
+
+  final ScheduleCatalogue catalogue;
+  final List<String> weekDays;
+  final String today;
+  final bool weekIssued;
+  final SiteCrews? crews;
 
   @override
-  State<_ReviewDialog> createState() => _ReviewDialogState();
+  State<_ManualActivityDialog> createState() => _ManualActivityDialogState();
 }
 
-class _ReviewDialogState extends State<_ReviewDialog> {
-  bool? _concern;
-  final _note = TextEditingController();
+class _ManualActivityDialogState extends State<_ManualActivityDialog> {
+  final _name = TextEditingController();
+  final _reason = TextEditingController();
+  final Set<String> _days = {};
+  String? _foremanUid;
+  Set<String> _crew = {};
 
   @override
   void dispose() {
-    _note.dispose();
+    _name.dispose();
+    _reason.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(context.l10n.sdReviewTitle),
-    content: SizedBox(
-      width: 520,
-      child: SingleChildScrollView(
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final selectable = [
+      for (final day in widget.weekDays)
+        if (day.compareTo(widget.today) >= 0) day,
+    ];
+    final ready =
+        _name.text.trim().isNotEmpty &&
+        _reason.text.trim().isNotEmpty &&
+        _days.isNotEmpty;
+    final crews = widget.crews;
+    return AlertDialog(
+      title: Text(l10n.sdManualActivity),
+      content: SingleChildScrollView(
         child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              '${widget.record.activityName} · ${widget.record.days.join(', ')}',
-              style: AppTextStyles.bodyLarge,
+              l10n.sdManualHint,
+              style: AppTextStyles.bodyMedium.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
-            Text(widget.record.reason, style: AppTextStyles.bodyMedium),
-            const SizedBox(height: AppSpacing.sm),
-            Text(context.l10n.sdReviewNote, style: AppTextStyles.bodyMedium),
             const SizedBox(height: AppSpacing.md),
-            ChoiceList<bool>(
-              label: context.l10n.sdOutcome,
-              items: [
-                ChoiceItem(value: false, title: context.l10n.sdAcknowledged),
-                ChoiceItem(value: true, title: context.l10n.sdConcern),
-              ],
-              selected: _concern,
-              onChanged: (v) => setState(() => _concern = v),
-            ),
             TextField(
-              controller: _note,
-              maxLines: 3,
-              decoration: InputDecoration(labelText: context.l10n.sdNote),
+              controller: _name,
+              decoration: InputDecoration(labelText: l10n.sdManualName),
               onChanged: (_) => setState(() {}),
             ),
+            const SizedBox(height: AppSpacing.md),
+            TextField(
+              controller: _reason,
+              maxLines: 2,
+              decoration: InputDecoration(labelText: l10n.sdManualReason),
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Text(l10n.sdWorkDates, style: AppTextStyles.titleLarge),
+            if (selectable.isEmpty) ...[
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                widget.weekIssued ? l10n.sdOnlyToday : l10n.sdNoFutureDates,
+                style: AppTextStyles.bodyMedium,
+              ),
+            ] else
+              Wrap(
+                spacing: AppSpacing.sm,
+                children: [
+                  for (final day in selectable)
+                    FilterChip(
+                      key: ValueKey('schedule-day-$day'),
+                      label: Text(day),
+                      selected: _days.contains(day),
+                      onSelected: (v) => setState(() {
+                        v ? _days.add(day) : _days.remove(day);
+                      }),
+                    ),
+                ],
+              ),
+            const SizedBox(height: AppSpacing.md),
+            ChoiceList<String>(
+              label: l10n.sdForeman,
+              items: [
+                for (final p in widget.catalogue.foremen)
+                  ChoiceItem(value: p.uid, title: p.name),
+              ],
+              selected: _foremanUid,
+              onChanged: (v) => setState(() {
+                if (crews != null && v != _foremanUid) {
+                  _crew = {if (v != null) ...crews.crewOf(v)};
+                }
+                _foremanUid = v;
+              }),
+            ),
+            if (crews != null) ...[
+              const SizedBox(height: AppSpacing.md),
+              Text(
+                l10n.wpCrewCount(_crew.length),
+                style: AppTextStyles.titleLarge,
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Text(l10n.sdCrewAuto, style: AppTextStyles.bodyMedium),
+            ],
           ],
         ),
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: Text(context.l10n.commonCancel),
-      ),
-      ElevatedButton(
-        onPressed: _concern == null || _note.text.trim().isEmpty
-            ? null
-            : () => Navigator.of(
-                context,
-              ).pop((concern: _concern!, note: _note.text.trim())),
-        child: Text(context.l10n.sdRecordReview),
-      ),
-    ],
-  );
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.commonCancel),
+        ),
+        ElevatedButton(
+          onPressed: !ready
+              ? null
+              : () => Navigator.of(context).pop(
+                  ScheduleForm(
+                    days: _days.toList()..sort(),
+                    foremanUid: _foremanUid,
+                    crewUids: _crew.toList(),
+                    reason: _reason.text.trim(),
+                    manualName: _name.text.trim(),
+                  ),
+                ),
+          child: Text(l10n.sdSchedule),
+        ),
+      ],
+    );
+  }
 }

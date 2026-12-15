@@ -139,10 +139,12 @@ class DailySafetyMeetingService {
     );
   }
 
-  /// Adds or edits one of the Foreman's own points on [meetingId] — a
-  /// [title], an optional [note] on what was discussed and an optional
-  /// [activityId] from the meeting's activities. Adding works after the
-  /// meeting is completed; editing does not. See [MeetingForemanPoint].
+  /// Adds or edits one of the recorder's own points on [meetingId] — a
+  /// [title], an optional [note] on what was discussed, typed
+  /// [subPoints] under the title, and an optional [activityId] from the
+  /// meeting's activities. Adding and editing stay open after the
+  /// meeting is submitted, until the Safety Officer accepts it. See
+  /// [MeetingForemanPoint].
   ///
   /// With no signal the point is saved on this phone (throwing
   /// [SavedOfflineException]) and sent when the connection comes back.
@@ -152,6 +154,7 @@ class DailySafetyMeetingService {
     required String pointId,
     required String title,
     String? note,
+    List<String> subPoints = const [],
     String? activityId,
   }) => _send('saveMeetingForemanPoint', "Meeting point - $title", {
     'organizationId': organizationId,
@@ -159,6 +162,7 @@ class DailySafetyMeetingService {
     'pointId': pointId,
     'title': title,
     'note': ?note,
+    if (subPoints.isNotEmpty) 'subPoints': subPoints,
     'activityId': ?activityId,
   });
 
@@ -291,9 +295,10 @@ class DailySafetyMeetingService {
     return evidenceId;
   }
 
-  /// Removes one piece of evidence from an in-progress meeting. Refuses
-  /// once the meeting is completed — evidence may still be added
-  /// afterward, but never removed, see [MeetingEvidence]'s doc comment.
+  /// Removes one piece of evidence from a meeting that the Safety
+  /// Officer has not yet accepted — a submitted meeting may still be
+  /// corrected, an accepted one is frozen. Evidence may still be
+  /// added afterward, see [MeetingEvidence]'s doc comment.
   Future<void> removeMeetingEvidence({
     required String organizationId,
     required String meetingId,

@@ -6,6 +6,8 @@
 /// Officer — or it is rejected. Nothing here is verified or approved.
 library;
 
+import 'safety_plan_models.dart';
+
 String? _s(Object? v) => v is String && v.trim().isNotEmpty ? v : null;
 int _i(Object? v) => v is num ? v.toInt() : 0;
 List<Map<Object?, Object?>> _maps(Object? v) => [
@@ -136,6 +138,12 @@ class AiProposalFlag {
   final String note;
   final String origin;
 
+  /// Informational only: the model's own classification (e.g. a control's
+  /// `controlType`), shown so the Admin can confirm it. It is NOT an
+  /// extraction error, carries no severity, and never holds a proposal
+  /// back — every other flag type needs the Admin's judgement.
+  bool get isInformational => type == 'aiClassification';
+
   /// Human words for the flag type.
   String get label => switch (type) {
     'notVerbatim' => 'Not word-for-word',
@@ -195,6 +203,7 @@ class AiProposal {
     this.adoptedItemId,
     this.rejectReason,
     this.deferReason,
+    this.order = 0,
   });
 
   final String proposalId;
@@ -227,12 +236,21 @@ class AiProposal {
   /// Why the Admin deferred it (still undecided).
   final String? deferReason;
 
+  /// The proposal's position in its run (parents first); used only to
+  /// pick the earliest of several *unflagged* site proposals, exactly as
+  /// the server adopts in this order.
+  final int order;
+
   bool get isItem => kind == 'item';
 
   /// Proposed or deferred: still to be adopted or rejected.
   bool get isUndecided => status == 'proposed' || status == 'deferred';
   bool get isDeferred => status == 'deferred';
   bool get parentUnresolved => flags.any((f) => f.type == 'parentUnresolved');
+
+  /// Any flag needing the Admin's judgement — everything except the
+  /// informational AI-classification confirmations.
+  bool get hasGenuineFlags => flags.any((f) => !f.isInformational);
 
   String get title =>
       fields['name'] ??
@@ -271,6 +289,7 @@ class AiProposal {
       adoptedItemId: _s(m['adoptedItemId']),
       rejectReason: _s(m['rejectReason']),
       deferReason: _s(m['deferReason']),
+      order: _i(m['order']),
     );
   }
 }
@@ -299,6 +318,11 @@ class AiExtractionState {
   int get openFindings =>
       proposals.where((p) => !p.isItem && p.isUndecided).length;
 
+  /// Proposals with at least one genuine flag. The informational
+  /// AI-classification confirmations (one on nearly every control) are
+  /// deliberately excluded — they are not extraction errors.
+  int get genuinelyFlagged => proposals.where((p) => p.hasGenuineFlags).length;
+
   bool get running => runs.any((r) => r.status == 'running');
 
   AiProposal? byId(String? id) {
@@ -317,4 +341,163 @@ class AiExtractionState {
           for (final p in _maps(m['proposals'])) AiProposal.fromMap(p),
         ],
       );
+}
+
+/// The one site proposal bulk adoption may adopt as THE site, or null
+/// when a person must choose first. Mirrors the server's bulk guard in
+/// `adoptAllSafetyPlanAiProposals` exactly:
+///
+/// - an already-adopted site proposal is canonical;
+/// - a single proposed site is canonical;
+/// - several proposed sites are canonical only when NONE carries a
+///   genuine flag — then the earliest proposed wins, as the server
+///   adopts sites in proposal order;
+/// - conflicting or ambiguous sites are NEVER settled by proposal
+///   order alone: bulk adoption stands aside and the Admin adopts the
+///   correct site proposal individually (correcting its fields from
+///   the Safety Plan, the primary identity source, if needed).
+String? canonicalSiteProposalId(List<AiProposal> proposals) {
+  AiProposal? adopted;
+  for (final p in proposals) {
+    if (p.type == 'site' &&
+        p.status == 'adopted' &&
+        (adopted == null || p.order < adopted.order)) {
+      adopted = p;
+    }
+  }
+  if (adopted != null) return adopted.proposalId;
+  final proposed = [
+    for (final p in proposals)
+      if (p.type == 'site' && p.status == 'proposed') p,
+  ];
+  if (proposed.isEmpty) return null;
+  if (proposed.length == 1) return proposed.single.proposalId;
+  if (proposed.any((p) => p.hasGenuineFlags)) return null;
+  proposed.sort((a, b) => a.order.compareTo(b.order));
+  return proposed.first.proposalId;
+}
+
+/// Whether "Adopt All" can adopt [proposal] as proposed, mirroring the
+/// server's adoption rules (`adoptProposal` in
+/// `ai_extraction_callable.ts`) exactly — parents first, exactly one
+/// canonical site, work packages / emergency info reparented to the
+/// one active site, a single unambiguous active parent for a
+/// parentless item, and NEVER for a proposal flagged
+/// `parentUnresolved` (its parent is a person's choice, via the parent
+/// chooser). Findings are never bulk-adopted. Nothing is attached to
+/// an arbitrary parent merely to make it adoptable.
+bool bulkAdoptable(
+  AiProposal proposal,
+  List<AiProposal> proposals, {
+  required int activeSiteItemCount,
+  required Map<String, int> activeItemCountByType,
+}) {
+  if (!proposal.isItem || proposal.status != 'proposed') return false;
+  final byId = {for (final p in proposals) p.proposalId: p};
+  final canonicalId = canonicalSiteProposalId(proposals);
+  final canonical = canonicalId == null ? null : byId[canonicalId];
+  // The site that will be active when this proposal's turn comes in a
+  // bulk run: the one active site item, or the canonical proposed site
+  // the run adopts first.
+  final siteWillBeActive =
+      activeSiteItemCount == 1 ||
+      (canonical != null && canonical.status == 'proposed');
+  bool underSiteFallback(AiProposal p) =>
+      (p.type == 'workPackage' || p.type == 'emergencyInfo') &&
+      siteWillBeActive;
+
+  if (proposal.type == 'site') return proposal.proposalId == canonicalId;
+
+  final seen = <String>{};
+  var current = proposal;
+  while (true) {
+    if (!seen.add(current.proposalId)) return false;
+    final parent = byId[current.parentProposalId];
+    if (parent == null) {
+      // Parentless, or its linked parent no longer exists. A dangling
+      // link gets only the under-site fallback, as on the server.
+      if (current.parentProposalId != null || current.parentUnresolved) {
+        return underSiteFallback(current);
+      }
+      if (underSiteFallback(current)) return true;
+      final parentTypes = PlanItemType.fromId(current.type).parentTypeIds;
+      return parentTypes.length == 1 &&
+          (activeItemCountByType[parentTypes.single] ?? 0) == 1;
+    }
+    if (parent.status == 'adopted') return true;
+    if (parent.type == 'site') {
+      // Hanging directly off a site proposal: only the canonical site
+      // resolves the chain — except work packages / emergency info,
+      // which the server reparents to the one active site.
+      if (parent.proposalId == canonicalId) return true;
+      return underSiteFallback(current);
+    }
+    if (parent.status != 'proposed') return underSiteFallback(current);
+    current = parent;
+  }
+}
+
+enum BulkBlockReason { none, siteChoice, parentReview }
+
+BulkBlockReason bulkBlockReason(
+  AiProposal proposal,
+  List<AiProposal> proposals, {
+  required int activeSiteItemCount,
+  required Map<String, int> activeItemCountByType,
+}) {
+  if (!proposal.isItem || proposal.status != 'proposed') {
+    return BulkBlockReason.none;
+  }
+  final byId = {for (final p in proposals) p.proposalId: p};
+  final canonicalId = canonicalSiteProposalId(proposals);
+  final canonical = canonicalId == null ? null : byId[canonicalId];
+  final siteWillBeActive =
+      activeSiteItemCount == 1 ||
+      (canonical != null && canonical.status == 'proposed');
+  bool underSiteFallback(AiProposal p) =>
+      (p.type == 'workPackage' || p.type == 'emergencyInfo') &&
+      siteWillBeActive;
+  bool siteFallbackType(AiProposal p) =>
+      p.type == 'workPackage' || p.type == 'emergencyInfo';
+
+  if (proposal.type == 'site') {
+    return proposal.proposalId == canonicalId
+        ? BulkBlockReason.none
+        : BulkBlockReason.siteChoice;
+  }
+
+  final seen = <String>{};
+  var current = proposal;
+  while (true) {
+    if (!seen.add(current.proposalId)) return BulkBlockReason.parentReview;
+    final parent = byId[current.parentProposalId];
+    if (parent == null) {
+      if (underSiteFallback(current)) return BulkBlockReason.none;
+      if (current.parentProposalId != null || current.parentUnresolved) {
+        return siteFallbackType(current)
+            ? BulkBlockReason.siteChoice
+            : BulkBlockReason.parentReview;
+      }
+      final parentTypes = PlanItemType.fromId(current.type).parentTypeIds;
+      if (parentTypes.length == 1 &&
+          (activeItemCountByType[parentTypes.single] ?? 0) == 1) {
+        return BulkBlockReason.none;
+      }
+      return parentTypes.length == 1 && parentTypes.single == 'site'
+          ? BulkBlockReason.siteChoice
+          : BulkBlockReason.parentReview;
+    }
+    if (parent.status == 'adopted') return BulkBlockReason.none;
+    if (parent.type == 'site') {
+      if (parent.proposalId == canonicalId) return BulkBlockReason.none;
+      if (underSiteFallback(current)) return BulkBlockReason.none;
+      return BulkBlockReason.siteChoice;
+    }
+    if (parent.status != 'proposed') {
+      return underSiteFallback(current)
+          ? BulkBlockReason.none
+          : BulkBlockReason.parentReview;
+    }
+    current = parent;
+  }
 }

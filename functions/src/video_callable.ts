@@ -35,8 +35,8 @@
  *    approved video (or alternative briefing) that meets each.
  *  - [recordVideoPlayback] stores which parts were played;
  *    [acknowledgeLearning] records the person's own acknowledgement (four
- *    statements, optional question) once ≥ 90 % has been played, on their
- *    own phone or a SHARED site device they signed in to.
+ *    statements, optional question) once all but 2 s has been played
+ *    (G5), on their own phone or a SHARED site device they signed in to.
  *  - [recordAssistedLearning]: where a worker has no phone, a Foreman of
  *    their site plays the video on the Foreman's device and the WORKER
  *    confirms by signing in with their OWN credentials there; the server
@@ -109,7 +109,7 @@ import {
   MIN_DURATION_SECONDS,
   VIDEO_CHUNK_BYTES,
   VIDEO_CONTENT_TYPES,
-  WATCHED_COVERAGE,
+  isFullyWatched,
   activityContentHash,
   buildActivityBrief,
   coverageOf,
@@ -1915,7 +1915,8 @@ async function mergePlayback(tx: FirebaseFirestore.Transaction, p: {
   const segments = mergeSegments([...(existing?.segments ?? [])
     .map((s: Data) => [s.start, s.end]), ...p.segments], p.durationSeconds);
   const coverage = coverageOf(segments, p.durationSeconds);
-  const watched = coverage >= WATCHED_COVERAGE;
+  // UPGRADE PHASE 3 (G5): at most 2 seconds left unplayed.
+  const watched = isFullyWatched(segments, p.durationSeconds);
   const data = {
     workerUid: p.workerUid,
     videoId: p.videoId,
@@ -2113,6 +2114,7 @@ async function writeVideoAcknowledgement(p: {
     const existing = await tx.get(ackRef);
     if (existing.exists) return {alreadyRecorded: true, coverage: null};
     let coverage: number;
+    let fullyWatched: boolean;
     if (p.assistedSegments) {
       const merged = await mergePlayback(tx, {
         organizationId: p.organizationId, videoId: p.subject.videoId,
@@ -2122,12 +2124,19 @@ async function writeVideoAcknowledgement(p: {
         durationSeconds: loaded.file.durationSeconds,
         capturedAt: p.capturedAt});
       coverage = merged.coverage;
+      fullyWatched = merged.watched;
     } else {
       const playback = (await tx.get(playbackRef(p.organizationId,
         p.subject.versionId, p.subject.language, workerUid))).data();
       coverage = playback?.coverage ?? 0;
+      const played: number[][] = Array.isArray(playback?.segments) ?
+        playback.segments.map((s: Data) => [Number(s.start), Number(s.end)]) :
+        [];
+      fullyWatched = isFullyWatched(played,
+        Number(loaded.file.durationSeconds));
     }
-    if (coverage < WATCHED_COVERAGE) {
+    // UPGRADE PHASE 3 (G5, P3-8): at most 2 seconds may be left unplayed.
+    if (!fullyWatched) {
       throw precondition("Watch the whole video before acknowledging it.");
     }
     tx.create(ackRef, {
@@ -2174,9 +2183,10 @@ async function writeVideoAcknowledgement(p: {
 
 /**
  * A Foreman or Worker acknowledges, FOR THEMSELVES, an approved VIDEO they
- * have played (≥ 90 %) — on their own phone or a shared site device they
- * signed in to. All four statements must be confirmed. Resending (e.g.
- * from the offline outbox) returns the existing acknowledgement.
+ * have played (all but 2 s, G5) — on their own phone or a shared site
+ * device they signed in to. All four statements must be confirmed.
+ * Resending (e.g. from the offline outbox) returns the existing
+ * acknowledgement.
  */
 export const acknowledgeLearning = onCall(async (request) => {
   const organizationId = arg(request, "organizationId");

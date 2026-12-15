@@ -1,7 +1,9 @@
 import '../../pre_start_checks/presentation/pre_start_outcome_style.dart';
 import '../../../l10n/safety_labels.dart';
 import '../../../l10n/l10n.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher_string.dart';
 
 import '../../../core/errors/app_exception.dart';
 import '../../../core/services/firestore_service.dart';
@@ -17,6 +19,7 @@ import '../data/field_day_service.dart';
 import '../data/meeting_attendance_repository.dart';
 import '../data/meeting_attendance_service.dart';
 import '../data/meeting_concern_service.dart';
+import '../data/meeting_evidence_repository.dart';
 import '../data/meeting_foreman_point_repository.dart';
 import '../domain/daily_safety_meeting.dart';
 import '../domain/daily_safety_meeting_status.dart';
@@ -24,6 +27,8 @@ import '../domain/field_day.dart';
 import '../domain/meeting_attendance.dart';
 import '../domain/meeting_attendance_status.dart';
 import '../domain/meeting_concern_category.dart';
+import '../domain/meeting_evidence.dart';
+import '../domain/meeting_evidence_type.dart';
 import '../domain/meeting_foreman_point.dart';
 import '../../../core/widgets/async_error_view.dart';
 
@@ -58,6 +63,7 @@ abstract class ScheduledMeetingData {
   Stream<DailySafetyMeeting?> meeting(String organizationId, String id);
   Stream<List<MeetingAttendance>> attendance(String organizationId, String id);
   Stream<List<MeetingForemanPoint>> topics(String organizationId, String id);
+  Stream<List<MeetingEvidence>> evidence(String organizationId, String id);
 }
 
 class _FirestoreMeetingData implements ScheduledMeetingData {
@@ -81,6 +87,14 @@ class _FirestoreMeetingData implements ScheduledMeetingData {
   @override
   Stream<List<MeetingForemanPoint>> topics(String org, String id) =>
       MeetingForemanPointRepository(
+        firestoreService: _firestore,
+        organizationId: org,
+        meetingId: id,
+      ).watchAll();
+
+  @override
+  Stream<List<MeetingEvidence>> evidence(String org, String id) =>
+      MeetingEvidenceRepository(
         firestoreService: _firestore,
         organizationId: org,
         meetingId: id,
@@ -188,16 +202,22 @@ class _ScheduledFieldDayBannerState extends State<ScheduledFieldDayBanner> {
 }
 
 /// The Foreman's scheduled activities today, their crews and statuses, and
-/// the start of today's schedule-linked meeting.
+/// the start of today's schedule-linked meeting. A Safety Officer records
+/// their own meeting the same way (and gets [onReviewMeetings] to reach
+/// the submitted meetings awaiting their review).
 class ScheduledFieldDayScreen extends StatefulWidget {
   const ScheduledFieldDayScreen({
     super.key,
     required this.organizationId,
     this.services,
+    this.onReviewMeetings,
   });
 
   final String organizationId;
   final FieldDayServices? services;
+
+  /// Safety Officer only: opens the review list of submitted meetings.
+  final Future<void> Function()? onReviewMeetings;
 
   @override
   State<ScheduledFieldDayScreen> createState() =>
@@ -249,7 +269,17 @@ class _ScheduledFieldDayScreenState extends State<ScheduledFieldDayScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(context.l10n.fdTodaysWork)),
+      appBar: AppBar(
+        title: Text(context.l10n.fdTodaysWork),
+        actions: [
+          if (widget.onReviewMeetings != null)
+            IconButton(
+              icon: const Icon(Icons.rate_review_outlined),
+              tooltip: context.l10n.fdReviewMeetings,
+              onPressed: widget.onReviewMeetings,
+            ),
+        ],
+      ),
       body: FutureBuilder<FieldDay>(
         future: _day,
         builder: (context, snapshot) {
@@ -413,6 +443,10 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
     widget.organizationId,
     widget.meetingId,
   );
+  late final Stream<List<MeetingEvidence>> _evidence = _data.evidence(
+    widget.organizationId,
+    widget.meetingId,
+  );
 
   String get _org => widget.organizationId;
   String get _id => widget.meetingId;
@@ -462,6 +496,13 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
             return const Center(child: CircularProgressIndicator());
           }
           final open = !m.isCompleted;
+          // After submission the recorder (or the Safety Officer) may
+          // still correct the summary, topics and attachments — until
+          // the meeting is accepted, which freezes it.
+          final editable =
+              open ||
+              m.reviewState == 'submitted' ||
+              m.reviewState == 'returned';
           return ListView(
             padding: const EdgeInsets.all(AppSpacing.md),
             children: [
@@ -483,7 +524,9 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
                 color: AppColors.info,
                 icon: Icons.groups_outlined,
                 title: l10n.fdLedTitle,
-                body: l10n.fdLedBody,
+                body:
+                    '${l10n.fdLedBody}'
+                    '${localizedRecorderDesignation(l10n, m.recorderDesignation).isEmpty ? '' : '\n${localizedRecorderDesignation(l10n, m.recorderDesignation)}'}',
               ),
               if (waiting) ...[
                 const SizedBox(height: AppSpacing.md),
@@ -511,7 +554,7 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
                 ),
               ],
               const SizedBox(height: AppSpacing.md),
-              _summaryCard(m, open),
+              _summaryCard(m, editable),
               const SizedBox(height: AppSpacing.md),
               _ahaCard(m, open),
               const SizedBox(height: AppSpacing.md),
@@ -522,8 +565,11 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
               const SizedBox(height: AppSpacing.md),
               StreamBuilder<List<MeetingForemanPoint>>(
                 stream: _topics,
-                builder: (context, t) => _topicsCard(m, t.data ?? const []),
+                builder: (context, t) =>
+                    _topicsCard(m, t.data ?? const [], editable),
               ),
+              const SizedBox(height: AppSpacing.md),
+              _evidenceCard(m, editable),
               const SizedBox(height: AppSpacing.md),
               _briefingsCard(m),
               const SizedBox(height: AppSpacing.md),
@@ -675,27 +721,148 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
     );
   }
 
-  Widget _topicsCard(DailySafetyMeeting m, List<MeetingForemanPoint> points) {
+  Widget _topicsCard(
+    DailySafetyMeeting m,
+    List<MeetingForemanPoint> points,
+    bool editable,
+  ) {
     final names = {for (final l in m.scheduleLinks) l.entryId: l.activityName};
     return AccentCard(
       color: AppColors.learning,
       icon: Icons.topic,
       title: context.l10n.fdTopics,
       details: [
-        for (final p in points)
+        for (final p in points) ...[
           AccentDetail(
             icon: Icons.chat_bubble_outline,
             text:
                 '${p.title}${p.activityId == null ? '' : ' (${names[p.activityId] ?? p.activityId})'}'
                 '${p.note == null ? '' : ' — ${p.note}'}',
           ),
+          for (final sub in p.subPoints)
+            AccentDetail(
+              icon: Icons.subdirectory_arrow_right,
+              text: sub,
+            ),
+        ],
       ],
       actions: [
-        TextButton(
-          onPressed: () => _addTopic(m),
-          child: Text(context.l10n.fdAddTopic),
-        ),
+        if (editable)
+          for (final p in points) ...[
+            TextButton(
+              onPressed: () => _addTopic(m, existing: p),
+              child: Text('${context.l10n.fdEditTopic}: ${p.title}'),
+            ),
+            TextButton(
+              onPressed: () => _removeTopic(p),
+              child: Text('${context.l10n.smRemove}: ${p.title}'),
+            ),
+          ],
+        if (editable)
+          TextButton(
+            onPressed: () => _addTopic(m),
+            child: Text(context.l10n.fdAddTopic),
+          ),
       ],
+    );
+  }
+
+  Widget _evidenceCard(DailySafetyMeeting m, bool editable) {
+    final l10n = context.l10n;
+    return StreamBuilder<List<MeetingEvidence>>(
+      stream: _evidence,
+      builder: (context, snapshot) {
+        final files = snapshot.data ?? const <MeetingEvidence>[];
+        return AccentCard(
+          color: AppColors.reports,
+          icon: Icons.attach_file,
+          title: l10n.smAttachmentsTitle,
+          details: [
+            for (final e in files)
+              AccentDetail(
+                icon: e.isImage
+                    ? Icons.image_outlined
+                    : Icons.picture_as_pdf_outlined,
+                text: e.storagePath.split('/').last,
+              ),
+          ],
+          actions: [
+            for (final e in files)
+              TextButton(
+                onPressed: () => _openEvidence(e),
+                child: Text(e.storagePath.split('/').last),
+              ),
+            TextButton(
+              onPressed: () => _addEvidence(m),
+              child: Text(l10n.smAddAttachment),
+            ),
+            if (editable)
+              for (final e in files)
+                TextButton(
+                  onPressed: () => _removeEvidence(e),
+                  child: Text(
+                    '${l10n.smRemove} ${e.storagePath.split('/').last}',
+                  ),
+                ),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<void> _openEvidence(MeetingEvidence e) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final failedText = context.l10n.smOpenAttachmentFailed;
+    try {
+      if (!await launchUrlString(e.downloadUrl)) {
+        messenger.showSnackBar(SnackBar(content: Text(failedText)));
+      }
+    } on Object {
+      messenger.showSnackBar(SnackBar(content: Text(failedText)));
+    }
+  }
+
+  Future<void> _addEvidence(DailySafetyMeeting m) async {
+    final l10n = context.l10n;
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
+      withData: true,
+    );
+    final file = result?.files.singleOrNull;
+    final bytes = file?.bytes;
+    if (file == null || bytes == null || !mounted) return;
+    if (bytes.length > 10 * 1024 * 1024) {
+      _snack(context, l10n.smAttachmentTooLarge);
+      return;
+    }
+    final ext = (file.extension ?? '').toLowerCase();
+    final contentType = switch (ext) {
+      'pdf' => 'application/pdf',
+      'png' => 'image/png',
+      _ => 'image/jpeg',
+    };
+    await _attempt(context, l10n.fdAttachmentAdded, () async {
+      await _s.meeting.uploadMeetingEvidence(
+        organizationId: _org,
+        meetingId: _id,
+        evidenceType: MeetingEvidenceType.document,
+        fileName: file.name,
+        bytes: bytes,
+        fileType: contentType,
+      );
+    });
+  }
+
+  Future<void> _removeEvidence(MeetingEvidence e) async {
+    await _attempt(
+      context,
+      context.l10n.fdTopicRemoved,
+      () => _s.meeting.removeMeetingEvidence(
+        organizationId: _org,
+        meetingId: _id,
+        evidenceId: e.id,
+      ),
     );
   }
 
@@ -744,27 +911,52 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
     );
   }
 
-  Future<void> _addTopic(DailySafetyMeeting m) async {
+  Future<void> _addTopic(
+    DailySafetyMeeting m, {
+    MeetingForemanPoint? existing,
+  }) async {
     final r = await showDialog<_TextChoice>(
       context: context,
       builder: (_) => _TextChoiceDialog(
-        title: context.l10n.fdAddATopic,
+        title: existing == null
+            ? context.l10n.fdAddATopic
+            : context.l10n.fdEditTopic,
         textLabel: context.l10n.fdTopic,
         noteLabel: context.l10n.fdTopicNote,
         links: m.scheduleLinks,
+        withSubPoints: true,
+        initialText: existing?.title,
+        initialNote: existing?.note,
+        initialEntryId: existing?.activityId,
+        initialSubPoints: existing?.subPoints ?? const [],
       ),
     );
     if (r == null || !mounted) return;
     await _attempt(
       context,
-      context.l10n.fdTopicAdded,
+      existing == null
+          ? context.l10n.fdTopicAdded
+          : context.l10n.fdTopicUpdated,
       () => _s.meeting.saveMeetingForemanPoint(
         organizationId: _org,
         meetingId: _id,
-        pointId: DailySafetyMeetingService.newForemanPointId(),
+        pointId: existing?.id ?? DailySafetyMeetingService.newForemanPointId(),
         title: r.text,
         note: r.note,
+        subPoints: r.subPoints,
         activityId: r.entryId,
+      ),
+    );
+  }
+
+  Future<void> _removeTopic(MeetingForemanPoint point) async {
+    await _attempt(
+      context,
+      context.l10n.fdTopicRemoved,
+      () => _s.meeting.removeMeetingForemanPoint(
+        organizationId: _org,
+        meetingId: _id,
+        pointId: point.id,
       ),
     );
   }
@@ -1035,6 +1227,7 @@ class _TextChoice {
     this.entryId,
     this.category,
     this.workers = const [],
+    this.subPoints = const [],
   });
 
   final String text;
@@ -1042,6 +1235,9 @@ class _TextChoice {
   final String? entryId;
   final String? category;
   final List<String> workers;
+
+  /// Typed subsections under [text] (topics only).
+  final List<String> subPoints;
 }
 
 class _TextChoiceDialog extends StatefulWidget {
@@ -1053,6 +1249,11 @@ class _TextChoiceDialog extends StatefulWidget {
     this.withCategory = false,
     this.requireLink = false,
     this.crewNames,
+    this.withSubPoints = false,
+    this.initialText,
+    this.initialNote,
+    this.initialEntryId,
+    this.initialSubPoints = const [],
   });
 
   final String title;
@@ -1065,22 +1266,43 @@ class _TextChoiceDialog extends StatefulWidget {
   /// When set, the crew of the chosen activity can be picked (briefings).
   final Map<String, String>? crewNames;
 
+  /// Shows the typed-subsections editor under the note (topics).
+  final bool withSubPoints;
+
+  /// Prefill when editing an existing topic.
+  final String? initialText;
+  final String? initialNote;
+  final String? initialEntryId;
+  final List<String> initialSubPoints;
+
   @override
   State<_TextChoiceDialog> createState() => _TextChoiceDialogState();
 }
 
 class _TextChoiceDialogState extends State<_TextChoiceDialog> {
-  final _text = TextEditingController();
-  final _note = TextEditingController();
-  String? _entry;
+  late final _text = TextEditingController(text: widget.initialText);
+  late final _note = TextEditingController(text: widget.initialNote);
+  late String? _entry = widget.initialEntryId;
   String? _category;
   final _workers = <String>{};
+  final _subPointCtrl = TextEditingController();
+  late final List<String> _subPoints = [...widget.initialSubPoints];
 
   @override
   void dispose() {
     _text.dispose();
     _note.dispose();
+    _subPointCtrl.dispose();
     super.dispose();
+  }
+
+  void _addSubPoint() {
+    final text = _subPointCtrl.text.trim();
+    if (text.isEmpty) return;
+    setState(() {
+      _subPoints.add(text);
+      _subPointCtrl.clear();
+    });
   }
 
   ScheduleLink? get _link {
@@ -1116,6 +1338,43 @@ class _TextChoiceDialogState extends State<_TextChoiceDialog> {
                 decoration: InputDecoration(labelText: widget.noteLabel),
                 maxLines: 2,
               ),
+            if (widget.withSubPoints) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                context.l10n.fdSubsections,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              for (final sub in _subPoints)
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(
+                    Icons.subdirectory_arrow_right,
+                    size: 18,
+                  ),
+                  title: Text(sub),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => setState(() => _subPoints.remove(sub)),
+                  ),
+                ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: _subPointCtrl,
+                    decoration: InputDecoration(
+                      labelText: context.l10n.fdSubsectionHint,
+                    ),
+                    onSubmitted: (_) => _addSubPoint(),
+                  ),
+                  TextButton(
+                    onPressed: _addSubPoint,
+                    child: Text(context.l10n.fdAddSubsection),
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: AppSpacing.sm),
             ChoiceList<String>(
               label: widget.requireLink
@@ -1185,6 +1444,9 @@ class _TextChoiceDialogState extends State<_TextChoiceDialog> {
                   entryId: _entry,
                   category: _category,
                   workers: _workers.toList(),
+                  subPoints: widget.withSubPoints
+                      ? List.unmodifiable(_subPoints)
+                      : const [],
                 ),
               ),
         child: Text(context.l10n.actionSave),

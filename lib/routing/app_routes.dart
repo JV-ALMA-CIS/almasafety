@@ -126,10 +126,17 @@ class AppRoutes {
   static const String safetyPlan = '/safety-plans/plan';
   static const String safetyPlanVersion = '/safety-plans/version';
 
-  /// R3 work schedule: the Site Manager's weekly planner, the Foreman's and
-  /// Worker's read-only assigned work, and the Safety Officer's read-only
-  /// cross-site oversight with make-safe reviews. Never the Admin.
+  /// R3 work schedule: the Site Manager's Weekly Planner (UPGRADE PHASE 1)
+  /// and the Foreman's and Worker's read-only assigned work. Not the Safety
+  /// Officer (she has [thisWeekOnSite]) and never the Admin.
   static const String workSchedule = '/work-schedule';
+
+  /// UPGRADE PHASE 1: the Safety Officer's read-only "This Week on Site".
+  static const String thisWeekOnSite = '/this-week-on-site';
+
+  /// UPGRADE PHASE 1: the Safety Officer's Reviews inbox (weekly safety
+  /// reviews).
+  static const String reviews = '/reviews';
 
   /// R4: briefings before work — a Foreman's/Worker's own videos and
   /// acknowledgements, and the crew view (Foremen, Site Managers, Safety
@@ -139,6 +146,10 @@ class AppRoutes {
   /// R4: the safety video library (Admin manages content; Safety Officer
   /// read-only).
   static const String learningVideos = '/learning-videos';
+
+  /// UPGRADE PHASE 3b: project induction for all five roles (each sees
+  /// only its own actions; the callables enforce them).
+  static const String projectInduction = '/project-induction';
 
   /// R4: questions and concerns about videos and briefings.
   static const String learningConcerns = '/learning-concerns';

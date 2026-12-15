@@ -15,7 +15,6 @@ import '../../activities/domain/activity.dart';
 import '../../authentication/presentation/auth_error_banner.dart';
 import '../../organizations/data/organization_repository.dart';
 import '../../organizations/data/project_repository.dart';
-import '../../organizations/domain/organization.dart';
 import '../../organizations/domain/organization_record_status.dart';
 import '../../organizations/domain/project.dart';
 import '../data/safety_meeting_point_admin_service.dart';
@@ -27,7 +26,7 @@ import '../../../core/widgets/status_badge.dart';
 import '../../pre_start_checks/presentation/pre_start_visuals.dart';
 import '../../../core/widgets/color_choice_chips.dart';
 import '../../../core/widgets/mobile_title.dart';
-import '../../../core/widgets/async_error_view.dart';
+import '../../../core/widgets/organization_scope_selector.dart';
 
 /// The Safety Meeting Point library: lists an organization's meeting points
 /// and lets an authorized manager create, edit, activate or deactivate one.
@@ -67,9 +66,10 @@ class SafetyMeetingPointsScreen extends StatefulWidget {
   final SafetyMeetingPointRepository? repository;
   final SafetyMeetingPointAdminService? adminService;
 
-  /// Injected in tests. Backs the silent sole-organization resolution used
-  /// when an Admin reaches this screen with no [organizationId] supplied —
-  /// see [_SafetyMeetingPointsScreenState.build]'s own comment.
+  /// Injected in tests. Backs the Admin organization picker
+  /// ([OrganizationScopeSelector]) shown when an Admin reaches this
+  /// screen with no [organizationId] supplied and no membership to act
+  /// in — see build's own comment.
   final OrganizationRepository? organizationRepository;
 
   /// Injected in tests. Backs the "Applicable activities" picker in the
@@ -96,8 +96,12 @@ class _SafetyMeetingPointsScreenState extends State<SafetyMeetingPointsScreen> {
   late final OrganizationRepository _organizationRepository =
       widget.organizationRepository ??
       OrganizationRepository(firestoreService: FirestoreService());
-  late final Future<List<Organization>> _organizationsFuture =
-      _organizationRepository.getAll();
+
+  // The organization an Admin (org-less by construction) has chosen via
+  // [OrganizationScopeSelector] when reaching this screen with no
+  // supplied/active organization — the same pattern
+  // ProjectsRouterScreen uses. Members never set this.
+  String? _selectedOrganizationId;
 
   SafetyMeetingPointRepository? _repository;
   ActivityRepository? _activityRepository;
@@ -245,9 +249,16 @@ class _SafetyMeetingPointsScreenState extends State<SafetyMeetingPointsScreen> {
   Widget build(BuildContext context) {
     final sessionController = context.watch<SessionController>();
     final profile = sessionController.profile;
-    final organizationId =
-        widget.organizationId ?? sessionController.activeOrganizationId;
     final isPlatformAdministrator = profile?.isPlatformAdministrator ?? false;
+    // An Admin has no membership, so neither the supplied nor the
+    // active organization exists for them — they pick one explicitly
+    // below via [OrganizationScopeSelector] (the ProjectsRouterScreen
+    // pattern). The selector auto-selects when exactly one
+    // organization exists, preserving the previous silent behavior.
+    final organizationId =
+        widget.organizationId ??
+        sessionController.activeOrganizationId ??
+        (isPlatformAdministrator ? _selectedOrganizationId : null);
     // Admin (any organization) or a Site Manager of THIS organization —
     // field-level content a Site Manager prepares for their own Foremen,
     // see this class's own doc comment for why this is not the same
@@ -280,41 +291,31 @@ class _SafetyMeetingPointsScreenState extends State<SafetyMeetingPointsScreen> {
       );
     }
 
-    // An Admin reached here directly from the sidebar (no organizationId
-    // and no membership, org-less by construction) — JV Safety is
-    // single-company, so the sole organization is resolved silently here
-    // the same way AdminDashboardScreen/DailySafetyMeetingsRouterScreen do,
-    // instead of showing "no permission" for a role that plainly has it.
-    // Uses OrganizationRepository.getAll (a one-time fetch), not watchAll
-    // (a live stream) — the stream's `.snapshots()` listener can emit an
-    // empty LOCAL CACHE result before the server's real (non-empty) answer
-    // arrives on a cold client, which this screen would have misread as
-    // "JV ALMA CIS has not been set up yet" for a brief, confusing flash.
+    // Admin reached here with no organization resolved yet: let them
+    // pick one explicitly (any number of organizations may exist).
+    // A non-Admin with no organization at all sees the neutral
+    // not-set-up message.
     if (organizationId == null) {
-      return FutureBuilder<List<Organization>>(
-        future: _organizationsFuture,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return AsyncErrorView(error: snapshot.error);
-          }
-          final organizations = snapshot.data;
-          if (organizations == null) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (organizations.length != 1) {
-            return Center(
-              child: Padding(
-                padding: EdgeInsets.all(AppSpacing.lg),
-                child: Text(
-                  context.l10n.ptOrgNotSetUp,
-                  style: AppTextStyles.bodyMedium,
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            );
-          }
-          return _buildBody(organizations.single.id);
-        },
+      if (isPlatformAdministrator) {
+        return Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: OrganizationScopeSelector(
+            selectedOrganizationId: _selectedOrganizationId,
+            onChanged: (value) =>
+                setState(() => _selectedOrganizationId = value),
+            repository: _organizationRepository,
+          ),
+        );
+      }
+      return Center(
+        child: Padding(
+          padding: EdgeInsets.all(AppSpacing.lg),
+          child: Text(
+            context.l10n.ptOrgNotSetUp,
+            style: AppTextStyles.bodyMedium,
+            textAlign: TextAlign.center,
+          ),
+        ),
       );
     }
 

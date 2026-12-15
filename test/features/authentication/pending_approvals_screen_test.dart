@@ -293,7 +293,7 @@ void main() {
       await approveViaDialog(tester);
 
       expect(
-        find.textContaining('JV ALMA CIS has not been set up yet'),
+        find.textContaining('No organisation has been set up yet'),
         findsOneWidget,
       );
       expect(service.approvedCalls, isEmpty);

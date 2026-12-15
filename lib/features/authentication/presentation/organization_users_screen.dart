@@ -3,14 +3,22 @@ import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/errors/app_exception.dart';
+import '../../../core/services/firestore_service.dart';
 import '../../../core/services/session_controller.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../organizations/data/organization_repository.dart';
+import '../../organizations/data/site_assignment_service.dart';
+import '../../organizations/data/site_repository.dart';
+import '../../organizations/domain/organization.dart';
+import '../../organizations/domain/organization_record_status.dart';
+import '../../organizations/domain/site.dart';
 import '../data/account_approval_service.dart';
 import '../domain/account_status.dart';
 import '../domain/app_role.dart';
 import '../domain/membership.dart';
+import '../domain/worker_type.dart';
 import '../../../core/widgets/choice_list.dart';
 import '../domain/organization_user.dart';
 import 'auth_error_banner.dart';
@@ -47,6 +55,9 @@ class OrganizationUsersScreen extends StatefulWidget {
     required this.title,
     super.key,
     this.service,
+    this.siteAssignmentService,
+    this.organizationRepository,
+    this.siteRepositoryFor,
   });
 
   /// The statuses shown together in this list, e.g. `[active]` for Active
@@ -64,6 +75,17 @@ class OrganizationUsersScreen extends StatefulWidget {
   /// constructs the real service, which resolves FirebaseFunctions lazily.
   final AccountApprovalService? service;
 
+  /// Injected in tests; backs the Assign sites action.
+  final SiteAssignmentService? siteAssignmentService;
+
+  /// Injected in tests; backs the Add to organization picker's
+  /// organization list.
+  final OrganizationRepository? organizationRepository;
+
+  /// Injected in tests; builds the site repository for whichever
+  /// organization a dialog is scoped to.
+  final SiteRepository Function(String organizationId)? siteRepositoryFor;
+
   @override
   State<OrganizationUsersScreen> createState() =>
       _OrganizationUsersScreenState();
@@ -72,10 +94,28 @@ class OrganizationUsersScreen extends StatefulWidget {
 class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
   late final AccountApprovalService _service =
       widget.service ?? AccountApprovalService();
+  late final SiteAssignmentService _siteAssignment =
+      widget.siteAssignmentService ?? SiteAssignmentService();
+  late final OrganizationRepository _organizations =
+      widget.organizationRepository ??
+      OrganizationRepository(firestoreService: FirestoreService());
+  late final SiteRepository Function(String organizationId) _siteRepositoryFor =
+      widget.siteRepositoryFor ??
+      (organizationId) => SiteRepository(
+        firestoreService: FirestoreService(),
+        organizationId: organizationId,
+      );
 
   List<OrganizationUser> _users = const [];
   bool _isLoading = true;
   String? _errorMessage;
+
+  /// Admin only: the organization the list is filtered to (null = every
+  /// organization). Selecting one (e.g. Demo, for the test accounts)
+  /// also reveals the bulk "add all users" action for it.
+  String? _selectedOrganizationId;
+  List<Organization> _allOrganizations = const [];
+  bool _bulkBusy = false;
 
   /// Uids with a suspend/reinstate (account- or membership-level) call in
   /// flight. Tracked per-row so acting on one user does not lock the rest
@@ -87,6 +127,82 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
   void initState() {
     super.initState();
     _load();
+    _loadOrganizations();
+  }
+
+  /// Loads the organization list for the Admin's filter (and the bulk
+  /// add-all action). Non-Admins never see the filter and skip this.
+  Future<void> _loadOrganizations() async {
+    final sessionController = context.read<SessionController>();
+    if (!(sessionController.profile?.isPlatformAdministrator ?? false)) {
+      return;
+    }
+    try {
+      final organizations = await _organizations.watchAll().first;
+      if (!mounted) return;
+      setState(() => _allOrganizations = organizations);
+    } catch (_) {
+      // The filter is a convenience: with no organizations loaded the
+      // list simply stays in its all-organizations view.
+    }
+  }
+
+  Organization? get _selectedOrganization {
+    for (final organization in _allOrganizations) {
+      if (organization.id == _selectedOrganizationId) return organization;
+    }
+    return null;
+  }
+
+  /// Admin only, with one organization selected: places every created
+  /// active user into it in a single call (roles copied server-side).
+  Future<void> _addAllUsers(Organization organization) async {
+    final l10n = context.l10n;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.ouAddAllUsers(organization.name)),
+        content: Text(l10n.ouAddAllBody(organization.name)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l10n.commonCancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(l10n.ouAddAllUsers(organization.name)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _bulkBusy = true);
+    try {
+      final result = await _service.addAllActiveUsersToOrganization(
+        organization.id,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            l10n.ouAddAllDone(
+              result.added,
+              organization.name,
+              result.alreadyMembers,
+              result.skipped,
+            ),
+          ),
+        ),
+      );
+      await _load();
+    } on AppException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(localizedAccountError(l10n, e))));
+    } finally {
+      if (mounted) setState(() => _bulkBusy = false);
+    }
   }
 
   Future<void> _load() async {
@@ -105,7 +221,7 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
       final isPlatformAdministrator =
           sessionController.profile?.isPlatformAdministrator ?? false;
       final organizationId = isPlatformAdministrator
-          ? null
+          ? _selectedOrganizationId
           : sessionController.activeOrganizationId;
       final results = await Future.wait(
         widget.statuses.map(
@@ -211,6 +327,163 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
     );
   }
 
+  /// The roles [callerRole] may grant through `addOrganizationMembership`.
+  /// Mirrors `grantableRoles` server-side exactly: an Admin grants
+  /// Site Manager/Safety Officer, a Site Manager grants Foreman, a Foreman
+  /// grants Worker. Nobody may grant their own or a higher role.
+  static List<AppRole> grantableRolesFor(AppRole? callerRole) =>
+      switch (callerRole) {
+        AppRole.admin => const [AppRole.siteManager, AppRole.safetyOfficer],
+        AppRole.siteManager => const [AppRole.foreman],
+        AppRole.foreman => const [AppRole.worker],
+        _ => const [],
+      };
+
+  /// The signed-in caller's own role: platform Admin, or the role on their
+  /// active membership.
+  AppRole? _callerRole({required bool isAdmin}) {
+    if (isAdmin) return AppRole.admin;
+    return context.read<SessionController>().activeMembership?.role;
+  }
+
+  /// The caller's own site ids in [organizationId] — a Foreman caller may
+  /// only ever see/assign their own sites, so dialogs scope their site
+  /// list to these. Null for every other caller shape.
+  List<String>? _callerOwnSiteIds(String organizationId, AppRole? callerRole) {
+    if (callerRole != AppRole.foreman) return null;
+    for (final membership in context.read<SessionController>().memberships) {
+      if (membership.organizationId == organizationId) {
+        return membership.siteIds;
+      }
+    }
+    return const [];
+  }
+
+  /// Assigns [user]'s membership in their organization to a picked set of
+  /// sites: sites newly ticked go through `assignWorkerToSite`, unticked
+  /// ones through `removeWorkerFromSite`. A Safety Officer's membership
+  /// must keep an empty site list (org-wide scope) — the button is never
+  /// offered for one, and the server refuses regardless.
+  Future<void> _assignSites(
+    OrganizationUser user, {
+    required bool isAdmin,
+  }) async {
+    final organizationId = user.organizationId;
+    if (organizationId == null) return;
+    final ownSiteIds = _callerOwnSiteIds(
+      organizationId,
+      _callerRole(isAdmin: isAdmin),
+    );
+    final selected = await showDialog<Set<String>>(
+      context: context,
+      builder: (_) => _AssignSitesDialog(
+        userName: user.name,
+        currentSiteIds: user.siteIds.toSet(),
+        loadSites: () async {
+          final repository = _siteRepositoryFor(organizationId);
+          return ownSiteIds == null
+              ? repository.watchAll().first
+              : repository.watchByIds(ownSiteIds).first;
+        },
+      ),
+    );
+    if (selected == null || !mounted) return;
+    final current = user.siteIds.toSet();
+    final added = selected.difference(current);
+    final removed = current.difference(selected);
+    if (added.isEmpty && removed.isEmpty) return;
+    await _decide(
+      user,
+      action: () async {
+        for (final siteId in added) {
+          await _siteAssignment.assignWorkerToSite(
+            uid: user.uid,
+            organizationId: organizationId,
+            siteId: siteId,
+          );
+        }
+        for (final siteId in removed) {
+          await _siteAssignment.removeWorkerFromSite(
+            uid: user.uid,
+            organizationId: organizationId,
+            siteId: siteId,
+          );
+        }
+      },
+      successMessage: context.l10n.ouSitesUpdated(user.name),
+      removeFromList: false,
+      newSiteIds: selected.toList(growable: false),
+    );
+  }
+
+  /// Places [user] into an additional organization through
+  /// `addOrganizationMembership`, with a caller-appropriate role and —
+  /// for a Foreman or Worker — an optional starting set of sites. The
+  /// server re-checks every part of this; the dialog only offers what it
+  /// accepts.
+  Future<void> _addToOrganization(
+    OrganizationUser user, {
+    required bool isAdmin,
+  }) async {
+    final callerRole = _callerRole(isAdmin: isAdmin);
+    final grantable = grantableRolesFor(callerRole);
+    if (grantable.isEmpty) return;
+    final session = context.read<SessionController>();
+    final callerOrganizationIds = [
+      for (final membership in session.memberships) membership.organizationId,
+    ];
+    final existingOrganizationIds = {
+      for (final row in _users)
+        if (row.uid == user.uid && row.organizationId != null)
+          row.organizationId!,
+    };
+    final picked =
+        await showDialog<
+          ({
+            Organization organization,
+            AppRole role,
+            WorkerType? workerType,
+            List<String> siteIds,
+          })
+        >(
+          context: context,
+          builder: (_) => _AddToOrganizationDialog(
+            userName: user.name,
+            grantableRoles: grantable,
+            excludeOrganizationIds: existingOrganizationIds,
+            loadOrganizations: () => isAdmin
+                ? _organizations.watchAll().first
+                : _organizations.watchByIds(callerOrganizationIds).first,
+            loadSites: (organizationId) async {
+              final ownSiteIds = _callerOwnSiteIds(organizationId, callerRole);
+              final repository = _siteRepositoryFor(organizationId);
+              return ownSiteIds == null
+                  ? repository.watchAll().first
+                  : repository.watchByIds(ownSiteIds).first;
+            },
+          ),
+        );
+    if (picked == null || !mounted) return;
+    await _decide(
+      user,
+      action: () => _service.addOrganizationMembership(
+        user.uid,
+        role: picked.role,
+        workerType: picked.workerType,
+        siteIds: picked.siteIds.isEmpty ? null : picked.siteIds,
+        organizationId: picked.organization.id,
+      ),
+      successMessage: context.l10n.ouAddedToOrg(
+        user.name,
+        picked.organization.name,
+      ),
+      removeFromList: false,
+    );
+    // The new membership is a new row (per person per organization) —
+    // refetch so it appears in this list's scope.
+    if (mounted) await _load();
+  }
+
   Future<void> _decide(
     OrganizationUser user, {
     required Future<void> Function() action,
@@ -218,6 +491,7 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
     bool removeFromList = true,
     MembershipStatus? newMembershipStatus,
     AppRole? newRole,
+    List<String>? newSiteIds,
   }) async {
     if (_busyUids.contains(user.uid)) return;
     setState(() {
@@ -242,7 +516,9 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
                         candidate.organizationId == user.organizationId),
               )
               .toList(growable: false);
-        } else if (newMembershipStatus != null || newRole != null) {
+        } else if (newMembershipStatus != null ||
+            newRole != null ||
+            newSiteIds != null) {
           // A membership-level decision does not remove the row from an
           // account-status-scoped list (the account itself is untouched) —
           // update just its membershipStatus / role in place instead.
@@ -266,7 +542,7 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
                   // The server clears sites when making a Safety Officer.
                   siteIds: newRole == AppRole.safetyOfficer
                       ? const []
-                      : candidate.siteIds,
+                      : newSiteIds ?? candidate.siteIds,
                 )
               else
                 candidate,
@@ -351,6 +627,34 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
           const SizedBox(height: AppSpacing.md),
           AuthErrorBanner(message: _errorMessage!),
         ],
+        if (isAdmin && _allOrganizations.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.md),
+          ChoiceList<String>(
+            label: context.l10n.ouOrganization,
+            items: [
+              for (final organization in _allOrganizations)
+                ChoiceItem(value: organization.id, title: organization.name),
+            ],
+            selected: _selectedOrganizationId,
+            noneLabel: context.l10n.ouAllOrganizations,
+            onChanged: (value) {
+              setState(() => _selectedOrganizationId = value);
+              _load();
+            },
+          ),
+          if (_selectedOrganization != null) ...[
+            const SizedBox(height: AppSpacing.md),
+            FilledButton.icon(
+              onPressed: _bulkBusy
+                  ? null
+                  : () => _addAllUsers(_selectedOrganization!),
+              icon: const Icon(Icons.person_add_alt_1),
+              label: Text(
+                context.l10n.ouAddAllUsers(_selectedOrganization!.name),
+              ),
+            ),
+          ],
+        ],
         const SizedBox(height: AppSpacing.md),
         if (_users.isEmpty && _errorMessage == null)
           Padding(
@@ -377,6 +681,25 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
     final canActOnStatus = isAdmin || user.role != AppRole.safetyOfficer;
     final organizationId = user.organizationId;
     final role = user.role;
+    final callerRole = _callerRole(isAdmin: isAdmin);
+    // Assigning sites: Admin/Site Manager may place any membership (a
+    // Foreman or Worker being the usual targets); a Foreman caller may
+    // only place a Worker-row, at their own sites (the dialog scopes the
+    // list). Never offered for a Safety Officer — their membership must
+    // keep an empty site list, and the server refuses regardless.
+    final canAssignSites =
+        organizationId != null &&
+        role != null &&
+        role != AppRole.safetyOfficer &&
+        role != AppRole.admin &&
+        (callerRole == AppRole.admin ||
+            callerRole == AppRole.siteManager ||
+            (callerRole == AppRole.foreman && role == AppRole.worker));
+    // Adding this person to another organization needs an active account
+    // and a role the caller may grant (see grantableRolesFor).
+    final canAddToOrganization =
+        user.accountStatus == AccountStatus.active &&
+        grantableRolesFor(callerRole).isNotEmpty;
     return _OrganizationUserCard(
       user: user,
       isBusy: _busyUids.contains(user.uid),
@@ -405,6 +728,12 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
               role != null &&
               roleChangeTargets(role).isNotEmpty
           ? () => _changeRole(user)
+          : null,
+      onAssignSites: canAssignSites
+          ? () => _assignSites(user, isAdmin: isAdmin)
+          : null,
+      onAddToOrganization: canAddToOrganization
+          ? () => _addToOrganization(user, isAdmin: isAdmin)
           : null,
     );
   }
@@ -481,6 +810,340 @@ class _ChangeRoleDialogState extends State<_ChangeRoleDialog> {
   }
 }
 
+/// Picker for [_OrganizationUsersScreenState._assignSites]: the
+/// organization's sites as a multi-choice list, pre-ticked with the sites
+/// the membership already carries. Returns the picked site ids; the
+/// caller diffs them against the current assignment and calls
+/// `assignWorkerToSite` / `removeWorkerFromSite` per changed site.
+class _AssignSitesDialog extends StatefulWidget {
+  const _AssignSitesDialog({
+    required this.userName,
+    required this.currentSiteIds,
+    required this.loadSites,
+  });
+
+  final String userName;
+  final Set<String> currentSiteIds;
+  final Future<List<Site>> Function() loadSites;
+
+  @override
+  State<_AssignSitesDialog> createState() => _AssignSitesDialogState();
+}
+
+class _AssignSitesDialogState extends State<_AssignSitesDialog> {
+  late Set<String> _selected = {...widget.currentSiteIds};
+  List<Site> _sites = const [];
+  bool _isLoading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final sites = await widget.loadSites();
+      if (!mounted) return;
+      // Open sites can be ticked; a site this person already carries
+      // stays listed (and ticked) even if it is no longer active, so it
+      // can be deliberately unticked rather than silently dropped.
+      final shown = [
+        for (final site in sites)
+          if (site.status == OrganizationRecordStatus.active ||
+              widget.currentSiteIds.contains(site.id))
+            site,
+      ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      setState(() => _sites = shown);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _error = context.l10n.siteLoadFailed);
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return AlertDialog(
+      title: Text(l10n.ouAssignSitesTitle(widget.userName)),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(l10n.ouAssignSitesHelp, style: AppTextStyles.bodyMedium),
+            const SizedBox(height: AppSpacing.md),
+            if (_isLoading)
+              const Center(child: CircularProgressIndicator())
+            else if (_error != null)
+              Text(_error!, style: AppTextStyles.bodyMedium)
+            else if (_sites.isEmpty)
+              Text(l10n.ouNoSitesOrg, style: AppTextStyles.bodyMedium)
+            else
+              MultiChoiceList<String>(
+                items: [
+                  for (final site in _sites)
+                    ChoiceItem(
+                      value: site.id,
+                      title: site.name,
+                      color: AppColors.projects,
+                    ),
+                ],
+                selected: _selected,
+                onChanged: (value) => setState(() => _selected = value),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.commonCancel),
+        ),
+        ElevatedButton(
+          onPressed: _isLoading || _error != null
+              ? null
+              : () => Navigator.of(context).pop(_selected),
+          child: Text(l10n.ouAssignSites),
+        ),
+      ],
+    );
+  }
+}
+
+/// Picker for [_OrganizationUsersScreenState._addToOrganization]: the
+/// organization to join, the role to grant there (only what the caller
+/// may grant), a worker type for a Worker, and — for a Foreman or Worker
+/// — an optional starting set of sites. Returns the picked membership;
+/// the caller sends it to `addOrganizationMembership`.
+class _AddToOrganizationDialog extends StatefulWidget {
+  const _AddToOrganizationDialog({
+    required this.userName,
+    required this.grantableRoles,
+    required this.excludeOrganizationIds,
+    required this.loadOrganizations,
+    required this.loadSites,
+  });
+
+  final String userName;
+  final List<AppRole> grantableRoles;
+
+  /// Organizations this person already belongs to (one row in this list
+  /// each) — never offered, since the server refuses a duplicate.
+  final Set<String> excludeOrganizationIds;
+  final Future<List<Organization>> Function() loadOrganizations;
+  final Future<List<Site>> Function(String organizationId) loadSites;
+
+  @override
+  State<_AddToOrganizationDialog> createState() =>
+      _AddToOrganizationDialogState();
+}
+
+class _AddToOrganizationDialogState extends State<_AddToOrganizationDialog> {
+  late AppRole _role = widget.grantableRoles.first;
+  WorkerType? _workerType;
+  List<Organization> _organizations = const [];
+  bool _isLoadingOrganizations = true;
+  String? _organizationsError;
+  Organization? _selectedOrganization;
+
+  final Set<String> _selectedSiteIds = {};
+  List<Site> _sites = const [];
+  bool _isLoadingSites = false;
+  String? _sitesError;
+
+  bool get _needsSiteField =>
+      _role == AppRole.foreman || _role == AppRole.worker;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadOrganizations();
+  }
+
+  Future<void> _loadOrganizations() async {
+    try {
+      final organizations = await widget.loadOrganizations();
+      if (!mounted) return;
+      setState(
+        () => _organizations = [
+          for (final organization in organizations)
+            if (!widget.excludeOrganizationIds.contains(organization.id))
+              organization,
+        ],
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _organizationsError = context.l10n.paOrgLoadFailed);
+    } finally {
+      if (mounted) setState(() => _isLoadingOrganizations = false);
+    }
+  }
+
+  Future<void> _loadSites() async {
+    final organization = _selectedOrganization;
+    if (organization == null) return;
+    setState(() {
+      _isLoadingSites = true;
+      _sitesError = null;
+    });
+    try {
+      final sites = await widget.loadSites(organization.id);
+      if (!mounted) return;
+      setState(
+        () => _sites = [
+          for (final site in sites)
+            if (site.status == OrganizationRecordStatus.active) site,
+        ],
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _sitesError = context.l10n.siteLoadFailed);
+    } finally {
+      if (mounted) setState(() => _isLoadingSites = false);
+    }
+  }
+
+  void _onOrganizationChanged(Organization? organization) {
+    setState(() {
+      _selectedOrganization = organization;
+      // A site belongs to exactly one organization — a stale pick for
+      // the previous one must never be sent with the new one.
+      _selectedSiteIds.clear();
+      _sites = const [];
+    });
+    if (_needsSiteField) _loadSites();
+  }
+
+  void _onRoleChanged(AppRole? role) {
+    if (role == null) return;
+    setState(() => _role = role);
+    if (_needsSiteField && _selectedOrganization != null) _loadSites();
+  }
+
+  bool get _canSubmit =>
+      _selectedOrganization != null &&
+      !_isLoadingOrganizations &&
+      _organizationsError == null &&
+      (_role != AppRole.worker || _workerType != null);
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return AlertDialog(
+      title: Text(l10n.ouAddToOrgTitle(widget.userName)),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_isLoadingOrganizations)
+              const Center(child: CircularProgressIndicator())
+            else if (_organizationsError != null)
+              Text(_organizationsError!, style: AppTextStyles.bodyMedium)
+            else if (_organizations.isEmpty)
+              Text(l10n.ouNoOrganizations, style: AppTextStyles.bodyMedium)
+            else
+              ChoiceList<Organization>(
+                label: l10n.ouOrganization,
+                items: [
+                  for (final organization in _organizations)
+                    ChoiceItem(
+                      value: organization,
+                      title: organization.name,
+                      subtitle: organization.code,
+                      color: AppColors.projects,
+                    ),
+                ],
+                selected: _selectedOrganization,
+                onChanged: _onOrganizationChanged,
+              ),
+            const SizedBox(height: AppSpacing.md),
+            ChoiceList<AppRole>(
+              label: l10n.ouNewRole,
+              items: [
+                for (final role in widget.grantableRoles)
+                  ChoiceItem(
+                    value: role,
+                    title: localizedRole(l10n, role),
+                    color: DashboardHeader.roleColor(role),
+                  ),
+              ],
+              selected: _role,
+              onChanged: _onRoleChanged,
+            ),
+            if (_role == AppRole.worker) ...[
+              const SizedBox(height: AppSpacing.md),
+              ChoiceList<WorkerType>(
+                label: l10n.paWorkerType,
+                items: [
+                  for (final type in WorkerType.values)
+                    ChoiceItem(
+                      value: type,
+                      title: localizedWorkerType(l10n, type),
+                      color: AppColors.people,
+                    ),
+                ],
+                selected: _workerType,
+                onChanged: (value) => setState(() => _workerType = value),
+              ),
+            ],
+            if (_needsSiteField && _selectedOrganization != null) ...[
+              const SizedBox(height: AppSpacing.md),
+              if (_isLoadingSites)
+                const Center(child: CircularProgressIndicator())
+              else if (_sitesError != null)
+                Text(_sitesError!, style: AppTextStyles.bodyMedium)
+              else if (_sites.isEmpty)
+                Text(l10n.ouNoSitesOrg, style: AppTextStyles.bodyMedium)
+              else
+                MultiChoiceList<String>(
+                  label: l10n.paSitesOptional,
+                  items: [
+                    for (final site in _sites)
+                      ChoiceItem(
+                        value: site.id,
+                        title: site.name,
+                        color: AppColors.projects,
+                      ),
+                  ],
+                  selected: _selectedSiteIds,
+                  onChanged: (value) => setState(() {
+                    _selectedSiteIds
+                      ..clear()
+                      ..addAll(value);
+                  }),
+                ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.commonCancel),
+        ),
+        ElevatedButton(
+          onPressed: _canSubmit
+              ? () => Navigator.of(context).pop((
+                  organization: _selectedOrganization!,
+                  role: _role,
+                  workerType: _role == AppRole.worker ? _workerType : null,
+                  siteIds: _needsSiteField
+                      ? _selectedSiteIds.toList(growable: false)
+                      : const <String>[],
+                ))
+              : null,
+          child: Text(l10n.ouAddToOrganization),
+        ),
+      ],
+    );
+  }
+}
+
 /// One user row. Shows an account-level Suspend action for an active
 /// account, an account-level Reinstate for a suspended one, and no
 /// account-level action for a rejected one — rejection is terminal (see
@@ -501,6 +1164,8 @@ class _OrganizationUserCard extends StatelessWidget {
     required this.onSuspendMembership,
     required this.onReinstateMembership,
     this.onChangeRole,
+    this.onAssignSites,
+    this.onAddToOrganization,
   });
 
   final OrganizationUser user;
@@ -510,6 +1175,8 @@ class _OrganizationUserCard extends StatelessWidget {
   final VoidCallback? onSuspendMembership;
   final VoidCallback? onReinstateMembership;
   final VoidCallback? onChangeRole;
+  final VoidCallback? onAssignSites;
+  final VoidCallback? onAddToOrganization;
 
   @override
   Widget build(BuildContext context) {
@@ -518,7 +1185,9 @@ class _OrganizationUserCard extends StatelessWidget {
         onReinstate != null ||
         onSuspendMembership != null ||
         onReinstateMembership != null ||
-        onChangeRole != null;
+        onChangeRole != null ||
+        onAssignSites != null ||
+        onAddToOrganization != null;
 
     return Card(
       margin: EdgeInsets.zero,
@@ -649,6 +1318,22 @@ class _OrganizationUserCard extends StatelessWidget {
                     isBusy: isBusy,
                     icon: Icons.swap_horiz,
                     label: context.l10n.ouChangeRole,
+                    outlined: true,
+                    color: AppColors.compliance,
+                  ),
+                if (onAssignSites != null)
+                  _ActionButton(
+                    onPressed: isBusy ? null : onAssignSites,
+                    isBusy: isBusy,
+                    icon: Icons.location_city_outlined,
+                    label: context.l10n.ouAssignSites,
+                  ),
+                if (onAddToOrganization != null)
+                  _ActionButton(
+                    onPressed: isBusy ? null : onAddToOrganization,
+                    isBusy: isBusy,
+                    icon: Icons.group_add_outlined,
+                    label: context.l10n.ouAddToOrganization,
                     outlined: true,
                     color: AppColors.compliance,
                   ),

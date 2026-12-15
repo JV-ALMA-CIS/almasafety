@@ -8,6 +8,9 @@ import '../../../core/offline/saved_on_phone_note.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/widgets/accent_card.dart';
+import '../../../routing/app_routes.dart';
+import 'package:go_router/go_router.dart';
 import '../data/pre_start_check_service.dart';
 import '../domain/pre_start_answer.dart';
 import '../domain/pre_start_check.dart';
@@ -128,12 +131,56 @@ class _WorkerPreStartCardState extends State<WorkerPreStartCard> {
         }
         final submission = check.submission;
         if (submission != null) return _done(submission);
+        // UPGRADE PHASE 3b: say up front when a GO will be refused; the
+        // check stays open so a STOP can always be reported.
+        final induction = check.induction;
+        if (induction != null && !induction.goAllowed) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PreStartInductionCard(induction: induction),
+              const SizedBox(height: AppSpacing.sm),
+              _todo(check),
+            ],
+          );
+        }
         return _todo(check);
       },
     );
   }
 
   Widget _savedOnPhone(OutboxEntry entry) {
+    // UPGRADE PHASE 3b: a GO saved without signal and then refused because
+    // the worker's project induction is not complete — said plainly, in
+    // the worker's language. Work must not start; a STOP is still open.
+    if (entry.failed && isInductionGoRefusal(entry.error)) {
+      final l10n = context.l10n;
+      return AccentCard(
+        key: const ValueKey('pre-start-go-rejected-induction'),
+        color: AppColors.stop,
+        icon: Icons.block,
+        title: l10n.preStartGoRejectedTitle,
+        body: l10n.preStartGoRejectedInduction,
+        actions: [
+          AccentButton(
+            label: l10n.preStartOpenInduction,
+            icon: Icons.school,
+            color: AppColors.learning,
+            onPressed: () => context.go(AppRoutes.projectInduction),
+          ),
+          AccentButton(
+            label: l10n.preStartDoAgain,
+            icon: Icons.refresh,
+            color: AppColors.stop,
+            outlined: true,
+            onPressed: () async {
+              await _outbox.remove(entry.id);
+              _reload();
+            },
+          ),
+        ],
+      );
+    }
     if (entry.failed) {
       return Card(
         margin: EdgeInsets.zero,
@@ -157,7 +204,17 @@ class _WorkerPreStartCardState extends State<WorkerPreStartCard> {
         ),
       );
     }
-    return SavedOnPhoneNote(text: context.l10n.preStartSavedOffline);
+    // A GO waiting to be sent is not yet approved: only the server decides.
+    final answers = entry.data['answers'];
+    final isStop =
+        answers is List &&
+        answers.any((a) => a is Map && a['answer'] == 'cannotFix');
+    return SavedOnPhoneNote(
+      key: ValueKey(isStop ? 'pre-start-stop-saved' : 'pre-start-go-waiting'),
+      text: isStop
+          ? context.l10n.preStartSavedOffline
+          : context.l10n.preStartGoNotConfirmed,
+    );
   }
 
   Widget _todo(MyPreStartCheck check) {

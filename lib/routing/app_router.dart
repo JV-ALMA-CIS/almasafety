@@ -1,7 +1,10 @@
 import '../l10n/l10n.dart';
 import '../features/man_hours/presentation/man_hours_screen.dart';
+import '../features/work_schedule/presentation/reviews_inbox_screen.dart';
+import '../features/work_schedule/presentation/weekly_planner_screen.dart';
 import '../features/work_schedule/presentation/work_schedule_screen.dart';
 import '../features/learning_videos/presentation/briefings_screen.dart';
+import '../features/induction/presentation/induction_screen.dart';
 import '../features/learning_videos/presentation/learning_concerns_screen.dart';
 import '../features/learning_videos/presentation/video_library_screen.dart';
 import '../features/safety_plans/presentation/safety_plan_screen.dart';
@@ -87,12 +90,16 @@ const Set<String> safetyOfficerRoutes = {
   AppRoutes.safetyPlans,
   AppRoutes.safetyPlan,
   AppRoutes.safetyPlanVersion,
-  // R3: every site's schedule, read-only, and make-safe reviews.
-  AppRoutes.workSchedule,
+  // UPGRADE PHASE 1 (G4): no operational schedule and no make-safe
+  // review — a read-only "This Week on Site" and the Reviews inbox.
+  AppRoutes.thisWeekOnSite,
+  AppRoutes.reviews,
   // R4: crew briefings, the video library (read-only) and concerns.
   AppRoutes.briefings,
   AppRoutes.learningVideos,
   AppRoutes.learningConcerns,
+  // UPGRADE PHASE 3b: verify induction content and run inductions.
+  AppRoutes.projectInduction,
 };
 
 /// A SUSPENDED Safety Officer membership reaches only its dashboard (which
@@ -125,6 +132,14 @@ const Set<String> systemAdministratorRoutes = {
   // R4: video content governance only — never worker briefings,
   // acknowledgements or learning concerns (operational records).
   AppRoutes.learningVideos,
+  // UPGRADE PHASE 3b: induction content (draft, AI check, adopt) only.
+  AppRoutes.projectInduction,
+};
+
+/// UPGRADE PHASE 1: routes only an active Safety Officer opens.
+const Set<String> _safetyOfficerOnlyRoutes = {
+  AppRoutes.thisWeekOnSite,
+  AppRoutes.reviews,
 };
 
 const Set<String> _suspendedSafetyOfficerRoutes = {
@@ -252,6 +267,9 @@ String? authRedirect(
             ? safetyOfficerRoutes
             : _suspendedSafetyOfficerRoutes;
         return allowed.contains(matchedLocation) ? null : AppRoutes.dashboard;
+      }
+      if (_safetyOfficerOnlyRoutes.contains(matchedLocation)) {
+        return AppRoutes.dashboard;
       }
       // Role-gated routes. An active user whose role does not authorize one
       // is treated exactly as they would be for any route they cannot
@@ -431,7 +449,21 @@ GoRouter buildAppRouter(SessionController session) {
           ),
           GoRoute(
             path: AppRoutes.workSchedule,
+            // UPGRADE PHASE 1: the Site Manager plans in the Weekly
+            // Planner; Foremen and Workers see their work read-only.
+            builder: (context, state) =>
+                context.read<SessionController>().activeMembership?.role ==
+                    AppRole.siteManager
+                ? const WeeklyPlannerScreen()
+                : const WorkScheduleScreen(),
+          ),
+          GoRoute(
+            path: AppRoutes.thisWeekOnSite,
             builder: (context, state) => const WorkScheduleScreen(),
+          ),
+          GoRoute(
+            path: AppRoutes.reviews,
+            builder: (context, state) => const ReviewsInboxScreen(),
           ),
           GoRoute(
             path: AppRoutes.briefings,
@@ -443,6 +475,10 @@ GoRouter buildAppRouter(SessionController session) {
           GoRoute(
             path: AppRoutes.learningVideos,
             builder: (context, state) => const VideoLibraryScreen(),
+          ),
+          GoRoute(
+            path: AppRoutes.projectInduction,
+            builder: (context, state) => const InductionScreen(),
           ),
           GoRoute(
             path: AppRoutes.learningConcerns,

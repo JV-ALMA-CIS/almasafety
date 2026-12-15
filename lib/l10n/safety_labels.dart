@@ -252,8 +252,27 @@ String localizedInspectionKind(AppLocalizations l10n, InspectionKind kind) =>
       InspectionKind.environmental => l10n.inspectionKindEnvironmental,
       InspectionKind.welfare => l10n.inspectionKindWelfare,
       InspectionKind.planControls => l10n.inspectionKindPlanControls,
+      InspectionKind.freeform => l10n.inspectionKindFreeform,
       InspectionKind.other => l10n.inspectionKindOther,
     };
+
+/// How a daily meeting's recorder is displayed: their role, except a
+/// subcontractor-type recorder, shown by the D-4 designation
+/// ("Subcontractor Safety Officer") because the subcontractor's Safety
+/// Officer works through the shared Foreman account. Empty when the
+/// designation is absent/unknown (meetings recorded before it existed).
+String localizedRecorderDesignation(
+  AppLocalizations l10n,
+  String? designation,
+) => switch (designation) {
+  'safetyOfficer' => l10n.roleSafetyOfficer,
+  'subcontractorSafetyOfficer' => l10n.mtgSubcontractorSafetyOfficer,
+  'foreman' => l10n.roleForeman,
+  'siteManager' => l10n.roleSiteManager,
+  'worker' => l10n.roleWorker,
+  'admin' => l10n.roleAdmin,
+  _ => '',
+};
 
 String localizedInspectionResult(
   AppLocalizations l10n,
@@ -294,31 +313,6 @@ String localizedMeetingAudience(
   SafetyMeetingKind.weeklyEmployee => l10n.meetingAudienceWeekly,
   SafetyMeetingKind.monthlySupervisory => l10n.meetingAudienceMonthly,
 };
-
-/// The display text for one of [SafetyMeetingKind.defaultTopics]. The
-/// English text is what is stored; [topic] is matched against it, so any
-/// other (typed) subject is returned unchanged.
-String localizedMeetingTopic(AppLocalizations l10n, String topic) {
-  for (final kind in SafetyMeetingKind.values) {
-    final texts = switch (kind) {
-      SafetyMeetingKind.weeklyEmployee => [
-        l10n.meetingTopicWeekly1,
-        l10n.meetingTopicWeekly2,
-        l10n.meetingTopicWeekly3,
-        l10n.meetingTopicWeekly4,
-        l10n.meetingTopicWeekly5,
-      ],
-      SafetyMeetingKind.monthlySupervisory => [
-        l10n.meetingTopicMonthly1,
-        l10n.meetingTopicMonthly2,
-        l10n.meetingTopicMonthly3,
-      ],
-    };
-    final i = kind.defaultTopics.indexOf(topic);
-    if (i >= 0 && i < texts.length) return texts[i];
-  }
-  return topic;
-}
 
 String localizedDailyMeetingStatus(
   AppLocalizations l10n,
@@ -377,6 +371,7 @@ String localizedOversightState(AppLocalizations l10n, OversightRow row) =>
         row.submissionCount > 1
             ? l10n.ovStateResubmitted(row.submissionCount)
             : l10n.ovStateSubmitted,
+      'published' => l10n.ovStatePublished,
       'accepted' => l10n.ovStateAccepted,
       _ => row.state,
     };
@@ -874,6 +869,10 @@ String? localizedPreStartMessage(AppLocalizations l10n, String message) {
   if (l10n.localeName.startsWith('en')) return message;
   final old = _preStartOldCheck.firstMatch(message);
   if (old != null) return l10n.preStartErrorOldCheck(old.group(1)!);
+  // UPGRADE PHASE 3b: a GO refused because induction is not complete.
+  if (message.contains("You can't record a GO until then")) {
+    return l10n.preStartErrorInduction;
+  }
   return switch (message) {
     "You have already completed today's Pre-Start Check." =>
       l10n.preStartErrorAlreadyDone,

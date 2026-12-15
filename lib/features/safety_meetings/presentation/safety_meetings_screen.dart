@@ -4,8 +4,10 @@ import 'safety_meeting_pdf.dart';
 import '../../../core/reports/report_context.dart';
 import '../../../core/reports/print_report_button.dart';
 import '../../../core/reports/pdf_report.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher_string.dart';
 import '../../../core/services/firestore_service.dart';
 import '../../../core/services/session_controller.dart';
 import '../../../core/theme/app_colors.dart';
@@ -29,9 +31,9 @@ import '../../../core/widgets/mobile_title.dart';
 /// (Thursday 08:30), separate from the Foreman's Daily Safety Meeting.
 ///
 /// Shows whether each has been held this week / this month, lets the
-/// facilitator record one, and lists past meetings. A Foreman records the
-/// weekly meeting for their own sites and sees those; Site Managers/Admins
-/// record both, for any site.
+/// Safety Officer record one, and lists past meetings. Everyone else
+/// (Site Managers, Foremen, the System Administrator) may read them —
+/// the Safety Officer is the one who records them.
 class SafetyMeetingsScreen extends StatefulWidget {
   const SafetyMeetingsScreen({
     super.key,
@@ -39,6 +41,7 @@ class SafetyMeetingsScreen extends StatefulWidget {
     this.service,
     this.siteRepository,
     this.loadPeople,
+    this.loadWeekActivities,
     this.now,
   });
 
@@ -47,6 +50,7 @@ class SafetyMeetingsScreen extends StatefulWidget {
   final SafetyMeetingService? service;
   final SiteRepository? siteRepository;
   final PeopleLoader? loadPeople;
+  final WeekActivitiesLoader? loadWeekActivities;
   final DateTime Function()? now;
 
   @override
@@ -82,6 +86,7 @@ class _SafetyMeetingsScreenState extends State<SafetyMeetingsScreen> {
               service: widget.service,
               siteRepository: widget.siteRepository,
               loadPeople: widget.loadPeople,
+              loadWeekActivities: widget.loadWeekActivities,
               now: widget.now,
             ),
           ),
@@ -114,8 +119,9 @@ class _SafetyMeetingsScreenState extends State<SafetyMeetingsScreen> {
         role == AppRole.admin ||
         role == AppRole.siteManager;
     final isForeman = role == AppRole.foreman;
-    // PHASE 2: a Safety Officer sees every weekly/monthly meeting, read
-    // only — she records none here.
+    // The Safety Officer sees every weekly/monthly meeting and is the
+    // one who records them (both kinds).
+    final isOfficer = role == AppRole.safetyOfficer;
     final readOnly = session.isSafetyOversightReadOnly;
     final mySiteIds = session.activeMembership?.siteIds ?? const <String>[];
 
@@ -180,9 +186,7 @@ class _SafetyMeetingsScreenState extends State<SafetyMeetingsScreen> {
                       meeting,
                 ],
                 loading: loading,
-                canRecord:
-                    !readOnly &&
-                    (kind == SafetyMeetingKind.weeklyEmployee || isManager),
+                canRecord: isOfficer,
                 onRecord: () => _record(organizationId, kind),
               ),
             ],
@@ -370,6 +374,28 @@ class SafetyMeetingDetailScreen extends StatelessWidget {
     );
   }
 
+  Future<void> _openAttachment(
+    BuildContext context,
+    SafetyMeetingAttachment attachment,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final failedText = context.l10n.smOpenAttachmentFailed;
+    void showFailed() =>
+        messenger.showSnackBar(SnackBar(content: Text(failedText)));
+    try {
+      final url = await FirebaseStorage.instance
+          .ref(attachment.path)
+          .getDownloadURL();
+      final opened = await launchUrlString(
+        url,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!opened) showFailed();
+    } on Object catch (_) {
+      showFailed();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -406,12 +432,7 @@ class SafetyMeetingDetailScreen extends StatelessWidget {
           const SizedBox(height: AppSpacing.sm),
           PrintReportButton(onPrint: _print),
           const SizedBox(height: AppSpacing.md),
-          _Section(
-            title: l10n.smSubjects,
-            icon: Icons.checklist,
-            color: color,
-            lines: meeting.topics,
-          ),
+          _SubjectsSection(meeting: meeting),
           _Section(
             title: l10n.smAttended,
             icon: Icons.groups,
@@ -421,6 +442,32 @@ class SafetyMeetingDetailScreen extends StatelessWidget {
               for (final name in meeting.otherAttendees) l10n.smNoAccount(name),
             ],
           ),
+          if (meeting.attachments.isNotEmpty) ...[
+            FeatureSectionTitle(
+              title: l10n.smAttachmentsTitle,
+              icon: Icons.attach_file,
+              color: color,
+              count: meeting.attachments.length,
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            for (final attachment in meeting.attachments)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  attachment.isSignature ? Icons.draw : Icons.attach_file,
+                  color: color,
+                ),
+                title: Text(attachment.fileName),
+                subtitle: Text(
+                  attachment.isSignature
+                      ? '${l10n.smSigned} · ${attachment.attendeeName ?? ''}'
+                      : attachment.contentType,
+                ),
+                trailing: const Icon(Icons.open_in_new),
+                onTap: () => _openAttachment(context, attachment),
+              ),
+            const SizedBox(height: AppSpacing.md),
+          ],
           if (meeting.concerns.isNotEmpty)
             _Section(
               title: l10n.smConcernsRaised,
@@ -435,6 +482,62 @@ class SafetyMeetingDetailScreen extends StatelessWidget {
               color: AppColors.textSecondary,
               lines: [meeting.notes!],
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The subjects covered: each title with its sub-points underneath
+/// (older records fall back to their flat topic titles).
+class _SubjectsSection extends StatelessWidget {
+  const _SubjectsSection({required this.meeting});
+
+  final SafetyMeeting meeting;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final color = meeting.kind.color;
+    final subjects = meeting.subjects.isNotEmpty
+        ? meeting.subjects
+        : [for (final t in meeting.topics) SafetyMeetingSubject(title: t)];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FeatureSectionTitle(
+            title: l10n.smSubjects,
+            icon: Icons.checklist,
+            color: color,
+            count: subjects.length,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          for (var i = 0; i < subjects.length; i++) ...[
+            Text(
+              '${i + 1}. ${subjects[i].title}',
+              style: AppTextStyles.bodyLarge,
+            ),
+            for (final point in subjects[i].points)
+              Padding(
+                padding: const EdgeInsets.only(
+                  left: AppSpacing.lg,
+                  top: AppSpacing.xs,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.circle, size: 8, color: color),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(point, style: AppTextStyles.bodyLarge),
+                    ),
+                  ],
+                ),
+              ),
+            if (i < subjects.length - 1) const SizedBox(height: AppSpacing.sm),
+          ],
         ],
       ),
     );

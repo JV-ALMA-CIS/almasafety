@@ -169,12 +169,18 @@ describe("today's field day comes from the issued schedule", () => {
       .toEqual([]);
   });
 
-  test("Site Managers, Safety Officers and the Admin have no field day " +
-    "(they review records instead)", async () => {
-    for (const uid of ["sm-1", "so-1", "admin-1"]) {
+  test("Site Managers and the Admin have no field day; the Safety " +
+    "Officer sees every site's scheduled work", async () => {
+    for (const uid of ["sm-1", "admin-1"]) {
       await expect(call(field.getMyFieldDay, uid, {})).rejects
         .toMatchObject({code: "permission-denied"});
     }
+    const day = await call(field.getMyFieldDay, "so-1", {});
+    expect(day.role).toBe("safetyOfficer");
+    expect(day.sites).toHaveLength(1);
+    expect(day.sites[0].entries.map((e) => e.entryId))
+      .toEqual(["e-roof", "e-weld", "e-trench"]);
+    expect(day.sites[0].entries[0].crew).toHaveLength(2);
   });
 });
 
@@ -223,7 +229,7 @@ describe("starting the schedule-linked meeting", () => {
       .toMatchObject({code: "permission-denied"});
     await expect(start("foreman-x", [ref("e-roof")])).rejects
       .toMatchObject({code: "permission-denied"});
-    for (const uid of ["worker-1", "sm-1", "so-1", "admin-1"]) {
+    for (const uid of ["worker-1", "sm-1", "admin-1"]) {
       await expect(start(uid, [ref("e-roof")])).rejects
         .toMatchObject({code: "permission-denied"});
     }
@@ -237,6 +243,31 @@ describe("starting the schedule-linked meeting", () => {
     await db.doc(`${O}/work_schedules/${WEEK}`).update({status: "draft"});
     await expect(start("foreman-1", [ref("e-roof")])).rejects
       .toMatchObject({code: "failed-precondition"});
+  });
+
+  test("the Safety Officer may start a meeting over any entry; a " +
+    "subcontractor Worker only over entries they lead or crew on",
+  async () => {
+    const officerStart = await start("so-1", [ref("e-trench")]);
+    expect(officerStart).toMatchObject({created: true, status: "inProgress"});
+    const officerMeeting = await meetingDoc(officerStart.id);
+    expect(officerMeeting.foremanId).toBe("so-1");
+    expect(officerMeeting.recorderDesignation).toBe("safetyOfficer");
+    expect(officerMeeting.scheduleEntryIds).toEqual(["e-trench"]);
+
+    await db.doc("users/sub-1").set({uid: "sub-1",
+      name: "SYNTHETIC sub-1", accountStatus: "active"});
+    await db.doc(`users/sub-1/memberships/${ORG}`).set({
+      organizationId: ORG, role: "worker", workerType: "subcontractor",
+      status: "active", siteIds: ["site-1"]});
+    await db.doc(`${O}/work_schedules/${WEEK}/entries/e-roof`)
+      .update({crewUids: ["worker-1", "worker-2", "sub-1"]});
+    const subStart = await start("sub-1", [ref("e-roof")]);
+    expect(subStart).toMatchObject({created: true, status: "inProgress"});
+    expect((await meetingDoc(subStart.id)).recorderDesignation)
+      .toBe("subcontractorSafetyOfficer");
+    await expect(start("sub-1", [ref("e-trench")])).rejects
+      .toMatchObject({code: "permission-denied"});
   });
 
   test("legacy activities and legacy AHAs cannot be added to it",
@@ -578,7 +609,8 @@ describe("historical and legacy records are untouched", () => {
 // ===================================================== R4/P5 completion (C)
 describe("meeting record: summary and site-local time", () => {
   test("the Foreman sets the summary while in progress; validated; " +
-    "audited; frozen after completion; the local start time is kept",
+    "audited; still editable after submission, frozen once accepted; " +
+    "the local start time is kept",
   async () => {
     const {id} = await start("foreman-1", [ref("e-roof")]);
     expect((await meetingDoc(id)).startedLocalTime)
@@ -601,7 +633,13 @@ describe("meeting record: summary and site-local time", () => {
     await call(field.setScheduledMeetingAhaCoverage, "foreman-1",
       {meetingId: id, ahaItemIds: ["aha-roof"]});
     await call(meetings.completeDailySafetyMeeting, "foreman-1", {id});
-    await expect(set("changed later")).rejects.toMatchObject(
+    // Submitted but not yet accepted: the recorder may still correct it.
+    await set("changed later");
+    expect((await meetingDoc(id)).summary).toBe("changed later");
+    // Acceptance freezes the record.
+    await db.doc(`${O}/daily_safety_meetings/${id}`)
+      .update({review: {state: "accepted"}});
+    await expect(set("too late")).rejects.toMatchObject(
       {code: "failed-precondition"});
   });
 });
@@ -738,8 +776,9 @@ describe("Site Manager review: submissions, return, resubmission", () => {
   const sub = (id, n) => db.doc(`${O}/daily_safety_meetings/${id}/` +
     `submissions/${n}`).get().then((d) => d.data());
 
-  test("each completion is an immutable submission; returned with a " +
-    "reason, corrected, resubmitted, re-reviewed and accepted — the " +
+  test("each completion is an immutable submission; the Safety Officer " +
+    "edits and publishes it; the Site Manager returns it with a reason, " +
+    "it is corrected, resubmitted, published and accepted — the " +
     "original is kept", async () => {
     const id = await submitted();
     let m = await meetingDoc(id);
@@ -753,6 +792,28 @@ describe("Site Manager review: submissions, return, resubmission", () => {
     expect(first.attendance.map((a) => [a.id, a.status]).sort())
       .toEqual([["worker-1", "present"], ["worker-2", "late"]]);
     expect(first.foreman_points).toHaveLength(1);
+
+    // The Site Manager cannot act before Safety Officer publication.
+    await expect(call(review.returnMeetingForCorrection, "sm-1",
+      {meetingId: id, reason: "too soon"})).rejects.toMatchObject(
+      {code: "failed-precondition"});
+
+    // The Safety Officer reviews: edits the summary (audited), then
+    // publishes — freezing the published snapshot exactly as published.
+    await call(meetings.setMeetingSummary, "so-1", {meetingId: id,
+      summary: "SYNTHETIC officer-edited summary"});
+    await call(review.publishDailySafetyMeeting, "so-1", {meetingId: id});
+    m = await meetingDoc(id);
+    expect(m.review).toMatchObject({state: "published",
+      submissionNumber: 1, publishedBy: "so-1"});
+    const publication1 = await db.doc(`${O}/daily_safety_meetings/${id}/` +
+      "publications/1").get().then((d) => d.data());
+    expect(publication1).toMatchObject({publicationNumber: 1,
+      publishedBy: "so-1",
+      meeting: {summary: "SYNTHETIC officer-edited summary"}});
+    // The original submission snapshot still holds the recorder's words.
+    expect((await sub(id, 1)).meeting.summary)
+      .toBe("SYNTHETIC first summary");
 
     await call(review.returnMeetingForCorrection, "sm-1", {meetingId: id,
       reason: "SYNTHETIC worker-2 was absent, not late"});
@@ -781,26 +842,52 @@ describe("Site Manager review: submissions, return, resubmission", () => {
     // Submission 1 is untouched.
     expect(await sub(id, 1)).toEqual(first);
 
+    // The Site Manager still cannot accept before publication again.
+    await expect(call(review.acceptMeetingReview, "sm-1",
+      {meetingId: id})).rejects.toMatchObject(
+      {code: "failed-precondition"});
+    await call(review.publishDailySafetyMeeting, "so-1", {meetingId: id});
+    const publication2 = await db.doc(`${O}/daily_safety_meetings/${id}/` +
+      "publications/2").get().then((d) => d.data());
+    expect(publication2.meeting.summary)
+      .toBe("SYNTHETIC corrected summary");
+
     await call(review.acceptMeetingReview, "sm-1", {meetingId: id});
     expect((await meetingDoc(id)).review).toMatchObject({state: "accepted",
-      submissionNumber: 2, by: "sm-1"});
+      submissionNumber: 2, by: "sm-1", publishedBy: "so-1"});
     const actions = (await db.collection("audit_logs")
       .where("targetDocId", "==", id).get()).docs
       .map((d) => d.data().action);
     expect(actions).toEqual(expect.arrayContaining(["meeting.completed",
-      "meeting.returnedForCorrection", "meeting.resubmitted",
-      "meeting.reviewAccepted", "meeting.summarySet"]));
+      "meeting.published", "meeting.returnedForCorrection",
+      "meeting.resubmitted", "meeting.reviewAccepted",
+      "meeting.summarySet"]));
   });
 
-  test("only a Site Manager reviews; a reason is required; only a " +
-    "submitted meeting can be returned or accepted", async () => {
+  test("only the Safety Officer publishes; only the Site Manager " +
+    "returns or accepts, and only once published; a reason is required",
+  async () => {
     const id = await submitted();
-    for (const uid of ["so-1", "admin-1", "foreman-1", "worker-1"]) {
-      await expect(call(review.returnMeetingForCorrection, uid,
-        {meetingId: id, reason: "x"})).rejects.toMatchObject(
+    for (const uid of ["sm-1", "admin-1", "foreman-1", "worker-1"]) {
+      await expect(call(review.publishDailySafetyMeeting, uid,
+        {meetingId: id})).rejects.toMatchObject(
         {code: "permission-denied"});
-      await expect(call(review.acceptMeetingReview, uid,
-        {meetingId: id})).rejects.toMatchObject({code: "permission-denied"});
+    }
+    // Unpublished: the Site Manager cannot return or accept yet.
+    await expect(call(review.returnMeetingForCorrection, "sm-1",
+      {meetingId: id, reason: "x"})).rejects.toMatchObject(
+      {code: "failed-precondition"});
+    await expect(call(review.acceptMeetingReview, "sm-1",
+      {meetingId: id})).rejects.toMatchObject(
+      {code: "failed-precondition"});
+
+    await call(review.publishDailySafetyMeeting, "so-1", {meetingId: id});
+    expect((await meetingDoc(id)).review.state).toBe("published");
+    // The Safety Officer never returns or accepts.
+    for (const fn of [review.returnMeetingForCorrection,
+      review.acceptMeetingReview]) {
+      await expect(call(fn, "so-1", {meetingId: id, reason: "x"}))
+        .rejects.toMatchObject({code: "permission-denied"});
     }
     await expect(call(review.returnMeetingForCorrection, "sm-1",
       {meetingId: id, reason: " "})).rejects.toMatchObject(
@@ -811,6 +898,9 @@ describe("Site Manager review: submissions, return, resubmission", () => {
       {code: "failed-precondition"});
     const {id: open} = await start("foreman-2", [ref("e-trench")]);
     await expect(call(review.acceptMeetingReview, "sm-1",
+      {meetingId: open})).rejects.toMatchObject(
+      {code: "failed-precondition"});
+    await expect(call(review.publishDailySafetyMeeting, "so-1",
       {meetingId: open})).rejects.toMatchObject(
       {code: "failed-precondition"});
   });

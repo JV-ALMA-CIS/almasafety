@@ -10,6 +10,10 @@ enum InspectionKind {
 
   /// Derived from the adopted Safety Plan (`startPlanInspection`).
   planControls,
+
+  /// Free-form: the inspector typed the title and sections/subsections
+  /// (`createFreeformInspection`) — no predefined checklist.
+  freeform,
   other;
 
   String get id => name;
@@ -20,6 +24,7 @@ enum InspectionKind {
     InspectionKind.environmental => 'Environmental check',
     InspectionKind.welfare => 'Welfare check',
     InspectionKind.planControls => 'Safety Plan controls',
+    InspectionKind.freeform => 'Free-form inspection',
     InspectionKind.other => 'Other inspection',
   };
 
@@ -108,6 +113,41 @@ class InspectionItem {
   );
 }
 
+/// One run-level attachment of a free-form inspection (a PDF or image
+/// uploaded before creation, or added while in progress), verified
+/// against Storage by `createFreeformInspection` /
+/// `addInspectionAttachments`.
+class InspectionAttachment {
+  const InspectionAttachment({
+    required this.fileName,
+    required this.path,
+    required this.contentType,
+    required this.sizeBytes,
+  });
+
+  final String fileName;
+  final String path;
+  final String contentType;
+  final int sizeBytes;
+
+  bool get isImage => contentType.startsWith('image/');
+
+  Map<String, Object?> toMap() => {
+    'fileName': fileName,
+    'path': path,
+    'contentType': contentType,
+    'sizeBytes': sizeBytes,
+  };
+
+  factory InspectionAttachment.fromMap(Map<String, dynamic> data) =>
+      InspectionAttachment(
+        fileName: data['fileName'] as String? ?? '',
+        path: data['path'] as String? ?? '',
+        contentType: data['contentType'] as String? ?? '',
+        sizeBytes: (data['sizeBytes'] as num?)?.toInt() ?? 0,
+      );
+}
+
 /// One site inspection — the daily site inspection or weekly HSE walk-down
 /// from the Safety Plan, stored at
 /// `organizations/{organizationId}/inspections/{id}` with a snapshot of its
@@ -128,6 +168,7 @@ class Inspection {
     this.okCount = 0,
     this.notOkCount = 0,
     this.naCount = 0,
+    this.attachments = const [],
     this.startedAt,
     this.submittedAt,
     this.signedOffByName,
@@ -149,6 +190,9 @@ class Inspection {
   final int okCount;
   final int notOkCount;
   final int naCount;
+
+  /// Run-level attachments (free-form inspections). Empty otherwise.
+  final List<InspectionAttachment> attachments;
   final DateTime? startedAt;
   final DateTime? submittedAt;
   final String? signedOffByName;
@@ -187,6 +231,11 @@ class Inspection {
       okCount: (data['okCount'] as num?)?.toInt() ?? 0,
       notOkCount: (data['notOkCount'] as num?)?.toInt() ?? 0,
       naCount: (data['naCount'] as num?)?.toInt() ?? 0,
+      attachments: [
+        for (final raw in (data['attachments'] as List?) ?? const [])
+          if (raw is Map)
+            InspectionAttachment.fromMap(raw.cast<String, dynamic>()),
+      ],
       startedAt: (data['startedAt'] as Timestamp?)?.toDate(),
       submittedAt: (data['submittedAt'] as Timestamp?)?.toDate(),
       signedOffByName: data['signedOffByName'] as String?,

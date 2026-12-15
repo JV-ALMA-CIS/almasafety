@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +11,7 @@ import 'package:jva_safety/features/authentication/domain/app_role.dart';
 import 'package:jva_safety/features/authentication/domain/membership.dart';
 import 'package:jva_safety/features/authentication/domain/organization_user.dart';
 import 'package:jva_safety/features/authentication/domain/user_profile.dart';
+import 'package:jva_safety/features/authentication/domain/worker_type.dart';
 import 'package:jva_safety/features/organizations/data/site_repository.dart';
 import 'package:jva_safety/features/safety_meetings/data/safety_meeting_repository.dart';
 import 'package:jva_safety/features/safety_meetings/data/safety_meeting_service.dart';
@@ -49,26 +52,57 @@ class _FakeService extends SafetyMeetingService {
   final calls = <Map<String, Object?>>[];
 
   @override
+  String allocateMeetingId(String organizationId) => 'allocated-meeting-1';
+
+  @override
+  Future<SafetyMeetingAttachment> uploadMeetingAttachment({
+    required String organizationId,
+    required String meetingId,
+    required String fileName,
+    required Uint8List bytes,
+    required String contentType,
+    String kind = 'document',
+    String? attendeeName,
+    String? attendeeUid,
+  }) async => SafetyMeetingAttachment(
+    fileName: fileName,
+    path: 'organizations/$organizationId/safety_meetings/$meetingId/$fileName',
+    contentType: contentType,
+    sizeBytes: bytes.length,
+    kind: kind,
+    attendeeName: attendeeName,
+    attendeeUid: attendeeUid,
+  );
+
+  @override
   Future<String> record({
     required String organizationId,
     required SafetyMeetingKind kind,
     required String? siteId,
     required DateTime date,
+    required List<SafetyMeetingSubject> subjects,
     required List<String> topics,
     required List<String> attendeeUids,
     List<String> otherAttendees = const [],
     List<String> concerns = const [],
     String? notes,
+    SafetyMeetingMinutes? minutes,
+    String? meetingId,
+    List<SafetyMeetingAttachment> attachments = const [],
   }) async {
     calls.add({
       'kind': kind,
       'siteId': siteId,
       'date': meetingDateId(date),
+      'subjects': [for (final s in subjects) s.toMap()],
       'topics': topics,
       'attendeeUids': attendeeUids,
       'otherAttendees': otherAttendees,
+      'attachments': [for (final a in attachments) a.toMap()],
+      'meetingId': meetingId,
+      'minutes': minutes?.toMap(),
     });
-    return 'new-id';
+    return meetingId ?? 'new-id';
   }
 }
 
@@ -202,16 +236,15 @@ void main() {
   });
 
   group('the page', () {
-    testWidgets('a Site Manager sees both meetings due and can record both', (
-      tester,
-    ) async {
+    testWidgets('a Site Manager sees both meetings due but records none '
+        '(the Safety Officer records them)', (tester) async {
       tall(tester);
       await tester.pumpWidget(page(AppRole.siteManager));
       await tester.pumpAndSettle();
 
       expect(find.text('Not recorded this week'), findsOneWidget);
       expect(find.text('Not recorded this month'), findsOneWidget);
-      expect(find.text('Record meeting'), findsNWidgets(2));
+      expect(find.text('Record meeting'), findsNothing);
       expect(find.text('No meetings recorded yet.'), findsOneWidget);
     });
 
@@ -229,24 +262,27 @@ void main() {
       expect(find.text('Run by Fred Foreman'), findsNWidgets(2));
     });
 
-    testWidgets('a Foreman can record only the weekly meeting', (tester) async {
+    testWidgets('a Foreman records none (the Safety Officer records)', (
+      tester,
+    ) async {
       tall(tester);
       await tester.pumpWidget(page(AppRole.foreman));
       await tester.pumpAndSettle();
-      expect(find.text('Record meeting'), findsOneWidget);
+      expect(find.text('Record meeting'), findsNothing);
     });
 
     testWidgets('a Worker cannot use the page', (tester) async {
       await tester.pumpWidget(page(AppRole.worker));
       await tester.pumpAndSettle();
       expect(
-        find.textContaining('recorded by Foremen and Site Managers'),
+        find.textContaining('recorded by the Safety Officer'),
         findsOneWidget,
       );
     });
 
-    testWidgets('a Safety Officer (Phase 2) sees every meeting but records '
-        'none', (tester) async {
+    testWidgets('a Safety Officer sees every meeting and records both', (
+      tester,
+    ) async {
       tall(tester);
       await seedMeeting(
         'm1',
@@ -256,7 +292,7 @@ void main() {
       );
       await tester.pumpWidget(page(AppRole.safetyOfficer));
       await tester.pumpAndSettle();
-      expect(find.text('Record meeting'), findsNothing);
+      expect(find.text('Record meeting'), findsNWidgets(2));
       expect(find.text('Run by Fred Foreman'), findsOneWidget);
     });
 
@@ -269,7 +305,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Run by Fred Foreman'));
       await tester.pumpAndSettle();
-      expect(find.text('PPE'), findsOneWidget);
+      expect(find.textContaining('PPE'), findsOneWidget);
       expect(find.text('Fred Foreman'), findsOneWidget);
       expect(find.text('Sam Safety Officer'), findsOneWidget);
       expect(find.text('Wanjiru Worker'), findsNothing);
@@ -295,25 +331,28 @@ void main() {
     FilledButton recordButton(WidgetTester tester) =>
         tester.widget(find.widgetWithText(FilledButton, 'Record meeting'));
 
-    testWidgets('monthly: all sites by default, supervisors listed, sent '
-        'once confirmed', (tester) async {
+    testWidgets('monthly: all sites by default, supervisors listed, own '
+        'subjects sent once confirmed', (tester) async {
       await openForm(
         tester,
-        AppRole.siteManager,
+        AppRole.safetyOfficer,
         SafetyMeetingKind.monthlySupervisory,
       );
 
       // The Safety Officer is a platform role; PM and QA/QC attendees
       // remain names only because the platform does not add those roles.
+      // The subcontractor team attends too, so the Foreman is listed.
       expect(find.text('Sam Safety Officer'), findsOneWidget);
-      expect(find.text('Fred Foreman'), findsNothing);
+      expect(find.text('Fred Foreman'), findsOneWidget);
       expect(find.text('Wanjiru Worker'), findsNothing);
       expect(recordButton(tester).onPressed, isNull);
       expect(find.textContaining('tick at least one subject'), findsOneWidget);
 
-      await tester.tap(
-        find.text('Incidents reported this month and their review status'),
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Another subject'),
+        'Open deficiencies',
       );
+      await tester.tap(find.text('Add subject'));
       await tester.tap(find.text('Sam Safety Officer'));
       await tester.pumpAndSettle();
       expect(recordButton(tester).onPressed, isNotNull);
@@ -328,9 +367,15 @@ void main() {
           'kind': SafetyMeetingKind.monthlySupervisory,
           'siteId': null,
           'date': '2026-10-15',
-          'topics': ['Incidents reported this month and their review status'],
+          'subjects': [
+            {'title': 'Open deficiencies', 'points': <String>[]},
+          ],
+          'topics': ['Open deficiencies'],
           'attendeeUids': ['safety-officer-1'],
           'otherAttendees': <String>[],
+          'attachments': <Object?>[],
+          'meetingId': null,
+          'minutes': null,
         },
       ]);
       expect(
@@ -339,11 +384,208 @@ void main() {
       );
     });
 
-    testWidgets("weekly: the site's people, 'everyone attended', extra "
-        'subjects and visitors', (tester) async {
-      await openForm(tester, AppRole.foreman, SafetyMeetingKind.weeklyEmployee);
+    testWidgets('monthly minutes: items with decisions and actions '
+        'with an owner are sent as structured minutes', (tester) async {
+      tall(tester);
+      await openForm(
+        tester,
+        AppRole.safetyOfficer,
+        SafetyMeetingKind.monthlySupervisory,
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Another subject'),
+        'Open deficiencies',
+      );
+      await tester.tap(find.text('Add subject'));
+      await tester.tap(find.text('Sam Safety Officer'));
+      await tester.pumpAndSettle();
 
-      // A Foreman with one site has it chosen for them.
+      await tester.ensureVisible(find.text('Add item'));
+      await tester.tap(find.text('Add item'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Item'),
+        'Scaffold ties',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Discussed'),
+        'Missing ties on level 3',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Decision'),
+        'Replace before loading',
+      );
+      await tester.ensureVisible(find.text('Add action'));
+      await tester.tap(find.text('Add action'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Action'),
+        'Replace missing ties',
+      );
+      // Owner = the attendee (the last matching name is the owner picker).
+      await tester.ensureVisible(find.text('Sam Safety Officer').last);
+      await tester.tap(find.text('Sam Safety Officer').last);
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(
+        find.widgetWithText(FilledButton, 'Record meeting'),
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Record meeting'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Record'));
+      await tester.pumpAndSettle();
+
+      expect(service.calls.single['minutes'], {
+        'items': [
+          {
+            'title': 'Scaffold ties',
+            'discussed': 'Missing ties on level 3',
+            'decision': 'Replace before loading',
+          },
+        ],
+        'actions': [
+          {
+            'text': 'Replace missing ties',
+            'ownerUid': 'safety-officer-1',
+            'ownerName': 'Sam Safety Officer',
+          },
+        ],
+      });
+    });
+
+    testWidgets('weekly: the site\'s scheduled activities are offered '
+        'as subjects, the subcontractor Safety Officer and Quality '
+        'Control are suggested attendees, and signatures are offered', (
+      tester,
+    ) async {
+      tall(tester);
+      String? requestedWeek;
+      final people = [
+        _person('me', 'Eston', AppRole.siteManager),
+        _person(
+          'safety-officer-1',
+          'Sam Safety Officer',
+          AppRole.safetyOfficer,
+        ),
+        OrganizationUser(
+          uid: 'sub-1',
+          name: 'Sub Sam',
+          email: 'sub-1@example.com',
+          accountStatus: AccountStatus.active,
+          role: AppRole.worker,
+          workerType: WorkerType.subcontractor,
+          organizationId: 'org',
+          membershipStatus: MembershipStatus.active,
+          siteIds: const ['site-1'],
+        ),
+        OrganizationUser(
+          uid: 'qc-1',
+          name: 'Quinn Quality',
+          email: 'qc-1@example.com',
+          accountStatus: AccountStatus.active,
+          role: AppRole.worker,
+          organizationId: 'org',
+          membershipStatus: MembershipStatus.active,
+          trade: 'Quality Control',
+        ),
+        _person(
+          'worker-1',
+          'Wanjiru Worker',
+          AppRole.worker,
+          siteIds: ['site-1'],
+        ),
+      ];
+      await tester.pumpWidget(
+        ChangeNotifierProvider<SessionController>(
+          create: (_) => _Session(AppRole.safetyOfficer),
+          child: MaterialApp(
+            home: Scaffold(
+              body: RecordSafetyMeetingScreen(
+                organizationId: 'org',
+                kind: SafetyMeetingKind.weeklyEmployee,
+                service: service,
+                siteRepository: siteRepository,
+                loadPeople: (_) async => people,
+                loadWeekActivities: (_, _, weekStart) async {
+                  requestedWeek = weekStart;
+                  return ['Roof sheet removal', 'Welding bay'];
+                },
+                now: () => _now,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Weekly attendance: subcontractor Safety Officer and Quality
+      // Control are suggested alongside the site's Foreman and managers;
+      // an ordinary crew Worker is not (one tap away under show-all).
+      expect(find.text('Sub Sam'), findsOneWidget);
+      expect(find.text('Quinn Quality'), findsOneWidget);
+      expect(find.text('Wanjiru Worker'), findsNothing);
+      // Digital signatures are offered for a weekly meeting too (the
+      // alternative to the signed paper form attached as a file).
+      expect(find.text('Signatures'), findsOneWidget);
+
+      await tester.tap(find.text('Rosslyn Ridge'));
+      await tester.pumpAndSettle();
+      expect(requestedWeek, '2026-10-12');
+      expect(find.textContaining('Scheduled this week'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ActionChip, 'Roof sheet removal'));
+      await tester.pumpAndSettle();
+      expect(
+        find.widgetWithText(ActionChip, 'Roof sheet removal'),
+        findsNothing,
+      );
+      expect(find.widgetWithText(ActionChip, 'Welding bay'), findsOneWidget);
+    });
+
+    testWidgets('monthly: the usual minute topics are offered as '
+        'one-tap subjects', (tester) async {
+      tall(tester);
+      await tester.pumpWidget(
+        ChangeNotifierProvider<SessionController>(
+          create: (_) => _Session(AppRole.safetyOfficer),
+          child: MaterialApp(
+            home: Scaffold(
+              body: RecordSafetyMeetingScreen(
+                organizationId: 'org',
+                kind: SafetyMeetingKind.monthlySupervisory,
+                service: service,
+                siteRepository: siteRepository,
+                loadPeople: (_) async => _people,
+                now: () => _now,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final topic in [
+        'Safety concerns',
+        'Hazards',
+        'PPE',
+        'Actions taken',
+        'Work activities',
+      ]) {
+        expect(find.widgetWithText(ActionChip, topic), findsOneWidget);
+      }
+      await tester.tap(find.widgetWithText(ActionChip, 'PPE'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ActionChip, 'PPE'), findsNothing);
+      expect(find.text('PPE'), findsOneWidget);
+    });
+
+    testWidgets("weekly: the site's people, 'everyone attended', own "
+        'subjects with sub-points and visitors', (tester) async {
+      await openForm(
+        tester,
+        AppRole.safetyOfficer,
+        SafetyMeetingKind.weeklyEmployee,
+      );
+
+      // The one site is chosen for them.
       await tester.pumpAndSettle();
       expect(find.text('Fred Foreman'), findsOneWidget);
       expect(find.text('Sam Safety Officer'), findsOneWidget);
@@ -353,9 +595,16 @@ void main() {
       await tester.tap(find.text('Everyone listed attended'));
       await tester.enterText(
         find.widgetWithText(TextField, 'Another subject'),
-        'Heat stress',
+        'Housecleaning',
       );
       await tester.tap(find.text('Add subject'));
+      await tester.pumpAndSettle();
+      final pointField = find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.hintText == 'Add point',
+      );
+      await tester.ensureVisible(pointField);
+      await tester.enterText(pointField, 'Clear exits');
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Add point'));
       await tester.enterText(
         find.widgetWithText(TextField, 'Name'),
         'Visiting electrician',
@@ -370,12 +619,76 @@ void main() {
 
       final call = service.calls.single;
       expect(call['siteId'], 'site-1');
-      expect(call['topics'], ['Heat stress']);
+      expect(call['subjects'], [
+        {
+          'title': 'Housecleaning',
+          'points': ['Clear exits'],
+        },
+      ]);
+      expect(call['topics'], ['Housecleaning']);
       expect((call['attendeeUids']! as List).toSet(), {
         'foreman-1',
         'safety-officer-1',
       });
       expect(call['otherAttendees'], ['Visiting electrician']);
+    });
+
+    testWidgets('monthly: an attendee can sign in the app; the signature '
+        'uploads as a meeting attachment', (tester) async {
+      await openForm(
+        tester,
+        AppRole.safetyOfficer,
+        SafetyMeetingKind.monthlySupervisory,
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Another subject'),
+        'Open deficiencies',
+      );
+      await tester.tap(find.text('Add subject'));
+      await tester.tap(find.text('Sam Safety Officer'));
+      await tester.pumpAndSettle();
+
+      // Open Sam's signature pad and draw a stroke.
+      await tester.ensureVisible(find.text('Signatures'));
+      await tester.tap(find.text('Sign'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Sign here'), findsOneWidget);
+      final dialog = find.ancestor(
+        of: find.textContaining('Sign here'),
+        matching: find.byType(AlertDialog),
+      );
+      final pad = find.descendant(
+        of: dialog,
+        matching: find.byWidgetPredicate(
+          (w) => w is GestureDetector && w.onPanUpdate != null,
+        ),
+      );
+      await tester.drag(pad, const Offset(90, 40));
+      await tester.pump();
+      // Capturing the pad renders a real image; that completes outside
+      // the fake-async zone.
+      await tester.runAsync(() async {
+        await tester.tap(find.widgetWithText(FilledButton, 'Sign'));
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      });
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Sign here'), findsNothing);
+
+      await tester.ensureVisible(
+        find.widgetWithText(FilledButton, 'Record meeting'),
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Record meeting'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Record'));
+      await tester.pumpAndSettle();
+
+      final call = service.calls.single;
+      expect(call['meetingId'], 'allocated-meeting-1');
+      final attachments = call['attachments']! as List;
+      expect(attachments, hasLength(1));
+      expect((attachments.single as Map)['kind'], 'signature');
+      expect((attachments.single as Map)['attendeeName'], 'Sam Safety Officer');
+      expect((attachments.single as Map)['attendeeUid'], 'safety-officer-1');
     });
   });
 
@@ -437,7 +750,7 @@ void main() {
       ]) {
         expect(find.text(text), findsWidgets, reason: text);
       }
-      expect(find.text(sw.smRecordMeeting), findsNWidgets(2));
+      expect(find.text(sw.smRecordMeeting), findsNothing);
       expect(find.text('Record meeting'), findsNothing);
     });
 
@@ -449,23 +762,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(sw.smHeldWeek), findsOneWidget);
       expect(find.text(sw.smRunBy('Fred Foreman')), findsOneWidget);
-      expect(
-        find.text('${sw.smAttendedCount(2)} · ${sw.smSubjectCount(1)}'),
-        findsOneWidget,
-      );
+      expect(find.textContaining(sw.smSubjectCount(1)), findsOneWidget);
       await tester.tap(find.text(sw.smRunBy('Fred Foreman')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.text(sw.mtgDetailsTitle), findsOneWidget);
       expect(find.text(sw.smSubjects), findsOneWidget);
       expect(find.text(sw.smAttended), findsOneWidget);
-      expect(find.text('PPE'), findsOneWidget);
+      expect(find.textContaining('PPE'), findsOneWidget);
       expect(find.text('Sam Safety Officer'), findsOneWidget);
     });
 
     for (final (role, records) in [
-      (AppRole.foreman, 1),
-      (AppRole.safetyOfficer, 0),
+      (AppRole.foreman, 0),
+      (AppRole.safetyOfficer, 2),
     ]) {
       testWidgets('${role.name} can record $records meeting type(s) in '
           'Kiswahili', (tester) async {
@@ -487,12 +797,10 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('recording monthly in Kiswahili: subjects shown translated '
-        'but stored in the canonical English; roles translated', (
-      tester,
-    ) async {
+    testWidgets('recording monthly in Kiswahili: own typed subject stored '
+        'exactly as typed; roles translated', (tester) async {
       swPhone(tester);
-      await tester.pumpWidget(page(AppRole.siteManager));
+      await tester.pumpWidget(page(AppRole.safetyOfficer));
       await tester.pumpAndSettle();
       await tester.tap(find.text(sw.smRecordMeeting).last);
       await tester.pumpAndSettle();
@@ -503,11 +811,6 @@ void main() {
         findsOneWidget,
       );
       expect(find.text(sw.smAllSitesSub), findsOneWidget);
-      expect(find.text(sw.meetingTopicMonthly1), findsOneWidget);
-      expect(
-        find.text('Incidents reported this month and their review status'),
-        findsNothing,
-      );
       expect(
         find.text(localizedRole(sw, AppRole.safetyOfficer)),
         findsOneWidget,
@@ -519,7 +822,12 @@ void main() {
         findsOneWidget,
       );
 
-      await tester.tap(find.text(sw.meetingTopicMonthly1));
+      await tester.enterText(
+        find.widgetWithText(TextField, sw.smAnotherSubject),
+        'Upungufu wa vifaa',
+      );
+      await tester.tap(find.text(sw.smAddSubject));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Sam Safety Officer'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, sw.smRecordMeeting));
@@ -535,9 +843,15 @@ void main() {
           'kind': SafetyMeetingKind.monthlySupervisory,
           'siteId': null,
           'date': '2026-10-15',
-          'topics': ['Incidents reported this month and their review status'],
+          'subjects': [
+            {'title': 'Upungufu wa vifaa', 'points': <String>[]},
+          ],
+          'topics': ['Upungufu wa vifaa'],
           'attendeeUids': ['safety-officer-1'],
           'otherAttendees': <String>[],
+          'attachments': <Object?>[],
+          'meetingId': null,
+          'minutes': null,
         },
       ]);
       expect(find.text(sw.smRecorded(sw.meetingKindMonthly)), findsOneWidget);
@@ -546,9 +860,9 @@ void main() {
     testWidgets('recording weekly in Kiswahili: typed subjects and visitor '
         'names are sent exactly as typed', (tester) async {
       swPhone(tester);
-      await tester.pumpWidget(page(AppRole.foreman));
+      await tester.pumpWidget(page(AppRole.safetyOfficer));
       await tester.pumpAndSettle();
-      await tester.tap(find.text(sw.smRecordMeeting));
+      await tester.tap(find.text(sw.smRecordMeeting).first);
       await tester.pumpAndSettle();
       expect(find.text(sw.smOthersWeekly), findsOneWidget);
       await tester.tap(find.text(sw.smEveryoneAttended));
@@ -557,19 +871,25 @@ void main() {
         'Joto kali',
       );
       await tester.tap(find.text(sw.smAddSubject));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.widgetWithText(TextField, sw.smNameHint));
       await tester.enterText(
         find.widgetWithText(TextField, sw.smNameHint),
         'Fundi umeme mgeni',
       );
+      await tester.ensureVisible(find.text(sw.smAddPerson));
       await tester.tap(find.text(sw.smAddPerson));
       await tester.pumpAndSettle();
-      expect(find.text(sw.smRemove), findsNWidgets(2));
+      expect(find.text(sw.smRemove), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.tap(find.widgetWithText(FilledButton, sw.smRecordMeeting));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, sw.smRecord));
       await tester.pumpAndSettle();
       final call = service.calls.single;
+      expect(call['subjects'], [
+        {'title': 'Joto kali', 'points': <String>[]},
+      ]);
       expect(call['topics'], ['Joto kali']);
       expect(call['otherAttendees'], ['Fundi umeme mgeni']);
     });

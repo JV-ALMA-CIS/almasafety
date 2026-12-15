@@ -32,6 +32,7 @@ import {onDocumentCreated, onDocumentUpdated} from
   "firebase-functions/v2/firestore";
 import {onSchedule} from "firebase-functions/v2/scheduler";
 import {createNotification} from "./notification_callable";
+import {AlertSpec, listMessage} from "./alert_model";
 import {eligibleRecipients} from "./notification_pipeline";
 import {
   assignmentKey,
@@ -61,6 +62,8 @@ async function send(organizationId: string, recipients: string[], m: {
   relatedEntityType: string;
   relatedEntityId: string;
   idPrefix: string;
+  /** UPGRADE PHASE 2: the alert (category D), when this is one. */
+  alert?: AlertSpec;
 }): Promise<number> {
   let uids: string[];
   try {
@@ -78,7 +81,8 @@ async function send(organizationId: string, recipients: string[], m: {
         relatedEntityType: m.relatedEntityType,
         relatedEntityId: m.relatedEntityId,
         id: `${m.idPrefix}-${recipientUid}`.replace(/[^A-Za-z0-9_-]/g, "_")
-          .slice(0, 128)});
+          .slice(0, 128),
+        alert: m.alert});
       sent++;
     } catch (e) {
       logger.error("Could not send a briefing notification", e);
@@ -251,6 +255,21 @@ export async function briefingRequirementCreated(organizationId: string,
     relatedEntityType: "briefingRequirement",
     relatedEntityId: requirementId,
     idPrefix: `brief-new-${requirementId}`,
+    // UPGRADE PHASE 2 (D): new activity assignments are added to the
+    // worker's unread notice instead of one notification each.
+    alert: {kind: "briefingAssigned",
+      siteId: typeof r.siteId === "string" ? r.siteId : null,
+      group: {
+        key: "briefingAssigned",
+        item: {key: requirementId, label: `${activity} — ${site}`},
+        title: (count) => count === 1 ? "New safety briefing assigned" :
+          `${count} new safety briefings assigned`,
+        message: (labels) => labels.length === 1 ?
+          `${labels[0]}. ${instruction(video !== undefined)}` :
+          `${listMessage(labels)}
+Open Briefings in JVA Safety before ` +
+          "your scheduled work.",
+      }},
   });
 }
 
@@ -297,6 +316,19 @@ export async function videoVersionPublished(organizationId: string,
       relatedEntityType: "briefingRequirement",
       relatedEntityId: d.id,
       idPrefix: `video-${versionId}-${d.id}`,
+      // UPGRADE PHASE 2 (D): a revised (newly published) instruction; one
+      // notice per worker per video version, listing every briefing it
+      // now covers.
+      alert: {kind: "videoRevised",
+        siteId: typeof r.siteId === "string" ? r.siteId : null,
+        group: {
+          key: `videoRevised:${versionId}`,
+          item: {key: d.id, label: await lookups.activityName(r)},
+          title: () => "Safety video ready to watch",
+          message: (labels) => `${title} — ${instruction(true)}
+` +
+            listMessage(labels),
+        }},
     });
   }
   return sent;
@@ -384,6 +416,9 @@ export async function remindBriefingsAndMeetings(organizationId: string,
           relatedEntityType: "briefing",
           relatedEntityId: siteDoc.id,
           idPrefix: `week-videos-${siteDoc.id}-${siteToday}-${slot}`,
+          // UPGRADE PHASE 2 (D): outstanding briefings — already one digest
+          // per person per site per run.
+          alert: {kind: "briefingsOutstanding", siteId: siteDoc.id},
         });
       }
     }
@@ -410,6 +445,7 @@ export async function remindBriefingsAndMeetings(organizationId: string,
         relatedEntityType: "dailySafetyMeeting",
         relatedEntityId: meetingId,
         idPrefix: `meeting-remind-${siteDoc.id}-${today}-${slot}`,
+        alert: {kind: "meetingReminder", siteId: siteDoc.id},
       });
     }
   }

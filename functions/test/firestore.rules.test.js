@@ -984,6 +984,46 @@ describe("PHASE 2: no organization-wide catch-all read", () => {
         .doc(`organizations/${ORG_A}/hazards/hazard-1/notes/n1`).get());
     });
 
+  test("UPGRADE PHASES 2–3a: induction and alert-engine records are " +
+    "server-only — no client reads or writes, not even the person's own",
+  async () => {
+    const paths = [
+      `organizations/${ORG_A}/induction_programmes/p-1`,
+      `organizations/${ORG_A}/induction_programmes/p-1/versions/v-1`,
+      `organizations/${ORG_A}/induction_records/p-1__active-a`,
+      `organizations/${ORG_A}/induction_records/p-1__active-a/history/h-1`,
+      `organizations/${ORG_A}/induction_sessions/s-1`,
+      `organizations/${ORG_A}/induction_acknowledgements/s-1__active-a`,
+      `organizations/${ORG_A}/alert_groups/g-1`,
+      `organizations/${ORG_A}/alert_history/a-1`,
+    ];
+    await seed(async (db) => {
+      for (const path of paths) {
+        await db.doc(path).set({organizationId: ORG_A,
+          workerUid: "active-a", recipientUid: "active-a",
+          invitees: ["active-a"]});
+      }
+    });
+    for (const role of ["worker", "siteManager"]) {
+      await seed(async (db) => {
+        await db.doc(`users/active-a/memberships/${ORG_A}`)
+          .set(membership("active-a", ORG_A,
+            {role, siteIds: role === "worker" ? ["site-1"] : []}));
+      });
+      const db = actor("active-a", "active-a@example.com");
+      for (const path of paths) {
+        await assertFails(db.doc(path).get());
+        await assertFails(db.doc(path).set({organizationId: ORG_A}));
+        await assertFails(db.doc(path).delete());
+      }
+      await assertFails(db.collection(
+        `organizations/${ORG_A}/induction_records`).get());
+      await assertFails(db.collection(
+        `organizations/${ORG_A}/induction_sessions`)
+        .where("invitees", "array-contains", "active-a").get());
+    }
+  });
+
   test("man-hours are read by Foremen and Site Managers, not Workers",
     async () => {
       await assertFails(actor("active-a", "active-a@example.com")

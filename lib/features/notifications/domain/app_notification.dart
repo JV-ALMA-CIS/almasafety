@@ -2,6 +2,93 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../core/errors/app_exception.dart';
 import 'notification_type.dart';
 
+/// UPGRADE PHASE 2: the alert category of a notification (spec §7).
+enum AlertCategory {
+  /// A — scheduled activity briefings.
+  activityBriefing('A'),
+
+  /// B — immediate alerts: hazards, incidents, Stop Work, failed
+  /// inspections, restriction changes. Never grouped.
+  immediate('B'),
+
+  /// C — activity-specific reminders: hazards, controls, PPE.
+  activityReminder('C'),
+
+  /// D — training and acknowledgement.
+  training('D');
+
+  const AlertCategory(this.id);
+  final String id;
+
+  static AlertCategory? tryFromId(Object? id) {
+    for (final c in values) {
+      if (c.id == id) return c;
+    }
+    return null;
+  }
+}
+
+/// UPGRADE PHASE 2: the alert part of a notification, written only by the
+/// server (`notification_pipeline.ts`).
+///
+/// **Acknowledging an alert only records that the person has seen it.** It
+/// never means a hazard is controlled, a corrective action is complete,
+/// work is cleared to continue, or a briefing or training is done.
+class AlertInfo {
+  const AlertInfo({
+    required this.category,
+    required this.kind,
+    this.items = const [],
+    this.count = 1,
+    this.acknowledgedAt,
+    this.escalated = false,
+  });
+
+  final AlertCategory category;
+  final String kind;
+
+  /// What a grouped alert lists, one line each (A, C, D).
+  final List<String> items;
+  final int count;
+  final DateTime? acknowledgedAt;
+
+  /// A follow-up sent because someone else had not acknowledged an alert.
+  final bool escalated;
+
+  bool get isAcknowledged => acknowledgedAt != null;
+
+  /// Null when [data] is not a well-formed alert — the notification then
+  /// shows as a plain one.
+  static AlertInfo? tryParse(Object? data) {
+    if (data is! Map) return null;
+    final category = AlertCategory.tryFromId(data['category']);
+    final kind = data['kind'];
+    if (category == null || kind is! String || kind.isEmpty) return null;
+    final items = <String>[
+      for (final i
+          in (data['items'] is List ? data['items'] as List : const []))
+        if (i is Map &&
+            i['label'] is String &&
+            (i['label'] as String).isNotEmpty)
+          i['label'] as String,
+    ];
+    final count = data['count'];
+    final acknowledgedAt = data['acknowledgedAt'];
+    return AlertInfo(
+      category: category,
+      kind: kind,
+      items: items,
+      count: count is int && count > 0
+          ? count
+          : (items.isEmpty ? 1 : items.length),
+      acknowledgedAt: acknowledgedAt is Timestamp
+          ? acknowledgedAt.toDate()
+          : null,
+      escalated: kind == 'alertEscalated',
+    );
+  }
+}
+
 /// One notification for one user, stored flat at
 /// `organizations/{organizationId}/notifications/{id}` — a sibling of
 /// `safety_alerts`/`corrective_actions`, matching
@@ -51,6 +138,7 @@ class AppNotification {
     this.route,
     this.createdAt,
     this.readAt,
+    this.alert,
   });
 
   final String id;
@@ -71,6 +159,9 @@ class AppNotification {
   final bool isRead;
   final DateTime? createdAt;
   final DateTime? readAt;
+
+  /// UPGRADE PHASE 2: set when this notification is an alert (A–D).
+  final AlertInfo? alert;
 
   /// Parses a notification document. Throws [DataException] on a missing or
   /// malformed document — see [SafetyAlert.fromFirestore] for why.
@@ -126,6 +217,7 @@ class AppNotification {
       isRead: data['isRead'] as bool? ?? false,
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
       readAt: (data['readAt'] as Timestamp?)?.toDate(),
+      alert: AlertInfo.tryParse(data['alert']),
     );
   }
 }

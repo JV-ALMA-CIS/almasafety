@@ -7,17 +7,21 @@
  *     ai_extraction_runs/{runId}   — one per request (idempotent)
  *     ai_proposals/{proposalId}    — one per proposed item or finding
  *
- * WHO: the Admin only (content governance), on a DRAFT version — the same
- * authority that transcribes items by hand. The Safety Officer reviews the
- * resulting ITEMS exactly as before; proposals never reach them.
+ * WHO: running an extraction is Admin only (content governance), on a
+ * DRAFT version. TRIAGE (read/adopt/reject/defer) is the Admin OR the
+ * organization's Safety Officer (`requireProposalTriager`): the officer
+ * is the knowledgeable role that sorts the exceptions extraction
+ * leaves, so the Admin who only uploaded the documents need not judge
+ * safety content. The decider is recorded on every proposal.
  *
  * WHAT AI NEVER DOES: create items on its own, verify, approve, publish,
  * resolve an issue, fill a gap or decide materiality. A proposal becomes
- * content only when the Admin ADOPTS it — through the single item-creation
- * path (`addPlanItemInTx`) as an ordinary UNVERIFIED item authored by the
- * Admin, with provenance `origin.kind = "aiProposal"`. Adopting a finding
- * raises an ordinary review issue (origin "ai", raised by the Admin). The
- * Admin may also REJECT a proposal (optional reason) or DEFER it (a reason
+ * content only when a person ADOPTS it — through the single
+ * item-creation path (`addPlanItemInTx`) as an ordinary UNVERIFIED item
+ * authored by the decider, with provenance `origin.kind = "aiProposal"`.
+ * Adopting a finding raises an ordinary review issue (origin "ai",
+ * raised by the decider). Either triager may also REJECT a proposal
+ * (optional reason) or DEFER it (a reason
  * is required; it stays undecided and can later be adopted or rejected). A
  * version cannot be submitted for review while any ITEM proposal is
  * undecided — proposed or deferred. Findings are advisory (extraction
@@ -58,7 +62,7 @@ import {
   functionRegionProblem,
   runtimeConfigProblem,
 } from "./ai_runtime_config";
-import {requireContentGovernanceAdmin} from "./permissions";
+import {hasRoleCapability, requireContentGovernanceAdmin} from "./permissions";
 import {
   addPlanItemInTx,
   createIssue,
@@ -139,6 +143,41 @@ async function requireAdmin(request: CallableRequest): Promise<string> {
 }
 
 /**
+ * Authorises whoever may TRIAGE proposals (read them, adopt, reject or
+ * defer): an active Admin, or the organization's Safety Officer — the
+ * knowledgeable role that sorts the few exceptions the extraction
+ * leaves, so the Admin who only uploaded the documents is not asked to
+ * judge safety content. Running an extraction stays Admin only (it
+ * sends documents to Gemini and spends the run budget). The decider's
+ * uid is recorded on every proposal either way.
+ *
+ * @param {CallableRequest} request the request.
+ * @param {string} organizationId the organization.
+ * @return {Promise<string>} the caller's uid.
+ */
+async function requireProposalTriager(
+  request: CallableRequest, organizationId: string): Promise<string> {
+  const uid = request.auth?.uid;
+  if (!uid) throw denied();
+  const db = getFirestore();
+  const [profile, membership] = await Promise.all([
+    db.doc(`users/${uid}`).get(),
+    db.doc(`users/${uid}/memberships/${organizationId}`).get(),
+  ]);
+  try {
+    requireContentGovernanceAdmin(profile.data());
+    return uid;
+  } catch {
+    // Not an Admin: fall through to the Safety Officer check.
+  }
+  if (profile.data()?.accountStatus === "active" &&
+    hasRoleCapability(membership.data(), "verification.siteSafety")) {
+    return uid;
+  }
+  throw denied();
+}
+
+/**
  * The version's extraction collections.
  *
  * @param {string} org the organization.
@@ -203,13 +242,13 @@ async function versionRevisions(
 
 /**
  * Whether extraction may run here, and the version's runs and proposals.
- * Admin only.
+ * Admin or the organization's Safety Officer (triage read access).
  */
 export const getSafetyPlanAiExtraction = onCall(async (request) => {
   const organizationId = arg(request, "organizationId");
   const planId = arg(request, "planId");
   const versionId = arg(request, "versionId");
-  await requireAdmin(request);
+  await requireProposalTriager(request, organizationId);
   const refs = aiRefs(organizationId, planId, versionId);
   const [version, runs, proposals] = await Promise.all([
     refs.version.get(), refs.runs.get(), refs.proposals.get(),
@@ -526,7 +565,10 @@ async function runExtraction(request: CallableRequest) {
     const counts = {items: normalized.items.length,
       findings: normalized.findings.length,
       dropped: normalized.dropped.length,
-      flagged: normalized.items.filter((p) => p.flags.length > 0).length};
+      // Genuine flags only: the informational AI-classification
+      // confirmations on nearly every control are not extraction errors.
+      flagged: normalized.items.filter((p) =>
+        p.flags.some((f) => f.type !== "aiClassification")).length};
     await db.runTransaction(async (tx) => {
       tx.update(runRef, {
         status: "completed", completedAt: FieldValue.serverTimestamp(),
@@ -606,11 +648,13 @@ async function undecidedProposal(
 }
 
 /**
- * ADOPTS one proposal. Admin only, draft only. An item proposal becomes an
- * ordinary UNVERIFIED item authored by the Admin (the Admin may correct its
- * fields, citations and source text first, and must choose a parent when
- * none is resolved). For a finding proposal, adopting is a PERSON'S
- * decision to raise the advisory note as an open (blocking) review issue.
+ * ADOPTS one proposal. Admin or Safety Officer, draft only. An item
+ * proposal becomes an ordinary UNVERIFIED item authored by the decider
+ * (they may correct its fields, citations and source text first, and
+ * must choose a parent when none is resolved — the knowledgeable triage
+ * the Admin who only uploaded the documents should not have to make).
+ * For a finding proposal, adopting is a PERSON'S decision to raise the
+ * advisory note as an open (blocking) review issue.
  */
 export const adoptSafetyPlanAiProposal = onCall(async (request) => {
   const organizationId = arg(request, "organizationId");
@@ -619,7 +663,7 @@ export const adoptSafetyPlanAiProposal = onCall(async (request) => {
   const proposalId = arg(request, "proposalId", 128);
   const data = (request.data ?? {}) as Record<string, unknown>;
   const parentItemId = optionalArg(request, "parentItemId", 128);
-  const uid = await requireAdmin(request);
+  const uid = await requireProposalTriager(request, organizationId);
   return adoptProposal({organizationId, planId, versionId, proposalId,
     data, parentItemId, uid});
 });
@@ -772,7 +816,10 @@ const ADOPT_ORDER = ["site", "emergencyInfo", "workPackage", "activity",
  * notes that never block, unless a person raises one. Deferred
  * proposals are left for the Admin. What cannot be adopted (no resolvable
  * parent, a second site, …) is skipped and reported, never forced. Adopted
- * items stay UNVERIFIED until the Safety Officer verifies them.
+ * items stay UNVERIFIED until the Safety Officer verifies them. When
+ * several proposed sites disagree (any genuine flag), NO site is adopted
+ * in bulk — the Admin adopts the correct site individually first, so
+ * proposal order alone never chooses a project identity.
  */
 export const adoptAllSafetyPlanAiProposals = onCall(
   {timeoutSeconds: 540},
@@ -787,7 +834,7 @@ export const adoptAllSafetyPlanAiProposals = onCall(
     ) {
       throw new HttpsError("invalid-argument", "Unknown proposal type.");
     }
-    const uid = await requireAdmin(request);
+    const uid = await requireProposalTriager(request, organizationId);
     const refs = aiRefs(organizationId, planId, versionId);
     const version = (await refs.version.get()).data();
     if (!version || version.status !== "draft") {
@@ -827,10 +874,27 @@ export const adoptAllSafetyPlanAiProposals = onCall(
         Math.max(0, ADOPT_ORDER.indexOf(d.data().type));
     open.sort((x, y) => rank(x) - rank(y) ||
       (x.data().order ?? 0) - (y.data().order ?? 0));
+    // Several proposed sites that disagree (any genuine flag) are a
+    // person's decision, never bulk adoption's by proposal order: skip
+    // every site proposal here. Adopting the correct site individually
+    // is the explicit human choice. Mirrored by the panel's
+    // eligibility rule (`canonicalSiteProposalId` / `bulkAdoptable`).
+    const proposedSites = allOpen.filter((doc) =>
+      doc.data().kind !== "finding" && doc.data().type === "site");
+    const ambiguousSites = proposedSites.length > 1 &&
+      proposedSites.some((doc) =>
+        ((doc.data().flags ?? []) as Array<{type?: string}>)
+          .some((f) => f.type !== "aiClassification"));
     let adopted = 0;
     const skipped: Array<{proposalId: string; reason: string}> = [];
     for (const d of open) {
       try {
+        if (ambiguousSites && d.data().kind !== "finding" &&
+          d.data().type === "site") {
+          throw new HttpsError("failed-precondition",
+            "Several site proposals disagree. Adopt the correct site " +
+            "individually first; reject the duplicates.");
+        }
         await adoptProposal({organizationId, planId, versionId,
           proposalId: d.id, data: {}, parentItemId: null, uid});
         adopted++;
@@ -843,14 +907,14 @@ export const adoptAllSafetyPlanAiProposals = onCall(
       skippedCount: skipped.length};
   });
 
-/** REJECTS one proposal (optional reason). Admin only, draft only. */
+/** REJECTS one proposal (optional reason). Admin/Safety Officer, draft only. */
 export const rejectSafetyPlanAiProposal = onCall(async (request) => {
   const organizationId = arg(request, "organizationId");
   const planId = arg(request, "planId");
   const versionId = arg(request, "versionId");
   const proposalId = arg(request, "proposalId", 128);
   const reason = optionalArg(request, "reason", 1000);
-  const uid = await requireAdmin(request);
+  const uid = await requireProposalTriager(request, organizationId);
   const refs = aiRefs(organizationId, planId, versionId);
   const proposalRef = refs.proposals.doc(proposalId);
   await getFirestore().runTransaction(async (tx) => {
@@ -866,11 +930,11 @@ export const rejectSafetyPlanAiProposal = onCall(async (request) => {
 });
 
 /**
- * DEFERS one proposal: the Admin needs more information before deciding
- * (a reason is required). It stays undecided — a deferred ITEM proposal
- * still blocks submission — and can be adopted or rejected later. Admin
- * only, draft only. Deferring an already deferred proposal updates the
- * reason (audited).
+ * DEFERS one proposal: the decider needs more information before
+ * deciding (a reason is required). It stays undecided — a deferred
+ * ITEM proposal still blocks submission — and can be adopted or
+ * rejected later. Admin/Safety Officer, draft only. Deferring an
+ * already deferred proposal updates the reason (audited).
  */
 export const deferSafetyPlanAiProposal = onCall(async (request) => {
   const organizationId = arg(request, "organizationId");
@@ -878,7 +942,7 @@ export const deferSafetyPlanAiProposal = onCall(async (request) => {
   const versionId = arg(request, "versionId");
   const proposalId = arg(request, "proposalId", 128);
   const reason = arg(request, "reason", 1000);
-  const uid = await requireAdmin(request);
+  const uid = await requireProposalTriager(request, organizationId);
   const refs = aiRefs(organizationId, planId, versionId);
   const proposalRef = refs.proposals.doc(proposalId);
   await getFirestore().runTransaction(async (tx) => {

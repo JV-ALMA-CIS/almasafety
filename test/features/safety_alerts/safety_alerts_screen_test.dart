@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:jva_safety/core/services/firestore_service.dart';
 import 'package:jva_safety/core/services/session_controller.dart';
+import 'package:jva_safety/core/widgets/safety_visual_cards.dart';
 import 'package:jva_safety/features/authentication/domain/account_status.dart';
 import 'package:jva_safety/features/authentication/domain/app_role.dart';
 import 'package:jva_safety/features/authentication/domain/membership.dart';
@@ -86,6 +87,7 @@ void main() {
     String orgId,
     String id, {
     String siteId = 'site-1',
+    String severity = 'high',
   }) async {
     await firestore.doc('organizations/$orgId/safety_alerts/$id').set({
       'organizationId': orgId,
@@ -93,7 +95,7 @@ void main() {
       'siteId': siteId,
       'title': 'Alert $id',
       'description': 'Description $id',
-      'severity': 'high',
+      'severity': severity,
       'category': 'safety',
       'status': 'active',
       'createdBy': 'uid-1',
@@ -173,6 +175,21 @@ void main() {
       expect(find.text('Organization'), findsNothing);
       expect(find.text('Safety Alerts'), findsOneWidget);
       expect(find.text('Alert alert-1'), findsOneWidget);
+    });
+
+    testWidgets('a critical alert leads with a STOP banner that is never '
+        'reduced to a badge', (tester) async {
+      await seedOrg('alpha');
+      await seedSite('alpha', 'site-1');
+      await seedAlert('alpha', 'alert-c', severity: 'critical');
+
+      await tester.pumpWidget(wrap(role: AppRole.admin, organizationId: null));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(StopWarningBanner), findsOneWidget);
+      expect(find.text('CRITICAL'), findsOneWidget);
+      expect(find.text('Stop and act immediately'), findsWidgets);
+      expect(find.byIcon(Icons.front_hand), findsWidgets);
     });
 
     testWidgets('shows an organization picker instead of being blocked', (

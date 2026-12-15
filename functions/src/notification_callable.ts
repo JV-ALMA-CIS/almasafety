@@ -57,6 +57,7 @@
 import {FieldValue, getFirestore} from "firebase-admin/firestore";
 import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
 import {publishNotification} from "./notification_pipeline";
+import {AlertSpec} from "./alert_model";
 
 const NOTIFICATION_TYPES = [
   "safetyAlert",
@@ -138,6 +139,8 @@ export async function createNotification(params: {
   route?: string;
   id?: string;
   urgent?: boolean;
+  /** UPGRADE PHASE 2: makes the notification an alert (alert_model.ts). */
+  alert?: AlertSpec;
 }): Promise<string> {
   // P2a: the same inbox document as before, now written together with its
   // central event and per-channel delivery records (notification_pipeline.ts).

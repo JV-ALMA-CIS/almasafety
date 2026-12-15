@@ -872,9 +872,29 @@ export const withdrawSafetyPlanItem = onCall(async (request) => {
 });
 
 /**
+ * Who AUTHORED an item's content, for verification independence.
+ * A hand-entered or corrected item is authored by its creator /
+ * lastCorrectedBy. An AI proposal adopted UNCHANGED is authored by the
+ * source document and the model — the decider only accepted it — so
+ * their uid as `createdBy` does not block them verifying it (that
+ * check against the cited page is the real review). A decider who
+ * corrected fields before adoption (`editedBeforeAdoption`) or after
+ * (`lastCorrectedBy`) DID author content and stays blocked.
+ *
+ * @param {Data} item the item document.
+ * @return {Array<string | null | undefined>} the author uids.
+ */
+function itemAuthors(item: Data): Array<string | null | undefined> {
+  const origin = item.origin as Data | undefined;
+  const aiUnchanged = origin?.kind === "aiProposal" &&
+    origin?.editedBeforeAdoption !== true;
+  return [aiUnchanged ? null : item.createdBy, item.lastCorrectedBy];
+}
+
+/**
  * The Safety Officer's independent check of one item against its cited
  * source: `verified`, or `disputed` with a note. Draft only. Nobody
- * verifies an item they transcribed or corrected.
+ * verifies an item they authored or corrected (see [itemAuthors]).
  */
 export const verifySafetyPlanItem = onCall(async (request) => {
   const organizationId = arg(request, "organizationId");
@@ -900,8 +920,7 @@ export const verifySafetyPlanItem = onCall(async (request) => {
     requireStatus(version, ["inReview"], "verify items in");
     const item = await load(tx, itemRef, "item");
     if (item.status !== "active") throw precondition("That item is withdrawn.");
-    assertIndependentVerifier(officer.uid, [item.createdBy,
-      item.lastCorrectedBy]);
+    assertIndependentVerifier(officer.uid, itemAuthors(item));
     if (decision === "verified" && item.citationOutdated) {
       throw precondition("Its citation points to a replaced document; it " +
         "must be corrected against the new revision first.");
@@ -926,7 +945,8 @@ export const verifySafetyPlanItem = onCall(async (request) => {
  * in review at once, after confirming they checked them against the cited
  * pages (`confirmChecked: true`). Exactly the per-item rules of
  * `verifySafetyPlanItem`: active items only; never an item the officer
- * created or last corrected (independence); never one whose citation
+ * authored or corrected ([itemAuthors] — an AI item the officer adopted
+ * unchanged is verifiable by them); never one whose citation
  * points to a replaced document. Disputed items are left as they are.
  * What is skipped is reported. Each item is audited.
  */
@@ -949,7 +969,7 @@ export const verifyAllSafetyPlanItems = onCall({timeoutSeconds: 300},
     const skipped: Array<{itemId: string; reason: string}> = [];
     const eligible = items.filter((d) => {
       const it = d.data();
-      if (it.createdBy === officer.uid || it.lastCorrectedBy === officer.uid) {
+      if (itemAuthors(it).some((uid) => uid === officer.uid)) {
         skipped.push({itemId: d.id, reason: "You entered or corrected it: " +
           "another person must verify it."});
         return false;

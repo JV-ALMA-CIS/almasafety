@@ -1,0 +1,632 @@
+/**
+ * UPGRADE PHASE 2 — the alert engine (spec §7): acknowledgement, the
+ * acknowledgement view, escalation and category C reminders. The taxonomy
+ * and grouping rule are in `alert_model.ts`; grouping and alert history
+ * are written by the notification pipeline (`publishNotification`), so
+ * delivery, push retries and recipient checks are exactly as before.
+ *
+ * ACKNOWLEDGEMENT — `acknowledgeAlert`
+ *   Only the alert's own recipient acknowledges it; it records that they
+ *   SAW it. It reads and writes nothing but their own notification, the
+ *   alert history and the audit log. It does not control a hazard,
+ *   complete or approve a corrective action, satisfy a briefing, training
+ *   or video record, resume a Stop Work or clear any work — those stay
+ *   with their own workflows and the people who own them.
+ *
+ * ACKNOWLEDGEMENT VIEW — `getAlertAcknowledgements`
+ *   For one immediate (B) alert source, who was alerted, who opened it and
+ *   who acknowledged it. Active Site Managers (organisation scope) and
+ *   Safety Officers (oversight) of the organisation only.
+ *
+ * ESCALATION — `escalateAlerts`
+ *   Re-alerts named roles about an alert still unacknowledged after a set
+ *   time, once per step, with history. THE POLICY IS NOT DECIDED: the spec
+ *   asks for escalation but sets no timings, recipients or levels, so
+ *   [ESCALATION_POLICY] is empty and nothing escalates until it is filled
+ *   in. The mechanism is tested with a policy supplied by the tests.
+ *
+ * CATEGORY C — activity-specific reminders
+ *   When the Site Manager publishes (issues) a week, each assigned person
+ *   gets ONE alert listing each of their activities with its PPE, hazards
+ *   and controls as verified in the baseline (snapshotted on the entry —
+ *   quoted, never rewritten or machine-translated). A person added to an
+ *   activity of an already published week gets that activity added.
+ */
+
+import {FieldValue, getFirestore} from "firebase-admin/firestore";
+import * as logger from "firebase-functions/logger";
+import {HttpsError, onCall} from "firebase-functions/v2/https";
+import {onDocumentUpdated, onDocumentWritten} from
+  "firebase-functions/v2/firestore";
+import {onSchedule} from "firebase-functions/v2/scheduler";
+import {AlertKind, listMessage} from "./alert_model";
+import {createNotification} from "./notification_callable";
+import {eligibleRecipients} from "./notification_pipeline";
+import {foremenAt, managersOf, safetyOfficersOf} from
+  "./notification_triggers";
+import {operationalScope, oversightScope} from "./permissions";
+
+type Data = FirebaseFirestore.DocumentData;
+
+const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+
+/**
+ * The opaque refusal.
+ *
+ * @return {HttpsError} permission-denied.
+ */
+function denied(): HttpsError {
+  return new HttpsError("permission-denied",
+    "You do not have permission to do that.");
+}
+
+/**
+ * A required plain id argument.
+ *
+ * @param {unknown} data the request data.
+ * @param {string} field the argument.
+ * @return {string} the id.
+ */
+function idArg(data: unknown, field: string): string {
+  const value = (data as Record<string, unknown> | null)?.[field];
+  if (typeof value !== "string" || !ID_RE.test(value.trim())) {
+    throw new HttpsError("invalid-argument", `${field} is not a valid id.`);
+  }
+  return value.trim();
+}
+
+// ---------------------------------------------------------------------------
+// Acknowledgement
+// ---------------------------------------------------------------------------
+
+/**
+ * The recipient acknowledges their own alert: they have SEEN it. Nothing
+ * else changes — see this file's header.
+ */
+export const acknowledgeAlert = onCall(async (request) => {
+  const organizationId = idArg(request.data, "organizationId");
+  const notificationId = idArg(request.data, "notificationId");
+  const uid = request.auth?.uid;
+  if (!uid) throw denied();
+  const db = getFirestore();
+  const profile = (await db.doc(`users/${uid}`).get()).data();
+  if (profile?.accountStatus !== "active") throw denied();
+  const ref = db.doc(
+    `organizations/${organizationId}/notifications/${notificationId}`);
+  const result = await db.runTransaction(async (tx) => {
+    const n = (await tx.get(ref)).data();
+    if (!n || n.organizationId !== organizationId) {
+      throw new HttpsError("not-found", "That alert no longer exists.");
+    }
+    if (n.recipientUid !== uid) throw denied();
+    if (!n.alert || typeof n.alert !== "object") {
+      throw new HttpsError("failed-precondition",
+        "This notification is not an alert.");
+    }
+    if (n.alert.acknowledgedAt != null) return {already: true};
+    const now = FieldValue.serverTimestamp();
+    tx.update(ref, {
+      "alert.acknowledgedAt": now,
+      "alert.open": false,
+      ...(n.isRead === true ? {} : {isRead: true, readAt: now}),
+    });
+    tx.create(db.collection(`organizations/${organizationId}/alert_history`)
+      .doc(), {
+      organizationId, notificationId, recipientUid: uid,
+      kind: n.alert.kind ?? null, category: n.alert.category ?? null,
+      action: "acknowledged", actorUid: uid, at: now,
+    });
+    tx.create(db.collection("audit_logs").doc(), {
+      organizationId, actorUid: uid, action: "alert.acknowledged",
+      targetCollection: "notifications", targetDocId: notificationId,
+      metadata: {
+        kind: n.alert.kind ?? null, category: n.alert.category ?? null,
+        relatedEntityType: n.relatedEntityType ?? null,
+        relatedEntityId: n.relatedEntityId ?? null,
+        // Seen only: never a control, approval, completion or clearance.
+        meaning: "seen",
+      },
+      createdAt: now,
+    });
+    return {already: false};
+  });
+  return {organizationId, notificationId, ...result};
+});
+
+/** The B alert sources whose acknowledgements can be viewed. */
+const ACK_VIEW_SOURCES = new Set([
+  "hazard", "incident", "stopWork", "safetyAlert", "inspection",
+  "preStartCheck", "dailySafetyMeeting",
+]);
+
+/**
+ * Site Manager or Safety Officer: who was alerted about one immediate (B)
+ * alert source, who opened it and who acknowledged it.
+ */
+export const getAlertAcknowledgements = onCall(async (request) => {
+  const organizationId = idArg(request.data, "organizationId");
+  const relatedEntityId = idArg(request.data, "relatedEntityId");
+  const relatedEntityType = String(
+    (request.data ?? {}).relatedEntityType ?? "");
+  if (!ACK_VIEW_SOURCES.has(relatedEntityType)) {
+    throw new HttpsError("invalid-argument",
+      "That kind of record has no alert acknowledgements.");
+  }
+  const uid = request.auth?.uid;
+  if (!uid) throw denied();
+  const db = getFirestore();
+  const [profile, membership] = await Promise.all([
+    db.doc(`users/${uid}`).get(),
+    db.doc(`users/${uid}/memberships/${organizationId}`).get(),
+  ]);
+  const m = membership.data();
+  if (profile.data()?.accountStatus !== "active" ||
+    !(operationalScope(m)?.kind === "organization" || oversightScope(m))) {
+    throw denied();
+  }
+  const sent = await db.collection(
+    `organizations/${organizationId}/notifications`)
+    .where("relatedEntityId", "==", relatedEntityId).get();
+  const alerts = sent.docs.map((d) => ({id: d.id, ...d.data()} as Data))
+    .filter((n) => n.relatedEntityType === relatedEntityType &&
+      n.alert && n.alert.category === "B" &&
+      n.alert.kind !== "alertEscalated");
+  const people = [...new Set(alerts.map((n) => String(n.recipientUid)))];
+  const profiles = people.length ? await db.getAll(
+    ...people.map((p) => db.doc(`users/${p}`))) : [];
+  const names = new Map(profiles.map((p) =>
+    [p.id, String(p.data()?.name ?? "")]));
+  const millis = (v: unknown) =>
+    v && typeof (v as {toMillis?: unknown}).toMillis === "function" ?
+      (v as FirebaseFirestore.Timestamp).toMillis() : null;
+  const recipients = alerts.map((n) => ({
+    uid: n.recipientUid,
+    name: names.get(String(n.recipientUid)) || "",
+    alertedAt: millis(n.createdAt),
+    readAt: millis(n.readAt),
+    acknowledgedAt: millis(n.alert.acknowledgedAt),
+  })).sort((a, b) => a.name.localeCompare(b.name));
+  return {
+    organizationId, relatedEntityType, relatedEntityId,
+    alerted: recipients.length,
+    acknowledged: recipients.filter((r) => r.acknowledgedAt !== null).length,
+    recipients,
+  };
+});
+
+// ---------------------------------------------------------------------------
+// Escalation
+// ---------------------------------------------------------------------------
+
+/** Who an escalation step re-alerts. */
+export type EscalationRole = "siteManager" | "safetyOfficer" | "siteForemen";
+
+/** One step: after [afterMinutes] unacknowledged, alert [notify]. */
+export interface EscalationStep {
+  afterMinutes: number;
+  notify: EscalationRole[];
+}
+
+/**
+ * DECISION PENDING — the escalation policy per alert kind. The spec asks
+ * for escalation but defines no timings, recipients or levels, and none
+ * may be invented, so this is EMPTY: `escalateAlerts` does nothing until
+ * the organisation's safety lead approves the steps.
+ */
+let ESCALATION_POLICY: Partial<Record<AlertKind, EscalationStep[]>> = {};
+
+/**
+ * Tests only: supplies a policy for the escalation mechanism.
+ *
+ * @param {object} policy the policy, or {} to clear it.
+ */
+export function setEscalationPolicyForTesting(
+  policy: Partial<Record<AlertKind, EscalationStep[]>>
+): void {
+  ESCALATION_POLICY = policy;
+}
+
+/**
+ * Who [roles] are for an alert at [siteId].
+ *
+ * @param {string} organizationId the organization.
+ * @param {string | null} siteId the alert's site.
+ * @param {EscalationRole[]} roles the roles.
+ * @return {Promise<string[]>} their uids.
+ */
+async function escalationRecipients(organizationId: string,
+  siteId: string | null, roles: EscalationRole[]): Promise<string[]> {
+  const uids: string[] = [];
+  if (roles.includes("siteManager")) {
+    uids.push(...await managersOf(organizationId));
+  }
+  if (roles.includes("safetyOfficer")) {
+    uids.push(...await safetyOfficersOf(organizationId));
+  }
+  if (roles.includes("siteForemen") && siteId) {
+    uids.push(...await foremenAt(organizationId, siteId));
+  }
+  return [...new Set(uids)];
+}
+
+/**
+ * Escalates [organizationId]'s unacknowledged alerts due at [now].
+ *
+ * @param {string} organizationId the organization.
+ * @param {Date} now the current time.
+ * @return {Promise<number>} escalation alerts sent.
+ */
+export async function escalateOrganization(
+  organizationId: string, now: Date
+): Promise<number> {
+  const kinds = Object.keys(ESCALATION_POLICY).filter((k) =>
+    (ESCALATION_POLICY[k as AlertKind] ?? []).length > 0);
+  if (kinds.length === 0) return 0;
+  const db = getFirestore();
+  const open = await db.collection(
+    `organizations/${organizationId}/notifications`)
+    .where("alert.open", "==", true).get();
+  let sent = 0;
+  for (const doc of open.docs) {
+    const n = doc.data();
+    const steps = ESCALATION_POLICY[n.alert?.kind as AlertKind];
+    if (!steps || steps.length === 0) continue;
+    const created = n.createdAt?.toMillis?.() as number | undefined;
+    if (typeof created !== "number") continue;
+    const ageMinutes = (now.getTime() - created) / 60000;
+    let level = Number(n.alert.escalationLevel ?? 0);
+    while (level < steps.length && ageMinutes >= steps[level].afterMinutes) {
+      const step = steps[level];
+      level++;
+      const siteId = typeof n.alert.siteId === "string" ?
+        n.alert.siteId : null;
+      const who = (await escalationRecipients(organizationId, siteId,
+        step.notify)).filter((uid) => uid !== n.recipientUid);
+      const recipientName = String((await db.doc(
+        `users/${n.recipientUid}`).get()).data()?.name ?? "") ||
+        "A recipient";
+      for (const uid of who) {
+        try {
+          await createNotification({
+            organizationId, recipientUid: uid, type: n.type,
+            title: `Not yet acknowledged: ${String(n.title)}`.slice(0, 160),
+            message: `${recipientName} has not acknowledged this alert. ` +
+              "Check that they know about it.",
+            relatedEntityType: n.relatedEntityType ?? undefined,
+            relatedEntityId: n.relatedEntityId ?? undefined,
+            id: `escalation-${doc.id}-${level}-${uid}`.slice(0, 128),
+            alert: {kind: "alertEscalated", category: n.alert.category,
+              siteId, escalatedFrom: doc.id},
+          });
+          sent++;
+        } catch (e) {
+          logger.error("Could not send an alert escalation", e);
+        }
+      }
+      await doc.ref.update({"alert.escalationLevel": level});
+      await db.collection(`organizations/${organizationId}/alert_history`)
+        .add({organizationId, notificationId: doc.id,
+          recipientUid: n.recipientUid, kind: n.alert.kind,
+          category: n.alert.category, action: "escalated", level,
+          escalatedTo: who, actorUid: null,
+          at: FieldValue.serverTimestamp()});
+    }
+  }
+  return sent;
+}
+
+/** Every 15 minutes: does nothing while the policy is empty. */
+export const escalateAlerts = onSchedule(
+  {schedule: "every 15 minutes", timeoutSeconds: 120}, async () => {
+    if (Object.keys(ESCALATION_POLICY).length === 0) return;
+    const orgs = await getFirestore().collection("organizations").get();
+    for (const org of orgs.docs) {
+      try {
+        await escalateOrganization(org.id, new Date());
+      } catch (e) {
+        logger.error("Alert escalation failed", {org: org.id, error: e});
+      }
+    }
+  });
+
+// ---------------------------------------------------------------------------
+// Category C — activity-specific reminders
+// ---------------------------------------------------------------------------
+
+/**
+ * One activity's reminder line: its requirements as verified, quoted.
+ *
+ * @param {Data} entry the schedule entry.
+ * @return {string} the line.
+ */
+export function activityReminderLine(entry: Data): string {
+  const req = (entry.requirements ?? {}) as Data;
+  const text = (xs: unknown) => (Array.isArray(xs) ? xs : [])
+    .map((x) => typeof x === "string" ? x : String(x?.description ?? ""))
+    .map((s) => s.trim()).filter(Boolean);
+  const ppe = text(req.ppe);
+  const ppeSet = new Set(ppe);
+  const hazards = text(req.hazards);
+  const controls = text(req.controls).filter((c) => !ppeSet.has(c));
+  const parts = [
+    ...(ppe.length ? [`PPE: ${ppe.join(", ")}`] : []),
+    ...(hazards.length ? [`Hazards: ${hazards.join("; ")}`] : []),
+    ...(controls.length ? [`Controls: ${controls.join("; ")}`] : []),
+  ];
+  const name = String(entry.activityName ?? "") || "Activity";
+  return parts.length ? `${name} — ${parts.join(" · ")}` : name;
+}
+
+/**
+ * Sends the category C reminders of a published week: each assigned
+ * person gets one grouped alert of their activities.
+ *
+ * @param {string} organizationId the organization.
+ * @param {string} scheduleId the week.
+ * @param {object} [only] limit to these people on this entry.
+ * @param {string} only.entryId the entry.
+ * @param {string[]} only.people the people added to it.
+ * @param {object} [opts] extra behaviour.
+ * @param {string} [opts.idSuffix] appended to notification ids (the
+ * daily run uses the date, so each day is a new reminder).
+ * @param {string[]} [opts.days] only entries covering one of these days.
+ * @return {Promise<number>} reminders sent.
+ */
+export async function sendActivityReminders(
+  organizationId: string, scheduleId: string,
+  only?: {entryId: string; people: string[]},
+  opts?: {idSuffix?: string; days?: string[]},
+): Promise<number> {
+  const db = getFirestore();
+  const weekRef = db.doc(
+    `organizations/${organizationId}/work_schedules/${scheduleId}`);
+  const week = (await weekRef.get()).data();
+  if (week?.status !== "issued") return 0;
+  const entries = only ?
+    [await weekRef.collection("entries").doc(only.entryId).get()] :
+    (await weekRef.collection("entries")
+      .where("status", "==", "scheduled").get()).docs;
+  const site = typeof week.siteId === "string" ? week.siteId : null;
+  let sent = 0;
+  for (const doc of entries) {
+    const entry = doc.data();
+    if (!entry || entry.status !== "scheduled") continue;
+    const onlyDays = opts?.days;
+    if (onlyDays && !(Array.isArray(entry.days) &&
+      entry.days.some((d: unknown) => onlyDays.includes(d as string)))) {
+      continue;
+    }
+    const assigned = [entry.foremanUid, ...(entry.crewUids ?? [])]
+      .filter((u): u is string => typeof u === "string" && u.length > 0);
+    const people = only ?
+      assigned.filter((u) => only.people.includes(u)) : assigned;
+    if (people.length === 0) continue;
+    const recipients = await eligibleRecipients(organizationId, people);
+    const line = activityReminderLine(entry);
+    for (const uid of recipients) {
+      try {
+        await createNotification({
+          organizationId, recipientUid: uid, type: "riskAssessment",
+          title: `Safety reminder: ${String(entry.activityName ?? "")}`
+            .slice(0, 140),
+          message: line,
+          relatedEntityType: "workSchedule",
+          relatedEntityId: scheduleId,
+          id: (`activity-reminder-${scheduleId}-${doc.id}-${uid}` +
+            `${opts?.idSuffix ?? ""}`)
+            .replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 128),
+          alert: {kind: "activityReminder", siteId: site,
+            group: {
+              key: `activityReminder:${scheduleId}`,
+              item: {key: doc.id, label: line},
+              title: (count) => count === 1 ?
+                `Safety reminder: ${String(entry.activityName ?? "")}` :
+                `${count} activity safety reminders this week`,
+              message: (labels) => listMessage(labels, 8),
+            }},
+        });
+        sent++;
+      } catch (e) {
+        logger.error("Could not send an activity reminder", e);
+      }
+    }
+  }
+  return sent;
+}
+
+/** A week was published: remind each assigned person of their activities. */
+export const onWeekPublishedSendActivityReminders = onDocumentUpdated(
+  "organizations/{orgId}/work_schedules/{scheduleId}", async (event) => {
+    const before = event.data?.before.data();
+    const after = event.data?.after.data();
+    if (after?.status !== "issued" || before?.status === "issued") return;
+    await sendActivityReminders(event.params.orgId, event.params.scheduleId);
+  });
+
+/**
+ * Someone was added to an activity of an already published week: remind
+ * them (only them) of it.
+ */
+export const onPublishedEntryAssignmentChanged = onDocumentWritten(
+  "organizations/{orgId}/work_schedules/{scheduleId}/entries/{entryId}",
+  async (event) => {
+    const before = event.data?.before.data();
+    const after = event.data?.after.data();
+    if (!after || after.status !== "scheduled") return;
+    const people = (d: Data | undefined) => new Set(
+      [d?.foremanUid, ...(d?.crewUids ?? [])]
+        .filter((u): u is string => typeof u === "string"));
+    const was = people(before);
+    const added = [...people(after)].filter((u) => !was.has(u));
+    if (added.length === 0) return;
+    await sendActivityReminders(event.params.orgId, event.params.scheduleId,
+      {entryId: event.params.entryId, people: added});
+  });
+
+/**
+ * A Safety Officer sends a safety alert NOW (category B): e.g. a
+ * harness reminder because today's work is scaffolding. Recipients
+ * default to the site's Foremen and crew (active, assigned to the
+ * site); named recipients must be active members assigned to the
+ * site. The sender is recorded in the audit log; the alert is
+ * acknowledged ("seen") by each recipient like any other alert.
+ */
+export const sendSafetyAlert = onCall(async (request) => {
+  const organizationId = idArg(request.data, "organizationId");
+  const siteId = idArg(request.data, "siteId");
+  const uid = request.auth?.uid;
+  if (!uid) throw denied();
+  const title = String(request.data?.title ?? "").trim();
+  const message = String(request.data?.message ?? "").trim();
+  if (!title || title.length > 140 || !message || message.length > 2000) {
+    throw new HttpsError("invalid-argument",
+      "A safety alert needs a title and a message.");
+  }
+  const db = getFirestore();
+  const [profile, membership] = await Promise.all([
+    db.doc(`users/${uid}`).get(),
+    db.doc(`users/${uid}/memberships/${organizationId}`).get(),
+  ]);
+  const m = membership.data();
+  if (profile.data()?.accountStatus !== "active" ||
+    !oversightScope(m)) throw denied();
+  let recipients: string[];
+  const named = (request.data as Data | undefined)?.recipientUids;
+  if (Array.isArray(named) && named.length > 0) {
+    if (named.length > 200 || named.some((u) => typeof u !== "string" ||
+      !ID_RE.test(u))) {
+      throw new HttpsError("invalid-argument",
+        "recipientUids is not a valid list.");
+    }
+    recipients = await eligibleRecipients(organizationId, named as string[]);
+    const siteOk = await Promise.all(recipients.map(async (r) => {
+      const rm = (await db.doc(
+        `users/${r}/memberships/${organizationId}`).get()).data();
+      return rm?.status === "active" && Array.isArray(rm.siteIds) &&
+        rm.siteIds.includes(siteId);
+    }));
+    recipients = recipients.filter((_, i) => siteOk[i]);
+  } else {
+    recipients = await eligibleRecipients(organizationId, [
+      ...(await foremenAt(organizationId, siteId)),
+      // The site's crew: active workers assigned to the site.
+      ...(await siteCrewUids(organizationId, siteId)),
+    ]);
+  }
+  let sent = 0;
+  for (const recipient of recipients) {
+    if (recipient === uid) continue;
+    try {
+      await createNotification({
+        organizationId, recipientUid: recipient, type: "safetyAlert",
+        title, message,
+        relatedEntityType: "safetyAlert", relatedEntityId: siteId,
+        alert: {kind: "safetyAlert", siteId},
+      });
+      sent++;
+    } catch (e) {
+      logger.error("Could not send a Safety Officer alert", e);
+    }
+  }
+  await db.collection("audit_logs").add({
+    organizationId, actorUid: uid, action: "alert.sentByOfficer",
+    targetCollection: "notifications", targetDocId: siteId,
+    metadata: {siteId, recipients: sent, title},
+    createdAt: FieldValue.serverTimestamp(),
+  });
+  return {organizationId, siteId, sent};
+});
+
+/**
+ * Active crew (workers, incl. subcontractor safety officers acting
+ * as crew) of [organizationId] assigned to [siteId].
+ *
+ * @param {string} organizationId the organization.
+ * @param {string} siteId the site.
+ * @return {Promise<string[]>} their uids.
+ */
+async function siteCrewUids(
+  organizationId: string, siteId: string): Promise<string[]> {
+  const memberships = await getFirestore()
+    .collectionGroup("memberships")
+    .where("organizationId", "==", organizationId).get();
+  const uids = memberships.docs
+    .filter((doc) => {
+      const data = doc.data();
+      return data.status === "active" && data.role === "worker" &&
+        Array.isArray(data.siteIds) && data.siteIds.includes(siteId);
+    })
+    .map((doc) => doc.ref.parent.parent?.id)
+    .filter((u): u is string => typeof u === "string");
+  return eligibleRecipients(organizationId, uids);
+}
+
+/**
+ * Daily (05:00 Africa/Nairobi): reminders for TODAY's scheduled
+ * activities — each assigned person gets their activity reminders
+ * (PPE, hazards, controls from the verified baseline), and the
+ * organisation's Safety Officers get one digest per site listing
+ * today's activities with a prompt to check occupants, visitors and
+ * access controls. One notification id per person/activity/day, so
+ * a re-run of the same day never double-sends.
+ */
+export const sendDailyActivityReminders = onSchedule(
+  {schedule: "0 5 * * *", timeZone: "Africa/Nairobi"},
+  async () => {
+    const db = getFirestore();
+    const today = new Date().toLocaleDateString("en-CA",
+      {timeZone: "Africa/Nairobi"});
+    const orgs = await db.collection("organizations").get();
+    for (const orgDoc of orgs.docs) {
+      const organizationId = orgDoc.id;
+      try {
+        const weeks = await db.collection(
+          `organizations/${organizationId}/work_schedules`)
+          .where("status", "==", "issued").get();
+        const officers = await safetyOfficersOf(organizationId);
+        for (const weekDoc of weeks.docs) {
+          const week = weekDoc.data();
+          const siteId = typeof week.siteId === "string" ?
+            week.siteId : null;
+          const entries = await weekDoc.ref.collection("entries")
+            .where("status", "==", "scheduled").get();
+          const todays = entries.docs.filter((d) => {
+            const days = d.data().days;
+            return Array.isArray(days) && days.includes(today);
+          });
+          if (todays.length === 0) continue;
+          await sendActivityReminders(organizationId, weekDoc.id, undefined,
+            {idSuffix: `-daily-${today}`, days: [today]});
+          if (siteId && officers.length > 0) {
+            const lines = todays.map((d) =>
+              activityReminderLine(d.data()));
+            const message = [
+              ...lines,
+              "Reminder: check occupants, visitors, access controls " +
+              "and welfare facilities for today's work.",
+            ].join("\n");
+            for (const officer of officers) {
+              try {
+                await createNotification({
+                  organizationId, recipientUid: officer,
+                  type: "safetyAlert",
+                  title: `Today on site: ${todays.length} ` +
+                    (todays.length === 1 ? "activity" : "activities"),
+                  message: message.slice(0, 2000),
+                  relatedEntityType: "workSchedule",
+                  relatedEntityId: weekDoc.id,
+                  id: `daily-officer-${weekDoc.id}-${today}-${officer}`
+                    .replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 128),
+                  alert: {kind: "activityReminder", siteId},
+                });
+              } catch (e) {
+                logger.error("Could not send the daily officer reminder", e);
+              }
+            }
+          }
+        }
+      } catch (e) {
+        logger.error("Daily activity reminders failed", e);
+      }
+    }
+  });

@@ -45,7 +45,7 @@ import {applicationDefault} from "firebase-admin/app";
 import {runtimeConfigProblem} from "./ai_runtime_config";
 
 /** Bumped whenever the instruction or the schema changes. */
-export const PROMPT_VERSION = "jva-plan-extract-2026-12-08a";
+export const PROMPT_VERSION = "jva-plan-extract-2026-12-15a";
 
 /** Document types Gemini reads directly. */
 export const AI_SUPPORTED_TYPES = new Set([
@@ -284,8 +284,12 @@ export const SYSTEM_PROMPT = [
   "- site: the ONE site / place of work the documents cover (name; " +
     "code; location; description) with the project it belongs to " +
     "(projectName; projectCode; client; scopeOfWork) — only as written. " +
-    "parentRef: null. If the documents name more than one site or " +
-    "project, or the Safety Plan and AHA disagree, report a conflict.",
+    "parentRef: null. Propose EXACTLY ONE site item for the whole " +
+    "package, from the Safety Plan cover / opening-page identity. " +
+    "If a later passage names the project or site differently, do " +
+    "not propose a second site: keep the one site, fill only fields " +
+    "it does not state elsewhere, and flag the difference as a " +
+    "conflict on that site (and report a finding).",
   "- emergencyInfo: the site's emergency arrangements (clinicName; " +
     "clinicAddress; clinicPhones; ambulancePhone; otherNumbers as " +
     "\"Label: number\"; assemblyPoint; firstAidKitLocation; firstAiders; " +
@@ -341,6 +345,19 @@ export const SYSTEM_PROMPT = [
     "named) and, under it, an aha item (title: the AHA's title or " +
     "heading) whose children are that activity's hazards, each with its " +
     "controls. Do not put several activities' hazards under one aha.",
+  "GENERAL REQUIREMENTS: Safety Plan sections that list general " +
+    "requirements (responsibilities, inspections, training, " +
+    "temporary facilities, demolition plans) are not tied to one " +
+    "AHA hazard. Group them by their section heading: propose an " +
+    "aha titled with the section heading and parented DIRECTLY to " +
+    "the site (its parentRef is the site's ref; do not invent an " +
+    "activity for these), and a hazard taken from that heading " +
+    "under that aha, all citing the section's page, then each " +
+    "requirement as a control under that hazard. Never leave a " +
+    "stated requirement parentless. The same grouping applies to " +
+    "an AHA table's all-hazards controls: use the table heading " +
+    "(for example \"All hazards\") as the hazard carrying those " +
+    "controls.",
   "The Safety Plan and its AHA are read TOGETHER: where they describe " +
     "the same activity, hazard or control differently, propose what " +
     "each states and report a conflict — never choose one.",

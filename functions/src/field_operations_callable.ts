@@ -17,10 +17,14 @@
  * it; one meeting covers all of that Foreman's scheduled activities there
  * that day (activities can be added while it is in progress).
  *
- * WHO: only the entry's own Foreman (an active Foreman assigned to the
- * site) starts and records it — never for another Foreman's entries.
- * Site Managers and Safety Officers review it through the existing meeting
- * read rules; nobody else gains access.
+ * WHO: the entry's own Foreman (an active Foreman assigned to the site)
+ * starts and records it — never for another Foreman's entries. The
+ * organization's Safety Officer may also record one at any site, over
+ * any of the site's entries (company oversight), and so may a
+ * subcontractor-type Worker for entries they crew or lead at their own
+ * assigned sites — see `requireActiveRecorder` in
+ * `daily_safety_meeting_callable.ts`. Site Managers review it through
+ * the existing meeting read rules; nobody else gains access.
  *
  * SUPPLEMENTARY BRIEFINGS recorded here are a MEETING RECORD (what was
  * briefed, to which crew members, for which scheduled activity). They are
@@ -32,7 +36,7 @@
 import {FieldValue, Timestamp, getFirestore} from "firebase-admin/firestore";
 import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
 import {
-  requireActiveForeman,
+  requireActiveRecorder,
   requireOwnMeeting,
   siteLocalTime,
 } from "./daily_safety_meeting_callable";
@@ -130,7 +134,8 @@ async function namesOf(uids: string[]): Promise<Map<string, string>> {
  */
 async function activeMember(
   request: CallableRequest, organizationId: string
-): Promise<{uid: string; role: string; siteIds: string[]}> {
+): Promise<{uid: string; role: string; workerType: string | null;
+  siteIds: string[]}> {
   const uid = request.auth?.uid;
   if (!uid) throw denied();
   const db = getFirestore();
@@ -143,6 +148,7 @@ async function activeMember(
     throw denied();
   }
   return {uid, role: String(m.role),
+    workerType: typeof m.workerType === "string" ? m.workerType : null,
     siteIds: Array.isArray(m.siteIds) ? m.siteIds.filter(
       (s: unknown): s is string => typeof s === "string") : []};
 }
@@ -156,20 +162,32 @@ async function activeMember(
 export const getMyFieldDay = onCall(async (request) => {
   const organizationId = idArg(request, "organizationId");
   const me = await activeMember(request, organizationId);
-  if (me.role !== "foreman" && me.role !== "worker") throw denied();
+  if (me.role !== "foreman" && me.role !== "worker" &&
+    me.role !== "safetyOfficer") throw denied();
   const date = todaysMeetingDate();
   const db = getFirestore();
+  const isRecorder = me.role === "foreman" || me.role === "safetyOfficer";
+  // A Safety Officer records at any site of the organization, so their
+  // field day covers every site with work scheduled today; Foremen and
+  // (subcontractor) Workers only their assigned sites.
+  const siteIds = me.role === "safetyOfficer" ?
+    (await db.collection(`organizations/${organizationId}/sites`).get())
+      .docs.map((doc) => doc.id) :
+    me.siteIds;
 
   const sites = [];
-  for (const siteId of me.siteIds) {
+  for (const siteId of siteIds) {
     const all = await scheduledEntriesOn(organizationId, siteId, date);
-    const mine = all.filter((e) => me.role === "foreman" ?
-      e.foremanUid === me.uid : e.crewUids.includes(me.uid));
+    const mine = me.role === "foreman" ?
+      all.filter((e) => e.foremanUid === me.uid) :
+      me.role === "safetyOfficer" ?
+        all :
+        all.filter((e) => e.crewUids.includes(me.uid));
     if (mine.length === 0) continue;
     const site = (await db.doc(`organizations/${organizationId}/sites/` +
       siteId).get()).data();
     const stops = await activeStopWork(organizationId, siteId);
-    const crewUids = me.role === "foreman" ?
+    const crewUids = isRecorder ?
       Array.from(new Set(mine.flatMap((e) => e.crewUids))) : [];
     const names = await namesOf([...crewUids,
       ...mine.map((e) => e.foremanUid)]);
@@ -200,7 +218,7 @@ export const getMyFieldDay = onCall(async (request) => {
         stopWorkActive: entryStopped(e, stops),
         ahas: e.ahas, hazards: e.hazards, controls: e.controls, ppe: e.ppe,
         myBriefing: await briefingStatus(organizationId, e, me.uid),
-        crew: me.role !== "foreman" ? [] : await Promise.all(
+        crew: !isRecorder ? [] : await Promise.all(
           e.crewUids.map(async (uid) => ({
             uid, name: names.get(uid) ?? uid,
             briefing: await briefingStatus(organizationId, e, uid),
@@ -253,8 +271,9 @@ export const startScheduledMeeting = onCall(async (request) => {
     }
     return {scheduleId: x.scheduleId, entryId: x.entryId};
   });
-  const foremanId = await requireActiveForeman(request, organizationId,
+  const recorder = await requireActiveRecorder(request, organizationId,
     siteId);
+  const foremanId = recorder.uid;
   const date = todaysMeetingDate();
   // Offline-safe: the app says which day it started the meeting on. A
   // start saved offline and replayed on a LATER day is refused explicitly
@@ -277,8 +296,14 @@ export const startScheduledMeeting = onCall(async (request) => {
   } catch (e) {
     throw new HttpsError("failed-precondition", (e as Error).message);
   }
-  // Only the Foreman each activity is scheduled to.
-  if (entries.some((e) => e.foremanUid !== foremanId)) throw denied();
+  // Which entries this recorder may run the meeting over: a Foreman only
+  // their own; the Safety Officer any at the site; a subcontractor Worker
+  // the ones they lead or crew on.
+  const mayRecord = (e: TodaysEntry): boolean =>
+    recorder.role === "safetyOfficer" ? true :
+      recorder.role === "foreman" ? e.foremanUid === foremanId :
+        e.foremanUid === foremanId || e.crewUids.includes(foremanId);
+  if (entries.some((e) => !mayRecord(e))) throw denied();
 
   const db = getFirestore();
   const site = (await db.doc(`organizations/${organizationId}/sites/` +
@@ -325,6 +350,7 @@ export const startScheduledMeeting = onCall(async (request) => {
       summary: null,
       endTime: null,
       foremanId,
+      recorderDesignation: recorder.designation,
       activityIds: [],
       meetingPointIds: [],
       suggestedPointIds: [],
@@ -344,6 +370,7 @@ export const startScheduledMeeting = onCall(async (request) => {
     const audit = meetingAuditEntry({organizationId, meetingId: id,
       actorUid: foremanId, action: "meeting.created",
       metadata: {source: "schedule", siteId, date,
+        designation: recorder.designation,
         entryIds: entries.map((e) => e.entryId)}});
     tx.set(audit.ref, audit.data);
     return {created: true, added: entries.length, status: "inProgress"};

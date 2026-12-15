@@ -12,6 +12,8 @@ import '../../../core/theme/app_text_styles.dart';
 import '../../../core/widgets/accent_card.dart';
 import '../../../core/widgets/choice_list.dart';
 import '../../../core/widgets/feature_header.dart';
+import '../../../core/widgets/safety_visual_cards.dart';
+import '../../../l10n/l10n.dart';
 import '../data/video_service.dart';
 import '../domain/video_models.dart';
 import 'video_bytes_source.dart';
@@ -41,26 +43,63 @@ class PlaybackTracker {
     for (final s in _segments) [s[0], s[1]],
   ];
 
+  /// UPGRADE PHASE 3 (G5, P3-8): at most this many seconds of a video may
+  /// be left unplayed. The same rule as `MAX_UNPLAYED_SECONDS` in
+  /// `functions/src/video_model.ts`.
+  static const double maxUnplayedSeconds = 2;
+
+  /// The played segments merged exactly as the server merges them
+  /// (`mergeSegments`): ends capped at [duration], and segments that
+  /// overlap or are at most 1 second apart joined into one.
+  List<List<double>> merged(double duration) {
+    final sorted = [
+      for (final s in segments)
+        if (s[1] > s[0] && s[0] >= 0) [s[0], s[1] < duration ? s[1] : duration],
+    ]..sort((a, b) => a[0].compareTo(b[0]));
+    final out = <List<double>>[];
+    for (final s in sorted) {
+      if (out.isNotEmpty && s[0] <= out.last[1] + 1) {
+        if (s[1] > out.last[1]) out.last[1] = s[1];
+      } else {
+        out.add([s[0], s[1]]);
+      }
+    }
+    return out;
+  }
+
+  /// Seconds of a [duration]-second video not yet played (`unplayedSeconds`
+  /// on the server).
+  double unplayedSeconds(double duration) {
+    if (duration <= 0) return 0;
+    var covered = 0.0;
+    for (final s in merged(duration)) {
+      final start = s[0] < 0 ? 0.0 : s[0];
+      final end = s[1] > duration ? duration : s[1];
+      if (end > start) covered += end - start;
+    }
+    final left = duration - covered;
+    return left > 0 ? left : 0;
+  }
+
+  /// Whether the whole video was played but at most [maxUnplayedSeconds]
+  /// (`isFullyWatched` on the server). Seeking to the end plays nothing.
+  bool isFullyWatched(double duration) =>
+      duration > 0 && unplayedSeconds(duration) <= maxUnplayedSeconds + 1e-9;
+
   /// The played share (0–1) of a [duration]-second video.
   double coverage(double duration) {
     if (duration <= 0) return 0;
-    final sorted = segments..sort((a, b) => a[0].compareTo(b[0]));
-    var covered = 0.0;
-    double? start;
-    double? end;
-    for (final s in sorted) {
-      if (start == null || s[0] > end!) {
-        if (start != null) covered += end! - start;
-        start = s[0];
-        end = s[1];
-      } else if (s[1] > end) {
-        end = s[1];
-      }
-    }
-    if (start != null) covered += end! - start;
-    return (covered / duration).clamp(0, 1).toDouble();
+    return ((duration - unplayedSeconds(duration)) / duration)
+        .clamp(0, 1)
+        .toDouble();
   }
 }
+
+/// Whether a coverage the server already recorded (0–1) for a
+/// [duration]-second video meets the same 2-second rule.
+bool coverageMeetsWatchRule(double coverage, double duration) =>
+    duration > 0 &&
+    duration * (1 - coverage) <= PlaybackTracker.maxUnplayedSeconds + 1e-9;
 
 /// Builds a player for downloaded video bytes, with its clean-up.
 typedef VideoBytesPlayerBuilder =
@@ -143,8 +182,14 @@ class _LearningPlayerScreenState extends State<LearningPlayerScreen> {
     return local > earlier ? local : earlier;
   }
 
+  /// G5: no more than 2 seconds of ACTUAL playback may be missing — the
+  /// server's rule exactly. Elapsed time or seeking to the end counts for
+  /// nothing.
   bool get _watched =>
-      _isBriefing || _coverage >= 0.9 || (_link != null && _declaredExternal);
+      _isBriefing ||
+      _tracker.isFullyWatched(_duration) ||
+      coverageMeetsWatchRule(_video?.coverage[_language] ?? 0, _duration) ||
+      (_link != null && _declaredExternal);
 
   @override
   void dispose() {
@@ -472,8 +517,7 @@ class _LearningPlayerScreenState extends State<LearningPlayerScreen> {
               Text(
                 _watched
                     ? 'Watched — you can now acknowledge it.'
-                    : 'Played ${(_coverage * 100).round()} % — watch the '
-                          'whole video (skipping does not count).',
+                    : context.l10n.vidWatchToEnd((_coverage * 100).floor()),
                 style: AppTextStyles.bodyMedium,
               ),
           ],
@@ -602,28 +646,31 @@ class _BriefingContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = content ?? const {};
     final ahas = (c['ahas'] as List?) ?? const [];
-    return AccentCard(
-      color: AppColors.videos,
-      icon: Icons.record_voice_over,
-      title: c['name'] as String? ?? '',
-      body:
-          'You were briefed in person on this activity because its video is '
-          'still being prepared. Acknowledging this does NOT mark any video '
-          'as watched.',
-      details: [
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AccentCard(
+          color: AppColors.videos,
+          icon: Icons.record_voice_over,
+          title: c['name'] as String? ?? '',
+          body:
+              'You were briefed in person on this activity because its video is '
+              'still being prepared. Acknowledging this does NOT mark any video '
+              'as watched.',
+        ),
         for (final aha in ahas)
           if (aha is Map)
             for (final hazard in (aha['hazards'] as List?) ?? const [])
               if (hazard is Map) ...[
-                AccentDetail(
-                  icon: Icons.warning_amber,
-                  text: 'Hazard: ${hazard['description']}',
-                ),
+                const SizedBox(height: AppSpacing.sm),
+                HazardCard(text: '${hazard['description'] ?? ''}'),
                 for (final control in (hazard['controls'] as List?) ?? const [])
                   if (control is Map)
-                    AccentDetail(
-                      icon: Icons.shield_outlined,
-                      text: 'Control: ${control['description']}',
+                    Padding(
+                      padding: const EdgeInsets.only(top: AppSpacing.sm),
+                      child: SafetyControlCard(
+                        text: '${control['description'] ?? ''}',
+                      ),
                     ),
               ],
       ],

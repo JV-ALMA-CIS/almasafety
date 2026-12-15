@@ -9,9 +9,17 @@ import '../../../l10n/safety_labels.dart';
 /// briefings. Each drawing is a visual cue, not an independent instruction;
 /// the Safety Officer reviews its mapping to the cited control before use.
 class ConstructionSafetyVisual extends StatelessWidget {
-  const ConstructionSafetyVisual({required this.visualId, super.key});
+  const ConstructionSafetyVisual({
+    required this.visualId,
+    this.dimension = 56,
+    super.key,
+  });
 
   final String visualId;
+
+  /// The square size to draw at; briefings use a larger size so the
+  /// picture reads on its own card.
+  final double dimension;
 
   @override
   Widget build(BuildContext context) {
@@ -22,7 +30,7 @@ class ConstructionSafetyVisual extends StatelessWidget {
         localizedBriefingVisual(context.l10n, visualId),
       ),
       child: SizedBox.square(
-        dimension: 56,
+        dimension: dimension,
         child: CustomPaint(
           painter: _ConstructionSafetyPainter(visualId, color),
         ),

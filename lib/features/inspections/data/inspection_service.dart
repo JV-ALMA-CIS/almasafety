@@ -1,6 +1,7 @@
 import '../../../core/offline/outbox.dart';
 import 'dart:typed_data';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_core/firebase_core.dart';
 import '../../../core/errors/app_exception.dart';
@@ -118,6 +119,94 @@ class InspectionService {
     });
     return result['id'] as String? ?? '';
   }
+
+  /// A new inspection id, allocated on the phone so attachments can be
+  /// uploaded to the inspection's own folder before it is created —
+  /// mirroring [SafetyMeetingService.allocateMeetingId]. Returns '' when
+  /// no Firebase app is available (tests) — the callable then allocates
+  /// the id itself and no attachments can be attached.
+  String allocateInspectionId(String organizationId) {
+    if (Firebase.apps.isEmpty) return '';
+    return FirebaseFirestore.instance
+        .collection('organizations/$organizationId/inspections')
+        .doc()
+        .id;
+  }
+
+  /// Uploads one run-level attachment (PDF/image/scan) to
+  /// `organizations/{org}/inspections/{inspectionId}/…` and returns its
+  /// verified metadata for `createFreeformInspection` /
+  /// `addInspectionAttachments`.
+  Future<InspectionAttachment> uploadInspectionAttachment({
+    required String organizationId,
+    required String inspectionId,
+    required String fileName,
+    required Uint8List bytes,
+    required String contentType,
+  }) async {
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    final safeName = fileName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+    final path =
+        'organizations/$organizationId/inspections/$inspectionId/'
+        '${stamp}_$safeName';
+    try {
+      final ref = _storageService.orgRef(organizationId)
+          .child('inspections/$inspectionId/${stamp}_$safeName');
+      await ref.putData(bytes);
+    } on FirebaseException catch (e) {
+      throw DataException(e.message ?? 'Failed to upload the file.', cause: e);
+    }
+    return InspectionAttachment(
+      fileName: '${stamp}_$safeName',
+      path: path,
+      contentType: contentType,
+      sizeBytes: bytes.length,
+    );
+  }
+
+  /// Creates a FREE-FORM inspection: the inspector's own [title] and
+  /// [sections] (each a title plus typed subsections) — no predefined
+  /// checklist. [attachments] must already be uploaded under
+  /// [inspectionId] (see [uploadInspectionAttachment]); the server
+  /// verifies them against Storage. Returns the inspection id.
+  Future<String> createFreeformInspection({
+    required String organizationId,
+    required String siteId,
+    required String title,
+    required List<({String title, List<String> points})> sections,
+    String? inspectionId,
+    List<InspectionAttachment> attachments = const [],
+  }) async {
+    final result = await _call<Map<Object?, Object?>>(
+      'createFreeformInspection',
+      {
+        'organizationId': organizationId,
+        'siteId': siteId,
+        'title': title,
+        'inspectionId': ?inspectionId,
+        'sections': [
+          for (final s in sections)
+            {'title': s.title, 'points': s.points},
+        ],
+        if (attachments.isNotEmpty)
+          'attachments': [for (final a in attachments) a.toMap()],
+      },
+    );
+    return result['id'] as String? ?? inspectionId ?? '';
+  }
+
+  /// Adds run-level attachments to an in-progress inspection the caller
+  /// is inspecting. Each must already be uploaded under the inspection's
+  /// folder (see [uploadInspectionAttachment]).
+  Future<void> addInspectionAttachments({
+    required String organizationId,
+    required String inspectionId,
+    required List<InspectionAttachment> attachments,
+  }) => _call<Object?>('addInspectionAttachments', {
+    'organizationId': organizationId,
+    'inspectionId': inspectionId,
+    'attachments': [for (final a in attachments) a.toMap()],
+  });
 
   /// Saves the answer to one item (null clears it). With no signal it is
   /// kept on this phone ([SavedOfflineException]) and sent later.

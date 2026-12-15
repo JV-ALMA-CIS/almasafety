@@ -5,6 +5,7 @@ import '../../../core/services/firestore_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/widgets/accent_card.dart';
 import '../../../core/widgets/choice_list.dart';
 import '../../../core/widgets/dashboard_grid.dart';
 import '../../../core/widgets/dashboard_header.dart';
@@ -28,10 +29,22 @@ import '../../pre_start_checks/data/pre_start_check_service.dart';
 import '../../pre_start_checks/presentation/crew_pre_start_card.dart';
 import '../../safety_alerts/data/safety_alert_repository.dart';
 import '../../safety_alerts/domain/safety_alert.dart';
+import '../../safety_plans/data/safety_plan_service.dart';
+import '../../safety_plans/domain/safety_plan_models.dart';
+import '../../work_schedule/data/safety_review_service.dart';
+import '../../work_schedule/domain/safety_review_models.dart';
 
-/// The landing screen for a [AppRole.safetyOfficer] — PHASE 2: a modest,
-/// READ-ONLY organization-wide overview (not the final oversight
-/// dashboard, which is a later phase).
+/// The landing screen for a [AppRole.safetyOfficer].
+///
+/// UPGRADE PHASE 1 — her work in priority order:
+///  1. Safety Plan Reviews — first and most prominent: how many versions
+///     wait for her independent review, each opening its extracted
+///     information directly. She verifies; she never adopts AI proposals
+///     or publishes (Admin adopts, Site Manager publishes).
+///  2. Crew Briefings.
+///  3. The Reviews inbox (weekly safety reviews).
+///  4. "This Week on Site", read-only — she never schedules or publishes.
+///  5. The remaining oversight below.
 ///
 /// Every number here is a plain count over records the role may read
 /// (`isOrgWideSafetyReader` / member reads in `firestore.rules`), using
@@ -59,6 +72,8 @@ class SafetyOfficerDashboardScreen extends StatefulWidget {
     this.safetyAlertRepository,
     this.siteRepository,
     this.preStartCheckService,
+    this.safetyPlanService,
+    this.safetyReviewService,
     this.now,
   });
 
@@ -75,6 +90,8 @@ class SafetyOfficerDashboardScreen extends StatefulWidget {
   final SafetyAlertRepository? safetyAlertRepository;
   final SiteRepository? siteRepository;
   final PreStartCheckService? preStartCheckService;
+  final SafetyPlanService? safetyPlanService;
+  final SafetyReviewService? safetyReviewService;
   final DateTime Function()? now;
 
   @override
@@ -133,6 +150,14 @@ class _SafetyOfficerDashboardScreenState
           .watchAll();
   late final PreStartCheckService _preStartService =
       widget.preStartCheckService ?? PreStartCheckService();
+  late final Future<List<PlanVersionSummary>> _planReviews =
+      (widget.safetyPlanService ?? SafetyPlanService()).reviewQueue(
+        widget.organizationId!,
+      );
+  late final Future<List<ReviewQueueItem>> _weeklyReviews =
+      (widget.safetyReviewService ?? SafetyReviewService()).queue(
+        widget.organizationId!,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -157,6 +182,43 @@ class _SafetyOfficerDashboardScreenState
         if (organizationId == null)
           Text(l10n.dashSoNoOrganization, style: AppTextStyles.bodyMedium)
         else ...[
+          _PlanReviewsCard(
+            organizationId: organizationId,
+            reviews: _planReviews,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          _PriorityTile(
+            key: const ValueKey('so-crew-briefings'),
+            icon: Icons.play_lesson,
+            color: AppColors.videos,
+            title: l10n.navCrewBriefings,
+            subtitle: l10n.dashSoBriefingsHint,
+            route: AppRoutes.briefings,
+          ),
+          FutureBuilder<List<ReviewQueueItem>>(
+            future: _weeklyReviews,
+            builder: (context, snapshot) => _PriorityTile(
+              key: const ValueKey('so-reviews'),
+              icon: Icons.inbox,
+              color: AppColors.riskAssessments,
+              title: l10n.navReviews,
+              subtitle: snapshot.hasError
+                  ? l10n.dashSoReviewsHint
+                  : snapshot.hasData
+                  ? l10n.dashSoReviewsWaiting(snapshot.data!.length)
+                  : l10n.dashSoReviewsHint,
+              route: AppRoutes.reviews,
+            ),
+          ),
+          _PriorityTile(
+            key: const ValueKey('so-this-week'),
+            icon: Icons.calendar_month,
+            color: AppColors.projects,
+            title: l10n.navThisWeekOnSite,
+            subtitle: l10n.dashSoThisWeekHint,
+            route: AppRoutes.thisWeekOnSite,
+          ),
+          const SizedBox(height: AppSpacing.lg),
           SiteEmergencyContactsSection(
             organizationId: organizationId,
             siteRepository: widget.siteRepository,
@@ -349,6 +411,118 @@ class _CountKpi<T> extends StatelessWidget {
       },
     );
   }
+}
+
+/// UPGRADE PHASE 1: the Safety Officer's first task — the Safety Plan
+/// versions waiting for her independent review, each opening its
+/// extracted information directly.
+class _PlanReviewsCard extends StatelessWidget {
+  const _PlanReviewsCard({required this.organizationId, required this.reviews});
+
+  final String organizationId;
+  final Future<List<PlanVersionSummary>> reviews;
+
+  void _open(BuildContext context, PlanVersionSummary s) => context.go(
+    Uri(
+      path: AppRoutes.safetyPlanVersion,
+      queryParameters: {
+        'org': organizationId,
+        'plan': s.planId,
+        'version': s.versionId,
+      },
+    ).toString(),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return FutureBuilder<List<PlanVersionSummary>>(
+      future: reviews,
+      builder: (context, snapshot) {
+        final waiting = snapshot.data;
+        final count = waiting?.length;
+        return AccentCard(
+          key: const ValueKey('so-plan-reviews'),
+          color: AppColors.riskAssessments,
+          icon: Icons.menu_book,
+          title: l10n.navSafetyPlanReviews,
+          badges: [
+            AccentBadge(
+              label: snapshot.hasError
+                  ? '!'
+                  : count == null
+                  ? '–'
+                  : l10n.dashSoPlanReviewsWaiting(count),
+              color: count != null && count > 0
+                  ? AppColors.riskAssessments
+                  : AppColors.success,
+            ),
+          ],
+          body: snapshot.hasError
+              ? l10n.dashSoPlanReviewsError
+              : count == 0
+              ? l10n.dashSoPlanReviewsNone
+              : l10n.dashSoPlanReviewsBody,
+          details: [
+            for (final s in (waiting ?? const <PlanVersionSummary>[]).take(3))
+              AccentDetail(
+                icon: Icons.description_outlined,
+                text: l10n.dashSoPlanReviewItem(
+                  s.unverifiedItems,
+                  s.planTitle ?? l10n.hzSafetyPlan,
+                  s.versionNumber,
+                ),
+              ),
+          ],
+          actions: [
+            if (waiting != null && waiting.length == 1)
+              FilledButton.icon(
+                onPressed: () => _open(context, waiting.single),
+                icon: const Icon(Icons.fact_check),
+                label: Text(l10n.dashSoPlanReviewOpen),
+              )
+            else
+              FilledButton.icon(
+                onPressed: () => context.go(AppRoutes.safetyPlans),
+                icon: const Icon(Icons.fact_check),
+                label: Text(l10n.dashSoPlanReviewsOpenAll),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// One priority destination on the Safety Officer's dashboard.
+class _PriorityTile extends StatelessWidget {
+  const _PriorityTile({
+    super.key,
+    required this.icon,
+    required this.color,
+    required this.title,
+    required this.subtitle,
+    required this.route,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String subtitle;
+  final String route;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+    child: ListTile(
+      minVerticalPadding: AppSpacing.sm,
+      leading: Icon(icon, color: color),
+      title: Text(title, style: AppTextStyles.titleLarge),
+      subtitle: Text(subtitle),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => context.go(route),
+    ),
+  );
 }
 
 class _SuspendedNotice extends StatelessWidget {

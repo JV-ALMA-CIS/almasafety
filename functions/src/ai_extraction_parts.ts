@@ -39,6 +39,7 @@ import {
   comparable,
   normalizeExtraction,
 } from "./ai_extraction_model";
+import {PARENT_TYPES, PlanItemType} from "./safety_plan_model";
 
 /** One call of a run. */
 interface Part {
@@ -117,6 +118,23 @@ const COMPANION_AHA_ABSENT = new RegExp([
   String.raw`\b(?:activity hazard analysis|AHA)\b.{0,180}` +
     String.raw`\b(?:referenced|referred to)\b.{0,100}` +
     String.raw`\b(?:not provided|not included|missing|absent)\b`,
+].join("|"), "i");
+
+/**
+ * Absence-only gap findings: the documents simply do not state the item.
+ * The extraction rules never report absence ("Never report missing
+ * ..."), so a model gap finding that only says nothing is provided /
+ * detailed / specified is withheld server-side instead of becoming an
+ * advisory a person must sort out. Findings that quote the source
+ * itself (blank, pending, TBC, to be confirmed) do not match and stay.
+ */
+const ABSENCE_GAP = new RegExp([
+  String.raw`\bhas no\b.{0,140}` +
+    String.raw`\b(?:provided|detailed|included|corresponding)\b`,
+  String.raw`\bno\b.{0,100}\b(?:provided|detailed|included)\b`,
+  String.raw`\bnot specified\b`,
+  String.raw`\bno (?:enclosure|addendum)\b`,
+  String.raw`\bwithout (?:direct|an? corresponding)\b`,
 ].join("|"), "i");
 
 /** What each part is called in warnings and on the run. */
@@ -267,6 +285,157 @@ export function mergeParts(done: Array<{key: string; role: string;
     dropped.push(...part.n.dropped);
     truncated = truncated || part.n.truncated;
   }
+  // Exactly ONE site survives: a version has one site, so duplicate
+  // site proposals (the cover and page 2 read as two projects) would
+  // block every descendant behind a site choice. The earliest cited
+  // page is primary — the Safety Plan's opening identity — then the
+  // fullest fields; fields the keeper lacks are filled from the
+  // duplicates (never overwriting), genuine flags are carried over so
+  // nothing is hidden, and children/findings are remapped to it.
+  const sites = items.filter((i) => i.type === "site");
+  if (sites.length > 1) {
+    const filled = (i: ItemProposalDraft): number =>
+      Object.values(i.fields).filter((v) => typeof v === "string" &&
+        v.trim()).length;
+    const kept = [...sites].sort((a, b) => {
+      const pa = a.citation?.page ?? Number.MAX_SAFE_INTEGER;
+      const pb = b.citation?.page ?? Number.MAX_SAFE_INTEGER;
+      if (pa !== pb) return pa - pb;
+      if (filled(a) !== filled(b)) return filled(b) - filled(a);
+      return items.indexOf(a) - items.indexOf(b);
+    })[0];
+    for (const dup of sites) {
+      if (dup === kept) continue;
+      for (const [k, v] of Object.entries(dup.fields)) {
+        if (typeof v === "string" && v.trim() && !kept.fields[k]?.trim()) {
+          kept.fields[k] = v;
+        }
+      }
+      for (const f of dup.flags) {
+        if (!kept.flags.some((k) => k.type === f.type &&
+          k.note === f.note)) kept.flags.push(f);
+      }
+      for (const child of items) {
+        if (child.parentRef === dup.ref) child.parentRef = kept.ref;
+      }
+      for (const f of findings) {
+        f.relatedRefs = Array.from(new Set(
+          f.relatedRefs.map((r) => r === dup.ref ? kept.ref : r)));
+      }
+      items.splice(items.indexOf(dup), 1);
+    }
+  }
+  const emergencies = items.filter((i) => i.type === "emergencyInfo");
+  if (emergencies.length > 1) {
+    const score = (i: ItemProposalDraft): [number, number] => {
+      const values = Object.values(i.fields).filter(
+        (v) => typeof v === "string" && v.trim());
+      return [values.length, values.reduce((n, v) => n + v.length, 0)];
+    };
+    let kept = emergencies[0];
+    for (const e of emergencies.slice(1)) {
+      const [kn, kc] = score(kept);
+      const [en, ec] = score(e);
+      if (en > kn || (en === kn && ec > kc)) kept = e;
+    }
+    for (const e of emergencies) {
+      if (e === kept) continue;
+      for (const child of items) {
+        if (child.parentRef === e.ref) child.parentRef = kept.ref;
+      }
+      for (const f of findings) {
+        f.relatedRefs = Array.from(new Set(
+          f.relatedRefs.map((r) => r === e.ref ? kept.ref : r)));
+      }
+      items.splice(items.indexOf(e), 1);
+    }
+  }
+  for (const item of items) {
+    if (item.type !== "activity") continue;
+    if (!item.flags.some((f) => f.type === "parentUnresolved")) continue;
+    const name = item.fields.name ? comparable(item.fields.name) : "";
+    if (!name) continue;
+    let candidates = items.filter((i) => i.type === "workPackage" &&
+      i.fields.name && sameName(comparable(i.fields.name), name));
+    if (candidates.length !== 1) {
+      const stop = new Set(["generic", "construction", "project", "works",
+        "work", "using", "prepare", "open", "close", "the", "and", "for",
+        "with", "activity", "process"]);
+      const toks = new Set(name.split(/[^a-z0-9]+/)
+        .filter((t) => t.length >= 6 && !stop.has(t)));
+      if (toks.size) {
+        candidates = items.filter((i) => i.type === "workPackage" &&
+          i.fields.name &&
+          comparable(i.fields.name).split(/[^a-z0-9]+/)
+            .some((t) => toks.has(t)));
+      }
+    }
+    if (candidates.length === 1) {
+      item.parentRef = candidates[0].ref;
+      item.flags = item.flags.filter((f) => f.type !== "parentUnresolved");
+    }
+  }
+  // Heading-grouped general-requirement chains: Safety Plan sections
+  // (responsibilities, inspections, training...) were grouped under a
+  // synthetic activity + an aha with the IDENTICAL heading title, but
+  // the activity names no work package, stranding its whole subtree.
+  // The heading is already carried by the aha, so drop the synthetic
+  // activity and parent the aha directly to the site (a valid chain:
+  // site -> aha -> hazard -> control). Nothing stated is lost.
+  const siteRef = items.find((i) => i.type === "site")?.ref;
+  if (siteRef) {
+    for (const act of [...items]) {
+      if (act.type !== "activity") continue;
+      if (!act.flags.some((f) => f.type === "parentUnresolved")) continue;
+      const kids = items.filter((i) => i.type === "aha" &&
+        i.parentRef === act.ref);
+      if (kids.length !== 1) continue;
+      const aha = kids[0];
+      if (!act.fields.name || !aha.fields.title ||
+        comparable(aha.fields.title) !== comparable(act.fields.name)) {
+        continue;
+      }
+      aha.parentRef = siteRef;
+      for (const f of findings) {
+        f.relatedRefs = Array.from(new Set(
+          f.relatedRefs.map((r) => r === act.ref ? aha.ref : r)));
+      }
+      items.splice(items.indexOf(act), 1);
+    }
+  }
+  for (const item of items) {
+    if (item.type !== "hazard" && item.type !== "control") continue;
+    if (!item.flags.some((f) => f.type === "parentUnresolved")) continue;
+    const sep = item.ref.indexOf(":");
+    if (sep <= 0) continue;
+    const wanted = PARENT_TYPES[item.type as PlanItemType] ?? [];
+    const candidates = items.filter((i) => wanted.includes(i.type) &&
+      i.ref.startsWith(`${item.ref.slice(0, sep)}:`));
+    if (candidates.length === 1) {
+      item.parentRef = candidates[0].ref;
+      item.flags = item.flags.filter((f) => f.type !== "parentUnresolved");
+    }
+  }
+  const finalByRef = new Map(items.map((i) => [i.ref, i]));
+  for (const item of items) {
+    const wanted = PARENT_TYPES[item.type as PlanItemType] ?? [];
+    if (wanted.length === 0) {
+      item.parentRef = null;
+      continue;
+    }
+    const target = item.parentRef ? finalByRef.get(item.parentRef) : undefined;
+    if (target && wanted.includes(target.type)) {
+      item.flags = item.flags.filter((f) => f.type !== "parentUnresolved");
+      continue;
+    }
+    item.parentRef = null;
+    const siteOnly = wanted.includes("site") && wanted.length === 1;
+    if (!siteOnly && !item.flags.some((f) => f.type === "parentUnresolved")) {
+      item.flags.push({type: "parentUnresolved", origin: "validator",
+        note: `No ${wanted.join(" or ")} was identified for this ` +
+          `${item.type}. Choose its parent when adopting.`});
+    }
+  }
   return {items, findings, dropped, truncated};
 }
 
@@ -306,6 +475,7 @@ export async function extractInParts(provider: AiExtractionProvider,
   const usage = {promptTokens: 0, outputTokens: 0};
   const hash = createHash("sha256");
   let withheldCompanionFindings = 0;
+  let withheldAbsenceFindings = 0;
   settled.forEach((s, i) => {
     const part = parts[i];
     const fail = (code: string, message: string) => {
@@ -343,16 +513,24 @@ ${result.rawText}
     // A one-document Safety Plan call cannot establish that its companion
     // file is absent when this extraction package includes an AHA. Keep
     // activity-level gaps from the AHA and the cross-check untouched.
+    // In EVERY part, an absence-only gap finding (the documents simply
+    // do not state the item) is likewise withheld: the extraction rules
+    // forbid reporting missing content, and such advisories only burden
+    // the reviewer without telling them anything to decide.
     let withheldFindings = 0;
-    if (part.role === "safetyPlan" && packageHasAha) {
+    {
       const findings = n.findings.filter((finding) => {
-        const falseAbsence = finding.issueType === "gap" &&
+        const companionFalse = part.role === "safetyPlan" &&
+          packageHasAha && finding.issueType === "gap" &&
           COMPANION_AHA_ABSENT.test(finding.description);
-        if (falseAbsence) withheldFindings++;
-        return !falseAbsence;
+        const absenceOnly = finding.issueType === "gap" &&
+          ABSENCE_GAP.test(finding.description);
+        if (companionFalse) withheldCompanionFindings++;
+        if (absenceOnly) withheldAbsenceFindings++;
+        if (companionFalse || absenceOnly) withheldFindings++;
+        return !companionFalse && !absenceOnly;
       });
       n = {...n, findings};
-      withheldCompanionFindings += withheldFindings;
     }
     // A cross-check answers with findings only.
     if (part.mode === "crossCheck") n = {...n, items: []};
@@ -365,6 +543,11 @@ ${result.rawText}
     warnings.push("Withheld " + withheldCompanionFindings +
       " document-level companion AHA not provided finding(s): an AHA was " +
       "attached and sent. Activity-specific cross-check omissions remain.");
+  }
+  if (withheldAbsenceFindings > 0) {
+    warnings.push("Withheld " + withheldAbsenceFindings +
+      " absence-only advisory finding(s): the documents simply do not " +
+      "state those items, and extraction never reports missing content.");
   }
   // Every part failed: the run fails with the first failure.
   if (done.length === 0 || done.every((d) => d.role === "crossCheck")) {

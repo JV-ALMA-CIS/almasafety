@@ -7,6 +7,7 @@ import 'core/constants/app_constants.dart';
 import 'core/services/auth_service.dart';
 import 'core/services/foreground_notifications.dart';
 import 'core/services/language_controller.dart';
+import 'core/services/project_scope.dart';
 import 'core/services/notification_tap_handler.dart';
 import 'core/services/session_controller.dart';
 import 'core/services/theme_controller.dart';
@@ -41,6 +42,8 @@ class JvaSafetyApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => ThemeController()),
         // PHASE 3b: the app language — see LanguageController.
         ChangeNotifierProvider(create: (_) => LanguageController()),
+        // The remembered project choice (project-first screens).
+        ChangeNotifierProvider(create: (_) => ProjectScope()),
       ],
       child: const _RoutedApp(),
     );

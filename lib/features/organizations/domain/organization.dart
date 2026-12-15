@@ -21,6 +21,7 @@ class Organization {
     this.updatedAt,
     this.createdBy,
     this.updatedBy,
+    this.isDefaultOrganization = false,
   });
 
   final String id;
@@ -41,6 +42,13 @@ class Organization {
   /// uid of the System Administrator who created/last updated this record.
   final String? createdBy;
   final String? updatedBy;
+
+  /// True for the platform's default organization (JV ALMA C.I.S. in
+  /// production): every newly approved user belongs to it unless the
+  /// approver deliberately picks another (see `resolveTargetOrganization`
+  /// in `functions/src/approval_callable.ts`, the authority — this only
+  /// lets the approval dialog pre-select it).
+  final bool isDefaultOrganization;
 
   /// Parses an organization document.
   ///
@@ -76,6 +84,7 @@ class Organization {
       updatedAt: (data['updatedAt'] as Timestamp?)?.toDate(),
       createdBy: data['createdBy'] as String?,
       updatedBy: data['updatedBy'] as String?,
+      isDefaultOrganization: data['isDefaultOrganization'] == true,
     );
   }
 }

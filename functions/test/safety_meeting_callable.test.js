@@ -19,7 +19,8 @@ beforeAll(() => {
   if (!process.env.FIRESTORE_EMULATOR_HOST) {
     process.env.FIRESTORE_EMULATOR_HOST = "127.0.0.1:8080";
   }
-  app = getApps()[0] ?? initializeApp({projectId: PROJECT_ID});
+  app = getApps()[0] ?? initializeApp({projectId: PROJECT_ID,
+    storageBucket: `${PROJECT_ID}.appspot.com`});
   db = getFirestore(app);
   fns = require("../lib/safety_meeting_callable");
 });
@@ -88,6 +89,7 @@ beforeEach(async () => {
     organizationId: ORG_A, projectId: "project-1", name: "Other site",
   });
   await seedPerson("manager-a", "siteManager", [], "Eston Gikonyo");
+  await seedPerson("safety-officer-a", "safetyOfficer", [], "Sam Officer");
   await seedPerson("foreman-a", "foreman", ["site-1"], "Fred Foreman");
   await seedPerson("worker-a", "worker", ["site-1"], "Wanjiru Worker");
   await seedPerson("worker-b", "worker", ["site-1"], "Suspended Sam",
@@ -97,20 +99,28 @@ beforeEach(async () => {
 });
 
 describe("weekly employee meeting", () => {
-  test("a Foreman records one for their own site", async () => {
-    const {id} = await fns.recordSafetyMeeting.run(call("foreman-a", weekly({
-      attendeeUids: ["worker-a", "manager-a"],
-      otherAttendees: ["  Visiting electrician  ", ""],
-      concerns: ["Extinguisher at gate missing"],
-      notes: "Good turnout",
-    })));
+  test("the Safety Officer records one, with their own structured " +
+    "subjects (titles + sub-points)", async () => {
+    const {id} = await fns.recordSafetyMeeting.run(call("safety-officer-a",
+      weekly({
+        subjects: [{title: "Housecleaning",
+          points: ["Clear exits", "Stack materials safely"]},
+        {title: "PPE", points: []}],
+        attendeeUids: ["worker-a", "manager-a"],
+        otherAttendees: ["  Visiting electrician  ", ""],
+        concerns: ["Extinguisher at gate missing"],
+        notes: "Good turnout",
+      })));
     const meeting = await getMeeting(id);
     expect(meeting).toMatchObject({
       kind: "weeklyEmployee",
       siteId: "site-1",
       siteName: "Rosslyn Ridge",
       date: today(),
-      topics: ["PPE", "Emergency numbers"],
+      subjects: [{title: "Housecleaning",
+        points: ["Clear exits", "Stack materials safely"]},
+      {title: "PPE", points: []}],
+      topics: ["Housecleaning", "PPE"],
       attendeeUids: ["worker-a", "manager-a"],
       attendeeNames: {"worker-a": "Wanjiru Worker",
         "manager-a": "Eston Gikonyo"},
@@ -118,28 +128,32 @@ describe("weekly employee meeting", () => {
       attendeeCount: 3,
       concerns: ["Extinguisher at gate missing"],
       notes: "Good turnout",
-      facilitatorUid: "foreman-a",
-      facilitatorName: "Fred Foreman",
+      facilitatorUid: "safety-officer-a",
+      facilitatorName: "Sam Officer",
     });
     expect(meeting.createdAt).toBeDefined();
   });
 
-  test("a Foreman cannot record one for another site", async () => {
-    await expect(fns.recordSafetyMeeting.run(
-      call("foreman-a", weekly({siteId: "site-2"}))
-    )).rejects.toThrow(/permission/);
-  });
+  test("a Site Manager records none (the Safety Officer records both)",
+    async () => {
+      await expect(fns.recordSafetyMeeting.run(
+        call("manager-a", weekly())
+      )).rejects.toThrow(/permission/);
+      await expect(fns.recordSafetyMeeting.run(
+        call("foreman-a", weekly())
+      )).rejects.toThrow(/permission/);
+    });
 
-  test("a Site Manager can record one for any site", async () => {
+  test("the Safety Officer can record one for any site", async () => {
     const {id} = await fns.recordSafetyMeeting.run(
-      call("manager-a", weekly({siteId: "site-2"}))
+      call("safety-officer-a", weekly({siteId: "site-2"}))
     );
     expect((await getMeeting(id)).siteName).toBe("Other site");
   });
 
   test("needs a site", async () => {
     await expect(fns.recordSafetyMeeting.run(
-      call("manager-a", weekly({siteId: null}))
+      call("safety-officer-a", weekly({siteId: null}))
     )).rejects.toThrow(/site/);
   });
 
@@ -147,48 +161,92 @@ describe("weekly employee meeting", () => {
     await expect(fns.recordSafetyMeeting.run(call("worker-a", weekly())))
       .rejects.toThrow(/permission/);
   });
+
+  test("attachments and signatures uploaded to the meeting folder are " +
+    "verified and recorded; an unuploaded one is refused", async () => {
+    const {getStorage} = require("firebase-admin/storage");
+    const bucket = getStorage().bucket();
+    const meetingId = "meeting-attachments-1";
+    const prefix = `organizations/${ORG_A}/safety_meetings/${meetingId}/`;
+    await bucket.file(`${prefix}signed-sheet.pdf`)
+      .save("%PDF-fake", {contentType: "application/pdf"});
+    await bucket.file(`${prefix}signature-wanjiru.png`)
+      .save("png-bytes", {contentType: "image/png"});
+    const {id} = await fns.recordSafetyMeeting.run(call("safety-officer-a",
+      weekly({
+        meetingId,
+        attachments: [
+          {fileName: "signed-sheet.pdf",
+            path: `${prefix}signed-sheet.pdf`,
+            contentType: "application/pdf"},
+          {fileName: "signature-wanjiru.png",
+            path: `${prefix}signature-wanjiru.png`,
+            contentType: "image/png", kind: "signature",
+            attendeeName: "Wanjiru Worker", attendeeUid: "worker-a"},
+        ],
+      })));
+    expect(id).toBe(meetingId);
+    const meeting = await getMeeting(id);
+    expect(meeting.attachments).toHaveLength(2);
+    expect(meeting.attachments.map((a) => a.kind))
+      .toEqual(["document", "signature"]);
+    expect(meeting.signatures).toEqual([{name: "Wanjiru Worker",
+      uid: "worker-a", path: `${prefix}signature-wanjiru.png`,
+      fileName: "signature-wanjiru.png"}]);
+    await expect(fns.recordSafetyMeeting.run(call("safety-officer-a",
+      weekly({meetingId: "meeting-attachments-2", attachments: [{
+        fileName: "missing.pdf",
+        path: "organizations/" + ORG_A + "/safety_meetings/" +
+          "meeting-attachments-2/missing.pdf",
+        contentType: "application/pdf"}]})))).rejects.toThrow(/not uploaded/);
+  });
 });
 
 describe("monthly supervisory meeting", () => {
-  test("a Site Manager records one for every site", async () => {
-    const {id} = await fns.recordSafetyMeeting.run(call("manager-a", {
+  test("the Safety Officer records one for every site (minutes + " +
+    "signature sheet attachments)", async () => {
+    const {id} = await fns.recordSafetyMeeting.run(call("safety-officer-a", {
       kind: "monthlySupervisory",
       date: today(),
-      topics: ["Open deficiencies"],
+      subjects: [{title: "Open deficiencies", points: ["Gate extinguisher"]}],
       attendeeUids: ["foreman-a"],
+      notes: "Minutes: agreed actions and owners.",
     }));
     const meeting = await getMeeting(id);
     expect(meeting.siteId).toBeNull();
     expect(meeting.siteName).toBeNull();
     expect(meeting.kind).toBe("monthlySupervisory");
+    expect(meeting.notes).toMatch(/Minutes/);
   });
 
-  test("a Foreman cannot record one", async () => {
-    await expect(fns.recordSafetyMeeting.run(call("foreman-a", {
-      kind: "monthlySupervisory",
-      siteId: "site-1",
-      date: today(),
-      topics: ["Open deficiencies"],
-      attendeeUids: ["worker-a"],
-    }))).rejects.toThrow(/permission/);
+  test("a Site Manager or Foreman cannot record one", async () => {
+    for (const uid of ["manager-a", "foreman-a"]) {
+      await expect(fns.recordSafetyMeeting.run(call(uid, {
+        kind: "monthlySupervisory",
+        siteId: "site-1",
+        date: today(),
+        topics: ["Open deficiencies"],
+        attendeeUids: ["worker-a"],
+      }))).rejects.toThrow(/permission/);
+    }
   });
 });
 
 describe("validation", () => {
   test("needs at least one subject", async () => {
     await expect(fns.recordSafetyMeeting.run(
-      call("manager-a", weekly({topics: ["  "]}))
+      call("safety-officer-a", weekly({topics: ["  "]}))
     )).rejects.toThrow(/subject/);
   });
 
   test("needs at least one attendee", async () => {
     await expect(fns.recordSafetyMeeting.run(
-      call("manager-a", weekly({attendeeUids: [], otherAttendees: []}))
+      call("safety-officer-a", weekly({attendeeUids: [], otherAttendees: []}))
     )).rejects.toThrow(/attended/);
   });
 
   test("someone without an account alone is enough", async () => {
-    const {id} = await fns.recordSafetyMeeting.run(call("manager-a",
+    const {id} = await fns.recordSafetyMeeting.run(call("safety-officer-a",
       weekly({attendeeUids: [], otherAttendees: ["Site visitor"]})));
     expect((await getMeeting(id)).attendeeCount).toBe(1);
   });
@@ -196,14 +254,14 @@ describe("validation", () => {
   test("attendees must be active members of the organization", async () => {
     for (const uid of ["worker-b", "outsider", "nobody"]) {
       await expect(fns.recordSafetyMeeting.run(
-        call("manager-a", weekly({attendeeUids: [uid]}))
+        call("safety-officer-a", weekly({attendeeUids: [uid]}))
       )).rejects.toThrow(/attendees/);
     }
   });
 
   test("rejects an unknown kind", async () => {
     await expect(fns.recordSafetyMeeting.run(
-      call("manager-a", weekly({kind: "daily"}))
+      call("safety-officer-a", weekly({kind: "daily"}))
     )).rejects.toThrow(/kind/);
   });
 
@@ -212,18 +270,66 @@ describe("validation", () => {
       .toISOString().slice(0, 10);
     for (const date of [future, daysAgo(40), "2026-02-30", "13/10/2026"]) {
       await expect(fns.recordSafetyMeeting.run(
-        call("manager-a", weekly({date}))
+        call("safety-officer-a", weekly({date}))
       )).rejects.toThrow();
     }
     const {id} = await fns.recordSafetyMeeting.run(
-      call("manager-a", weekly({date: daysAgo(6)}))
+      call("safety-officer-a", weekly({date: daysAgo(6)}))
     );
     expect((await getMeeting(id)).date).toBe(daysAgo(6));
   });
 
   test("an unknown site is refused", async () => {
     await expect(fns.recordSafetyMeeting.run(
-      call("manager-a", weekly({siteId: "site-x"}))
+      call("safety-officer-a", weekly({siteId: "site-x"}))
     )).rejects.toThrow(/site/);
+  });
+});
+
+describe("monthly structured minutes", () => {
+  const minutes = {
+    items: [{title: "Scaffold ties", discussed: "Missing ties",
+      decision: "Replace before loading"}],
+    actions: [{text: "Replace ties", ownerUid: "manager-a",
+      dueDate: "2099-01-15"}],
+    mattersArising: "Crane hire delayed",
+    nextMeetingDate: "2099-02-01",
+  };
+
+  test("stored on the monthly meeting, owner name filled from " +
+    "the attendee", async () => {
+    const {id} = await fns.recordSafetyMeeting.run(
+      call("safety-officer-a", weekly({
+        kind: "monthlySupervisory",
+        siteId: "site-1",
+        attendeeUids: ["manager-a", "foreman-a"],
+        minutes,
+      })));
+    const meeting = await getMeeting(id);
+    expect(meeting.minutes).toMatchObject({
+      items: [{title: "Scaffold ties", discussed: "Missing ties",
+        decision: "Replace before loading"}],
+      actions: [{text: "Replace ties", ownerUid: "manager-a",
+        ownerName: "Eston Gikonyo", dueDate: "2099-01-15"}],
+      mattersArising: "Crane hire delayed",
+      nextMeetingDate: "2099-02-01",
+    });
+  });
+
+  test("weekly meetings refuse minutes", async () => {
+    await expect(fns.recordSafetyMeeting.run(
+      call("safety-officer-a", weekly({minutes}))
+    )).rejects.toThrow(/monthly/);
+  });
+
+  test("an action owner must have attended", async () => {
+    await expect(fns.recordSafetyMeeting.run(
+      call("safety-officer-a", weekly({
+        kind: "monthlySupervisory",
+        siteId: "site-1",
+        attendeeUids: ["manager-a"],
+        minutes: {actions: [{text: "Do it", ownerUid: "foreman-a"}]},
+      }))
+    )).rejects.toThrow(/attended/);
   });
 });

@@ -437,15 +437,21 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
             ],
           ),
         ],
-        if (isAdmin) ...[
+        if (isAdmin || isOfficer) ...[
           const SizedBox(height: AppSpacing.md),
           AiExtractionPanel(
             key: ValueKey('ai-$_version-${status.name}-$_extractRequests'),
-            autoStart: _extractRequests > 0,
+            autoStart: _extractRequests > 0 && isAdmin,
             organizationId: _org,
             planId: _plan,
             versionId: _version,
-            editable: adminEdits,
+            // The Safety Officer triages proposals in draft — the
+            // knowledgeable sorting the uploading Admin should not
+            // have to do. Runs and the submit handoff stay Admin.
+            editable: adminEdits ||
+                (isOfficer && status == PlanVersionStatus.draft),
+            canRunExtraction: isAdmin,
+            canSubmit: isAdmin,
             items: items,
             service: _service,
             hasGanttDocument: revisions.any((r) => r.role == 'gantt'),
@@ -509,6 +515,29 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
             icon: Icons.hourglass_top,
             title: l10n.pvBeingPrepared,
             body: l10n.pvAdoptedSoFar(items.where((i) => i.isActive).length),
+            // Adopted items already exist, so the Officer need not wait
+            // for an Admin handoff they may never send: starting the
+            // review is theirs to do right away (undecided proposals
+            // simply stay out of the verified plan).
+            actions: [
+              if (items.any((i) => i.isActive))
+                FilledButton.icon(
+                  key: const ValueKey('officer-start-review-hero'),
+                  onPressed: _busy
+                      ? null
+                      : () => _run(
+                          viewer,
+                          l10n.pvReviewStarted,
+                          () => _service.startReview(
+                            _org,
+                            _plan,
+                            _version,
+                          ),
+                        ),
+                  icon: const Icon(Icons.play_arrow),
+                  label: Text(l10n.pvStartVerifying),
+                ),
+            ],
           ),
         ],
         if (adminEdits && items.any((i) => i.isActive)) ...[

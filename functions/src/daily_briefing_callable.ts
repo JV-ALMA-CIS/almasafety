@@ -14,6 +14,7 @@ import {CallableRequest, HttpsError, onCall} from
 import {currentProvider} from "./ai_extraction_provider";
 import {coversSite, hasRoleCapability, operationalScope} from "./permissions";
 import {createNotification} from "./notification_callable";
+import {listMessage} from "./alert_model";
 import {eligibleRecipients} from "./notification_pipeline";
 import {reconcileForWorker} from "./briefing_satisfaction";
 import {mondayOf, parseDay, siteTimeZone, todayInSiteZone} from
@@ -548,17 +549,36 @@ export const deliverDailyBriefingNotifications = onSchedule(
           }
           const recipients = await assignedRecipients(orgDoc.id, siteDoc.id,
             data.recipients ?? []);
+          const when = slot === "evening" ? "tomorrow's" : "today's";
           for (const uid of recipients) {
             await createNotification({organizationId: orgDoc.id,
               recipientUid: uid, type: "safetyLearning",
-              title: `${data.activityName} · ${slot === "evening" ?
-                "tomorrow's" : "today's"} safety briefing`,
+              title: `${data.activityName} · ${when} safety briefing`,
               message: "Review the English or Kiswahili briefing before " +
                 "this scheduled activity.",
               relatedEntityType: "dailyBriefing", relatedEntityId: briefing.id,
               route: `/briefings?dailyBriefing=${encodeURIComponent(
                 briefing.id)}`,
-              id: `daily-briefing-${briefing.id}-${slot}-${uid}`});
+              id: `daily-briefing-${briefing.id}-${slot}-${uid}`,
+              // UPGRADE PHASE 2 (A): one alert per person per briefing run —
+              // each further activity's briefing is added to it while unread.
+              alert: {kind: "activityBriefing", siteId: siteDoc.id,
+                projectId: typeof site.projectId === "string" ?
+                  site.projectId : null,
+                group: {
+                  key: `activityBriefing:${day}:${slot}`,
+                  item: {key: briefing.id,
+                    label: String(data.activityName ?? "")},
+                  title: (count) => count === 1 ?
+                    `${data.activityName} · ${when} safety briefing` :
+                    `${count} activities · ${when} safety briefings`,
+                  message: (labels) => labels.length === 1 ?
+                    "Review the English or Kiswahili briefing before " +
+                    "this scheduled activity." :
+                    "Review each English or Kiswahili briefing before " +
+                    `the work starts:
+${listMessage(labels)}`,
+                }}});
           }
         }
       }
@@ -625,12 +645,26 @@ export const reconcileDailyBriefingsAfterScheduleChange = onDocumentWritten(
       after?.foremanUid, ...(after?.crewUids ?? []),
     ].filter((uid): uid is string => typeof uid === "string"))];
     const recipients = await assignedRecipients(org, entry.siteId, affected);
+    const activity = String(entry.activityName ?? "") || "An activity";
     for (const uid of recipients) {
       try {
         await createNotification({organizationId: org, recipientUid: uid,
           type: "safetyLearning", title: "Your upcoming work briefing changed",
           message: "A future activity, date or crew assignment changed. " +
             "Review the updated briefing in JVA Safety before work starts.",
+          // UPGRADE PHASE 2 (D): revised work — further changes to the same
+          // week are added to the person's unread notice, not sent again.
+          alert: {kind: "workChanged", siteId: String(entry.siteId),
+            group: {
+              key: `workChanged:${event.params.scheduleId}`,
+              item: {key: String(event.params.entryId), label: activity},
+              title: (count) => count === 1 ?
+                "Your upcoming work briefing changed" :
+                `${count} of your upcoming activities changed`,
+              message: (labels) => "Review the updated briefings in JVA " +
+                `Safety before work starts:
+${listMessage(labels)}`,
+            }},
           relatedEntityType: "dailyBriefing",
           relatedEntityId: `${event.params.scheduleId}_${event.params.entryId}`
             .replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 180),

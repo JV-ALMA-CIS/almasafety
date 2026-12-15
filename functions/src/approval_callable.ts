@@ -144,6 +144,7 @@ import {
   reinstateAccount,
 } from "./account_approval";
 import {requireSafetyOversightRead} from "./safety_oversight";
+import {prepareInductionBreaks} from "./induction_breaks";
 import {legacyManagedByGrants} from "./legacy_managed_by";
 
 /**
@@ -392,6 +393,27 @@ async function requireApprover(
 }
 
 /**
+ * The platform's default organization — the one every newly approved
+ * person belongs to unless the approver deliberately chooses another
+ * (e.g. the Demo organization for test accounts). Flagged on the
+ * organization document itself (`isDefaultOrganization: true` — JV ALMA
+ * C.I.S. in production), so rollout never needs a code change and an
+ * Admin can never approve hundreds of users into the wrong place one
+ * pick at a time. Null when no organization carries the flag (the
+ * pre-rollout behaviour: an Admin naming no organization approves a
+ * Site Manager org-less, and every other grant still requires one).
+ *
+ * @return {Promise<string | null>} the default organization id, or null.
+ */
+async function resolveDefaultOrganizationId(): Promise<string | null> {
+  const snapshot = await getFirestore().collection("organizations")
+    .where("isDefaultOrganization", "==", true)
+    .limit(1)
+    .get();
+  return snapshot.empty ? null : snapshot.docs[0].id;
+}
+
+/**
  * Resolves the organization an approval targets, or null.
  *
  * For a `siteManager`/`foreman` reviewer, this is always the organization
@@ -402,30 +424,35 @@ async function requireApprover(
  * supply `organizationId` explicitly (e.g. to stand up a brand-new
  * organization's first Site Manager by naming an id that does not exist yet
  * — `approveAccount` creates the membership document with no separate
- * organization document required), but for a `siteManager` grant it is NOT
- * required: an Admin approving a colleague they know by name typically has
- * no way to know which organization that person will operate in — the
- * organization is the Site Manager's own to create afterward via
- * `createOrganization`, not the Admin's to guess (PROJECT_CONTEXT.md
- * §12/§16/§18). Every other grant (`foreman`, `worker`) still requires an
- * organization, since only `admin` is ever org-less.
+ * organization document required), but when it names none the platform's
+ * default organization applies ([resolveDefaultOrganizationId] — JV ALMA
+ * C.I.S. in production), so an Admin approving hundreds of new joiners
+ * never has to pick the same organization hundreds of times. Only when
+ * NO organization is flagged default does the old behaviour remain: a
+ * `siteManager` grant proceeds org-less (the organization is then the
+ * Site Manager's own to create afterward via `createOrganization`, not
+ * the Admin's to guess — PROJECT_CONTEXT.md §12/§16/§18), and every
+ * other grant still requires an organization, since only `admin` is
+ * ever org-less.
  *
  * @param {CallableRequest} request the incoming callable request.
  * @param {Approver} approver the authorized, reviewing caller.
  * @param {AppRole} role the role being granted.
- * @return {string | null} the organization to assign, or null.
+ * @return {Promise<string | null>} the organization to assign, or null.
  */
-function resolveTargetOrganization(
+async function resolveTargetOrganization(
   request: CallableRequest,
   approver: Approver,
   role: AppRole
-): string | null {
+): Promise<string | null> {
   if (approver.organizationId !== null) return approver.organizationId;
 
   const organizationId = (request.data ?? {}).organizationId;
   if (typeof organizationId === "string" && organizationId) {
     return organizationId;
   }
+  const fallback = await resolveDefaultOrganizationId();
+  if (fallback !== null) return fallback;
   if (role === "siteManager") return null;
   throw new HttpsError(
     "invalid-argument",
@@ -783,7 +810,8 @@ export const approvePendingAccount = onCall(async (request) => {
 
   const role = targetRole(request, approver);
   const workerType = targetWorkerType(request);
-  const organizationId = resolveTargetOrganization(request, approver, role);
+  const organizationId =
+    await resolveTargetOrganization(request, approver, role);
 
   const siteIds = requestSiteIds(request);
 
@@ -1161,10 +1189,21 @@ function membershipStatusCallable(newStatus: "active" | "suspended") {
     const membershipRef = getFirestore().doc(
       `users/${uid}/memberships/${organizationId}`
     );
-    await membershipRef.update({
+    // C1/D-2: suspending ends induction clearance on the membership's
+    // projects and reinstating starts a new stint, in the same commit.
+    const before = (await membershipRef.get()).data();
+    const breaks = await prepareInductionBreaks({
+      organizationId, uid, actorUid: approver.uid,
+      cause: `membership.${newStatus}`, before,
+      after: before && {...before, status: newStatus},
+    });
+    const batch = getFirestore().batch();
+    breaks.apply(batch);
+    batch.update(membershipRef, {
       status: newStatus,
       updatedAt: FieldValue.serverTimestamp(),
     });
+    await batch.commit();
 
     await getFirestore().collection("audit_logs").add({
       organizationId,
@@ -1223,7 +1262,8 @@ export const addOrganizationMembership = onCall(async (request) => {
 
   const role = targetRole(request, approver);
   const workerType = targetWorkerType(request);
-  const organizationId = resolveTargetOrganization(request, approver, role);
+  const organizationId =
+    await resolveTargetOrganization(request, approver, role);
   if (organizationId === null) {
     throw new HttpsError("invalid-argument", "organizationId is required.");
   }
@@ -1263,6 +1303,114 @@ export const addOrganizationMembership = onCall(async (request) => {
   });
 
   return {uid, organizationId, role};
+});
+
+/**
+ * Places every already-created ACTIVE user into one more organization —
+ * platform Admin only, one call for the whole user base.
+ *
+ * Built for the rollout shape of this platform: test accounts are
+ * created once (in the Demo organization), and at go-live the same
+ * people — and every future joiner, who lands in the default
+ * organization at approval time (see [resolveTargetOrganization]) —
+ * must belong to the production organization (JV ALMA C.I.S.) without
+ * an Admin hand-placing hundreds of accounts one by one. Each user
+ * keeps the role and worker type they already hold in their source
+ * membership (the default organization's membership when they have one,
+ * else any active membership); sites are never copied across
+ * organizations — `siteIds` starts empty and is assigned afterwards
+ * through the usual site-assignment flow. Platform admins hold no
+ * memberships by design and are skipped, as are suspended/rejected
+ * accounts, people already in the target organization, and people with
+ * no active membership anywhere to copy a role from. A copied
+ * Safety Officer grant that someone is ineligible for (see
+ * [refuseIneligibleSafetyOfficer]) is skipped and counted, never
+ * silently forced. Every placement goes through [addMembership], so
+ * each is audited exactly like a one-by-one placement.
+ *
+ * Request: `{organizationId}`. Returns the per-category counts.
+ */
+export const addAllActiveUsersToOrganization = onCall(async (request) => {
+  const actorUid = request.auth?.uid;
+  if (!actorUid) throw denied();
+  const db = getFirestore();
+  const actorSnapshot = await db.doc(`users/${actorUid}`).get();
+  const actor = actorSnapshot.data();
+  if (!actorSnapshot.exists || !actor) throw denied();
+  if (actor.accountStatus !== "active") throw denied();
+  if (actor.platformRole !== "admin") throw denied();
+
+  const organizationId = requireRequestOrganizationId(request);
+  const organizationSnapshot =
+    await db.doc(`organizations/${organizationId}`).get();
+  if (!organizationSnapshot.exists) {
+    throw new HttpsError("not-found", "That organization does not exist.");
+  }
+
+  const defaultOrganizationId = await resolveDefaultOrganizationId();
+  const activeUsers = await db.collection("users")
+    .where("accountStatus", "==", "active")
+    .get();
+
+  let added = 0;
+  let alreadyMembers = 0;
+  let skippedPlatformAdmins = 0;
+  let skippedNoActiveMembership = 0;
+  let skippedIneligibleSafetyOfficers = 0;
+
+  for (const userDoc of activeUsers.docs) {
+    const uid = userDoc.id;
+    if (uid === actorUid) continue;
+    const profile = userDoc.data();
+    if (profile.platformRole !== undefined &&
+        profile.platformRole !== null) {
+      skippedPlatformAdmins++;
+      continue;
+    }
+    const memberships = await db.collection(`users/${uid}/memberships`)
+      .get();
+    if (memberships.docs.some((doc) => doc.id === organizationId)) {
+      alreadyMembers++;
+      continue;
+    }
+    const active = memberships.docs
+      .map((doc) => ({id: doc.id, data: doc.data()}))
+      .filter((m) => m.data.status === "active" && isAppRole(m.data.role));
+    if (active.length === 0) {
+      skippedNoActiveMembership++;
+      continue;
+    }
+    const source = active.find((m) => m.id === defaultOrganizationId) ??
+      active[0];
+    const role = source.data.role as AppRole;
+    const workerType = isWorkerType(source.data.workerType) ?
+      source.data.workerType :
+      null;
+    const trade = typeof source.data.trade === "string" ?
+      source.data.trade :
+      null;
+    if (role === SAFETY_OFFICER_ROLE) {
+      try {
+        await requireSafetyOfficerGrantable(uid, organizationId, []);
+      } catch {
+        skippedIneligibleSafetyOfficers++;
+        continue;
+      }
+    }
+    await addMembership({
+      uid,
+      organizationId,
+      role,
+      workerType,
+      trade,
+      siteIds: [],
+      approvedBy: actorUid,
+    });
+    added++;
+  }
+
+  return {organizationId, added, alreadyMembers, skippedPlatformAdmins,
+    skippedNoActiveMembership, skippedIneligibleSafetyOfficers};
 });
 
 /**
@@ -1402,6 +1550,13 @@ export const changeMembershipRole = onCall(async (request) => {
       ) :
       [];
     const newSiteIds = newRole === SAFETY_OFFICER_ROLE ? [] : previousSiteIds;
+    // C1: a change that clears the person's sites takes them off those
+    // projects; the induction break commits with it.
+    const breaks = await prepareInductionBreaks({
+      organizationId, uid, actorUid, cause: "membership.roleChanged",
+      before: membership, after: {...membership, siteIds: newSiteIds},
+    });
+    breaks.apply(transaction);
 
     transaction.update(membershipRef, {
       role: newRole,

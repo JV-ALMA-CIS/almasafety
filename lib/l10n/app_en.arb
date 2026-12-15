@@ -2792,7 +2792,7 @@
   "@inspSubmittedSnack": {
     "description": "Phase 3c: inspections and the Deficiency Log."
   },
-  "inspUnavailable": "Inspections are carried out by Foremen and Site Managers.",
+  "inspUnavailable": "Inspections are carried out by Foremen, Site Managers and Safety Officers.",
   "@inspUnavailable": {
     "description": "Phase 3c: inspections and the Deficiency Log."
   },
@@ -2822,7 +2822,7 @@
   "@inspDeficiencyLog": {
     "description": "Phase 3c: inspections and the Deficiency Log."
   },
-  "inspPlanNote": "Inspections check the controls adopted in the site's Safety Plan for the work scheduled this week — no separate checklist to install or tick.",
+  "inspPlanNote": "Inspections are written by the inspector: type the title, sections and subsections for what you actually inspected — there is no fixed checklist to tick.",
   "@inspPlanNote": {
     "description": "Phase 3c: inspections and the Deficiency Log."
   },
@@ -2907,7 +2907,7 @@
   "@inspStartHeader": {
     "description": "Phase 3c: inspections and the Deficiency Log."
   },
-  "inspStartSubtitle": "Choose the site. The checklist is the controls adopted in its Safety Plan for the work scheduled this week.",
+  "inspStartSubtitle": "Choose the site, then type the inspection's title, sections and subsections.",
   "@inspStartSubtitle": {
     "description": "Phase 3c: inspections and the Deficiency Log."
   },
@@ -3283,7 +3283,7 @@
   "@mtgWorkerInfo": {
     "description": "Phase 3c: daily, weekly and monthly meetings."
   },
-  "mtgOrgNotSetUp": "JV ALMA CIS has not been set up yet. Set it up from Operations first.",
+  "mtgOrgNotSetUp": "No organisation has been set up yet. Set it up from Operations first.",
   "@mtgOrgNotSetUp": {
     "description": "Phase 3c: daily, weekly and monthly meetings."
   },
@@ -3447,7 +3447,7 @@
   "@fdLedTitle": {
     "description": "Phase 3c: daily, weekly and monthly meetings."
   },
-  "fdLedBody": "The Safety Officer leads with the Site Manager, Foreman and crew. The Foreman records crew attendance, covered safety points and the meeting outcome here.",
+  "fdLedBody": "The Safety Officer leads with the Site Manager, Foreman and crew. Whoever led the talk — Foreman, Safety Officer or subcontractor — records attendance, the topics discussed (typed, with their subsections) and the outcome here.",
   "@fdLedBody": {
     "description": "Phase 3c: daily, weekly and monthly meetings."
   },
@@ -3596,6 +3596,66 @@
   },
   "fdTopicAdded": "Topic added.",
   "@fdTopicAdded": {
+    "description": "Phase 3c: daily, weekly and monthly meetings."
+  },
+  "fdSubsections": "Subsections",
+  "@fdSubsections": {
+    "description": "Phase 3c: daily, weekly and monthly meetings."
+  },
+  "fdAddSubsection": "Add subsection",
+  "@fdAddSubsection": {
+    "description": "Phase 3c: daily, weekly and monthly meetings."
+  },
+  "fdSubsectionHint": "Type a subsection, e.g. under Scaffolding: ties, base plates…",
+  "@fdSubsectionHint": {
+    "description": "Phase 3c: daily, weekly and monthly meetings."
+  },
+  "fdEditTopic": "Edit topic",
+  "@fdEditTopic": {
+    "description": "Phase 3c: daily, weekly and monthly meetings."
+  },
+  "fdTopicUpdated": "Topic updated.",
+  "@fdTopicUpdated": {
+    "description": "Phase 3c: daily, weekly and monthly meetings."
+  },
+  "fdTopicRemoved": "Topic removed.",
+  "@fdTopicRemoved": {
+    "description": "Phase 3c: daily, weekly and monthly meetings."
+  },
+  "fdReviewMeetings": "Review submitted meetings",
+  "@fdReviewMeetings": {
+    "description": "Phase 3c: daily, weekly and monthly meetings."
+  },
+  "fdAttachmentAdded": "Attachment added.",
+  "@fdAttachmentAdded": {
+    "description": "Phase 3c: daily, weekly and monthly meetings."
+  },
+  "mtgSubcontractorSafetyOfficer": "Subcontractor Safety Officer",
+  "@mtgSubcontractorSafetyOfficer": {
+    "description": "Phase 3c: daily, weekly and monthly meetings."
+  },
+  "inspectionKindFreeform": "Free-form inspection",
+  "@inspectionKindFreeform": {
+    "description": "Phase 3c: daily, weekly and monthly meetings."
+  },
+  "inspFreeformTitle": "Inspection title",
+  "@inspFreeformTitle": {
+    "description": "Phase 3c: daily, weekly and monthly meetings."
+  },
+  "inspSection": "Section",
+  "@inspSection": {
+    "description": "Phase 3c: daily, weekly and monthly meetings."
+  },
+  "inspAddSection": "Add section",
+  "@inspAddSection": {
+    "description": "Phase 3c: daily, weekly and monthly meetings."
+  },
+  "inspCreateFreeform": "Create inspection",
+  "@inspCreateFreeform": {
+    "description": "Phase 3c: daily, weekly and monthly meetings."
+  },
+  "inspAttachmentsHelp": "You can attach scans or photos of what you inspected (PDF or image, up to 10 MB each).",
+  "@inspAttachmentsHelp": {
     "description": "Phase 3c: daily, weekly and monthly meetings."
   },
   "fdAddAConcern": "Add a concern",
@@ -3997,6 +4057,10 @@
     "description": "Phase 3c: daily, weekly and monthly meetings."
   },
   "ovShortAccepted": "accepted",
+  "ovShortPublished": "published",
+  "ovPublish": "Publish",
+  "ovPublishedDone": "Published to the Site Manager.",
+  "ovStatePublished": "Published — awaiting Site Manager acceptance",
   "@ovShortAccepted": {
     "description": "Phase 3c: daily, weekly and monthly meetings."
   },
@@ -4024,7 +4088,7 @@
   "@ovStateSubmitted": {
     "description": "Phase 3c: daily, weekly and monthly meetings."
   },
-  "ovStateResubmitted": "Resubmitted (submission {n}) — awaiting review",
+  "ovStateResubmitted": "Resubmitted (submission {n}) — awaiting Safety Officer review",
   "@ovStateResubmitted": {
     "description": "Phase 3c: daily, weekly and monthly meetings.",
     "placeholders": {
@@ -4083,7 +4147,7 @@
   "@promptReasonRequired": {
     "description": "Phase 3c: daily, weekly and monthly meetings."
   },
-  "smUnavailable": "Weekly and monthly safety meetings are recorded by Foremen and Site Managers.",
+  "smUnavailable": "Weekly and monthly safety meetings are recorded by the Safety Officer.",
   "@smUnavailable": {
     "description": "Phase 3c: daily, weekly and monthly meetings."
   },
@@ -4305,6 +4369,124 @@
   "@smAddSubject": {
     "description": "Phase 3c: daily, weekly and monthly meetings."
   },
+  "smSubjectsOwn": "Write the subjects you covered — a title for each one, with its sub-points underneath.",
+  "smSuggestedActivities": "Scheduled this week — tap to add as a subject:",
+  "smTopicSafetyConcerns": "Safety concerns",
+  "smTopicHazards": "Hazards",
+  "smTopicPpe": "PPE",
+  "smTopicActionsTaken": "Actions taken",
+  "smTopicWorkActivities": "Work activities",
+  "@smSubjectsOwn": {
+    "description": "Safety meetings: free-form subjects entered by the Safety Officer."
+  },
+  "smAddPoint": "Add point",
+  "@smAddPoint": {
+    "description": "Safety meetings: a sub-point under a subject."
+  },
+  "smRemoveSubject": "Remove subject",
+  "@smRemoveSubject": {
+    "description": "Safety meetings: remove a subject from the form."
+  },
+  "smMinutes": "Minutes",
+  "@smMinutes": {
+    "description": "Monthly meeting notes written as minutes."
+  },
+  "smMinutesHint": "The minutes: safety concerns, hazards, PPE, actions taken and work activities discussed and agreed.",
+  "@smMinutesHint": {
+    "description": "Monthly meeting minutes guidance."
+  },
+  "smMinutesItems": "Items discussed & decisions",
+  "@smMinutesItems": {
+    "description": "Monthly structured minutes: agenda items section."
+  },
+  "smMinutesDiscussed": "Discussed",
+  "@smMinutesDiscussed": {
+    "description": "Monthly minutes: what was discussed under an item."
+  },
+  "smMinutesDecision": "Decision",
+  "@smMinutesDecision": {
+    "description": "Monthly minutes: what was decided under an item."
+  },
+  "smAddMinutesItem": "Add item",
+  "@smAddMinutesItem": {
+    "description": "Monthly minutes: add an agenda item."
+  },
+  "smMinutesItemTitle": "Item",
+  "@smMinutesItemTitle": {
+    "description": "Monthly minutes: agenda item title."
+  },
+  "smActionText": "Action",
+  "@smActionText": {
+    "description": "Monthly minutes: what must be done."
+  },
+  "smMinutesActions": "Actions agreed",
+  "@smMinutesActions": {
+    "description": "Monthly structured minutes: actions section."
+  },
+  "smActionOwner": "Owner",
+  "@smActionOwner": {
+    "description": "Monthly minutes: the person responsible for an action."
+  },
+  "smActionDue": "Due date",
+  "@smActionDue": {
+    "description": "Monthly minutes: an action's due date."
+  },
+  "smAddAction": "Add action",
+  "@smAddAction": {
+    "description": "Monthly minutes: add an action."
+  },
+  "smMattersArising": "Matters arising",
+  "@smMattersArising": {
+    "description": "Monthly minutes: matters arising."
+  },
+  "smNextMeeting": "Next meeting",
+  "@smNextMeeting": {
+    "description": "Monthly minutes: the next meeting's date."
+  },
+  "smAttachmentsTitle": "Attachments",
+  "@smAttachmentsTitle": {
+    "description": "Files attached to a safety meeting record."
+  },
+  "smAddAttachment": "Add attachment",
+  "@smAddAttachment": {
+    "description": "Attach a PDF or image to a safety meeting."
+  },
+  "smAttachmentsHelp": "Attach a signed paper attendance form, a photo, or a supporting document (PDF or image).",
+  "@smAttachmentsHelp": {
+    "description": "Safety meeting attachments guidance."
+  },
+  "smSignaturesTitle": "Signatures",
+  "@smSignaturesTitle": {
+    "description": "In-app attendee signatures for a monthly meeting."
+  },
+  "smSign": "Sign",
+  "@smSign": {
+    "description": "Capture an attendee signature in the app."
+  },
+  "smSigned": "Signed",
+  "@smSigned": {
+    "description": "This attendee has signed in the app."
+  },
+  "smSignatureTitle": "Sign here",
+  "@smSignatureTitle": {
+    "description": "Signature pad dialog title."
+  },
+  "smClearSignature": "Clear",
+  "@smClearSignature": {
+    "description": "Clear the signature pad."
+  },
+  "smSignatureFailed": "The signature could not be captured. Please sign again.",
+  "@smSignatureFailed": {
+    "description": "Capturing the drawn signature as an image failed."
+  },
+  "smOpenAttachmentFailed": "That attachment could not be opened.",
+  "@smOpenAttachmentFailed": {
+    "description": "A meeting attachment failed to open."
+  },
+  "smAttachmentTooLarge": "That attachment is larger than 10 MB.",
+  "@smAttachmentTooLarge": {
+    "description": "A safety meeting attachment exceeded the size limit."
+  },
   "smWhoAttended": "Who attended?",
   "@smWhoAttended": {
     "description": "Phase 3c: daily, weekly and monthly meetings."
@@ -4378,7 +4560,7 @@
   "@ptNoPermission": {
     "description": "Phase 3c: daily, weekly and monthly meetings."
   },
-  "ptOrgNotSetUp": "JV ALMA CIS has not been set up yet.",
+  "ptOrgNotSetUp": "No organisation has been set up yet.",
   "@ptOrgNotSetUp": {
     "description": "Phase 3c: daily, weekly and monthly meetings."
   },
@@ -6186,6 +6368,32 @@
       }
     }
   },
+  "axAdoptedPartial": "Adopted {adopted}. Not submitted: {remaining} proposal(s) still need a decision — {sites} duplicate site proposal(s) to resolve and {parents} item(s) needing a parent or rejection.",
+  "@axAdoptedPartial": {
+    "description": "Phase 3c: Safety Plans and schedules.",
+    "placeholders": {
+      "adopted": {
+        "type": "int"
+      },
+      "remaining": {
+        "type": "int"
+      },
+      "sites": {
+        "type": "int"
+      },
+      "parents": {
+        "type": "int"
+      }
+    }
+  },
+  "axMultipleSitesChoose": "Several site proposals disagree. Adopt the correct site yourself (correct its fields from the Safety Plan if needed) and reject the others — bulk adoption will not choose for you.",
+  "@axMultipleSitesChoose": {
+    "description": "Phase 3c: Safety Plans and schedules."
+  },
+  "axSiteAlreadyAdopted": "This version already has its site adopted. Reject this duplicate proposal instead of adopting it.",
+  "@axSiteAlreadyAdopted": {
+    "description": "Phase 3c: Safety Plans and schedules."
+  },
   "axTitle": "AI extraction (Gemini)",
   "@axTitle": {
     "description": "Phase 3c: Safety Plans and schedules."
@@ -6447,7 +6655,7 @@
       }
     }
   },
-  "axFlagged": "{count, plural, other{{count} proposal(s) flagged for checking.}}",
+  "axFlagged": "{count, plural, other{{count} proposal(s) have issues to check.}}",
   "@axFlagged": {
     "description": "Phase 3c: Safety Plans and schedules.",
     "placeholders": {
@@ -6529,6 +6737,15 @@
   },
   "axNeedParent": "{count} need parent review",
   "@axNeedParent": {
+    "description": "Phase 3c: Safety Plans and schedules.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "axSiteBlocked": "{count} wait for the site choice",
+  "@axSiteBlocked": {
     "description": "Phase 3c: Safety Plans and schedules.",
     "placeholders": {
       "count": {
@@ -6940,6 +7157,30 @@
   "sdCrew": "Crew",
   "@sdCrew": {
     "description": "Phase 3c: Safety Plans and schedules."
+  },
+  "sdCrewAuto": "The Foreman's crew is added automatically. Adjust it on the activity afterwards if needed.",
+  "@sdCrewAuto": {
+    "description": "Schedule dialog: crew follows the chosen Foreman; no manual crew picking while planning."
+  },
+  "sdManualActivity": "Add manual activity",
+  "@sdManualActivity": {
+    "description": "Planner button/dialog title for an activity not in the Safety Plan."
+  },
+  "sdManualName": "Activity name",
+  "@sdManualName": {
+    "description": "Free-text name of a manual (not-in-plan) activity."
+  },
+  "sdManualReason": "Why is it not in the Safety Plan?",
+  "@sdManualReason": {
+    "description": "Mandatory reason for scheduling a manual activity."
+  },
+  "sdManualHint": "Manual activities are flagged and reviewed by the Safety Officer. They have no Safety Plan briefings.",
+  "@sdManualHint": {
+    "description": "Manual activity warning in the planner dialog."
+  },
+  "wpConfirmCrew": "Confirm crew",
+  "@wpConfirmCrew": {
+    "description": "Foreman action confirming/adjusting his entry's crew."
   },
   "sdUrgentReason": "Why this make-safe work is urgent",
   "@sdUrgentReason": {
@@ -8967,7 +9208,7 @@
   "@admSuspendedSubtitle": {
     "description": "Phase 3c: sign-in, registration, account approval and settings."
   },
-  "paNotSetUp": "JV ALMA CIS has not been set up yet, so you cannot approve accounts. Set it up from Operations first.",
+  "paNotSetUp": "No organisation has been set up yet, so you cannot approve accounts. Set it up from Operations first.",
   "@paNotSetUp": {
     "description": "Phase 3c: sign-in, registration, account approval and settings."
   },
@@ -9157,6 +9398,28 @@
     }
   },
   "ouNone": "No users to show.",
+  "ouAllOrganizations": "All organizations",
+  "ouAddAllUsers": "Add all users to {org}",
+  "@ouAddAllUsers": {
+    "placeholders": {
+      "org": {"type": "String"}
+    }
+  },
+  "ouAddAllBody": "Every active user who belongs to another organization will also be added to {org} with the same role. Users already in {org} are skipped, and sites are assigned afterwards.",
+  "@ouAddAllBody": {
+    "placeholders": {
+      "org": {"type": "String"}
+    }
+  },
+  "ouAddAllDone": "Added {added} users to {org}. Already members: {already}. Skipped: {skipped}.",
+  "@ouAddAllDone": {
+    "placeholders": {
+      "added": {"type": "int"},
+      "org": {"type": "String"},
+      "already": {"type": "int"},
+      "skipped": {"type": "int"}
+    }
+  },
   "@ouNone": {
     "description": "Phase 3c: sign-in, registration, account approval and settings."
   },
@@ -9208,6 +9471,69 @@
   },
   "ouAssignmentSuspended": "Assignment: Suspended",
   "@ouAssignmentSuspended": {
+    "description": "Phase 3c: sign-in, registration, account approval and settings."
+  },
+  "ouAssignSites": "Assign sites",
+  "@ouAssignSites": {
+    "description": "Phase 3c: sign-in, registration, account approval and settings."
+  },
+  "ouAssignSitesTitle": "Sites for {name}",
+  "@ouAssignSitesTitle": {
+    "description": "Phase 3c: sign-in, registration, account approval and settings.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "ouAssignSitesHelp": "Tick the sites this person may work at in this organization.",
+  "@ouAssignSitesHelp": {
+    "description": "Phase 3c: sign-in, registration, account approval and settings."
+  },
+  "ouNoSitesOrg": "No sites in this organization yet. A site is created automatically when a safety plan is published.",
+  "@ouNoSitesOrg": {
+    "description": "Phase 3c: sign-in, registration, account approval and settings."
+  },
+  "ouSitesUpdated": "{name}'s sites were updated.",
+  "@ouSitesUpdated": {
+    "description": "Phase 3c: sign-in, registration, account approval and settings.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "ouAddToOrganization": "Add to organization",
+  "@ouAddToOrganization": {
+    "description": "Phase 3c: sign-in, registration, account approval and settings."
+  },
+  "ouAddToOrgTitle": "Add {name} to an organization",
+  "@ouAddToOrgTitle": {
+    "description": "Phase 3c: sign-in, registration, account approval and settings.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "ouOrganization": "Organization",
+  "@ouOrganization": {
+    "description": "Phase 3c: sign-in, registration, account approval and settings."
+  },
+  "ouAddedToOrg": "{name} was added to {organization}.",
+  "@ouAddedToOrg": {
+    "description": "Phase 3c: sign-in, registration, account approval and settings.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "organization": {
+        "type": "String"
+      }
+    }
+  },
+  "ouNoOrganizations": "No organizations available.",
+  "@ouNoOrganizations": {
     "description": "Phase 3c: sign-in, registration, account approval and settings."
   },
   "setHelpTitle": "Need help with your account or access?",
@@ -9547,6 +9873,27 @@
       }
     }
   },
+  "brTodayActivity": "Today's activity",
+  "@brTodayActivity": {
+    "description": "Phase 3c visual briefings: the briefing card's activity heading."
+  },
+  "brControlsTitle": "Safety controls",
+  "@brControlsTitle": {
+    "description": "Phase 3c visual briefings: heading over the pictured controls."
+  },
+  "brBriefingTextTitle": "Today's briefing",
+  "@brBriefingTextTitle": {
+    "description": "Phase 3c visual briefings: heading over the briefing text."
+  },
+  "alertMoreItems": "+{count} more",
+  "@alertMoreItems": {
+    "description": "Phase 3c visual alerts: more grouped alert items than are shown.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "brPersonAcknowledged": "Acknowledged",
   "@brPersonAcknowledged": {
     "description": "Phase 3c: daily briefings and site emergency contacts."
@@ -9661,7 +10008,7 @@
   "@emergencyProjectSite": {
     "description": "Phase 3c: daily briefings and site emergency contacts."
   },
-  "orgNotSetUp": "JV ALMA CIS has not been set up yet.",
+  "orgNotSetUp": "No organisation has been set up yet.",
   "@orgNotSetUp": {
     "description": "Phase 3c: organizations, projects, sites and workforce."
   },
@@ -11928,5 +12275,1140 @@
   "commonPdfFailed": "Could not prepare the PDF. Please try again.",
   "@commonPdfFailed": {
     "description": "Phase 3c: shared Print / PDF button failure message."
+  },
+  "wpTitle": "Weekly Planner",
+  "@wpTitle": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpSubtitle": "Plan the week from the Gantt, then publish it to the crews",
+  "@wpSubtitle": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpNotStarted": "Not started",
+  "@wpNotStarted": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpDraft": "Draft",
+  "@wpDraft": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpPublished": "Published",
+  "@wpPublished": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpNoBaselineTitle": "No published Safety Plan for this site",
+  "@wpNoBaselineTitle": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpNoBaselineBody": "Work can be planned once the Safety Plan is published.",
+  "@wpNoBaselineBody": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpGanttStaleTitle": "The Gantt has a newer revision",
+  "@wpGanttStaleTitle": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpGanttStaleBody": "Extract the current Gantt revision before planning from it. You can still add activities by hand.",
+  "@wpGanttStaleBody": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpPublishedTitle": "This week is published",
+  "@wpPublishedTitle": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpPublishedBody": "Crews can see their work. Every change now needs a reason.",
+  "@wpPublishedBody": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpToPlan": "{count, plural, =1{To plan (1)} other{To plan ({count})}}",
+  "@wpToPlan": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "wpPlanned": "{count, plural, =1{Planned (1)} other{Planned ({count})}}",
+  "@wpPlanned": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "wpNeedsAttention": "{count, plural, =1{Needs attention (1)} other{Needs attention ({count})}}",
+  "@wpNeedsAttention": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "wpNothingYet": "Nothing planned yet. Assign a Foreman to an activity above.",
+  "@wpNothingYet": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpNothingPlannedNoGantt": "Nothing planned yet. Use \"Add activity\" to plan work for this week.",
+  "@wpNothingPlannedNoGantt": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpUndated": "{count, plural, =1{1 Gantt row has no clear dates; check it in the Gantt review.} other{{count} Gantt rows have no clear dates; check them in the Gantt review.}}",
+  "@wpUndated": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "wpFromGantt": "From the Gantt",
+  "@wpFromGantt": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpAssignForeman": "Assign Foreman",
+  "@wpAssignForeman": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpChangeForeman": "Change Foreman",
+  "@wpChangeForeman": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpAdjustCrew": "Adjust crew",
+  "@wpAdjustCrew": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpAdjustCrewHint": "Tick who works on this activity. The Foreman's crew is ticked already; add or remove people only for this activity.",
+  "@wpAdjustCrewHint": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpCrewLabel": "Crew for this activity",
+  "@wpCrewLabel": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpSaveCrew": "Save crew",
+  "@wpSaveCrew": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpNoCrew": "No crew yet",
+  "@wpNoCrew": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpChooseForeman": "Choose the Foreman",
+  "@wpChooseForeman": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpCrewCount": "{count, plural, =0{No crew yet} =1{Crew: 1 worker} other{Crew: {count} workers}}",
+  "@wpCrewCount": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "wpNoForemen": "No Foreman is assigned to this site yet.",
+  "@wpNoForemen": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpMakeSafe": "Urgent make-safe",
+  "@wpMakeSafe": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpUrgentMakeSafeWork": "Urgent make-safe work",
+  "@wpUrgentMakeSafeWork": {
+    "description": "Planner button opening the separate urgent make-safe dialog (distinct from the make-safe badge on entries)."
+  },
+  "wpMore": "More",
+  "@wpMore": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpEditDays": "Edit days and people",
+  "@wpEditDays": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpChangeReasonTitle": "Reason for changing a published week",
+  "@wpChangeReasonTitle": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpPlannedDone": "Planned: {activity}",
+  "@wpPlannedDone": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner.",
+    "placeholders": {
+      "activity": {
+        "type": "String"
+      }
+    }
+  },
+  "wpNoMatch": "No published Safety Plan activity has this name.",
+  "@wpNoMatch": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpMultipleMatches": "More than one published activity has this name.",
+  "@wpMultipleMatches": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpAddActivity": "Add activity",
+  "@wpAddActivity": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpCrews": "Crews",
+  "@wpCrews": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpCrewsTitle": "Crews",
+  "@wpCrewsTitle": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpCrewsHint": "Give each worker one primary Foreman on this project. Assigning an activity to a Foreman then brings their crew.",
+  "@wpCrewsHint": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpNoWorkers": "No workers are assigned to this site yet.",
+  "@wpNoWorkers": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpNoPrimaryForeman": "No primary Foreman",
+  "@wpNoPrimaryForeman": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpPrimaryForemanIs": "Foreman: {name}",
+  "@wpPrimaryForemanIs": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "wpPrimaryForemanFor": "Primary Foreman for {name}",
+  "@wpPrimaryForemanFor": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "wpPublishWeek": "Publish week",
+  "@wpPublishWeek": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpPublishReady": "{count, plural, =1{1 activity planned} other{{count} activities planned}}",
+  "@wpPublishReady": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "wpPublishNeedsWork": "Plan at least one activity to publish the week.",
+  "@wpPublishNeedsWork": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpPublishedHint": "Published. Changes need a reason.",
+  "@wpPublishedHint": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpPublishTitle": "Publish this week?",
+  "@wpPublishTitle": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpPublishSummary": "{count, plural, =1{1 activity} other{{count} activities}} · {people, plural, =1{1 person} other{{people} people}}",
+  "@wpPublishSummary": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "people": {
+        "type": "int"
+      }
+    }
+  },
+  "wpPublishMissingForeman": "{count, plural, =1{1 activity has no Foreman yet} other{{count} activities have no Foreman yet}}",
+  "@wpPublishMissingForeman": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "wpPublishAfter": "Crews will see their work and briefings. After publishing, every change needs a reason.",
+  "@wpPublishAfter": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpNotYet": "Not yet",
+  "@wpNotYet": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "wpPublishedDone": "Week published.",
+  "@wpPublishedDone": {
+    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
+  },
+  "navWeeklyPlanner": "Weekly Planner",
+  "@navWeeklyPlanner": {
+    "description": "Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site."
+  },
+  "navThisWeekOnSite": "This Week on Site",
+  "@navThisWeekOnSite": {
+    "description": "Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site."
+  },
+  "navReviews": "Reviews",
+  "@navReviews": {
+    "description": "Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site."
+  },
+  "navPlanReviews": "Plan Reviews",
+  "@navPlanReviews": {
+    "description": "Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site."
+  },
+  "twTitle": "This Week on Site",
+  "@twTitle": {
+    "description": "Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site."
+  },
+  "twSubtitle": "Each site's planned work, read-only",
+  "@twSubtitle": {
+    "description": "Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site."
+  },
+  "inboxTitle": "Reviews",
+  "@inboxTitle": {
+    "description": "Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site."
+  },
+  "inboxSubtitle": "Weekly safety reviews waiting for you",
+  "@inboxSubtitle": {
+    "description": "Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site."
+  },
+  "dashSoPlanReviewsWaiting": "{count, plural, =0{Nothing waiting} =1{1 waiting} other{{count} waiting}}",
+  "@dashSoPlanReviewsWaiting": {
+    "description": "Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dashSoPlanReviewsBody": "Check the information extracted from the Safety Plan against its source pages, then verify it.",
+  "@dashSoPlanReviewsBody": {
+    "description": "Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site."
+  },
+  "dashSoPlanReviewsNone": "No Safety Plan is waiting for your review.",
+  "@dashSoPlanReviewsNone": {
+    "description": "Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site."
+  },
+  "dashSoPlanReviewsError": "Could not load the Safety Plan reviews. Please try again.",
+  "@dashSoPlanReviewsError": {
+    "description": "Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site."
+  },
+  "dashSoPlanReviewItem": "{title} · v{version} · {items, plural, =0{nothing to verify} =1{1 item to verify} other{{items} items to verify}}",
+  "@dashSoPlanReviewItem": {
+    "description": "Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site.",
+    "placeholders": {
+      "items": {
+        "type": "int"
+      },
+      "title": {
+        "type": "String"
+      },
+      "version": {
+        "type": "int"
+      }
+    }
+  },
+  "dashSoPlanReviewOpen": "Review now",
+  "@dashSoPlanReviewOpen": {
+    "description": "Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site."
+  },
+  "dashSoPlanReviewsOpenAll": "Open Safety Plan Reviews",
+  "@dashSoPlanReviewsOpenAll": {
+    "description": "Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site."
+  },
+  "dashSoBriefingsHint": "Who still needs which briefing",
+  "@dashSoBriefingsHint": {
+    "description": "Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site."
+  },
+  "dashSoReviewsHint": "Weekly safety reviews",
+  "@dashSoReviewsHint": {
+    "description": "Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site."
+  },
+  "dashSoReviewsWaiting": "{count, plural, =0{Nothing waiting} =1{1 weekly review waiting} other{{count} weekly reviews waiting}}",
+  "@dashSoReviewsWaiting": {
+    "description": "Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dashSoThisWeekHint": "Each site's planned work, read-only",
+  "@dashSoThisWeekHint": {
+    "description": "Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site."
+  },
+  "wpDuplicateRows": "This activity appears in more than one Gantt row this week. Check the Gantt, then plan it once with \"Add activity\".",
+  "@wpDuplicateRows": {
+    "description": "Weekly Planner: several Gantt rows resolve to one published activity"
+  },
+  "alertCatA": "Activity briefing",
+  "@alertCatA": {
+    "description": "Upgrade Phase 2: alert categories and acknowledgement."
+  },
+  "alertCatB": "Urgent safety alert",
+  "@alertCatB": {
+    "description": "Upgrade Phase 2: alert categories and acknowledgement."
+  },
+  "alertCatC": "Activity reminder",
+  "@alertCatC": {
+    "description": "Upgrade Phase 2: alert categories and acknowledgement."
+  },
+  "alertCatD": "Training & acknowledgement",
+  "@alertCatD": {
+    "description": "Upgrade Phase 2: alert categories and acknowledgement."
+  },
+  "alertEscalated": "Follow-up: not yet acknowledged",
+  "@alertEscalated": {
+    "description": "Upgrade Phase 2: alert categories and acknowledgement."
+  },
+  "alertAcknowledge": "Acknowledge",
+  "@alertAcknowledge": {
+    "description": "Upgrade Phase 2: alert categories and acknowledgement."
+  },
+  "alertAcknowledged": "Acknowledged",
+  "@alertAcknowledged": {
+    "description": "Upgrade Phase 2: alert categories and acknowledgement."
+  },
+  "alertAckTitle": "Acknowledge this alert?",
+  "@alertAckTitle": {
+    "description": "Upgrade Phase 2: alert categories and acknowledgement."
+  },
+  "alertAckMeansSeen": "This only records that you have seen it.",
+  "@alertAckMeansSeen": {
+    "description": "Upgrade Phase 2: alert categories and acknowledgement."
+  },
+  "alertAckNotControlled": "It does not mean the hazard is controlled, that a corrective action is complete, or that work can continue. Stop Work and clearance checks still apply.",
+  "@alertAckNotControlled": {
+    "description": "Upgrade Phase 2: alert categories and acknowledgement."
+  },
+  "alertAckNotCompleted": "It does not count as completing the briefing or training.",
+  "@alertAckNotCompleted": {
+    "description": "Upgrade Phase 2: alert categories and acknowledgement."
+  },
+  "alertAckConfirm": "I have seen it",
+  "@alertAckConfirm": {
+    "description": "Upgrade Phase 2: alert categories and acknowledgement."
+  },
+  "alertFilterToAck": "To acknowledge ({count})",
+  "@alertFilterToAck": {
+    "description": "Upgrade Phase 2: alert categories and acknowledgement.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "alertNoneToAck": "Nothing is waiting for your acknowledgement.",
+  "@alertNoneToAck": {
+    "description": "Upgrade Phase 2: alert categories and acknowledgement."
+  },
+  "alertSendTitle": "Send safety alert",
+  "@alertSendTitle": {
+    "description": "Safety Officer sends an alert to a site's crew."
+  },
+  "alertSendMessage": "Message",
+  "@alertSendMessage": {
+    "description": "Safety Officer alert message."
+  },
+  "alertSentTo": "Alert sent to {count} people.",
+  "@alertSentTo": {
+    "description": "Confirmation after a Safety Officer sends an alert.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "alertWhoSeen": "Who has seen it",
+  "@alertWhoSeen": {
+    "description": "Upgrade Phase 2: alert categories and acknowledgement."
+  },
+  "alertAckSummary": "{done} of {total} acknowledged",
+  "@alertAckSummary": {
+    "description": "Upgrade Phase 2: alert categories and acknowledgement.",
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "alertAckSheetNote": "Acknowledged means seen — not that the hazard is controlled or that work can continue.",
+  "@alertAckSheetNote": {
+    "description": "Upgrade Phase 2: alert categories and acknowledgement."
+  },
+  "alertRecipientRead": "Opened, not acknowledged",
+  "@alertRecipientRead": {
+    "description": "Upgrade Phase 2: alert categories and acknowledgement."
+  },
+  "alertRecipientUnread": "Not opened yet",
+  "@alertRecipientUnread": {
+    "description": "Upgrade Phase 2: alert categories and acknowledgement."
+  },
+  "alertUnnamed": "Unnamed person",
+  "@alertUnnamed": {
+    "description": "Upgrade Phase 2: alert categories and acknowledgement."
+  },
+  "alertNobodyAlerted": "Nobody has been sent this alert.",
+  "@alertNobodyAlerted": {
+    "description": "Upgrade Phase 2: alert categories and acknowledgement."
+  },
+  "navProjectInduction": "Project Induction",
+  "@navProjectInduction": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indSubtitleAdmin": "Prepare the induction in English and Kiswahili, record the AI language check, then adopt it.",
+  "@indSubtitleAdmin": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indSubtitleOfficer": "Check each version's safety meaning, run inductions and follow the register.",
+  "@indSubtitleOfficer": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indSubtitleManager": "Publish verified versions, run induction sessions and sign off people awaiting sign-off.",
+  "@indSubtitleManager": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indSubtitleCrew": "Your project induction. You acknowledge it yourself, on your own account.",
+  "@indSubtitleCrew": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indProject": "Project",
+  "@indProject": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indNoProjects": "No projects yet.",
+  "@indNoProjects": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indTabContent": "Content",
+  "@indTabContent": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indTabRegister": "Register",
+  "@indTabRegister": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indStatusNotApplicable": "Induction not started",
+  "@indStatusNotApplicable": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indStatusNotInducted": "Not inducted – Not cleared",
+  "@indStatusNotInducted": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indStatusAwaitingSignOff": "Awaiting sign-off",
+  "@indStatusAwaitingSignOff": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indStatusGrandfathered": "Signed off",
+  "@indStatusGrandfathered": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indStatusInducted": "Inducted",
+  "@indStatusInducted": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indStatusReAck": "Re-acknowledgement due",
+  "@indStatusReAck": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indStatusExpired": "Refresher due – Not cleared",
+  "@indStatusExpired": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indVersionDraft": "Draft",
+  "@indVersionDraft": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indVersionAdopted": "Adopted – waiting for a Safety Officer",
+  "@indVersionAdopted": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indVersionVerified": "Verified – ready to publish",
+  "@indVersionVerified": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indVersionPublished": "Published – current",
+  "@indVersionPublished": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indVersionSuperseded": "Replaced",
+  "@indVersionSuperseded": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indVersionTitle": "Version {number}",
+  "@indVersionTitle": {
+    "description": "UPGRADE PHASE 3b: project induction.",
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "indNoVersions": "No induction yet for this project.",
+  "@indNoVersions": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indNewDraft": "New draft",
+  "@indNewDraft": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indEditDraft": "Edit English and Kiswahili",
+  "@indEditDraft": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indEditKiswahili": "Edit Kiswahili",
+  "@indEditKiswahili": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indRecordCheck": "Record AI language check",
+  "@indRecordCheck": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indAdopt": "Adopt",
+  "@indAdopt": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indVerify": "Verify safety meaning",
+  "@indVerify": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indReturn": "Return to the Admin",
+  "@indReturn": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indPublish": "Publish",
+  "@indPublish": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indComplete": "Both languages complete",
+  "@indComplete": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indIncomplete": "Both languages are not complete yet",
+  "@indIncomplete": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indChecked": "AI language check recorded for this text",
+  "@indChecked": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indNotChecked": "AI language check needed for this text",
+  "@indNotChecked": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indCheckFlagged": "{count} items flagged by the AI check",
+  "@indCheckFlagged": {
+    "description": "UPGRADE PHASE 3b: project induction.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "indCheckNotice": "AI language-quality check only (interim). It approves nothing, does not verify safety meaning and is not a substitute for review by a qualified native Kiswahili speaker.",
+  "@indCheckNotice": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indReturnedReason": "Returned: {reason}",
+  "@indReturnedReason": {
+    "description": "UPGRADE PHASE 3b: project induction.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "indEditedBySo": "A Safety Officer edited the Kiswahili. A different Safety Officer must verify this version.",
+  "@indEditedBySo": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indYouCannotVerify": "You worked on this version, so another Safety Officer must verify it.",
+  "@indYouCannotVerify": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indDone": "Done.",
+  "@indDone": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indEnglish": "English",
+  "@indEnglish": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indKiswahili": "Kiswahili",
+  "@indKiswahili": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indFieldTitle": "Title",
+  "@indFieldTitle": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indFieldHeading": "Section heading",
+  "@indFieldHeading": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indFieldBody": "What people must know",
+  "@indFieldBody": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indAddSection": "Add section",
+  "@indAddSection": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indRemoveSection": "Remove section",
+  "@indRemoveSection": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indSectionNumber": "Section {number}",
+  "@indSectionNumber": {
+    "description": "UPGRADE PHASE 3b: project induction.",
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "indNoMachineTranslation": "Write the Kiswahili yourself. Never use machine translation for safety instructions.",
+  "@indNoMachineTranslation": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indSoEditNote": "Your Kiswahili changes go back to the Admin to adopt again. A different Safety Officer must then verify them.",
+  "@indSoEditNote": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indEnglishReference": "English (for reference)",
+  "@indEnglishReference": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indCheckTitle": "AI language-quality check",
+  "@indCheckTitle": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indCheckIntro": "Record what the AI check found for exactly this version's text. A person still decides: the check approves nothing.",
+  "@indCheckIntro": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indCheckAreas": "Areas the check covered (all are required)",
+  "@indCheckAreas": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indAreaSpelling": "Spelling",
+  "@indAreaSpelling": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indAreaGrammar": "Grammar",
+  "@indAreaGrammar": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indAreaClarity": "Clarity",
+  "@indAreaClarity": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indAreaNaturalPhrasing": "Natural phrasing",
+  "@indAreaNaturalPhrasing": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indAreaConsistency": "Consistency",
+  "@indAreaConsistency": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indAreaEnglishAlignment": "Same meaning as the English",
+  "@indAreaEnglishAlignment": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indFindings": "Flagged items",
+  "@indFindings": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indAddFinding": "Add a flagged item",
+  "@indAddFinding": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indFindingArea": "Area",
+  "@indFindingArea": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indFindingConcern": "What was flagged",
+  "@indFindingConcern": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indFindingSuggestion": "Suggested correction (optional)",
+  "@indFindingSuggestion": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indFindingUnsure": "The AI was unsure – a person must decide",
+  "@indFindingUnsure": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indFindingSure": "The AI flagged it with confidence",
+  "@indFindingSure": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indNoFindings": "No issues found",
+  "@indNoFindings": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indVerifyStatement": "I have checked that the Kiswahili keeps the safety meaning of the English.",
+  "@indVerifyStatement": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indReturnReason": "What needs changing",
+  "@indReturnReason": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indPublishTitle": "Publish this version?",
+  "@indPublishTitle": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indPublishFirst": "From now on, induction applies on this project. People already on it are listed as Awaiting sign-off. Everyone added later must be inducted before a Pre-Start GO.",
+  "@indPublishFirst": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indPublishNext": "Everyone inducted or signed off on an earlier version becomes Re-acknowledgement due. Their Pre-Start GO is refused until they acknowledge this version themselves. STOP is always accepted.",
+  "@indPublishNext": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indShowIn": "Show in {language}",
+  "@indShowIn": {
+    "description": "UPGRADE PHASE 3b: project induction.",
+    "placeholders": {
+      "language": {
+        "type": "String"
+      }
+    }
+  },
+  "indRegisterNotStarted": "Induction has not started on this project. It applies once the first version is published.",
+  "@indRegisterNotStarted": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indRegisterEmpty": "No Foremen or Workers on this project's sites.",
+  "@indRegisterEmpty": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indChoosePeople": "Choose people",
+  "@indChoosePeople": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indStartSession": "Start induction session",
+  "@indStartSession": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indAssistingForeman": "Assisting Foreman (optional)",
+  "@indAssistingForeman": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indNoAssistant": "No assisting Foreman",
+  "@indNoAssistant": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indSignOff": "Sign off by name",
+  "@indSignOff": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indSignOffConfirm": "Sign off {count} people by name? Each sign-off is recorded with your name. When a new version is published they must acknowledge it themselves.",
+  "@indSignOffConfirm": {
+    "description": "UPGRADE PHASE 3b: project induction.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "indSignOffOnlyAwaiting": "Only people Awaiting sign-off can be signed off.",
+  "@indSignOffOnlyAwaiting": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indSessionOpen": "Session open for {count} people",
+  "@indSessionOpen": {
+    "description": "UPGRADE PHASE 3b: project induction.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "indSessionHint": "Each person acknowledges for themselves: on their own phone, or here by signing in with their own account.",
+  "@indSessionHint": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indAckHere": "Acknowledge here",
+  "@indAckHere": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indCloseSession": "Close session",
+  "@indCloseSession": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indAddEvidence": "Add evidence",
+  "@indAddEvidence": {
+    "description": "Induction: attach Safety Plan/discussion/signed forms to a session."
+  },
+  "indEvidenceSafetyPlan": "Safety Plan",
+  "@indEvidenceSafetyPlan": {
+    "description": "Induction evidence kind: the project's Safety Plan."
+  },
+  "indEvidenceDiscussion": "Discussion record",
+  "@indEvidenceDiscussion": {
+    "description": "Induction evidence kind: what was discussed."
+  },
+  "indEvidenceAcknowledgementForm": "Signed acknowledgement form",
+  "@indEvidenceAcknowledgementForm": {
+    "description": "Induction evidence kind: signed acknowledgement form."
+  },
+  "indEvidenceConsentForm": "Consent form",
+  "@indEvidenceConsentForm": {
+    "description": "Induction evidence kind: consent form."
+  },
+  "indEvidenceOther": "Other",
+  "@indEvidenceOther": {
+    "description": "Induction evidence kind: other."
+  },
+  "indPastSessions": "Past sessions & evidence",
+  "@indPastSessions": {
+    "description": "Induction register: closed sessions with evidence."
+  },
+  "indEvidenceAdded": "{count} file(s) attached.",
+  "@indEvidenceAdded": {
+    "description": "Induction evidence attached confirmation."
+  },
+  "indAcknowledgedHere": "Acknowledged",
+  "@indAcknowledgedHere": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indForemanNoAck": "A Foreman may help, but each person acknowledges for themselves.",
+  "@indForemanNoAck": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indAssistingTitle": "Induction sessions you are assisting",
+  "@indAssistingTitle": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indAssistingNone": "No open induction session needs your help right now.",
+  "@indAssistingNone": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indAssistedTitle": "{name} acknowledges",
+  "@indAssistedTitle": {
+    "description": "UPGRADE PHASE 3b: project induction.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "indAssistedIntro": "{name} reads each statement and signs in here with their own email and password. Nobody else may acknowledge for them.",
+  "@indAssistedIntro": {
+    "description": "UPGRADE PHASE 3b: project induction.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "indWrongAccount": "That is a different account. The person must sign in with their own account.",
+  "@indWrongAccount": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indMyCleared": "You are cleared on this project.",
+  "@indMyCleared": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indMyAwaiting": "You were on this project when induction started. You are not blocked while you await sign-off.",
+  "@indMyAwaiting": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indMyNotCleared": "Until you acknowledge, your Pre-Start GO is refused. You can always report a STOP.",
+  "@indMyNotCleared": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indMyNoSession": "Ask your Site Manager or Safety Officer to start your induction.",
+  "@indMyNoSession": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indMyReadFirst": "Read the induction, then confirm each statement yourself.",
+  "@indMyReadFirst": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indStatementReceivedMyself": "I received this project induction myself.",
+  "@indStatementReceivedMyself": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indStatementUnderstood": "I understand the site rules, hazards and emergency arrangements explained to me.",
+  "@indStatementUnderstood": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indStatementHadChanceToAsk": "I had the chance to ask questions.",
+  "@indStatementHadChanceToAsk": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indDeviceQuestion": "Which phone are you using?",
+  "@indDeviceQuestion": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indDeviceOwn": "My own phone",
+  "@indDeviceOwn": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indDeviceShared": "A shared site phone (I signed in just now)",
+  "@indDeviceShared": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indAcknowledge": "Acknowledge my induction",
+  "@indAcknowledge": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indAcknowledged": "Your induction is recorded.",
+  "@indAcknowledged": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indSeparateNote": "Project induction is separate from activity briefings, safety meetings and alerts.",
+  "@indSeparateNote": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indStatusLegend": "{label}: {count}",
+  "@indStatusLegend": {
+    "description": "UPGRADE PHASE 3b: project induction.",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "preStartInductionTitle": "Not cleared – project induction",
+  "@preStartInductionTitle": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "preStartInductionNotInducted": "You have not completed this project's induction. A GO will not be accepted until you acknowledge it yourself.",
+  "@preStartInductionNotInducted": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "preStartInductionReAck": "This project's induction has been updated. Acknowledge the new version yourself before a GO.",
+  "@preStartInductionReAck": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "preStartInductionExpired": "Your induction refresher is due. A GO will not be accepted until it is renewed.",
+  "@preStartInductionExpired": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "preStartInductionStop": "You can still report a STOP at any time.",
+  "@preStartInductionStop": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "preStartOpenInduction": "Open Project Induction",
+  "@preStartOpenInduction": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "preStartGoNotConfirmed": "Not confirmed yet. This GO is saved on your phone only. It is not approved until the safety service confirms it once you have signal.",
+  "@preStartGoNotConfirmed": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "preStartGoWillBeRefused": "Your project induction is not complete, so this GO will be refused when it is sent. Do not start work. You can still report a STOP.",
+  "@preStartGoWillBeRefused": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "preStartGoRejectedTitle": "Your GO was not accepted",
+  "@preStartGoRejectedTitle": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "preStartGoRejectedInduction": "The GO you saved without signal was refused: you are not cleared because your project induction is not complete. Do not start work. Complete your induction, then do the check again. You can still report a STOP.",
+  "@preStartGoRejectedInduction": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "preStartGoRejectedOther": "The check you saved without signal was refused by the safety service. Do not start work. Open the waiting list to see why, then do the check again.",
+  "@preStartGoRejectedOther": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "preStartErrorInduction": "You are not cleared: your project induction is not complete. You can't record a GO until you acknowledge it. You can still report a STOP.",
+  "@preStartErrorInduction": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indErrGeneric": "That could not be done. Please try again.",
+  "@indErrGeneric": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indErrNotIndependent": "You can't verify work you carried out. Another reviewer must check it.",
+  "@indErrNotIndependent": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indErrNeedsCheck": "Record the AI language check of exactly this text first.",
+  "@indErrNeedsCheck": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indErrCheckStale": "The check was for different text. Check the current text again.",
+  "@indErrCheckStale": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indErrInProgress": "This project already has a version in progress. Finish or change that one.",
+  "@indErrInProgress": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indErrAlreadyInducted": "Someone chosen is already inducted on the current version.",
+  "@indErrAlreadyInducted": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indErrNotPublished": "Publish this project's induction first.",
+  "@indErrNotPublished": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indErrSessionClosed": "This induction session has closed.",
+  "@indErrSessionClosed": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indErrSessionOutdated": "The induction has been updated. Ask for a new session on the new version.",
+  "@indErrSessionOutdated": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indErrSharedSignIn": "On a shared phone, sign out and sign in yourself, then acknowledge within 10 minutes.",
+  "@indErrSharedSignIn": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indErrWorkerSignIn": "The person must sign in themselves, just now, to acknowledge.",
+  "@indErrWorkerSignIn": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indErrSameKiswahili": "That is the same Kiswahili as the current text.",
+  "@indErrSameKiswahili": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indErrNotOnProject": "Everyone chosen must be an active Foreman or Worker on this project's sites.",
+  "@indErrNotOnProject": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indErrSelf": "You can't induct yourself.",
+  "@indErrSelf": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indErrIncomplete": "Both languages must be complete, with the same sections.",
+  "@indErrIncomplete": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "indErrNotAwaiting": "Someone chosen is not awaiting sign-off.",
+  "@indErrNotAwaiting": {
+    "description": "UPGRADE PHASE 3b: project induction."
+  },
+  "vidWatchToEnd": "Played {percent} % — watch until no more than 2 seconds are left unplayed.",
+  "@vidWatchToEnd": {
+    "description": "UPGRADE PHASE 3b: project induction.",
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
   }
 }

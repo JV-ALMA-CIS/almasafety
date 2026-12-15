@@ -2181,7 +2181,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get inspUnavailable =>
-      'Inspections are carried out by Foremen and Site Managers.';
+      'Inspections are carried out by Foremen, Site Managers and Safety Officers.';
 
   @override
   String get inspSubtitle =>
@@ -2212,7 +2212,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get inspPlanNote =>
-      'Inspections check the controls adopted in the site\'s Safety Plan for the work scheduled this week — no separate checklist to install or tick.';
+      'Inspections are written by the inspector: type the title, sections and subsections for what you actually inspected — there is no fixed checklist to tick.';
 
   @override
   String get inspYourInProgress => 'Your inspections in progress';
@@ -2269,7 +2269,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get inspStartSubtitle =>
-      'Choose the site. The checklist is the controls adopted in its Safety Plan for the work scheduled this week.';
+      'Choose the site, then type the inspection\'s title, sections and subsections.';
 
   @override
   String get inspStart => 'Start';
@@ -2556,7 +2556,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mtgOrgNotSetUp =>
-      'JV ALMA CIS has not been set up yet. Set it up from Operations first.';
+      'No organisation has been set up yet. Set it up from Operations first.';
 
   @override
   String get mtgOrgLoadFailed =>
@@ -2680,7 +2680,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get fdLedBody =>
-      'The Safety Officer leads with the Site Manager, Foreman and crew. The Foreman records crew attendance, covered safety points and the meeting outcome here.';
+      'The Safety Officer leads with the Site Manager, Foreman and crew. Whoever led the talk — Foreman, Safety Officer or subcontractor — records attendance, the topics discussed (typed, with their subsections) and the outcome here.';
 
   @override
   String get fdNotYetSent => 'Not yet sent';
@@ -2786,6 +2786,53 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get fdTopicAdded => 'Topic added.';
+
+  @override
+  String get fdSubsections => 'Subsections';
+
+  @override
+  String get fdAddSubsection => 'Add subsection';
+
+  @override
+  String get fdSubsectionHint =>
+      'Type a subsection, e.g. under Scaffolding: ties, base plates…';
+
+  @override
+  String get fdEditTopic => 'Edit topic';
+
+  @override
+  String get fdTopicUpdated => 'Topic updated.';
+
+  @override
+  String get fdTopicRemoved => 'Topic removed.';
+
+  @override
+  String get fdReviewMeetings => 'Review submitted meetings';
+
+  @override
+  String get fdAttachmentAdded => 'Attachment added.';
+
+  @override
+  String get mtgSubcontractorSafetyOfficer => 'Subcontractor Safety Officer';
+
+  @override
+  String get inspectionKindFreeform => 'Free-form inspection';
+
+  @override
+  String get inspFreeformTitle => 'Inspection title';
+
+  @override
+  String get inspSection => 'Section';
+
+  @override
+  String get inspAddSection => 'Add section';
+
+  @override
+  String get inspCreateFreeform => 'Create inspection';
+
+  @override
+  String get inspAttachmentsHelp =>
+      'You can attach scans or photos of what you inspected (PDF or image, up to 10 MB each).';
 
   @override
   String get fdAddAConcern => 'Add a concern';
@@ -3057,6 +3104,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ovShortAccepted => 'accepted';
 
   @override
+  String get ovShortPublished => 'published';
+
+  @override
+  String get ovPublish => 'Publish';
+
+  @override
+  String get ovPublishedDone => 'Published to the Site Manager.';
+
+  @override
+  String get ovStatePublished => 'Published — awaiting Site Manager acceptance';
+
+  @override
   String get ovStateMissing => 'Missing — no meeting recorded';
 
   @override
@@ -3076,7 +3135,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String ovStateResubmitted(int n) {
-    return 'Resubmitted (submission $n) — awaiting review';
+    return 'Resubmitted (submission $n) — awaiting Safety Officer review';
   }
 
   @override
@@ -3116,7 +3175,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get smUnavailable =>
-      'Weekly and monthly safety meetings are recorded by Foremen and Site Managers.';
+      'Weekly and monthly safety meetings are recorded by the Safety Officer.';
 
   @override
   String smRecorded(String kind) {
@@ -3267,6 +3326,113 @@ class AppLocalizationsEn extends AppLocalizations {
   String get smAddSubject => 'Add subject';
 
   @override
+  String get smSubjectsOwn =>
+      'Write the subjects you covered — a title for each one, with its sub-points underneath.';
+
+  @override
+  String get smSuggestedActivities =>
+      'Scheduled this week — tap to add as a subject:';
+
+  @override
+  String get smTopicSafetyConcerns => 'Safety concerns';
+
+  @override
+  String get smTopicHazards => 'Hazards';
+
+  @override
+  String get smTopicPpe => 'PPE';
+
+  @override
+  String get smTopicActionsTaken => 'Actions taken';
+
+  @override
+  String get smTopicWorkActivities => 'Work activities';
+
+  @override
+  String get smAddPoint => 'Add point';
+
+  @override
+  String get smRemoveSubject => 'Remove subject';
+
+  @override
+  String get smMinutes => 'Minutes';
+
+  @override
+  String get smMinutesHint =>
+      'The minutes: safety concerns, hazards, PPE, actions taken and work activities discussed and agreed.';
+
+  @override
+  String get smMinutesItems => 'Items discussed & decisions';
+
+  @override
+  String get smMinutesDiscussed => 'Discussed';
+
+  @override
+  String get smMinutesDecision => 'Decision';
+
+  @override
+  String get smAddMinutesItem => 'Add item';
+
+  @override
+  String get smMinutesItemTitle => 'Item';
+
+  @override
+  String get smActionText => 'Action';
+
+  @override
+  String get smMinutesActions => 'Actions agreed';
+
+  @override
+  String get smActionOwner => 'Owner';
+
+  @override
+  String get smActionDue => 'Due date';
+
+  @override
+  String get smAddAction => 'Add action';
+
+  @override
+  String get smMattersArising => 'Matters arising';
+
+  @override
+  String get smNextMeeting => 'Next meeting';
+
+  @override
+  String get smAttachmentsTitle => 'Attachments';
+
+  @override
+  String get smAddAttachment => 'Add attachment';
+
+  @override
+  String get smAttachmentsHelp =>
+      'Attach a signed paper attendance form, a photo, or a supporting document (PDF or image).';
+
+  @override
+  String get smSignaturesTitle => 'Signatures';
+
+  @override
+  String get smSign => 'Sign';
+
+  @override
+  String get smSigned => 'Signed';
+
+  @override
+  String get smSignatureTitle => 'Sign here';
+
+  @override
+  String get smClearSignature => 'Clear';
+
+  @override
+  String get smSignatureFailed =>
+      'The signature could not be captured. Please sign again.';
+
+  @override
+  String get smOpenAttachmentFailed => 'That attachment could not be opened.';
+
+  @override
+  String get smAttachmentTooLarge => 'That attachment is larger than 10 MB.';
+
+  @override
   String get smWhoAttended => 'Who attended?';
 
   @override
@@ -3325,7 +3491,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'You do not have permission to manage safety meeting points.';
 
   @override
-  String get ptOrgNotSetUp => 'JV ALMA CIS has not been set up yet.';
+  String get ptOrgNotSetUp => 'No organisation has been set up yet.';
 
   @override
   String get ptSubtitle =>
@@ -4629,6 +4795,19 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String axAdoptedPartial(int adopted, int remaining, int sites, int parents) {
+    return 'Adopted $adopted. Not submitted: $remaining proposal(s) still need a decision — $sites duplicate site proposal(s) to resolve and $parents item(s) needing a parent or rejection.';
+  }
+
+  @override
+  String get axMultipleSitesChoose =>
+      'Several site proposals disagree. Adopt the correct site yourself (correct its fields from the Safety Plan if needed) and reject the others — bulk adoption will not choose for you.';
+
+  @override
+  String get axSiteAlreadyAdopted =>
+      'This version already has its site adopted. Reject this duplicate proposal instead of adopting it.';
+
+  @override
   String get axTitle => 'AI extraction (Gemini)';
 
   @override
@@ -4813,7 +4992,7 @@ class AppLocalizationsEn extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count proposal(s) flagged for checking.',
+      other: '$count proposal(s) have issues to check.',
     );
     return '$_temp0';
   }
@@ -4874,6 +5053,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String axNeedParent(int count) {
     return '$count need parent review';
+  }
+
+  @override
+  String axSiteBlocked(int count) {
+    return '$count wait for the site choice';
   }
 
   @override
@@ -5160,6 +5344,26 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sdCrew => 'Crew';
+
+  @override
+  String get sdCrewAuto =>
+      'The Foreman\'s crew is added automatically. Adjust it on the activity afterwards if needed.';
+
+  @override
+  String get sdManualActivity => 'Add manual activity';
+
+  @override
+  String get sdManualName => 'Activity name';
+
+  @override
+  String get sdManualReason => 'Why is it not in the Safety Plan?';
+
+  @override
+  String get sdManualHint =>
+      'Manual activities are flagged and reviewed by the Safety Officer. They have no Safety Plan briefings.';
+
+  @override
+  String get wpConfirmCrew => 'Confirm crew';
 
   @override
   String get sdUrgentReason => 'Why this make-safe work is urgent';
@@ -6604,7 +6808,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get paNotSetUp =>
-      'JV ALMA CIS has not been set up yet, so you cannot approve accounts. Set it up from Operations first.';
+      'No organisation has been set up yet, so you cannot approve accounts. Set it up from Operations first.';
 
   @override
   String paApproved(String name, String role) {
@@ -6738,6 +6942,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ouNone => 'No users to show.';
 
   @override
+  String get ouAllOrganizations => 'All organizations';
+
+  @override
+  String ouAddAllUsers(String org) {
+    return 'Add all users to $org';
+  }
+
+  @override
+  String ouAddAllBody(String org) {
+    return 'Every active user who belongs to another organization will also be added to $org with the same role. Users already in $org are skipped, and sites are assigned afterwards.';
+  }
+
+  @override
+  String ouAddAllDone(int added, String org, int already, int skipped) {
+    return 'Added $added users to $org. Already members: $already. Skipped: $skipped.';
+  }
+
+  @override
   String ouChangeRoleTitle(String name) {
     return 'Change role for $name';
   }
@@ -6770,6 +6992,46 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ouAssignmentSuspended => 'Assignment: Suspended';
+
+  @override
+  String get ouAssignSites => 'Assign sites';
+
+  @override
+  String ouAssignSitesTitle(String name) {
+    return 'Sites for $name';
+  }
+
+  @override
+  String get ouAssignSitesHelp =>
+      'Tick the sites this person may work at in this organization.';
+
+  @override
+  String get ouNoSitesOrg =>
+      'No sites in this organization yet. A site is created automatically when a safety plan is published.';
+
+  @override
+  String ouSitesUpdated(String name) {
+    return '$name\'s sites were updated.';
+  }
+
+  @override
+  String get ouAddToOrganization => 'Add to organization';
+
+  @override
+  String ouAddToOrgTitle(String name) {
+    return 'Add $name to an organization';
+  }
+
+  @override
+  String get ouOrganization => 'Organization';
+
+  @override
+  String ouAddedToOrg(String name, String organization) {
+    return '$name was added to $organization.';
+  }
+
+  @override
+  String get ouNoOrganizations => 'No organizations available.';
 
   @override
   String get setHelpTitle => 'Need help with your account or access?';
@@ -7031,6 +7293,20 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get brTodayActivity => 'Today\'s activity';
+
+  @override
+  String get brControlsTitle => 'Safety controls';
+
+  @override
+  String get brBriefingTextTitle => 'Today\'s briefing';
+
+  @override
+  String alertMoreItems(int count) {
+    return '+$count more';
+  }
+
+  @override
   String get brPersonAcknowledged => 'Acknowledged';
 
   @override
@@ -7113,7 +7389,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get emergencyProjectSite => 'Project site';
 
   @override
-  String get orgNotSetUp => 'JV ALMA CIS has not been set up yet.';
+  String get orgNotSetUp => 'No organisation has been set up yet.';
 
   @override
   String get orgSetUpHint =>
@@ -8752,4 +9028,939 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get commonPdfFailed => 'Could not prepare the PDF. Please try again.';
+
+  @override
+  String get wpTitle => 'Weekly Planner';
+
+  @override
+  String get wpSubtitle =>
+      'Plan the week from the Gantt, then publish it to the crews';
+
+  @override
+  String get wpNotStarted => 'Not started';
+
+  @override
+  String get wpDraft => 'Draft';
+
+  @override
+  String get wpPublished => 'Published';
+
+  @override
+  String get wpNoBaselineTitle => 'No published Safety Plan for this site';
+
+  @override
+  String get wpNoBaselineBody =>
+      'Work can be planned once the Safety Plan is published.';
+
+  @override
+  String get wpGanttStaleTitle => 'The Gantt has a newer revision';
+
+  @override
+  String get wpGanttStaleBody =>
+      'Extract the current Gantt revision before planning from it. You can still add activities by hand.';
+
+  @override
+  String get wpPublishedTitle => 'This week is published';
+
+  @override
+  String get wpPublishedBody =>
+      'Crews can see their work. Every change now needs a reason.';
+
+  @override
+  String wpToPlan(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'To plan ($count)',
+      one: 'To plan (1)',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String wpPlanned(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Planned ($count)',
+      one: 'Planned (1)',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String wpNeedsAttention(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Needs attention ($count)',
+      one: 'Needs attention (1)',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get wpNothingYet =>
+      'Nothing planned yet. Assign a Foreman to an activity above.';
+
+  @override
+  String get wpNothingPlannedNoGantt =>
+      'Nothing planned yet. Use \"Add activity\" to plan work for this week.';
+
+  @override
+  String wpUndated(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count Gantt rows have no clear dates; check them in the Gantt review.',
+      one: '1 Gantt row has no clear dates; check it in the Gantt review.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get wpFromGantt => 'From the Gantt';
+
+  @override
+  String get wpAssignForeman => 'Assign Foreman';
+
+  @override
+  String get wpChangeForeman => 'Change Foreman';
+
+  @override
+  String get wpAdjustCrew => 'Adjust crew';
+
+  @override
+  String get wpAdjustCrewHint =>
+      'Tick who works on this activity. The Foreman\'s crew is ticked already; add or remove people only for this activity.';
+
+  @override
+  String get wpCrewLabel => 'Crew for this activity';
+
+  @override
+  String get wpSaveCrew => 'Save crew';
+
+  @override
+  String get wpNoCrew => 'No crew yet';
+
+  @override
+  String get wpChooseForeman => 'Choose the Foreman';
+
+  @override
+  String wpCrewCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Crew: $count workers',
+      one: 'Crew: 1 worker',
+      zero: 'No crew yet',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get wpNoForemen => 'No Foreman is assigned to this site yet.';
+
+  @override
+  String get wpMakeSafe => 'Urgent make-safe';
+
+  @override
+  String get wpUrgentMakeSafeWork => 'Urgent make-safe work';
+
+  @override
+  String get wpMore => 'More';
+
+  @override
+  String get wpEditDays => 'Edit days and people';
+
+  @override
+  String get wpChangeReasonTitle => 'Reason for changing a published week';
+
+  @override
+  String wpPlannedDone(String activity) {
+    return 'Planned: $activity';
+  }
+
+  @override
+  String get wpNoMatch => 'No published Safety Plan activity has this name.';
+
+  @override
+  String get wpMultipleMatches =>
+      'More than one published activity has this name.';
+
+  @override
+  String get wpAddActivity => 'Add activity';
+
+  @override
+  String get wpCrews => 'Crews';
+
+  @override
+  String get wpCrewsTitle => 'Crews';
+
+  @override
+  String get wpCrewsHint =>
+      'Give each worker one primary Foreman on this project. Assigning an activity to a Foreman then brings their crew.';
+
+  @override
+  String get wpNoWorkers => 'No workers are assigned to this site yet.';
+
+  @override
+  String get wpNoPrimaryForeman => 'No primary Foreman';
+
+  @override
+  String wpPrimaryForemanIs(String name) {
+    return 'Foreman: $name';
+  }
+
+  @override
+  String wpPrimaryForemanFor(String name) {
+    return 'Primary Foreman for $name';
+  }
+
+  @override
+  String get wpPublishWeek => 'Publish week';
+
+  @override
+  String wpPublishReady(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count activities planned',
+      one: '1 activity planned',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get wpPublishNeedsWork =>
+      'Plan at least one activity to publish the week.';
+
+  @override
+  String get wpPublishedHint => 'Published. Changes need a reason.';
+
+  @override
+  String get wpPublishTitle => 'Publish this week?';
+
+  @override
+  String wpPublishSummary(int count, int people) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count activities',
+      one: '1 activity',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      people,
+      locale: localeName,
+      other: '$people people',
+      one: '1 person',
+    );
+    return '$_temp0 · $_temp1';
+  }
+
+  @override
+  String wpPublishMissingForeman(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count activities have no Foreman yet',
+      one: '1 activity has no Foreman yet',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get wpPublishAfter =>
+      'Crews will see their work and briefings. After publishing, every change needs a reason.';
+
+  @override
+  String get wpNotYet => 'Not yet';
+
+  @override
+  String get wpPublishedDone => 'Week published.';
+
+  @override
+  String get navWeeklyPlanner => 'Weekly Planner';
+
+  @override
+  String get navThisWeekOnSite => 'This Week on Site';
+
+  @override
+  String get navReviews => 'Reviews';
+
+  @override
+  String get navPlanReviews => 'Plan Reviews';
+
+  @override
+  String get twTitle => 'This Week on Site';
+
+  @override
+  String get twSubtitle => 'Each site\'s planned work, read-only';
+
+  @override
+  String get inboxTitle => 'Reviews';
+
+  @override
+  String get inboxSubtitle => 'Weekly safety reviews waiting for you';
+
+  @override
+  String dashSoPlanReviewsWaiting(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count waiting',
+      one: '1 waiting',
+      zero: 'Nothing waiting',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get dashSoPlanReviewsBody =>
+      'Check the information extracted from the Safety Plan against its source pages, then verify it.';
+
+  @override
+  String get dashSoPlanReviewsNone =>
+      'No Safety Plan is waiting for your review.';
+
+  @override
+  String get dashSoPlanReviewsError =>
+      'Could not load the Safety Plan reviews. Please try again.';
+
+  @override
+  String dashSoPlanReviewItem(int items, String title, int version) {
+    String _temp0 = intl.Intl.pluralLogic(
+      items,
+      locale: localeName,
+      other: '$items items to verify',
+      one: '1 item to verify',
+      zero: 'nothing to verify',
+    );
+    return '$title · v$version · $_temp0';
+  }
+
+  @override
+  String get dashSoPlanReviewOpen => 'Review now';
+
+  @override
+  String get dashSoPlanReviewsOpenAll => 'Open Safety Plan Reviews';
+
+  @override
+  String get dashSoBriefingsHint => 'Who still needs which briefing';
+
+  @override
+  String get dashSoReviewsHint => 'Weekly safety reviews';
+
+  @override
+  String dashSoReviewsWaiting(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count weekly reviews waiting',
+      one: '1 weekly review waiting',
+      zero: 'Nothing waiting',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get dashSoThisWeekHint => 'Each site\'s planned work, read-only';
+
+  @override
+  String get wpDuplicateRows =>
+      'This activity appears in more than one Gantt row this week. Check the Gantt, then plan it once with \"Add activity\".';
+
+  @override
+  String get alertCatA => 'Activity briefing';
+
+  @override
+  String get alertCatB => 'Urgent safety alert';
+
+  @override
+  String get alertCatC => 'Activity reminder';
+
+  @override
+  String get alertCatD => 'Training & acknowledgement';
+
+  @override
+  String get alertEscalated => 'Follow-up: not yet acknowledged';
+
+  @override
+  String get alertAcknowledge => 'Acknowledge';
+
+  @override
+  String get alertAcknowledged => 'Acknowledged';
+
+  @override
+  String get alertAckTitle => 'Acknowledge this alert?';
+
+  @override
+  String get alertAckMeansSeen => 'This only records that you have seen it.';
+
+  @override
+  String get alertAckNotControlled =>
+      'It does not mean the hazard is controlled, that a corrective action is complete, or that work can continue. Stop Work and clearance checks still apply.';
+
+  @override
+  String get alertAckNotCompleted =>
+      'It does not count as completing the briefing or training.';
+
+  @override
+  String get alertAckConfirm => 'I have seen it';
+
+  @override
+  String alertFilterToAck(int count) {
+    return 'To acknowledge ($count)';
+  }
+
+  @override
+  String get alertNoneToAck => 'Nothing is waiting for your acknowledgement.';
+
+  @override
+  String get alertSendTitle => 'Send safety alert';
+
+  @override
+  String get alertSendMessage => 'Message';
+
+  @override
+  String alertSentTo(int count) {
+    return 'Alert sent to $count people.';
+  }
+
+  @override
+  String get alertWhoSeen => 'Who has seen it';
+
+  @override
+  String alertAckSummary(int done, int total) {
+    return '$done of $total acknowledged';
+  }
+
+  @override
+  String get alertAckSheetNote =>
+      'Acknowledged means seen — not that the hazard is controlled or that work can continue.';
+
+  @override
+  String get alertRecipientRead => 'Opened, not acknowledged';
+
+  @override
+  String get alertRecipientUnread => 'Not opened yet';
+
+  @override
+  String get alertUnnamed => 'Unnamed person';
+
+  @override
+  String get alertNobodyAlerted => 'Nobody has been sent this alert.';
+
+  @override
+  String get navProjectInduction => 'Project Induction';
+
+  @override
+  String get indSubtitleAdmin =>
+      'Prepare the induction in English and Kiswahili, record the AI language check, then adopt it.';
+
+  @override
+  String get indSubtitleOfficer =>
+      'Check each version\'s safety meaning, run inductions and follow the register.';
+
+  @override
+  String get indSubtitleManager =>
+      'Publish verified versions, run induction sessions and sign off people awaiting sign-off.';
+
+  @override
+  String get indSubtitleCrew =>
+      'Your project induction. You acknowledge it yourself, on your own account.';
+
+  @override
+  String get indProject => 'Project';
+
+  @override
+  String get indNoProjects => 'No projects yet.';
+
+  @override
+  String get indTabContent => 'Content';
+
+  @override
+  String get indTabRegister => 'Register';
+
+  @override
+  String get indStatusNotApplicable => 'Induction not started';
+
+  @override
+  String get indStatusNotInducted => 'Not inducted – Not cleared';
+
+  @override
+  String get indStatusAwaitingSignOff => 'Awaiting sign-off';
+
+  @override
+  String get indStatusGrandfathered => 'Signed off';
+
+  @override
+  String get indStatusInducted => 'Inducted';
+
+  @override
+  String get indStatusReAck => 'Re-acknowledgement due';
+
+  @override
+  String get indStatusExpired => 'Refresher due – Not cleared';
+
+  @override
+  String get indVersionDraft => 'Draft';
+
+  @override
+  String get indVersionAdopted => 'Adopted – waiting for a Safety Officer';
+
+  @override
+  String get indVersionVerified => 'Verified – ready to publish';
+
+  @override
+  String get indVersionPublished => 'Published – current';
+
+  @override
+  String get indVersionSuperseded => 'Replaced';
+
+  @override
+  String indVersionTitle(int number) {
+    return 'Version $number';
+  }
+
+  @override
+  String get indNoVersions => 'No induction yet for this project.';
+
+  @override
+  String get indNewDraft => 'New draft';
+
+  @override
+  String get indEditDraft => 'Edit English and Kiswahili';
+
+  @override
+  String get indEditKiswahili => 'Edit Kiswahili';
+
+  @override
+  String get indRecordCheck => 'Record AI language check';
+
+  @override
+  String get indAdopt => 'Adopt';
+
+  @override
+  String get indVerify => 'Verify safety meaning';
+
+  @override
+  String get indReturn => 'Return to the Admin';
+
+  @override
+  String get indPublish => 'Publish';
+
+  @override
+  String get indComplete => 'Both languages complete';
+
+  @override
+  String get indIncomplete => 'Both languages are not complete yet';
+
+  @override
+  String get indChecked => 'AI language check recorded for this text';
+
+  @override
+  String get indNotChecked => 'AI language check needed for this text';
+
+  @override
+  String indCheckFlagged(int count) {
+    return '$count items flagged by the AI check';
+  }
+
+  @override
+  String get indCheckNotice =>
+      'AI language-quality check only (interim). It approves nothing, does not verify safety meaning and is not a substitute for review by a qualified native Kiswahili speaker.';
+
+  @override
+  String indReturnedReason(String reason) {
+    return 'Returned: $reason';
+  }
+
+  @override
+  String get indEditedBySo =>
+      'A Safety Officer edited the Kiswahili. A different Safety Officer must verify this version.';
+
+  @override
+  String get indYouCannotVerify =>
+      'You worked on this version, so another Safety Officer must verify it.';
+
+  @override
+  String get indDone => 'Done.';
+
+  @override
+  String get indEnglish => 'English';
+
+  @override
+  String get indKiswahili => 'Kiswahili';
+
+  @override
+  String get indFieldTitle => 'Title';
+
+  @override
+  String get indFieldHeading => 'Section heading';
+
+  @override
+  String get indFieldBody => 'What people must know';
+
+  @override
+  String get indAddSection => 'Add section';
+
+  @override
+  String get indRemoveSection => 'Remove section';
+
+  @override
+  String indSectionNumber(int number) {
+    return 'Section $number';
+  }
+
+  @override
+  String get indNoMachineTranslation =>
+      'Write the Kiswahili yourself. Never use machine translation for safety instructions.';
+
+  @override
+  String get indSoEditNote =>
+      'Your Kiswahili changes go back to the Admin to adopt again. A different Safety Officer must then verify them.';
+
+  @override
+  String get indEnglishReference => 'English (for reference)';
+
+  @override
+  String get indCheckTitle => 'AI language-quality check';
+
+  @override
+  String get indCheckIntro =>
+      'Record what the AI check found for exactly this version\'s text. A person still decides: the check approves nothing.';
+
+  @override
+  String get indCheckAreas => 'Areas the check covered (all are required)';
+
+  @override
+  String get indAreaSpelling => 'Spelling';
+
+  @override
+  String get indAreaGrammar => 'Grammar';
+
+  @override
+  String get indAreaClarity => 'Clarity';
+
+  @override
+  String get indAreaNaturalPhrasing => 'Natural phrasing';
+
+  @override
+  String get indAreaConsistency => 'Consistency';
+
+  @override
+  String get indAreaEnglishAlignment => 'Same meaning as the English';
+
+  @override
+  String get indFindings => 'Flagged items';
+
+  @override
+  String get indAddFinding => 'Add a flagged item';
+
+  @override
+  String get indFindingArea => 'Area';
+
+  @override
+  String get indFindingConcern => 'What was flagged';
+
+  @override
+  String get indFindingSuggestion => 'Suggested correction (optional)';
+
+  @override
+  String get indFindingUnsure => 'The AI was unsure – a person must decide';
+
+  @override
+  String get indFindingSure => 'The AI flagged it with confidence';
+
+  @override
+  String get indNoFindings => 'No issues found';
+
+  @override
+  String get indVerifyStatement =>
+      'I have checked that the Kiswahili keeps the safety meaning of the English.';
+
+  @override
+  String get indReturnReason => 'What needs changing';
+
+  @override
+  String get indPublishTitle => 'Publish this version?';
+
+  @override
+  String get indPublishFirst =>
+      'From now on, induction applies on this project. People already on it are listed as Awaiting sign-off. Everyone added later must be inducted before a Pre-Start GO.';
+
+  @override
+  String get indPublishNext =>
+      'Everyone inducted or signed off on an earlier version becomes Re-acknowledgement due. Their Pre-Start GO is refused until they acknowledge this version themselves. STOP is always accepted.';
+
+  @override
+  String indShowIn(String language) {
+    return 'Show in $language';
+  }
+
+  @override
+  String get indRegisterNotStarted =>
+      'Induction has not started on this project. It applies once the first version is published.';
+
+  @override
+  String get indRegisterEmpty =>
+      'No Foremen or Workers on this project\'s sites.';
+
+  @override
+  String get indChoosePeople => 'Choose people';
+
+  @override
+  String get indStartSession => 'Start induction session';
+
+  @override
+  String get indAssistingForeman => 'Assisting Foreman (optional)';
+
+  @override
+  String get indNoAssistant => 'No assisting Foreman';
+
+  @override
+  String get indSignOff => 'Sign off by name';
+
+  @override
+  String indSignOffConfirm(int count) {
+    return 'Sign off $count people by name? Each sign-off is recorded with your name. When a new version is published they must acknowledge it themselves.';
+  }
+
+  @override
+  String get indSignOffOnlyAwaiting =>
+      'Only people Awaiting sign-off can be signed off.';
+
+  @override
+  String indSessionOpen(int count) {
+    return 'Session open for $count people';
+  }
+
+  @override
+  String get indSessionHint =>
+      'Each person acknowledges for themselves: on their own phone, or here by signing in with their own account.';
+
+  @override
+  String get indAckHere => 'Acknowledge here';
+
+  @override
+  String get indCloseSession => 'Close session';
+
+  @override
+  String get indAddEvidence => 'Add evidence';
+
+  @override
+  String get indEvidenceSafetyPlan => 'Safety Plan';
+
+  @override
+  String get indEvidenceDiscussion => 'Discussion record';
+
+  @override
+  String get indEvidenceAcknowledgementForm => 'Signed acknowledgement form';
+
+  @override
+  String get indEvidenceConsentForm => 'Consent form';
+
+  @override
+  String get indEvidenceOther => 'Other';
+
+  @override
+  String get indPastSessions => 'Past sessions & evidence';
+
+  @override
+  String indEvidenceAdded(Object count) {
+    return '$count file(s) attached.';
+  }
+
+  @override
+  String get indAcknowledgedHere => 'Acknowledged';
+
+  @override
+  String get indForemanNoAck =>
+      'A Foreman may help, but each person acknowledges for themselves.';
+
+  @override
+  String get indAssistingTitle => 'Induction sessions you are assisting';
+
+  @override
+  String get indAssistingNone =>
+      'No open induction session needs your help right now.';
+
+  @override
+  String indAssistedTitle(String name) {
+    return '$name acknowledges';
+  }
+
+  @override
+  String indAssistedIntro(String name) {
+    return '$name reads each statement and signs in here with their own email and password. Nobody else may acknowledge for them.';
+  }
+
+  @override
+  String get indWrongAccount =>
+      'That is a different account. The person must sign in with their own account.';
+
+  @override
+  String get indMyCleared => 'You are cleared on this project.';
+
+  @override
+  String get indMyAwaiting =>
+      'You were on this project when induction started. You are not blocked while you await sign-off.';
+
+  @override
+  String get indMyNotCleared =>
+      'Until you acknowledge, your Pre-Start GO is refused. You can always report a STOP.';
+
+  @override
+  String get indMyNoSession =>
+      'Ask your Site Manager or Safety Officer to start your induction.';
+
+  @override
+  String get indMyReadFirst =>
+      'Read the induction, then confirm each statement yourself.';
+
+  @override
+  String get indStatementReceivedMyself =>
+      'I received this project induction myself.';
+
+  @override
+  String get indStatementUnderstood =>
+      'I understand the site rules, hazards and emergency arrangements explained to me.';
+
+  @override
+  String get indStatementHadChanceToAsk => 'I had the chance to ask questions.';
+
+  @override
+  String get indDeviceQuestion => 'Which phone are you using?';
+
+  @override
+  String get indDeviceOwn => 'My own phone';
+
+  @override
+  String get indDeviceShared => 'A shared site phone (I signed in just now)';
+
+  @override
+  String get indAcknowledge => 'Acknowledge my induction';
+
+  @override
+  String get indAcknowledged => 'Your induction is recorded.';
+
+  @override
+  String get indSeparateNote =>
+      'Project induction is separate from activity briefings, safety meetings and alerts.';
+
+  @override
+  String indStatusLegend(String label, int count) {
+    return '$label: $count';
+  }
+
+  @override
+  String get preStartInductionTitle => 'Not cleared – project induction';
+
+  @override
+  String get preStartInductionNotInducted =>
+      'You have not completed this project\'s induction. A GO will not be accepted until you acknowledge it yourself.';
+
+  @override
+  String get preStartInductionReAck =>
+      'This project\'s induction has been updated. Acknowledge the new version yourself before a GO.';
+
+  @override
+  String get preStartInductionExpired =>
+      'Your induction refresher is due. A GO will not be accepted until it is renewed.';
+
+  @override
+  String get preStartInductionStop =>
+      'You can still report a STOP at any time.';
+
+  @override
+  String get preStartOpenInduction => 'Open Project Induction';
+
+  @override
+  String get preStartGoNotConfirmed =>
+      'Not confirmed yet. This GO is saved on your phone only. It is not approved until the safety service confirms it once you have signal.';
+
+  @override
+  String get preStartGoWillBeRefused =>
+      'Your project induction is not complete, so this GO will be refused when it is sent. Do not start work. You can still report a STOP.';
+
+  @override
+  String get preStartGoRejectedTitle => 'Your GO was not accepted';
+
+  @override
+  String get preStartGoRejectedInduction =>
+      'The GO you saved without signal was refused: you are not cleared because your project induction is not complete. Do not start work. Complete your induction, then do the check again. You can still report a STOP.';
+
+  @override
+  String get preStartGoRejectedOther =>
+      'The check you saved without signal was refused by the safety service. Do not start work. Open the waiting list to see why, then do the check again.';
+
+  @override
+  String get preStartErrorInduction =>
+      'You are not cleared: your project induction is not complete. You can\'t record a GO until you acknowledge it. You can still report a STOP.';
+
+  @override
+  String get indErrGeneric => 'That could not be done. Please try again.';
+
+  @override
+  String get indErrNotIndependent =>
+      'You can\'t verify work you carried out. Another reviewer must check it.';
+
+  @override
+  String get indErrNeedsCheck =>
+      'Record the AI language check of exactly this text first.';
+
+  @override
+  String get indErrCheckStale =>
+      'The check was for different text. Check the current text again.';
+
+  @override
+  String get indErrInProgress =>
+      'This project already has a version in progress. Finish or change that one.';
+
+  @override
+  String get indErrAlreadyInducted =>
+      'Someone chosen is already inducted on the current version.';
+
+  @override
+  String get indErrNotPublished => 'Publish this project\'s induction first.';
+
+  @override
+  String get indErrSessionClosed => 'This induction session has closed.';
+
+  @override
+  String get indErrSessionOutdated =>
+      'The induction has been updated. Ask for a new session on the new version.';
+
+  @override
+  String get indErrSharedSignIn =>
+      'On a shared phone, sign out and sign in yourself, then acknowledge within 10 minutes.';
+
+  @override
+  String get indErrWorkerSignIn =>
+      'The person must sign in themselves, just now, to acknowledge.';
+
+  @override
+  String get indErrSameKiswahili =>
+      'That is the same Kiswahili as the current text.';
+
+  @override
+  String get indErrNotOnProject =>
+      'Everyone chosen must be an active Foreman or Worker on this project\'s sites.';
+
+  @override
+  String get indErrSelf => 'You can\'t induct yourself.';
+
+  @override
+  String get indErrIncomplete =>
+      'Both languages must be complete, with the same sections.';
+
+  @override
+  String get indErrNotAwaiting => 'Someone chosen is not awaiting sign-off.';
+
+  @override
+  String vidWatchToEnd(int percent) {
+    return 'Played $percent % — watch until no more than 2 seconds are left unplayed.';
+  }
 }

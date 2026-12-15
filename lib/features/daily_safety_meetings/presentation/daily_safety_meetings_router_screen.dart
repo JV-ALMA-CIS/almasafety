@@ -8,6 +8,7 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../authentication/data/account_approval_service.dart';
 import '../../authentication/domain/app_role.dart';
+import '../../authentication/domain/worker_type.dart';
 import '../../organizations/data/organization_repository.dart';
 import '../../organizations/data/project_repository.dart';
 import '../../organizations/data/site_repository.dart';
@@ -21,17 +22,18 @@ import '../../../core/widgets/async_error_view.dart';
 /// dispatches to the right screen for the signed-in user's own role, rather
 /// than assuming every visitor is a foreman.
 ///
-/// A [AppRole.foreman] gets [DailySafetyMeetingScreen], their own
-/// operational meeting workspace, unchanged. Any role for which
-/// [AppRole.canReviewDailySafetyMeetings] is true — [AppRole.siteManager] —
-/// gets [AdminDailySafetyMeetingsScreen] for their own organization instead,
+/// A recorder — a Foreman, the company Safety Officer (recording at any
+/// site, plus a Review action into the submitted list), or a
+/// subcontractor-type Worker running their own crew's talk — gets
+/// [ScheduledFieldDayScreen]. Since 2026-12-02 the meeting comes ONLY
+/// from today's schedule (activities adopted from the approved Safety
+/// Plan); the retired manual-activity workspace is gone.
+///
+/// Any other role for which [AppRole.canReviewDailySafetyMeetings] is
+/// true — [AppRole.siteManager] — gets
+/// [AdminDailySafetyMeetingsScreen] for their own organization instead,
 /// so "Meetings" in the nav bar means "the meetings I need to see" for
-/// whoever is signed in, not just the foreman-only workspace. Previously a
-/// Superintendent (etc.) had to know to go via Administration →
-/// Organizations → their org → "Daily Safety Meetings" instead — a path
-/// that exists for an Admin reviewing an *other* organization, but is not
-/// the natural or reachable one for a reviewer looking at their own site's
-/// meetings day to day.
+/// whoever is signed in, not just the recorder's workspace.
 ///
 /// R1: the system-only [AppRole.admin] is shown a plain "not part of this
 /// role" message — it neither records nor reviews meetings. A worker holds
@@ -89,18 +91,49 @@ class DailySafetyMeetingsRouterScreen extends StatelessWidget {
       );
     }
 
-    // PHASE 2: a Safety Officer gets the read-only organization-wide review
-    // list too, never the Foreman's recording workspace.
+    final resolvedFirestoreService = firestoreService ?? FirestoreService();
+    final repository =
+        organizationRepository ??
+        OrganizationRepository(firestoreService: resolvedFirestoreService);
+
+    // Recorders first: Foreman, Safety Officer, and subcontractor-type
+    // Worker all record through the schedule-linked field day (the
+    // server re-checks the same shapes in `requireActiveRecorder`).
+    final workerType = sessionController.activeMembership?.workerType;
+    final isRecorder =
+        role == AppRole.foreman ||
+        role == AppRole.safetyOfficer ||
+        (role == AppRole.worker && workerType == WorkerType.subcontractor);
+    if (isRecorder) {
+      final org = sessionController.activeOrganizationId;
+      if (org != null) {
+        return ScheduledFieldDayScreen(
+          organizationId: org,
+          onReviewMeetings: role == AppRole.safetyOfficer
+              ? () async {
+                  final organization = await repository.watchById(org).first;
+                  if (!context.mounted || organization == null) return;
+                  await Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => AdminDailySafetyMeetingsScreen(
+                        organization: organization,
+                        firestoreService: firestoreService,
+                        meetingRepository: meetingRepository,
+                        projectRepository: projectRepository,
+                        siteRepository: siteRepository,
+                        approvalService: approvalService,
+                      ),
+                    ),
+                  );
+                }
+              : null,
+        );
+      }
+    }
+
     if (role == null ||
         !(role.canReviewDailySafetyMeetings ||
             sessionController.isSafetyOversightReadOnly)) {
-      // Since 2026-12-02 the Foreman's meeting comes ONLY from today's
-      // schedule (activities adopted from the approved Safety Plan); the
-      // retired manual-activity workspace is gone.
-      final org = sessionController.activeOrganizationId;
-      if (role == AppRole.foreman && org != null) {
-        return ScheduledFieldDayScreen(organizationId: org);
-      }
       return Center(
         child: Padding(
           padding: EdgeInsets.all(AppSpacing.lg),
@@ -112,11 +145,6 @@ class DailySafetyMeetingsRouterScreen extends StatelessWidget {
         ),
       );
     }
-
-    final resolvedFirestoreService = firestoreService ?? FirestoreService();
-    final repository =
-        organizationRepository ??
-        OrganizationRepository(firestoreService: resolvedFirestoreService);
 
     final organizationId = sessionController.activeOrganizationId;
     if (organizationId == null) {

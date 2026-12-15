@@ -43,6 +43,10 @@ import {FieldValue, getFirestore} from "firebase-admin/firestore";
 import {getAuth} from "firebase-admin/auth";
 import {HttpsError} from "firebase-functions/v2/https";
 import {demoBoundaryViolation} from "./demo_isolation";
+import {
+  prepareAccountInductionBreaks,
+  prepareInductionBreaks,
+} from "./induction_breaks";
 
 /**
  * Refuses a membership that would cross the demo boundary (see
@@ -378,7 +382,7 @@ export async function approveAccount(params: {
 
   if (organizationId) {
     const membershipRef = ref.collection("memberships").doc(organizationId);
-    batch.set(membershipRef, {
+    const membership = {
       organizationId,
       role,
       workerType: workerType ?? null,
@@ -390,7 +394,13 @@ export async function approveAccount(params: {
       approvedBy,
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
-    });
+    };
+    // C1: a new membership starts a new stint on its projects.
+    const breaks = await prepareInductionBreaks({organizationId, uid,
+      actorUid: approvedBy, cause: "account.approved",
+      before: (await membershipRef.get()).data(), after: membership});
+    breaks.apply(batch);
+    batch.set(membershipRef, membership);
   }
 
   await batch.commit();
@@ -467,7 +477,7 @@ export async function addMembership(params: {
     );
   }
 
-  await membershipRef.set({
+  const membership = {
     organizationId,
     role,
     workerType: workerType ?? null,
@@ -479,7 +489,16 @@ export async function addMembership(params: {
     approvedBy,
     createdAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
-  });
+  };
+  // C1: a new (or recreated) membership starts a new stint on its
+  // projects; earlier induction clearance there no longer counts.
+  const breaks = await prepareInductionBreaks({organizationId, uid,
+    actorUid: approvedBy, cause: "membership.added", before: undefined,
+    after: membership});
+  const batch = getFirestore().batch();
+  breaks.apply(batch);
+  batch.set(membershipRef, membership);
+  await batch.commit();
 
   await writeAuditLog({
     organizationId,
@@ -521,11 +540,20 @@ export async function denyAccount(params: {
     throw new Error(`No profile found for uid ${uid}.`);
   }
 
+  // D-10: an account suspension ends induction clearance on every project
+  // of every membership, in the same commit as the status change.
+  const breaks = await prepareAccountInductionBreaks({uid, actorUid,
+    cause: `account.${status}`,
+    accountActiveBefore: profile.accountStatus === "active",
+    accountActiveAfter: false});
   await getAuth().updateUser(uid, {disabled: true});
-  await ref.update({
+  const batch = getFirestore().batch();
+  breaks.apply(batch);
+  batch.update(ref, {
     accountStatus: status,
     updatedAt: FieldValue.serverTimestamp(),
   });
+  await batch.commit();
 
   // organizationId is no longer a single scalar on the profile — this is an
   // ACCOUNT-level action (accountStatus), not scoped to one organization, so
@@ -565,11 +593,19 @@ export async function reinstateAccount(params: {
     throw new Error(`Account ${uid} is not suspended.`);
   }
 
+  // D-10: reinstatement starts a new stint; clearance from before the
+  // suspension never comes back. The break commits with the status.
+  const breaks = await prepareAccountInductionBreaks({uid, actorUid,
+    cause: "account.reinstated", accountActiveBefore: false,
+    accountActiveAfter: true});
   await getAuth().updateUser(uid, {disabled: false});
-  await ref.update({
+  const batch = getFirestore().batch();
+  breaks.apply(batch);
+  batch.update(ref, {
     accountStatus: "active",
     updatedAt: FieldValue.serverTimestamp(),
   });
+  await batch.commit();
 
   // Account-level, like denyAccount above: no single organizationId to
   // attribute this to any more. Reinstating the account does not touch any

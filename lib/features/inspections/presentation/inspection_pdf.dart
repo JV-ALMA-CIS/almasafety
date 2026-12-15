@@ -64,7 +64,12 @@ Future<Uint8List> buildInspectionPdf({
           children: [
             pw.TableRow(
               children: [
-                PdfReport.field('Checklist', inspection.templateName),
+                PdfReport.field(
+                  inspection.kind == InspectionKind.freeform
+                      ? 'Inspection'
+                      : 'Checklist',
+                  inspection.templateName,
+                ),
                 PdfReport.field('Site', inspection.siteName),
                 PdfReport.field('Inspector', inspection.inspectorName),
               ],
@@ -124,6 +129,16 @@ Future<Uint8List> buildInspectionPdf({
             color: PdfReport.muted,
           ),
         pw.SizedBox(height: 10),
+        if (inspection.attachments.isNotEmpty) ...[
+          PdfReport.text('ATTACHMENTS', size: 10, bold: true),
+          pw.SizedBox(height: 4),
+          for (final attachment in inspection.attachments)
+            pw.Padding(
+              padding: const pw.EdgeInsets.only(bottom: 2),
+              child: PdfReport.text('- ${attachment.fileName}'),
+            ),
+          pw.SizedBox(height: 4),
+        ],
         PdfReport.text('CHECKLIST', size: 10, bold: true),
         pw.SizedBox(height: 4),
         pw.Table(

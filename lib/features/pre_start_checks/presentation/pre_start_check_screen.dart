@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/offline/saved_on_phone_note.dart';
 import '../../../core/theme/app_colors.dart';
@@ -8,6 +9,7 @@ import '../../../core/widgets/accent_card.dart';
 import '../../../l10n/l10n.dart';
 import '../../daily_safety_meetings/domain/field_day.dart';
 import '../../../l10n/safety_labels.dart';
+import '../../../routing/app_routes.dart';
 import '../data/pre_start_check_service.dart';
 import '../domain/pre_start_answer.dart';
 import '../domain/pre_start_check.dart';
@@ -150,12 +152,26 @@ class _PreStartCheckScreenState extends State<PreStartCheckScreen> {
 
   Widget _resultView(PreStartOutcome outcome) {
     final l10n = context.l10n;
+    // UPGRADE PHASE 3b: a GO saved without signal is NOT shown as a GO —
+    // only the server decides, and it refuses a GO while induction is
+    // incomplete. A STOP is shown as it is: it is always accepted.
+    final unconfirmedGo = _savedOffline && outcome != PreStartOutcome.stop;
+    final goAllowed = widget.check.induction?.goAllowed ?? true;
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
-        PreStartOutcomePanel(outcome: outcome),
+        if (unconfirmedGo)
+          AccentCard(
+            key: const ValueKey('pre-start-go-not-confirmed'),
+            color: goAllowed ? AppColors.secondary : AppColors.stop,
+            icon: goAllowed ? Icons.cloud_upload_outlined : Icons.block,
+            title: l10n.preStartGoNotConfirmed,
+            body: goAllowed ? null : l10n.preStartGoWillBeRefused,
+          )
+        else
+          PreStartOutcomePanel(outcome: outcome),
         const SizedBox(height: AppSpacing.md),
-        if (_savedOffline) ...[
+        if (_savedOffline && !unconfirmedGo) ...[
           SavedOnPhoneNote(text: l10n.preStartSavedNote),
           const SizedBox(height: AppSpacing.md),
         ],
@@ -188,6 +204,10 @@ class _PreStartCheckScreenState extends State<PreStartCheckScreen> {
               ),
               const SizedBox(height: AppSpacing.xs),
               Text(l10n.preStartIntro, style: AppTextStyles.bodyMedium),
+              if (widget.check.induction?.goAllowed == false) ...[
+                const SizedBox(height: AppSpacing.md),
+                PreStartInductionCard(induction: widget.check.induction!),
+              ],
               if (widget.check.schedule != null) ...[
                 const SizedBox(height: AppSpacing.md),
                 ScheduledWorkStatusCard(schedule: widget.check.schedule!),
@@ -571,6 +591,53 @@ class ScheduledWorkStatusCard extends StatelessWidget {
           icon: Icons.task_alt,
           text: l10n.preStartMyOpenActions(schedule.myOpenCorrectiveActions),
         ),
+      ],
+    );
+  }
+}
+
+/// UPGRADE PHASE 3b: shown when the server says this worker's project
+/// induction stops a GO. It never stops a STOP: the questions stay open
+/// and a "can't fix" answer is always accepted.
+class PreStartInductionCard extends StatelessWidget {
+  const PreStartInductionCard({
+    super.key,
+    required this.induction,
+    this.showOpenButton = true,
+  });
+
+  final PreStartInduction induction;
+  final bool showOpenButton;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return AccentCard(
+      key: const ValueKey('pre-start-induction-card'),
+      color: AppColors.stop,
+      icon: Icons.school,
+      title: l10n.preStartInductionTitle,
+      body: switch (induction.status) {
+        'reAcknowledgementDue' => l10n.preStartInductionReAck,
+        'expired' => l10n.preStartInductionExpired,
+        _ => l10n.preStartInductionNotInducted,
+      },
+      details: [
+        AccentDetail(icon: Icons.front_hand, text: l10n.preStartInductionStop),
+      ],
+      actions: [
+        if (showOpenButton)
+          AccentButton(
+            label: l10n.preStartOpenInduction,
+            icon: Icons.school,
+            color: AppColors.learning,
+            onPressed: () {
+              final router = GoRouter.maybeOf(context);
+              final navigator = Navigator.of(context, rootNavigator: true);
+              if (navigator.canPop()) navigator.pop();
+              router?.go(AppRoutes.projectInduction);
+            },
+          ),
       ],
     );
   }

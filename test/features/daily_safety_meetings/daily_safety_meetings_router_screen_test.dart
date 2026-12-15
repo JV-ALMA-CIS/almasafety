@@ -204,7 +204,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.textContaining('JV ALMA CIS has not been set up yet'),
+        find.textContaining('No organisation has been set up yet'),
         findsOneWidget,
       );
     },

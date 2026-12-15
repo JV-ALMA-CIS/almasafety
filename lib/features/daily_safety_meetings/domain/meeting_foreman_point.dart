@@ -6,14 +6,17 @@ import '../../../core/errors/app_exception.dart';
 /// `organizations/{organizationId}/daily_safety_meetings/{meetingId}/foreman_points/{id}`.
 ///
 /// For what was discussed that the Safety Meeting Point library does not
-/// cover: a short [title], an optional [note] on what was said, and an
-/// optional [activityId] (one of the meeting's own activities). It belongs
-/// to this meeting only — it never becomes a library point — and counts
+/// cover: a short [title], an optional [note] on what was said, typed
+/// [subPoints] under the title (the subsections of e.g. a scaffolding
+/// topic, in whatever language the meeting was held), and an optional
+/// [activityId] (one of the meeting's own activities). It belongs to
+/// this meeting only — it never becomes a library point — and counts
 /// towards completing the meeting the same as a library point.
 ///
 /// Written only through the `saveMeetingForemanPoint`/
-/// `removeMeetingForemanPoint` callables by the meeting's own foreman;
-/// adding is allowed after completion, editing and removing are not.
+/// `removeMeetingForemanPoint` callables by the meeting's recorder (or
+/// the organization's Safety Officer); adding, editing and removing are
+/// open until the submitted meeting is accepted.
 /// Read-only client-side, mirroring [MeetingPointNote].
 class MeetingForemanPoint {
   const MeetingForemanPoint({
@@ -23,6 +26,7 @@ class MeetingForemanPoint {
     required this.siteId,
     required this.title,
     this.note,
+    this.subPoints = const [],
     this.activityId,
     this.recordedBy,
     this.createdAt,
@@ -40,6 +44,9 @@ class MeetingForemanPoint {
   final String siteId;
   final String title;
   final String? note;
+
+  /// The typed subsections under [title], in discussion order.
+  final List<String> subPoints;
   final String? activityId;
   final String? recordedBy;
   final DateTime? createdAt;
@@ -80,6 +87,10 @@ class MeetingForemanPoint {
       siteId: siteId,
       title: title,
       note: note == null || note.isEmpty ? null : note,
+      subPoints: [
+        for (final raw in (data['subPoints'] as List?) ?? const [])
+          if (raw is String && raw.trim().isNotEmpty) raw.trim(),
+      ],
       activityId: activityId == null || activityId.isEmpty ? null : activityId,
       recordedBy: data['recordedBy'] as String?,
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
@@ -96,6 +107,10 @@ class MeetingForemanPoint {
         siteId: '',
         title: data['title']! as String,
         note: data['note'] as String?,
+        subPoints: [
+          for (final raw in (data['subPoints'] as List?) ?? const [])
+            if (raw is String && raw.trim().isNotEmpty) raw.trim(),
+        ],
         activityId: data['activityId'] as String?,
       );
 }

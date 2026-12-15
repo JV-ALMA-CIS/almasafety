@@ -418,13 +418,15 @@ export async function stopWorkRecipients(
  * @param {string} stopWorkId the event.
  * @param {string} title the title.
  * @param {string} message the body.
+ * @param {string | null} siteId the site (UPGRADE PHASE 2: the alert's).
  */
 async function notifyAll(
   organizationId: string,
   recipients: string[],
   stopWorkId: string,
   title: string,
-  message: string
+  message: string,
+  siteId: string | null = null
 ): Promise<void> {
   // P2a (Q9): every recipient — including the directly named recorder on
   // resumption — must hold an active, non-Admin membership here and an
@@ -449,6 +451,10 @@ async function notifyAll(
         relatedEntityType: "stopWork",
         relatedEntityId: stopWorkId,
         urgent: true,
+        // UPGRADE PHASE 2: an immediate alert (B) — raised or resumed, a
+        // change of restriction. Never grouped; acknowledging it never
+        // resumes work (only the Safety Officer's resumption does).
+        alert: {kind: "stopWork", siteId},
       })
     )
   );
@@ -544,6 +550,7 @@ export async function recordIncidentStopWork(input: {
         "must assemble the crew, confirm everyone's headcount and arrange " +
         "evacuation or emergency services if needed. Incident: " +
         input.description.slice(0, 140),
+      input.siteId
     );
   }
   return stopWorkId;
@@ -694,7 +701,8 @@ export const recordStopWork = onCall(async (request) => {
       recipients,
       ref.id,
       `STOP WORK — ${site.name ?? "site"}`,
-      `${actor.name ?? "Someone"} stopped work: ${description}`
+      `${actor.name ?? "Someone"} stopped work: ${description}`,
+      siteId
     );
   }
 
@@ -912,7 +920,8 @@ export const authorizeStopWorkResumption = onCall(async (request) => {
     Array.from(recipients),
     stopWorkId,
     `Work may resume — ${event.siteName ?? "site"}`,
-    `${actor.name ?? "The Safety Officer"} authorised work to resume.`
+    `${actor.name ?? "The Safety Officer"} authorised work to resume.`,
+    typeof event.siteId === "string" ? event.siteId : null
   );
 
   return {id: stopWorkId, organizationId, status: "resumed"};

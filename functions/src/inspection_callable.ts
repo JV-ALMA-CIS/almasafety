@@ -34,6 +34,7 @@
  */
 
 import {FieldValue, getFirestore} from "firebase-admin/firestore";
+import {getStorage} from "firebase-admin/storage";
 import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
 import {requireIncidentInvestigator} from "./corrective_action_callable";
 import {DEFAULT_TEMPLATES, TemplateSection} from "./inspection_templates";
@@ -141,7 +142,10 @@ async function requireCaller(
 
 /**
  * Authorizes the caller to INSPECT [siteId]: a Foreman at one of their own
- * sites, or a Site Manager/Admin (any site of the organization).
+ * sites, a Site Manager/Admin at any site of the organization, or the
+ * organization's Safety Officer at any site (company safety inspections
+ * are the Safety Officer's own tool — their membership carries no
+ * siteIds by design, so this branch needs no site list).
  *
  * @param {CallableRequest} request the incoming callable request.
  * @param {string} organizationId the organization.
@@ -155,6 +159,9 @@ async function requireInspector(
 ): Promise<{uid: string; name: string | null}> {
   const caller = await requireCaller(request, organizationId);
   if (caller.role === "siteManager") {
+    return caller;
+  }
+  if (caller.role === "safetyOfficer") {
     return caller;
   }
   if (caller.role === "foreman" && caller.siteIds.includes(siteId)) {
@@ -625,6 +632,308 @@ export const startPlanInspection = onCall(async (request) => {
     createdAt: now,
     updatedAt: now,
   });
+  return {id: ref.id, itemCount: items.length};
+});
+
+/**
+ * Adds run-level attachments (PDF/jpg/png) to a FREE-FORM inspection
+ * while it is still in progress: only the inspector, only before
+ * submission. Each file must already exist in Storage under this
+ * inspection's folder; the stored size/type are the bucket's. The
+ * combined attachment list never exceeds [MAX_ATTACHMENTS].
+ */
+export const addInspectionAttachments = onCall(async (request) => {
+  const organizationId = requireString(request, "organizationId");
+  const inspectionId = requireString(request, "inspectionId");
+  const {ref, data} = await requireInspection(organizationId, inspectionId);
+  const caller = await requireCaller(request, organizationId);
+  if (data.inspectorUid !== caller.uid || data.status !== "inProgress") {
+    throw denied();
+  }
+  const additions = await requireInspectionAttachments(
+    organizationId, inspectionId, request
+  );
+  const existing: InspectionAttachment[] =
+    Array.isArray(data.attachments) ? data.attachments : [];
+  if (existing.length + additions.length > MAX_ATTACHMENTS) {
+    throw new HttpsError(
+      "invalid-argument",
+      `An inspection can have at most ${MAX_ATTACHMENTS} attachments.`
+    );
+  }
+  await ref.update({
+    attachments: [...existing, ...additions],
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  return {id: inspectionId,
+    attachmentCount: existing.length + additions.length};
+});
+
+const MAX_FREEFORM_SECTIONS = 30;
+const MAX_FREEFORM_POINTS = 200;
+const MAX_ATTACHMENTS = 10;
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const ALLOWED_ATTACHMENT_TYPES = new Set([
+  "application/pdf", "image/jpeg", "image/png",
+]);
+
+interface InspectionAttachment {
+  fileName: string;
+  path: string;
+  contentType: string;
+  sizeBytes: number;
+}
+
+/**
+ * Reads a client-preallocated document id when given (the app allocates
+ * one so attachments can be uploaded before this call), or null to let
+ * Firestore generate the id.
+ *
+ * @param {CallableRequest} request the incoming callable request.
+ * @return {string | null} the validated id, if any.
+ */
+function optionalInspectionId(request: CallableRequest): string | null {
+  const raw = (request.data ?? {}).inspectionId;
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "string" || !/^[A-Za-z0-9_-]{8,128}$/.test(raw)) {
+    throw new HttpsError("invalid-argument", "inspectionId is not valid.");
+  }
+  return raw;
+}
+
+/**
+ * Validates and normalizes FREE-FORM sections/subsections typed by the
+ * inspector: 1 to 30 sections, each a title plus at least one point, at
+ * most [MAX_FREEFORM_POINTS] points overall. Points keep a generated id
+ * plus their section title, so the existing run/answer/submit machinery
+ * stores them exactly like template items.
+ *
+ * @param {unknown} raw the `sections` argument.
+ * @return {Array<object>} the flattened check items.
+ */
+function parseFreeformSections(raw: unknown):
+  Array<Record<string, unknown>> {
+  if (!Array.isArray(raw) || raw.length === 0 ||
+    raw.length > MAX_FREEFORM_SECTIONS) {
+    throw new HttpsError(
+      "invalid-argument",
+      `An inspection needs between 1 and ${MAX_FREEFORM_SECTIONS} sections.`
+    );
+  }
+  let count = 0;
+  const items: Array<Record<string, unknown>> = [];
+  raw.forEach((rawSection, sectionIndex) => {
+    const section = rawSection as Record<string, unknown> | null;
+    const title =
+      typeof section?.title === "string" ? section.title.trim() : "";
+    if (!title) {
+      throw new HttpsError("invalid-argument",
+        "Every section needs a title.");
+    }
+    const rawPoints: unknown = section?.points;
+    if (!Array.isArray(rawPoints) || rawPoints.length === 0) {
+      throw new HttpsError(
+        "invalid-argument",
+        `Section "${title}" needs at least one subsection.`
+      );
+    }
+    rawPoints.forEach((rawPoint, pointIndex) => {
+      const text =
+        typeof rawPoint === "string" ? rawPoint.trim() : "";
+      if (!text) {
+        throw new HttpsError("invalid-argument",
+          "Every subsection needs text.");
+      }
+      count++;
+      items.push({
+        id: `s${sectionIndex + 1}i${pointIndex + 1}`,
+        section: title.slice(0, 120),
+        text: text.slice(0, 400),
+        hazardCategory: "other",
+        result: null,
+        note: null,
+        photoUrl: null,
+        hazardId: null,
+      });
+    });
+  });
+  if (count > MAX_FREEFORM_POINTS) {
+    throw new HttpsError(
+      "invalid-argument",
+      `An inspection can have at most ${MAX_FREEFORM_POINTS} subsections.`
+    );
+  }
+  return items;
+}
+
+/**
+ * Validates and verifies run-level attachments: each must already exist
+ * in Storage under this inspection's own folder, be a PDF or image of
+ * at most [MAX_ATTACHMENT_BYTES]. The stored size/type are the bucket's.
+ *
+ * @param {string} organizationId the organization.
+ * @param {string} inspectionId the inspection id.
+ * @param {CallableRequest} request the incoming callable request.
+ * @return {Promise<InspectionAttachment[]>} the verified attachments.
+ */
+async function requireInspectionAttachments(
+  organizationId: string,
+  inspectionId: string,
+  request: CallableRequest
+): Promise<InspectionAttachment[]> {
+  const raw = (request.data ?? {}).attachments;
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) {
+    throw new HttpsError("invalid-argument", "attachments must be a list.");
+  }
+  if (raw.length > MAX_ATTACHMENTS) {
+    throw new HttpsError(
+      "invalid-argument",
+      `An inspection can have at most ${MAX_ATTACHMENTS} attachments.`
+    );
+  }
+  const prefix =
+    `organizations/${organizationId}/inspections/${inspectionId}/`;
+  const bucket = getStorage().bucket();
+  const attachments: InspectionAttachment[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new HttpsError(
+        "invalid-argument", "Each attachment must be an object."
+      );
+    }
+    const value = entry as Record<string, unknown>;
+    const fileName =
+      typeof value.fileName === "string" ? value.fileName.trim() : "";
+    const path = typeof value.path === "string" ? value.path.trim() : "";
+    const contentType =
+      typeof value.contentType === "string" ? value.contentType.trim() : "";
+    if (!fileName || fileName.includes("/") || fileName.includes("\\")) {
+      throw new HttpsError(
+        "invalid-argument", "Each attachment needs a file name."
+      );
+    }
+    if (!path.startsWith(prefix) || !path.endsWith(fileName)) {
+      throw new HttpsError(
+        "invalid-argument",
+        "Each attachment must be uploaded to this inspection's folder."
+      );
+    }
+    if (!ALLOWED_ATTACHMENT_TYPES.has(contentType)) {
+      throw new HttpsError(
+        "invalid-argument",
+        "Attachments must be PDF or image files."
+      );
+    }
+    const file = bucket.file(path);
+    const [exists, metaResponse] = await Promise.all([
+      file.exists(),
+      file.getMetadata().catch(() => null),
+    ]);
+    const metadata = metaResponse?.[0] ?? null;
+    if (!exists[0] || !metadata) {
+      throw new HttpsError(
+        "invalid-argument",
+        `Attachment ${fileName} was not uploaded.`
+      );
+    }
+    const sizeBytes = Number(metadata.size ?? 0);
+    if (!sizeBytes || sizeBytes > MAX_ATTACHMENT_BYTES) {
+      throw new HttpsError(
+        "invalid-argument",
+        `Attachment ${fileName} is too large.`
+      );
+    }
+    const storedType =
+      typeof metadata.contentType === "string" ?
+        metadata.contentType : contentType;
+    if (!ALLOWED_ATTACHMENT_TYPES.has(storedType)) {
+      throw new HttpsError(
+        "invalid-argument",
+        "Attachments must be PDF or image files."
+      );
+    }
+    attachments.push({fileName, path, contentType: storedType, sizeBytes});
+  }
+  return attachments;
+}
+
+/**
+ * Starts a FREE-FORM inspection at [siteId]: the inspector (Safety
+ * Officer, Site Manager, or Foreman at their site) types the inspection
+ * title and its sections/subsections — no predefined checklist. Items
+ * are stored in the same shape as template items, so answering,
+ * submission and deficiency raising work unchanged; run-level
+ * attachments (PDF/jpg/png, uploaded before this call under a
+ * pre-allocated inspection id) are verified against Storage.
+ */
+export const createFreeformInspection = onCall(async (request) => {
+  const organizationId = requireString(request, "organizationId");
+  const siteId = requireString(request, "siteId");
+  const title = requireString(request, "title").slice(0, 120);
+  const inspector = await requireInspector(request, organizationId, siteId);
+  const items = parseFreeformSections((request.data ?? {}).sections);
+  const inspectionId = optionalInspectionId(request) ?? "pending";
+
+  const db = getFirestore();
+  const site = (
+    await db.doc(`organizations/${organizationId}/sites/${siteId}`).get()
+  ).data();
+  if (!site || site.organizationId !== organizationId) {
+    throw new HttpsError("failed-precondition", "That site does not exist.");
+  }
+  const hasAttachments = (request.data ?? {}).attachments !== undefined &&
+    (request.data ?? {}).attachments !== null &&
+    ((request.data ?? {}).attachments as unknown[]).length > 0;
+  if (inspectionId === "pending" && hasAttachments) {
+    throw new HttpsError(
+      "invalid-argument",
+      "An inspectionId is required when attachments are given."
+    );
+  }
+  const attachments = inspectionId === "pending" ? [] :
+    await requireInspectionAttachments(organizationId, inspectionId, request);
+
+  const now = FieldValue.serverTimestamp();
+  const ref = inspectionId === "pending" ?
+    db.collection(`organizations/${organizationId}/inspections`).doc() :
+    db.doc(`organizations/${organizationId}/inspections/${inspectionId}`);
+  const data = {
+    organizationId,
+    projectId: site.projectId ?? null,
+    siteId,
+    siteName: typeof site.name === "string" ? site.name : null,
+    templateId: null,
+    templateName: title,
+    kind: "freeform",
+    items,
+    attachments,
+    status: "inProgress",
+    inspectorUid: inspector.uid,
+    inspectorName: inspector.name,
+    okCount: 0,
+    notOkCount: 0,
+    naCount: 0,
+    startedAt: now,
+    submittedAt: null,
+    signedOffBy: null,
+    signedOffByName: null,
+    signedOffAt: null,
+    signOffNote: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  if (inspectionId === "pending") {
+    await ref.set(data);
+  } else {
+    try {
+      await ref.create(data);
+    } catch {
+      throw new HttpsError(
+        "already-exists", "That inspection id has already been used."
+      );
+    }
+  }
   return {id: ref.id, itemCount: items.length};
 });
 

@@ -587,8 +587,18 @@ class SafetyPlanService {
   /// an open issue). [fields], [sourceText] and [parentItemId] are the
   /// Admin's corrections and choices; absent means "as proposed".
   /// Admin: adopts every undecided proposal as proposed (same rules as
-  /// one by one). Returns how many were adopted and skipped.
-  Future<({int adopted, int skipped, String? firstReason})> adoptAllAiProposals(
+  /// one by one). Returns how many were adopted and skipped, the first
+  /// skip reason, and every skipped proposal id + reason (the server
+  /// caps the list) so the panel can report partial success honestly.
+  Future<
+    ({
+      int adopted,
+      int skipped,
+      String? firstReason,
+      List<({String proposalId, String? reason})> skippedDetails,
+    })
+  >
+  adoptAllAiProposals(
     String org,
     String plan,
     String version, {
@@ -605,6 +615,14 @@ class SafetyPlanService {
       firstReason: skipped.isEmpty
           ? null
           : (skipped.first as Map)['reason'] as String?,
+      skippedDetails: [
+        for (final s in skipped)
+          if (s is Map && s['proposalId'] is String)
+            (
+              proposalId: s['proposalId'] as String,
+              reason: s['reason'] as String?,
+            ),
+      ],
     );
   }
 

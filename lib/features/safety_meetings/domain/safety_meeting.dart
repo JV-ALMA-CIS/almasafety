@@ -31,31 +31,182 @@ enum SafetyMeetingKind {
       'Project Manager, QA/QC, Site Manager and Safety Officer',
   };
 
-  /// The subjects offered as a checklist when recording the meeting — the
-  /// Safety Plan's Section 6a safety checklist for the weekly meeting; a
-  /// review of the month's safety record for the supervisory one. Any other
-  /// subject can be added on the form.
-  List<String> get defaultTopics => switch (this) {
-    SafetyMeetingKind.weeklyEmployee => const [
-      'Incidents reported this week (if any)',
-      'Incident reviews and investigation status',
-      'Corrective actions and lessons learned',
-      'Safety improvements and follow-up actions',
-      'New or recurring site hazards',
-    ],
-    SafetyMeetingKind.monthlySupervisory => const [
-      'Incidents reported this month and their review status',
-      'Changes required to the Safety Plan or work controls',
-      'Corrective actions and improvements to approve',
-    ],
-  };
-
   static SafetyMeetingKind? tryFromId(String? id) {
     for (final value in values) {
       if (value.id == id) return value;
     }
     return null;
   }
+}
+
+/// One subject covered in a meeting, as the Safety Officer entered it:
+/// a title (for example "Housecleaning") with the sub-points discussed
+/// underneath it. There is no predefined list — the recorder writes the
+/// subjects for that week's or month's meeting themselves.
+class SafetyMeetingSubject {
+  const SafetyMeetingSubject({required this.title, this.points = const []});
+
+  final String title;
+  final List<String> points;
+
+  Map<String, Object?> toMap() => {'title': title, 'points': points};
+}
+
+/// One agenda item of a MONTHLY meeting's structured minutes: what
+/// was discussed and what was decided. The secretary's record.
+class SafetyMeetingMinutesItem {
+  const SafetyMeetingMinutesItem({
+    required this.title,
+    this.discussed,
+    this.decision,
+  });
+
+  final String title;
+  final String? discussed;
+  final String? decision;
+
+  Map<String, Object?> toMap() => {
+    'title': title,
+    'discussed': ?discussed,
+    'decision': ?decision,
+  };
+}
+
+/// One action raised in a monthly meeting: what must be done, by
+/// whom (an attendee, by uid or by name) and by when.
+class SafetyMeetingMinutesAction {
+  const SafetyMeetingMinutesAction({
+    required this.text,
+    this.ownerUid,
+    this.ownerName,
+    this.dueDate,
+  });
+
+  final String text;
+  final String? ownerUid;
+  final String? ownerName;
+
+  /// `yyyy-MM-dd`, or null for no due date.
+  final String? dueDate;
+
+  Map<String, Object?> toMap() => {
+    'text': text,
+    'ownerUid': ?ownerUid,
+    'ownerName': ?ownerName,
+    'dueDate': ?dueDate,
+  };
+}
+
+/// The structured minutes of a monthly supervisory meeting, shared
+/// with attendees after the meeting. Weekly meetings have none.
+class SafetyMeetingMinutes {
+  const SafetyMeetingMinutes({
+    this.items = const [],
+    this.actions = const [],
+    this.mattersArising,
+    this.nextMeetingDate,
+  });
+
+  final List<SafetyMeetingMinutesItem> items;
+  final List<SafetyMeetingMinutesAction> actions;
+  final String? mattersArising;
+
+  /// `yyyy-MM-dd`, or null when not set.
+  final String? nextMeetingDate;
+
+  bool get isEmpty =>
+      items.isEmpty && actions.isEmpty && mattersArising == null;
+
+  Map<String, Object?> toMap() => {
+    'items': [for (final i in items) i.toMap()],
+    'actions': [for (final a in actions) a.toMap()],
+    'mattersArising': ?mattersArising,
+    'nextMeetingDate': ?nextMeetingDate,
+  };
+
+  factory SafetyMeetingMinutes.fromMap(Map<dynamic, dynamic> data) {
+    String? s(Object? v) => v is String && v.isNotEmpty ? v : null;
+    final items = <SafetyMeetingMinutesItem>[];
+    for (final raw in (data['items'] as List<dynamic>?) ?? const []) {
+      if (raw is Map) {
+        items.add(
+          SafetyMeetingMinutesItem(
+            title: (raw['title'] as String?) ?? '',
+            discussed: s(raw['discussed']),
+            decision: s(raw['decision']),
+          ),
+        );
+      }
+    }
+    final actions = <SafetyMeetingMinutesAction>[];
+    for (final raw in (data['actions'] as List<dynamic>?) ?? const []) {
+      if (raw is Map) {
+        actions.add(
+          SafetyMeetingMinutesAction(
+            text: (raw['text'] as String?) ?? '',
+            ownerUid: s(raw['ownerUid']),
+            ownerName: s(raw['ownerName']),
+            dueDate: s(raw['dueDate']),
+          ),
+        );
+      }
+    }
+    return SafetyMeetingMinutes(
+      items: items,
+      actions: actions,
+      mattersArising: s(data['mattersArising']),
+      nextMeetingDate: s(data['nextMeetingDate']),
+    );
+  }
+}
+
+/// A file attached to a meeting record (a signed paper attendance form,
+/// a photo, a supporting document) or an attendee's in-app signature,
+/// stored under the meeting's own Storage folder and verified by
+/// `recordSafetyMeeting` before recording.
+class SafetyMeetingAttachment {
+  const SafetyMeetingAttachment({
+    required this.fileName,
+    required this.path,
+    required this.contentType,
+    required this.sizeBytes,
+    this.kind = 'document',
+    this.attendeeName,
+    this.attendeeUid,
+  });
+
+  final String fileName;
+  final String path;
+  final String contentType;
+  final int sizeBytes;
+
+  /// `document` or `signature`.
+  final String kind;
+  final String? attendeeName;
+  final String? attendeeUid;
+
+  bool get isSignature => kind == 'signature';
+
+  Map<String, Object?> toMap() => {
+    'fileName': fileName,
+    'path': path,
+    'contentType': contentType,
+    'sizeBytes': sizeBytes,
+    'kind': kind,
+    if (attendeeName != null) 'attendeeName': attendeeName,
+    if (attendeeUid != null) 'attendeeUid': attendeeUid,
+  };
+
+  factory SafetyMeetingAttachment.fromMap(Map<String, dynamic> data) =>
+      SafetyMeetingAttachment(
+        fileName: data['fileName'] as String? ?? '',
+        path: data['path'] as String? ?? '',
+        contentType: data['contentType'] as String? ?? '',
+        sizeBytes: (data['sizeBytes'] as num?)?.toInt() ?? 0,
+        kind: data['kind'] as String? ?? 'document',
+        attendeeName: data['attendeeName'] as String?,
+        attendeeUid: data['attendeeUid'] as String?,
+      );
 }
 
 /// A weekly employee or monthly supervisory safety meeting, stored at
@@ -73,11 +224,14 @@ class SafetyMeeting {
     this.siteId,
     this.siteName,
     this.topics = const [],
+    this.subjects = const [],
+    this.attachments = const [],
     this.attendeeUids = const [],
     this.attendeeNames = const {},
     this.otherAttendees = const [],
     this.concerns = const [],
     this.notes,
+    this.minutes,
     this.facilitatorName,
     this.createdAt,
   });
@@ -93,6 +247,14 @@ class SafetyMeeting {
   final String? siteId;
   final String? siteName;
   final List<String> topics;
+
+  /// The recorder's structured subjects (title + sub-points). Older
+  /// records without them fall back to [topics] as point-free titles.
+  final List<SafetyMeetingSubject> subjects;
+
+  /// Verified attachments and in-app signatures (see
+  /// [SafetyMeetingAttachment]).
+  final List<SafetyMeetingAttachment> attachments;
   final List<String> attendeeUids;
 
   /// uid → name, stored when the meeting was recorded.
@@ -102,11 +264,18 @@ class SafetyMeeting {
   final List<String> otherAttendees;
   final List<String> concerns;
   final String? notes;
+
+  /// Structured secretary's minutes (monthly meetings only).
+  final SafetyMeetingMinutes? minutes;
   final String facilitatorUid;
   final String? facilitatorName;
   final DateTime? createdAt;
 
   int get attendeeCount => attendeeUids.length + otherAttendees.length;
+
+  /// The in-app signatures captured for attendees of this meeting.
+  List<SafetyMeetingAttachment> get signatures =>
+      attachments.where((a) => a.isSignature).toList();
 
   /// [date] as a local calendar date, or null if it is malformed.
   DateTime? get day => DateTime.tryParse(date);
@@ -129,6 +298,26 @@ class SafetyMeeting {
     List<String> strings(Object? raw) =>
         (raw as List<dynamic>?)?.whereType<String>().toList() ?? const [];
     final names = data['attendeeNames'];
+    final topics = strings(data['topics']);
+    final rawSubjects = data['subjects'] as List<dynamic>?;
+    final subjects = <SafetyMeetingSubject>[
+      for (final raw in rawSubjects ?? const [])
+        if (raw is Map && raw['title'] is String)
+          SafetyMeetingSubject(
+            title: raw['title'] as String,
+            points:
+                (raw['points'] as List<dynamic>? ?? const [])
+                    .whereType<String>()
+                    .toList(),
+          ),
+    ];
+    final attachments = <SafetyMeetingAttachment>[
+      for (final raw in data['attachments'] as List<dynamic>? ?? const [])
+        if (raw is Map)
+          SafetyMeetingAttachment.fromMap(
+            raw.map((k, v) => MapEntry(k.toString(), v)),
+          ),
+    ];
     return SafetyMeeting(
       id: id,
       organizationId: data['organizationId'] as String? ?? '',
@@ -136,7 +325,11 @@ class SafetyMeeting {
       date: data['date'] as String? ?? '',
       siteId: data['siteId'] as String?,
       siteName: data['siteName'] as String?,
-      topics: strings(data['topics']),
+      topics: topics,
+      subjects: subjects.isNotEmpty
+          ? subjects
+          : [for (final t in topics) SafetyMeetingSubject(title: t)],
+      attachments: attachments,
       attendeeUids: strings(data['attendeeUids']),
       attendeeNames: names is Map
           ? {
@@ -148,6 +341,9 @@ class SafetyMeeting {
       otherAttendees: strings(data['otherAttendees']),
       concerns: strings(data['concerns']),
       notes: data['notes'] as String?,
+      minutes: data['minutes'] is Map
+          ? SafetyMeetingMinutes.fromMap(data['minutes'] as Map)
+          : null,
       facilitatorUid: data['facilitatorUid'] as String? ?? '',
       facilitatorName: data['facilitatorName'] as String?,
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),

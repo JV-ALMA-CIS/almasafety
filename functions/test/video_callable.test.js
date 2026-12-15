@@ -219,7 +219,8 @@ const ANSWERS = {received: true, understoodHazards: true,
   understoodControls: true, hadChanceToAsk: true};
 
 /** worker plays [share] of the 100 s English video. */
-const play = (uid, videoId, versionId, segments = [[0, 95]]) =>
+// UPGRADE PHASE 3 (G5): the default playback is the whole video.
+const play = (uid, videoId, versionId, segments = [[0, 100]]) =>
   call(vid.recordVideoPlayback, uid, {videoId, versionId, language: "en",
     segments});
 
@@ -468,7 +469,8 @@ describe("review, decision and publication", () => {
 // --------------------------------------------------------------- learning
 
 describe("worker learning and R3 briefing requirements", () => {
-  test("a worker must play ≥ 90 % and confirm every statement; the " +
+  test("a worker must play all but 2 s (G5) and confirm every statement; " +
+    "the " +
     "acknowledgement satisfies the requirement and unblocks the work",
   async () => {
     const {scheduleId, entryId} = await scheduleAct1();
@@ -482,7 +484,13 @@ describe("worker learning and R3 briefing requirements", () => {
       kind: "video", videoId, versionId, language: "en"},
     answers: {...ANSWERS, hadChanceToAsk: false}}))
       .rejects.toThrow(/raise a concern/);
-    const played = await play("worker-1", videoId, versionId, [[49, 95]]);
+    // UPGRADE PHASE 3 (G5, P3-8): 95 % (5 s left) no longer counts.
+    const partly = await play("worker-1", videoId, versionId, [[49, 95]]);
+    expect(partly.watched).toBe(false);
+    await expect(ack("worker-1", videoId, versionId))
+      .rejects.toThrow(/whole video/);
+    // All but 2 seconds does.
+    const played = await play("worker-1", videoId, versionId, [[94, 98]]);
     expect(played.watched).toBe(true);
     const first = await ack("worker-1", videoId, versionId,
       {clientRequestId: "req-1", capturedAt: new Date().toISOString()});
@@ -500,7 +508,7 @@ describe("worker learning and R3 briefing requirements", () => {
       first.acknowledgementId).get()).data();
     expect(saved).toMatchObject({workerUid: "worker-1",
       declaredBy: "worker-1", enteredBy: "worker-1", method: "ownDevice",
-      coverage: 0.95, clientRequestId: "req-1"});
+      coverage: 0.98, clientRequestId: "req-1"});
     expect(saved.subject.language).toBe("en");
     expect(saved.receivedAt).toBeDefined();
 
@@ -1633,7 +1641,7 @@ describe("library videos — uploaded before a plan, linked later", () => {
     await call(vid.recordVideoDecision, "admin-2", {videoId, versionId,
       versionNumber: 1, decision: "approved", inPersonReview: review()});
     await call(vid.publishVideoVersion, "admin-1", {videoId, versionId});
-    await play("worker-1", videoId, versionId, [[0, 95]]);
+    await play("worker-1", videoId, versionId, [[0, 100]]);
     await ack("worker-1", videoId, versionId);
     expect((await requirement("worker-1")).status).toBe("satisfied");
   });

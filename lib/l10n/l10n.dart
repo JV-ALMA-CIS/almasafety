@@ -77,6 +77,7 @@ String localizedNavLabel(AppLocalizations l10n, String english) =>
       'Safety Video Library' => l10n.navSafetyVideoLibrary,
       'Briefings' => l10n.navBriefings,
       'Crew Briefings' => l10n.navCrewBriefings,
+      'Project Induction' => l10n.navProjectInduction,
       'Report a Safety Issue' => l10n.navReportSafetyIssue,
       'Report Issue' => l10n.navReportIssueTab,
       'Hazards' => l10n.navHazards,
@@ -113,5 +114,9 @@ String localizedNavLabel(AppLocalizations l10n, String english) =>
       'Safety Plans' => l10n.navSafetyPlans,
       'Work' => l10n.navWork,
       'Work Schedule' => l10n.navWorkSchedule,
+      'Weekly Planner' => l10n.navWeeklyPlanner,
+      'This Week on Site' => l10n.navThisWeekOnSite,
+      'Reviews' => l10n.navReviews,
+      'Plan Reviews' => l10n.navPlanReviews,
       _ => english,
     };

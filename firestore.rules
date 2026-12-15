@@ -845,6 +845,21 @@ service cloud.firestore {
               : false);
           allow write: if false;
         }
+
+        // ---- .../daily_safety_meetings/{meetingId}/publications/{n} ----
+        // The immutable evidence snapshot frozen at Safety Officer
+        // publication (`publishDailySafetyMeeting`), kept permanently if
+        // the meeting is ever disputed. Read like `submissions`; NEVER
+        // written by a client (server only).
+        match /publications/{publicationNumber} {
+          allow read: if isOrgWideSafetyReader(organizationId)
+            || (belongsToOrganization(organizationId)
+              ? membershipDoc(organizationId).role == 'siteManager'
+                || (membershipDoc(organizationId).role == 'foreman'
+                    && get(/databases/$(database)/documents/organizations/$(organizationId)/daily_safety_meetings/$(meetingId)).data.foremanId == request.auth.uid)
+              : false);
+          allow write: if false;
+        }
       }
 
       // ---- organizations/{organizationId}/hazards/{hazardId} ----

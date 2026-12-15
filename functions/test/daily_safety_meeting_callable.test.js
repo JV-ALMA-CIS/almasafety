@@ -1012,8 +1012,8 @@ describe("removeMeetingEvidence", () => {
     expect(evidence).toBeNull();
   });
 
-  test("removal is refused once the meeting is completed — evidence may " +
-    "be added afterward but never removed", async () => {
+  test("removal is refused once the meeting is accepted — evidence may " +
+    "be added afterward but, once accepted, never removed", async () => {
     await seedMeeting(ORG_A, "meeting-1");
     await addMeetingEvidence.run(
       callRequest("foreman-a", {
@@ -1027,7 +1027,7 @@ describe("removeMeetingEvidence", () => {
       })
     );
     await db.doc(`organizations/${ORG_A}/daily_safety_meetings/meeting-1`)
-      .update({status: "completed"});
+      .update({status: "completed", review: {state: "accepted"}});
 
     await expect(
       removeMeetingEvidence.run(
@@ -1042,6 +1042,35 @@ describe("removeMeetingEvidence", () => {
     const evidence = await getEvidence(ORG_A, "meeting-1", "evidence-1");
     expect(evidence).not.toBeNull();
   });
+
+  test("a submitted (not yet accepted) meeting still allows removal",
+    async () => {
+      await seedMeeting(ORG_A, "meeting-1");
+      await addMeetingEvidence.run(
+        callRequest("foreman-a", {
+          organizationId: ORG_A,
+          meetingId: "meeting-1",
+          evidenceId: "evidence-1",
+          storagePath: evidencePath(ORG_A, "meeting-1", "evidence-1"),
+          downloadUrl: "https://example.com/evidence-1.jpg",
+          fileType: "image/jpeg",
+          evidenceType: "document",
+        })
+      );
+      await db.doc(`organizations/${ORG_A}/daily_safety_meetings/meeting-1`)
+        .update({status: "completed", review: {state: "submitted"}});
+
+      await removeMeetingEvidence.run(
+        callRequest("foreman-a", {
+          organizationId: ORG_A,
+          meetingId: "meeting-1",
+          evidenceId: "evidence-1",
+        })
+      );
+
+      const evidence = await getEvidence(ORG_A, "meeting-1", "evidence-1");
+      expect(evidence).toBeNull();
+    });
 
   test("removing an evidence id that does not exist is refused",
     async () => {

@@ -79,9 +79,17 @@ DailyBriefing _briefing({
 );
 
 void main() {
+  void tallView(WidgetTester tester) {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+  }
+
   testWidgets('Safety Officer edits and reviews both language versions', (
     tester,
   ) async {
+    tallView(tester);
     final service = _BriefingService(_briefing());
     await tester.pumpWidget(
       MaterialApp(
@@ -113,6 +121,7 @@ void main() {
   testWidgets('worker acknowledgement is available only for published work', (
     tester,
   ) async {
+    tallView(tester);
     final service = _BriefingService(_briefing(status: 'published'));
     await tester.pumpWidget(
       MaterialApp(
@@ -163,6 +172,55 @@ void main() {
     }
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+  });
+
+  testWidgets('controls and PPE are separate visual sections, and no PPE '
+      'is claimed when the brief states none', (tester) async {
+    final service = _BriefingService(
+      DailyBriefing(
+        id: 'brief-2',
+        day: '2026-12-08',
+        activityName: 'SYNTHETIC roof work',
+        status: 'published',
+        english: 'Use the quoted roof control.',
+        kiswahili: 'Tumia udhibiti wa paa ulionukuliwa.',
+        visualMappings: const [
+          (visualId: 'fall_protection', control: 'SYNTHETIC rail'),
+          (visualId: 'ppe', control: 'SYNTHETIC helmet and hi-vis'),
+        ],
+        acknowledged: false,
+        acknowledgedCount: 0,
+        recipientCount: 1,
+        recipientStatus: const [],
+      ),
+    );
+    tester.view.physicalSize = const Size(400, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: DailyBriefingsPanel(
+              organizationId: 'org',
+              siteId: 'site',
+              role: 'worker',
+              service: service,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text("Today's activity"), findsOneWidget);
+    expect(find.text('Safety controls'), findsOneWidget);
+    expect(find.text('Fall protection'), findsOneWidget);
+    expect(find.text('SYNTHETIC rail'), findsOneWidget);
+    expect(find.text('Personal protective equipment'), findsOneWidget);
+    expect(find.text('SYNTHETIC helmet and hi-vis'), findsOneWidget);
+    expect(find.text("Today's briefing"), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   group('in Kiswahili at 320px with larger text', () {
@@ -320,6 +378,7 @@ void main() {
   testWidgets('in English a crew member still sees English first', (
     tester,
   ) async {
+    tallView(tester);
     final service = _BriefingService(_briefing(status: 'published'));
     await tester.pumpWidget(
       MaterialApp(

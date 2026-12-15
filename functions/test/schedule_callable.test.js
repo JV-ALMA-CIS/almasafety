@@ -440,6 +440,27 @@ describe("scheduling baseline activities", () => {
       await expect(add("sm-1")).rejects.toThrow(/already scheduled/);
     });
 
+  test("UPGRADE PHASE 1 (G4): only the Site Manager changes, cancels, " +
+    "reorders or issues a week — never the Safety Officer", async () => {
+    const {scheduleId, add} = await schedule();
+    const {entryId} = await add("sm-1");
+    for (const uid of ["so-1", "admin-1", "foreman-1", "worker-1"]) {
+      await expect(call(sch.updateScheduledActivity, uid, {scheduleId,
+        entryId, days: [day(0)]})).rejects.toThrow(/permission/);
+      await expect(call(sch.cancelScheduledActivity, uid, {scheduleId,
+        entryId, reason: "SYNTHETIC"})).rejects.toThrow(/permission/);
+      await expect(call(sch.resequenceSchedule, uid, {scheduleId,
+        orderedEntryIds: [entryId]})).rejects.toThrow(/permission/);
+      await expect(call(sch.issueScheduleWeek, uid, {scheduleId}))
+        .rejects.toThrow(/permission/);
+    }
+    const week = (await db.doc(`${O}/work_schedules/${scheduleId}`).get())
+      .data();
+    expect(week.status).toBe("draft");
+    expect(await entry(scheduleId, entryId)).toMatchObject({
+      status: "scheduled", days: [day(0), day(1)]});
+  });
+
   test("different activities can be scheduled in the same week", async () => {
     const {scheduleId, add} = await schedule();
     await add("sm-1", {activityItemId: "act-1"});
@@ -888,8 +909,8 @@ describe("R3 completion", () => {
       reason: "Now on the new baseline"});
   });
 
-  test("make-safe records go to the Safety Officer's independent review; " +
-    "the review authorises nothing", async () => {
+  test("UPGRADE PHASE 1 (G4): the separate make-safe review is retired; " +
+    "make-safe still authorises nothing", async () => {
     const {scheduleId, add} = await schedule();
     await db.collection(`${O}/stop_work_events`).add({organizationId: ORG,
       siteId: "site-1", status: "stopped", baselineActivityItemId: null});
@@ -902,20 +923,20 @@ describe("R3 completion", () => {
         .rejects.toThrow(/permission/);
     }
     const {records} = await call(sch.listMakeSafeRecords, "so-1", {});
+    // New make-safe entries carry no review state.
     expect(records).toEqual([expect.objectContaining({scheduleId, entryId,
-      siteId: "site-1", reason: "Secure loose sheeting",
-      review: {status: "pendingReview"}})]);
+      siteId: "site-1", reason: "Secure loose sheeting", review: null})]);
 
+    // Other roles keep the opaque refusal; the Safety Officer is told the
+    // action is retired, and nothing is written.
     await expect(call(sch.reviewMakeSafeEntry, "sm-1", {scheduleId,
       entryId, outcome: "acknowledged", note: "x"}))
       .rejects.toThrow(/permission/);
     await expect(call(sch.reviewMakeSafeEntry, "so-1", {scheduleId,
-      entryId, outcome: "approved", note: "x"})).rejects.toThrow(/outcome/);
-    await call(sch.reviewMakeSafeEntry, "so-1", {scheduleId, entryId,
-      outcome: "concernRaised", note: "No edge protection on the photo"});
+      entryId, outcome: "concernRaised", note: "x"}))
+      .rejects.toThrow(/retired/);
     const e = await entry(scheduleId, entryId);
-    expect(e.makeSafeReview).toEqual(expect.objectContaining({
-      status: "reviewed", outcome: "concernRaised", reviewedBy: "so-1"}));
+    expect(e.makeSafeReview).toBeNull();
     expect(e.authorizesNormalWork).toBe(false);
     await satisfyBriefings();
     const status = await call(sch.getScheduledActivityStatus, "so-1",
@@ -924,7 +945,7 @@ describe("R3 completion", () => {
     const stops = await db.collection(`${O}/stop_work_events`)
       .where("status", "==", "stopped").get();
     expect(stops.size).toBe(1);
-    expect(await history(scheduleId)).toContain("makeSafeReviewed");
+    expect(await history(scheduleId)).not.toContain("makeSafeReviewed");
   });
 
   test("the week view: everything for managers and Safety Officers, only " +
@@ -967,4 +988,52 @@ describe("R3 completion", () => {
         {siteId: "site-1"});
       expect(asCrew.people).toEqual({foremen: [], workers: []});
     });
+});
+
+describe("manual activities and Foreman crew confirmation", () => {
+  test("a manual activity needs a reason, is flagged, and prepares " +
+    "no briefings", async () => {
+    const {scheduleId} = await call(sch.createScheduleWeek, "sm-1",
+      {siteId: "site-1", weekStart: NEXT});
+    await expect(call(sch.scheduleActivity, "sm-1", {scheduleId,
+      kind: "manual", activityName: "Make good boards", days: [day(0)],
+      foremanUid: "foreman-1", crewUids: ["worker-1"]}))
+      .rejects.toThrow(/reason/);
+    const {entryId} = await call(sch.scheduleActivity, "sm-1", {scheduleId,
+      kind: "manual", activityName: "Make good boards",
+      reason: "Sub-activity missing from the extraction",
+      days: [day(0)], foremanUid: "foreman-1", crewUids: ["worker-1"]});
+    const e = await entry(scheduleId, entryId);
+    expect(e.kind).toBe("manual");
+    expect(e.activityItemId).toBeNull();
+    expect(e.activityName).toBe("Make good boards");
+    expect(e.manualReason).toContain("missing");
+    expect(e.authorizesNormalWork).toBe(true);
+    expect(await briefings()).toEqual([]);
+    expect(await history(scheduleId)).toContain("manualEntryScheduled");
+    // A second manual entry with the same name is allowed (sub-works).
+    const second = await call(sch.scheduleActivity, "sm-1", {scheduleId,
+      kind: "manual", activityName: "Make good boards",
+      reason: "Second gang", days: [day(1)],
+      foremanUid: "foreman-1", crewUids: []});
+    expect(second.entryId).not.toBe(entryId);
+  });
+
+  test("the entry's Foreman confirms his crew; another Foreman and " +
+    "a worker cannot", async () => {
+    const {scheduleId, add} = await schedule();
+    const {entryId} = await add("sm-1");
+    // Another foreman (not on this site/entry) and the worker: refused.
+    await expect(call(sch.confirmScheduleCrew, "foreman-2", {scheduleId,
+      entryId, crewUids: ["worker-2"]})).rejects.toThrow(/permission/);
+    await expect(call(sch.confirmScheduleCrew, "worker-1", {scheduleId,
+      entryId, crewUids: ["worker-2"]})).rejects.toThrow(/permission/);
+    // His own Foreman: crew changes, days/activity untouched.
+    await call(sch.confirmScheduleCrew, "foreman-1", {scheduleId, entryId,
+      crewUids: ["worker-2"]});
+    const e = await entry(scheduleId, entryId);
+    expect(e.crewUids).toEqual(["worker-2"]);
+    expect(e.foremanUid).toBe("foreman-1");
+    expect(await history(scheduleId)).toContain("crewConfirmed");
+  });
 });

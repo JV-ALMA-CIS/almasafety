@@ -70,11 +70,94 @@ Future<Uint8List> buildSafetyMeetingPdf({
         pw.SizedBox(height: 12),
         PdfReport.text('SUBJECTS COVERED', size: 10, bold: true),
         pw.SizedBox(height: 4),
-        for (var i = 0; i < meeting.topics.length; i++)
+        for (var i = 0; i < meeting.subjects.length; i++) ...[
           pw.Padding(
             padding: const pw.EdgeInsets.only(bottom: 2),
-            child: PdfReport.text('${i + 1}. ${meeting.topics[i]}'),
+            child: PdfReport.text('${i + 1}. ${meeting.subjects[i].title}'),
           ),
+          for (final point in meeting.subjects[i].points)
+            pw.Padding(
+              padding: const pw.EdgeInsets.only(left: 16, bottom: 2),
+              child: PdfReport.text('- $point'),
+            ),
+        ],
+        if (meeting.minutes != null && !meeting.minutes!.isEmpty) ...[
+          pw.SizedBox(height: 12),
+          PdfReport.text('MINUTES', size: 10, bold: true),
+          pw.SizedBox(height: 4),
+          for (var i = 0; i < meeting.minutes!.items.length; i++) ...[
+            pw.Padding(
+              padding: const pw.EdgeInsets.only(bottom: 2),
+              child: PdfReport.text(
+                '${i + 1}. ${meeting.minutes!.items[i].title}',
+                bold: true,
+              ),
+            ),
+            if (meeting.minutes!.items[i].discussed != null)
+              pw.Padding(
+                padding: const pw.EdgeInsets.only(left: 16, bottom: 2),
+                child: PdfReport.text(
+                  'Discussed: ${meeting.minutes!.items[i].discussed}',
+                ),
+              ),
+            if (meeting.minutes!.items[i].decision != null)
+              pw.Padding(
+                padding: const pw.EdgeInsets.only(left: 16, bottom: 2),
+                child: PdfReport.text(
+                  'Decision: ${meeting.minutes!.items[i].decision}',
+                ),
+              ),
+          ],
+          if (meeting.minutes!.actions.isNotEmpty) ...[
+            pw.SizedBox(height: 6),
+            PdfReport.text('ACTIONS AGREED', size: 10, bold: true),
+            pw.SizedBox(height: 4),
+            pw.Table(
+              border: PdfReport.border,
+              columnWidths: const {
+                0: pw.FlexColumnWidth(3),
+                1: pw.FlexColumnWidth(1.6),
+                2: pw.FlexColumnWidth(1.2),
+              },
+              children: [
+                pw.TableRow(
+                  repeat: true,
+                  children: [
+                    PdfReport.headCell('Action'),
+                    PdfReport.headCell('Owner'),
+                    PdfReport.headCell('Due'),
+                  ],
+                ),
+                for (final action in meeting.minutes!.actions)
+                  pw.TableRow(
+                    children: [
+                      PdfReport.cell(PdfReport.text(action.text)),
+                      PdfReport.cell(
+                        PdfReport.text(
+                          action.ownerName ??
+                              meeting.attendeeNames[action.ownerUid] ??
+                              '',
+                        ),
+                      ),
+                      PdfReport.cell(PdfReport.text(action.dueDate ?? '')),
+                    ],
+                  ),
+              ],
+            ),
+          ],
+          if (meeting.minutes!.mattersArising != null) ...[
+            pw.SizedBox(height: 6),
+            PdfReport.text('MATTERS ARISING', size: 10, bold: true),
+            pw.SizedBox(height: 4),
+            PdfReport.text(meeting.minutes!.mattersArising),
+          ],
+          if (meeting.minutes!.nextMeetingDate != null) ...[
+            pw.SizedBox(height: 6),
+            PdfReport.text(
+              'Next meeting: ${meeting.minutes!.nextMeetingDate}',
+            ),
+          ],
+        ],
         pw.SizedBox(height: 12),
         PdfReport.text('ATTENDANCE', size: 10, bold: true),
         pw.SizedBox(height: 4),

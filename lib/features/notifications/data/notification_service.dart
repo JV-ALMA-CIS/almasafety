@@ -58,6 +58,52 @@ class NotificationService {
         'organizationId': organizationId,
       });
 
+  /// UPGRADE PHASE 2: records that the caller has SEEN their own alert
+  /// [notificationId]. Only that — it never controls a hazard, completes a
+  /// corrective action, clears work or completes a briefing.
+  Future<void> acknowledgeAlert({
+    required String organizationId,
+    required String notificationId,
+  }) => _call<Object?>('acknowledgeAlert', {
+    'organizationId': organizationId,
+    'notificationId': notificationId,
+  });
+
+  /// Safety Officer: sends a safety alert NOW to a site's Foremen
+  /// and crew (e.g. a harness reminder because today is scaffolding).
+  /// The server checks the Safety Officer role and every recipient.
+  /// Returns how many people were alerted.
+  Future<int> sendSafetyAlert({
+    required String organizationId,
+    required String siteId,
+    required String title,
+    required String message,
+  }) async {
+    final data = await _call<Object?>('sendSafetyAlert', {
+      'organizationId': organizationId,
+      'siteId': siteId,
+      'title': title,
+      'message': message,
+    });
+    return data is Map ? (data['sent'] as num?)?.toInt() ?? 0 : 0;
+  }
+
+  /// UPGRADE PHASE 2: who was sent the urgent (B) alerts about one record,
+  /// and who has acknowledged them. Site Manager and Safety Officer only —
+  /// the server checks.
+  Future<AlertAcknowledgements> alertAcknowledgements({
+    required String organizationId,
+    required String relatedEntityType,
+    required String relatedEntityId,
+  }) async {
+    final data = await _call<Object?>('getAlertAcknowledgements', {
+      'organizationId': organizationId,
+      'relatedEntityType': relatedEntityType,
+      'relatedEntityId': relatedEntityId,
+    });
+    return AlertAcknowledgements.fromMap(data);
+  }
+
   /// Records that the signed-in person OPENED their notification (and
   /// [clicked] through to its page) — engagement telemetry only (P2a).
   ///
@@ -104,5 +150,55 @@ class NotificationService {
     } on FirebaseFunctionsException catch (e) {
       throw OrganizationAdminService.mapCallableError(e);
     }
+  }
+}
+
+/// UPGRADE PHASE 2: one person sent an urgent alert, and whether they have
+/// acknowledged it (seen it — never that anything is controlled).
+class AlertRecipientStatus {
+  const AlertRecipientStatus({
+    required this.uid,
+    required this.name,
+    this.readAt,
+    this.acknowledgedAt,
+  });
+
+  final String uid;
+  final String name;
+  final DateTime? readAt;
+  final DateTime? acknowledgedAt;
+}
+
+/// UPGRADE PHASE 2: who was alerted about one record, and who has
+/// acknowledged.
+class AlertAcknowledgements {
+  const AlertAcknowledgements({required this.recipients});
+
+  final List<AlertRecipientStatus> recipients;
+
+  int get alerted => recipients.length;
+  int get acknowledged =>
+      recipients.where((r) => r.acknowledgedAt != null).length;
+
+  static DateTime? _time(Object? millis) => millis is num
+      ? DateTime.fromMillisecondsSinceEpoch(millis.toInt())
+      : null;
+
+  factory AlertAcknowledgements.fromMap(Object? data) {
+    final list = data is Map && data['recipients'] is List
+        ? data['recipients'] as List
+        : const [];
+    return AlertAcknowledgements(
+      recipients: [
+        for (final r in list)
+          if (r is Map && r['uid'] is String)
+            AlertRecipientStatus(
+              uid: r['uid'] as String,
+              name: r['name'] is String ? r['name'] as String : '',
+              readAt: _time(r['readAt']),
+              acknowledgedAt: _time(r['acknowledgedAt']),
+            ),
+      ],
+    );
   }
 }

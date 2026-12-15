@@ -181,7 +181,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('JV ALMA CIS has not been set up yet.'), findsOneWidget);
+      expect(find.text('No organisation has been set up yet.'), findsOneWidget);
       expect(
         find.widgetWithText(ElevatedButton, 'Set up JV ALMA CIS'),
         findsOneWidget,
@@ -225,12 +225,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('JV ALMA CIS has not been set up yet.'), findsOneWidget);
+    expect(find.text('No organisation has been set up yet.'), findsOneWidget);
 
     lastSession!.simulateMembershipCreated('jv-alma-cis', AppRole.siteManager);
     await tester.pumpAndSettle();
 
-    expect(find.text('JV ALMA CIS has not been set up yet.'), findsNothing);
+    expect(find.text('No organisation has been set up yet.'), findsNothing);
     expect(find.text('Projects'), findsOneWidget);
   });
 
@@ -269,7 +269,7 @@ void main() {
     // membership of their own PERMANENTLY, which must never be confused
     // with "nobody has set up JV ALMA CIS yet." See ProjectsRouterScreen's
     // own doc comment on why this used to be actively harmful.
-    expect(find.text('JV ALMA CIS has not been set up yet.'), findsNothing);
+    expect(find.text('No organisation has been set up yet.'), findsNothing);
     expect(
       find.widgetWithText(ElevatedButton, 'Set up JV ALMA CIS'),
       findsNothing,
@@ -291,7 +291,7 @@ void main() {
       await tester.pumpWidget(wrap(role: AppRole.admin, organizationId: null));
       await tester.pumpAndSettle();
 
-      expect(find.text('JV ALMA CIS has not been set up yet.'), findsNothing);
+      expect(find.text('No organisation has been set up yet.'), findsNothing);
       expect(find.text('Organization'), findsOneWidget);
     },
   );

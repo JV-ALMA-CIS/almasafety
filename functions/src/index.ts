@@ -61,6 +61,7 @@ export {
   suspendMembership,
   reinstateMembership,
   addOrganizationMembership,
+  addAllActiveUsersToOrganization,
   changeMembershipRole,
 } from "./approval_callable";
 
@@ -147,6 +148,8 @@ export {
   saveInspectionTemplate,
   startInspection,
   startPlanInspection,
+  createFreeformInspection,
+  addInspectionAttachments,
   recordInspectionItem,
   submitInspection,
   signOffInspection,
@@ -213,6 +216,7 @@ export {
 export {getLearningCompliance} from "./learning_compliance_callable";
 
 export {
+  publishDailySafetyMeeting,
   returnMeetingForCorrection,
   acceptMeetingReview,
   getMeetingOversight,
@@ -298,6 +302,7 @@ export {
   issueScheduleWeek,
   scheduleActivity,
   updateScheduledActivity,
+  confirmScheduleCrew,
   cancelScheduledActivity,
   resequenceSchedule,
   getScheduledActivityStatus,
@@ -306,6 +311,46 @@ export {
   reviewMakeSafeEntry,
   getScheduleWeekView,
 } from "./schedule_callable";
+
+// UPGRADE PHASE 1 — primary crews for the Weekly Planner.
+export {getSiteCrews, setPrimaryForeman} from "./crew_callable";
+
+// UPGRADE PHASE 2 — the alert engine: acknowledgement (seen only), the
+// acknowledgement view, escalation (policy pending) and category C
+// activity reminders.
+export {
+  acknowledgeAlert,
+  getAlertAcknowledgements,
+  escalateAlerts,
+  onWeekPublishedSendActivityReminders,
+  onPublishedEntryAssignmentChanged,
+  sendSafetyAlert,
+  sendDailyActivityReminders,
+} from "./alert_engine";
+
+// UPGRADE PHASE 3a: project induction (induction_callable.ts).
+export {
+  saveInductionDraft,
+  editInductionKiswahili,
+  recordInductionLanguageCheck,
+  adoptInductionVersion,
+  returnInductionVersion,
+  verifyInductionVersion,
+  publishInductionVersion,
+  getInductionProgramme,
+  getInductionRegister,
+  signOffAwaitingWorkers,
+  startInductionSession,
+  closeInductionSession,
+  getForemanAssistedInductionSessions,
+  acknowledgeInduction,
+  recordAssistedInductionAcknowledgement,
+  attachInductionEvidence,
+  getMyInduction,
+  expireInductionRefreshersDaily,
+} from "./induction_callable";
+// Correction C1: a break in project membership ends induction clearance.
+export {onMembershipChangedForInduction} from "./induction_membership";
 
 // R4 — safety learning video lifecycle and learning workflows.
 export {

@@ -462,7 +462,10 @@ describe("validation of the model's output", () => {
       "validator:aiClassification"]);
     expect(flags("h1")).toEqual([]);
     expect(flags("h2")).toEqual(["validator:parentUnresolved"]);
-    expect(n.items.find((i) => i.ref === "h2").parentRef).toBeNull();
+    // The intended (missing) parent ref is preserved at this stage so
+    // the parts merge can still re-attach it; mergeParts unlinks refs
+    // that never resolve before proposals are written.
+    expect(n.items.find((i) => i.ref === "h2").parentRef).toBe("nope");
   });
 
   test("a rating the source does not state is flagged, not accepted " +
@@ -636,13 +639,16 @@ describe("running an extraction", () => {
       ]));
     });
 
-  test("only an active Admin; never the Safety Officer, Site Manager or a " +
-    "Worker", async () => {
+  test("only an active Admin may RUN an extraction; the Safety Officer " +
+    "may view proposals, the Site Manager and a Worker may not", async () => {
     const v = await draft();
     provider.setAiProviderForTesting(mockProvider(FIXTURE));
     for (const uid of ["so-1", "sm-1", "worker-1"]) {
       await expect(run(v, uid)).rejects.toMatchObject(
         {code: "permission-denied"});
+    }
+    expect((await view(v, "so-1")).gate.enabled).toBe(true);
+    for (const uid of ["sm-1", "worker-1"]) {
       await expect(view(v, uid)).rejects.toMatchObject(
         {code: "permission-denied"});
     }
@@ -660,8 +666,11 @@ describe("running an extraction", () => {
     const itemsBefore = (await db.collection(`${vpath(v)}/items`).get()).size;
 
     const r = await run(v);
+    // Genuinely flagged: the ambiguous control and the paraphrased one.
+    // (The orphan hazard attaches to the part's only AHA at merge, so
+    // its parentUnresolved flag is cleared before counting.)
     expect(r).toMatchObject({status: "completed",
-      counts: {items: 7, findings: 1, dropped: 5, flagged: 3}});
+      counts: {items: 7, findings: 1, dropped: 5, flagged: 2}});
     expect(p.calls).toHaveLength(1);
     expect(p.calls[0].map((d) => [d.index, d.contentType, d.sha]))
       .toEqual([[1, "application/pdf", sha(v.pdf)]]);
@@ -806,6 +815,44 @@ describe("adopting and rejecting proposals", () => {
       status: "adopted", adoptedItemId: actItem});
   });
 
+  test("the Safety Officer triages proposals (adopt/reject) but cannot " +
+    "run one; unchanged adoptions are verifiable by them, edited ones " +
+    "are not; a worker may not triage", async () => {
+    const x = await extracted();
+    // The officer can READ the proposals (panel access) ...
+    expect((await view(x.v, "so-1")).proposals.length).toBeGreaterThan(0);
+    // ... adopt one unchanged (recorded decider: the officer) ...
+    const {itemId: wpItem} = await adopt(x.v, x.wp, {}, "so-1");
+    expect(await item(x.v, wpItem)).toMatchObject({
+      createdBy: "so-1", verificationStatus: "unverified",
+      origin: {kind: "aiProposal", editedBeforeAdoption: false}});
+    // ... correct-and-adopt another (they authored that content) ...
+    const {itemId: actItem} = await adopt(x.v, x.act,
+      {fields: {name: "SYNTHETIC corrected activity"}}, "so-1");
+    // ... and reject a third.
+    await reject(x.v, x.guard, {reason: "SYNTHETIC duplicate"}, "so-1");
+    const guardState = (await view(x.v)).proposals
+      .find((p) => p.proposalId === x.guard);
+    expect(guardState).toMatchObject({status: "rejected",
+      decidedBy: "so-1"});
+    // Running stays Admin-only; a worker cannot triage at all.
+    await expect(run(x.v, "so-1", "req-officer1")).rejects.toMatchObject({
+      code: "permission-denied"});
+    await expect(adopt(x.v, x.aha, {}, "worker-1")).rejects.toMatchObject({
+      code: "permission-denied"});
+    // The officer starts verification; their UNCHANGED adoption is
+    // verifiable by them (they authored nothing), the EDITED one is not.
+    const ids = {planId: x.v.planId, versionId: x.v.versionId};
+    await call(plan.startSafetyPlanReview, "so-1", ids);
+    await call(plan.verifySafetyPlanItem, "so-1", {...ids,
+      itemId: wpItem, decision: "verified"});
+    expect(await item(x.v, wpItem)).toMatchObject({
+      verificationStatus: "verified", verifiedBy: "so-1"});
+    await expect(call(plan.verifySafetyPlanItem, "so-1", {...ids,
+      itemId: actItem, decision: "verified"})).rejects.toMatchObject({
+      code: "failed-precondition"});
+  });
+
   test("a child cannot be adopted before its parent; an unresolved parent " +
     "must be chosen", async () => {
     const x = await extracted();
@@ -814,12 +861,14 @@ describe("adopting and rejecting proposals", () => {
     await adopt(x.v, x.wp);
     await adopt(x.v, x.act);
     const {itemId: ahaItem} = await adopt(x.v, x.aha);
-    await expect(adopt(x.v, x.falling)).rejects.toMatchObject(
-      {code: "failed-precondition"});
+    // Falling objects named no parent; its part holds exactly one AHA,
+    // so the merge repair attached it there and it adopts under it.
+    const {itemId: fallingItem} = await adopt(x.v, x.falling);
+    expect((await item(x.v, fallingItem)).parentItemId).toBe(ahaItem);
     // A wrong parent type is refused by the shared item rules.
-    await expect(adopt(x.v, x.falling, {parentItemId: x.v.siteItemId}))
+    await expect(adopt(x.v, x.hazard, {parentItemId: x.v.siteItemId}))
       .rejects.toMatchObject({code: "invalid-argument"});
-    const {itemId} = await adopt(x.v, x.falling, {parentItemId: ahaItem});
+    const {itemId} = await adopt(x.v, x.hazard);
     expect((await item(x.v, itemId)).parentItemId).toBe(ahaItem);
   });
 
@@ -858,7 +907,14 @@ describe("adopting and rejecting proposals", () => {
       const p = (await view(x.v)).proposals.find((q) => q.proposalId === x.wp);
       expect(p).toMatchObject({status: "rejected",
         rejectReason: "SYNTHETIC duplicate of 4.2"});
-      for (const uid of ["so-1", "sm-1"]) {
+      // The Safety Officer passes the triage permission gate (this
+      // adoption fails only because its parent was rejected).
+      await expect(adopt(x.v, x.act, {}, "so-1")).rejects.toMatchObject(
+        {code: "failed-precondition"});
+      // Rejecting that child is legitimate triage and succeeds.
+      await expect(reject(x.v, x.act, {}, "so-1")).resolves.toMatchObject(
+        {status: "rejected"});
+      for (const uid of ["sm-1"]) {
         await expect(adopt(x.v, x.act, {}, uid)).rejects.toMatchObject(
           {code: "permission-denied"});
         await expect(reject(x.v, x.act, {}, uid)).rejects.toMatchObject(
@@ -1321,10 +1377,12 @@ describe("deferring a proposal", () => {
     const wp = byRef(proposals, (p) => p.type === "workPackage").proposalId;
     await expect(defer(v, wp)).rejects.toMatchObject(
       {code: "invalid-argument"});
-    for (const uid of ["so-1", "sm-1", "worker-1"]) {
+    // The Safety Officer may defer (triage); Site Manager/Worker may not.
+    for (const uid of ["sm-1", "worker-1"]) {
       await expect(defer(v, wp, {reason: "x"}, uid)).rejects.toMatchObject(
         {code: "permission-denied"});
     }
+    await defer(v, wp, {reason: "SYNTHETIC officer defer"}, "so-1");
     await defer(v, wp, {reason: "SYNTHETIC check the trade on page 3"});
     let p = (await view(v)).proposals.find((q) => q.proposalId === wp);
     expect(p).toMatchObject({status: "deferred",
@@ -1601,10 +1659,8 @@ describe("the whole operational structure from the Safety Plan and AHA " +
     provider.setAiProviderForTesting(mockProvider(splitByDocument(
       STRUCTURE)));
     await run(v);
-    for (const uid of ["so-1", "sm-1"]) {
-      await expect(call(ai.adoptAllSafetyPlanAiProposals, uid,
-        {planId: v.planId, versionId: v.versionId})).rejects.toThrow();
-    }
+    await expect(call(ai.adoptAllSafetyPlanAiProposals, "sm-1",
+      {planId: v.planId, versionId: v.versionId})).rejects.toThrow();
     const all = await call(ai.adoptAllSafetyPlanAiProposals, "admin-1",
       {planId: v.planId, versionId: v.versionId});
     expect(all.skippedCount).toBe(0);
@@ -1674,6 +1730,39 @@ describe("the whole operational structure from the Safety Plan and AHA " +
       item.verificationStatus === "unverified")).toBe(true);
   });
 
+  test("disagreeing site proposals collapse to ONE canonical site at " +
+    "merge (earliest page, fullest kept; conflict flag carried), then " +
+    "bulk adoption proceeds",
+  async () => {
+    const v = await draftWithAha();
+    const ambiguous = {items: [
+      {...STRUCTURE.items[0],
+        flags: [{type: "conflict", note: "SYNTHETIC titles differ."}]},
+      {...STRUCTURE.items[0], ref: "s1b", name: "SYNTHETIC Other House",
+        projectName: "SYNTHETIC Other Replacement",
+        sourceText: "SYNTHETIC Project: SYNTHETIC Other Replacement " +
+          "at SYNTHETIC Other House."},
+      ...STRUCTURE.items.slice(1),
+    ], findings: STRUCTURE.findings};
+    provider.setAiProviderForTesting(mockProvider(splitByDocument(ambiguous)));
+    await run(v);
+    const props = (await view(v)).proposals;
+    const sites = props.filter((p) => p.type === "site");
+    expect(sites).toHaveLength(1);
+    expect(sites[0].fields.projectName)
+      .toBe("SYNTHETIC Roof Replacement");
+    expect(sites[0].flags.map((f) => f.type)).toContain("conflict");
+    const bulk = await call(ai.adoptAllSafetyPlanAiProposals, "admin-1",
+      {planId: v.planId, versionId: v.versionId});
+    // One canonical site: everything bulk-adopts, nothing is skipped.
+    expect(bulk.adopted).toBe(10);
+    expect(bulk.skippedCount).toBe(0);
+    const items = (await db.collection(`${vpath(v)}/items`).get()).docs
+      .map((d) => d.data());
+    expect(items.filter((i) => i.type === "site")).toHaveLength(1);
+    expect(items.filter((i) => i.type === "control")).toHaveLength(4);
+  });
+
   test("Verify all never verifies the officer's own entries", async () => {
     const v = await draftWithAha();
     const revs = (await db.doc(vpath(v)).get()).data().documentRevisionIds;
@@ -1733,5 +1822,27 @@ describe("cost control: a hard daily run limit per organization", () => {
     }
     process.env.AI_EXTRACTION_DAILY_RUN_LIMIT = "40";
     expect(ai.dailyRunLimit()).toBe(40);
+  });
+});
+
+// ===========================================================================
+describe("UPGRADE PHASE 1: the Weekly Planner's site Gantt read", () => {
+  test("only the Site Manager (and the Admin) reads a site's Gantt; never " +
+    "the Safety Officer or crews", async () => {
+    await db.doc(`${O}/sites/site-1`).set({organizationId: ORG,
+      projectId: "project-1", name: "SYNTHETIC site", status: "active",
+      activeBaseline: {planId: "plan-x", versionId: "v-x"}});
+    await db.doc(`users/worker-1/memberships/${ORG}`)
+      .update({siteIds: ["site-1"]});
+    for (const uid of ["so-1", "worker-1", "nobody"]) {
+      await expect(call(gantt.getProjectGanttExtraction, uid,
+        {siteId: "site-1"})).rejects.toThrow(/permission/);
+    }
+    for (const uid of ["sm-1", "admin-1"]) {
+      // Allowed through: any later refusal is about the data, not the role.
+      const outcome = await call(gantt.getProjectGanttExtraction, uid,
+        {siteId: "site-1"}).catch((error) => error);
+      expect(String(outcome?.code ?? "")).not.toBe("permission-denied");
+    }
   });
 });

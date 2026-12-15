@@ -977,7 +977,11 @@ void main() {
           service: _FakeService(),
         ),
       );
-      expect(find.textContaining('watch the whole video'), findsOneWidget);
+      // PHASE 3b: the progress line states the exact server rule (G5).
+      expect(
+        find.textContaining('no more than 2 seconds are left unplayed'),
+        findsOneWidget,
+      );
       expect(find.widgetWithText(ElevatedButton, 'Acknowledge'), findsNothing);
       expect(find.text('Language'), findsOneWidget);
       expect(find.text('Kiswahili'), findsOneWidget);

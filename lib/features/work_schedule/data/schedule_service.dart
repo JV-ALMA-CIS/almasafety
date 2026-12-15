@@ -109,6 +109,43 @@ class ScheduleService {
     'reason': ?reason,
   });
 
+  /// MANUAL activity: Site-Manager work that is not in the Safety
+  /// Plan. Flagged server-side, briefings none, reason mandatory.
+  Future<void> scheduleManualActivity({
+    required String organizationId,
+    required String scheduleId,
+    required String name,
+    required String reason,
+    required List<String> days,
+    String? foremanUid,
+    List<String> crewUids = const [],
+  }) => _call('scheduleActivity', {
+    'organizationId': organizationId,
+    'scheduleId': scheduleId,
+    'kind': 'manual',
+    'activityName': name,
+    'reason': reason,
+    'days': days,
+    'foremanUid': ?foremanUid,
+    'crewUids': crewUids,
+  });
+
+  /// The entry's Foreman (or the Site Manager) confirms/adjusts ITS
+  /// crew — the planning flow never ticks individual crew members.
+  Future<void> confirmCrew({
+    required String organizationId,
+    required String scheduleId,
+    required String entryId,
+    required List<String> crewUids,
+    String? reason,
+  }) => _call('confirmScheduleCrew', {
+    'organizationId': organizationId,
+    'scheduleId': scheduleId,
+    'entryId': entryId,
+    'crewUids': crewUids,
+    if (reason != null && reason.isNotEmpty) 'reason': reason,
+  });
+
   Future<Map<Object?, Object?>> ganttProposals({
     required String organizationId,
     required String planId,
@@ -118,6 +155,17 @@ class ScheduleService {
     'organizationId': organizationId,
     'planId': planId,
     'versionId': versionId,
+    'siteId': siteId,
+  });
+
+  /// UPGRADE PHASE 1: the site's current Gantt extraction (Site Manager),
+  /// read for the Weekly Planner. Display only: every write is checked
+  /// again by the schedule callables.
+  Future<Map<Object?, Object?>> siteGantt(
+    String organizationId,
+    String siteId,
+  ) => _call('getProjectGanttExtraction', {
+    'organizationId': organizationId,
     'siteId': siteId,
   });
 
@@ -176,25 +224,26 @@ class ScheduleService {
   Future<void> retrySwitchOver(String org, String siteId) =>
       _call('retryScheduleRebase', {'organizationId': org, 'siteId': siteId});
 
-  Future<List<MakeSafeRecord>> makeSafeRecords(String org) async {
-    final result = await _call('listMakeSafeRecords', {'organizationId': org});
-    return [
-      for (final r in (result['records'] as List?) ?? const [])
-        if (r is Map) MakeSafeRecord.fromMap(r),
-    ];
-  }
+  /// UPGRADE PHASE 1: the site's people and primary crews (Site Manager).
+  Future<SiteCrews> siteCrews(String organizationId, String siteId) async =>
+      SiteCrews.fromMap(
+        await _call('getSiteCrews', {
+          'organizationId': organizationId,
+          'siteId': siteId,
+        }),
+      );
 
-  Future<void> reviewMakeSafe({
+  /// UPGRADE PHASE 1: sets (or clears, with null) a Worker's primary
+  /// Foreman on the site's project.
+  Future<void> setPrimaryForeman({
     required String organizationId,
-    required String scheduleId,
-    required String entryId,
-    required bool concern,
-    required String note,
-  }) => _call('reviewMakeSafeEntry', {
+    required String siteId,
+    required String workerUid,
+    String? foremanUid,
+  }) => _call('setPrimaryForeman', {
     'organizationId': organizationId,
-    'scheduleId': scheduleId,
-    'entryId': entryId,
-    'outcome': concern ? 'concernRaised' : 'acknowledged',
-    'note': note,
+    'siteId': siteId,
+    'workerUid': workerUid,
+    'foremanUid': foremanUid,
   });
 }

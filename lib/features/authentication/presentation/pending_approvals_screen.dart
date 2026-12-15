@@ -707,12 +707,22 @@ class _RoleAssignmentDialogState extends State<_RoleAssignmentDialog> {
             .watchAll()
             .first;
         if (!mounted) return;
-        // Defaults to unset (no organization) even when organizations
-        // exist — an Admin approving a Site Manager usually doesn't know
-        // which organization to pick, so the safer default is "let them
-        // create their own" rather than silently pre-selecting the first
-        // one in the list.
-        setState(() => _organizations = organizations);
+        // The platform's default organization (JV ALMA C.I.S.) is
+        // pre-selected: at rollout every new joiner belongs there, and
+        // picking it again for hundreds of approvals is exactly the
+        // toil this removes. The Admin switches it deliberately (e.g.
+        // to Demo for a test account); the server applies the same
+        // default when nothing is picked — see
+        // `resolveTargetOrganization` in `approval_callable.ts`.
+        final defaultOrganization = organizations.where(
+          (o) => o.isDefaultOrganization,
+        );
+        setState(() {
+          _organizations = organizations;
+          if (_selectedOrganization == null && defaultOrganization.isNotEmpty) {
+            _selectedOrganization = defaultOrganization.first;
+          }
+        });
       } else {
         final organizationIds = widget.reviewerMemberships
             .map((m) => m.organizationId)

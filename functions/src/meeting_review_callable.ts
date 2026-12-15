@@ -1,5 +1,5 @@
 /**
- * R4/P5 completion (Area D) — the Site Manager's REVIEW of Daily Safety
+ * R4/P5 completion (Area D) — review and publication of Daily Safety
  * Meetings, and organisation-wide missing/overdue detection.
  *
  * SUBMISSIONS (immutable history). Every completion of a meeting writes
@@ -10,20 +10,33 @@
  * changes them). See [snapshotSubmission], called by
  * `completeDailySafetyMeeting`.
  *
- * RETURN FOR CORRECTION. A Site Manager may return a SUBMITTED meeting to
- * its Foreman with a reason ([returnMeetingForCorrection]). The meeting
- * goes back to `inProgress` with `correction` {reason, returnedBy,
- * returnedAt, submissionNumber}; the reason is also appended to the
- * append-only `returns` list. The Foreman corrects it with the ordinary
- * meeting callables — every change is audited as before — and completes it
- * again, which writes the next submission (resubmission). The Site Manager
- * then re-reviews: return again, or accept ([acceptMeetingReview]). The
- * original submission, the reviewer, the reason, every change and every
- * resubmission therefore remain on record. Nothing is edited silently.
+ * PUBLICATION (Safety Officer). The JV ALMA Safety Officer reviews a
+ * SUBMITTED meeting first: they may edit the recorder's summary/topics
+ * and add evidence through the ordinary meeting callables (audited), and
+ * then PUBLISH it ([publishDailySafetyMeeting]) — which freezes a
+ * `publications/{n}` snapshot of the meeting exactly as published, the
+ * permanent evidence copy of record. Publishing is the handoff to the
+ * Site Manager; before it, the meeting is still the recorder's (and the
+ * Safety Officer's) to correct.
  *
- * WHO. Only a Site Manager (organisation-wide operational authority).
- * A Safety Officer oversees read-only; the Admin has no operational
- * access; a Foreman cannot review their own meeting.
+ * RETURN FOR CORRECTION / ACCEPTANCE (Site Manager). A Site Manager may
+ * return a PUBLISHED meeting to its recorder with a reason
+ * ([returnMeetingForCorrection]). The meeting goes back to `inProgress`
+ * with `correction` {reason, returnedBy, returnedAt, submissionNumber};
+ * the reason is also appended to the append-only `returns` list. The
+ * recorder corrects it with the ordinary meeting callables — every
+ * change is audited — and completes it again, which writes the next
+ * submission (resubmission). The Safety Officer publishes again, and the
+ * Site Manager then accepts ([acceptMeetingReview]). The original
+ * submission, each publication, the reviewer, the reason, every change
+ * and every resubmission therefore remain on record. Nothing is edited
+ * silently, and nothing is ever deleted.
+ *
+ * WHO. Publication: Safety Officer only. Return/acceptance: Site
+ * Manager only, and only once published. The Admin has no operational
+ * access; a Foreman cannot review their own meeting (a Safety Officer
+ * who recorded the meeting themselves — the foreman-unavailable case —
+ * may still publish it).
  *
  * MISSING / OVERDUE ([getMeetingOversight]). Expected meetings come from
  * the R3 schedule: one per site, Foreman and day on which that Foreman has
@@ -171,7 +184,64 @@ export function snapshotSubmission(batch: FirebaseFirestore.WriteBatch,
 }
 
 /**
- * Site Manager: returns a submitted meeting to its Foreman for correction.
+ * Safety Officer: publishes a SUBMITTED meeting to the Site Manager.
+ *
+ * Freezes a `publications/{submissionNumber}` snapshot of the meeting
+ * exactly as published (the Safety Officer's edits and added evidence
+ * included) — the evidence copy kept if the meeting is ever disputed —
+ * and moves the review state to `published`. From this moment the
+ * recorder can no longer edit the meeting (see `assertMeetingEditable`
+ * in `daily_safety_meeting_callable.ts`); evidence may still be added.
+ * A Safety Officer who recorded the meeting themself (the foreman is
+ * unavailable case) may publish their own: publication is a safety
+ * attestation, not a peer review.
+ */
+export const publishDailySafetyMeeting = onCall(async (request) => {
+  const organizationId = idArg(request, "organizationId");
+  const meetingId = idArg(request, "meetingId");
+  const {uid} = await requireRole(request, organizationId,
+    ["safetyOfficer"]);
+  const db = getFirestore();
+  const ref = db.doc(`organizations/${organizationId}/` +
+    `daily_safety_meetings/${meetingId}`);
+  const parts = await readSubmissionParts(organizationId, meetingId);
+  await db.runTransaction(async (tx) => {
+    const m = (await tx.get(ref)).data();
+    if (!m) throw new HttpsError("not-found", "That meeting does not exist.");
+    if (m.status !== "completed" || m.review?.state !== "submitted") {
+      throw new HttpsError("failed-precondition",
+        "Only a submitted meeting awaiting Safety Officer review can be " +
+        "published.");
+    }
+    const submissionNumber = m.review.submissionNumber ??
+      m.submissionCount ?? 1;
+    const at = Timestamp.now();
+    const fields: Data = {};
+    for (const f of SNAPSHOT_FIELDS) {
+      if (m[f] !== undefined) fields[f] = m[f];
+    }
+    tx.create(ref.collection("publications").doc(String(submissionNumber)), {
+      publicationNumber: submissionNumber,
+      submissionNumber,
+      publishedBy: uid,
+      publishedAt: at,
+      meeting: {...fields, status: m.status,
+        summary: m.summary ?? null},
+      ...parts,
+    });
+    tx.update(ref, {review: {state: "published", submissionNumber,
+      by: uid, at, publishedBy: uid, publishedAt: at}});
+    const audit = meetingAuditEntry({organizationId, meetingId,
+      actorUid: uid, action: "meeting.published",
+      metadata: {submissionNumber}});
+    tx.set(audit.ref, audit.data);
+  });
+  return {meetingId, review: "published"};
+});
+
+/**
+ * Site Manager: returns a PUBLISHED meeting to its recorder for
+ * correction.
  */
 export const returnMeetingForCorrection = onCall(async (request) => {
   const organizationId = idArg(request, "organizationId");
@@ -190,9 +260,10 @@ export const returnMeetingForCorrection = onCall(async (request) => {
     const m = (await tx.get(ref)).data();
     if (!m) throw new HttpsError("not-found", "That meeting does not exist.");
     if (m.foremanId === uid) throw denied();
-    if (m.status !== "completed" || m.review?.state !== "submitted") {
+    if (m.status !== "completed" || m.review?.state !== "published") {
       throw new HttpsError("failed-precondition",
-        "Only a submitted meeting awaiting review can be returned.");
+        "Only a published meeting awaiting Site Manager review can be " +
+        "returned.");
     }
     const at = Timestamp.now();
     const correction = {reason, returnedBy: uid, returnedAt: at,
@@ -213,7 +284,8 @@ export const returnMeetingForCorrection = onCall(async (request) => {
 });
 
 /**
- * Site Manager: accepts the current submission after review.
+ * Site Manager: accepts a PUBLISHED meeting after review. Acceptance is
+ * the final freeze of the record (evidence may still be added).
  */
 export const acceptMeetingReview = onCall(async (request) => {
   const organizationId = idArg(request, "organizationId");
@@ -226,13 +298,16 @@ export const acceptMeetingReview = onCall(async (request) => {
     const m = (await tx.get(ref)).data();
     if (!m) throw new HttpsError("not-found", "That meeting does not exist.");
     if (m.foremanId === uid) throw denied();
-    if (m.status !== "completed" || m.review?.state !== "submitted") {
+    if (m.status !== "completed" || m.review?.state !== "published") {
       throw new HttpsError("failed-precondition",
-        "Only a submitted meeting awaiting review can be accepted.");
+        "Only a published meeting awaiting Site Manager review can be " +
+        "accepted.");
     }
     tx.update(ref, {review: {state: "accepted",
       submissionNumber: m.review.submissionNumber, by: uid,
-      at: Timestamp.now()}});
+      at: Timestamp.now(),
+      publishedBy: m.review.publishedBy ?? null,
+      publishedAt: m.review.publishedAt ?? null}});
     const audit = meetingAuditEntry({organizationId, meetingId,
       actorUid: uid, action: "meeting.reviewAccepted",
       metadata: {submissionNumber: m.review.submissionNumber}});
@@ -251,7 +326,7 @@ export interface OversightRow {
   meetingId: string;
   activityNames: string[];
   /** missing | overdue | notStarted | inProgress | returned | submitted |
-   * accepted */
+   * published | accepted */
   state: string;
   submissionCount: number;
   correctionReason: string | null;
@@ -317,7 +392,8 @@ export const getMeetingOversight = onCall(async (request) => {
         state = m.correction ? "returned" :
           g.date < today ? "overdue" : "inProgress";
       } else {
-        state = m.review?.state === "accepted" ? "accepted" : "submitted";
+        state = m.review?.state === "accepted" ? "accepted" :
+          m.review?.state === "published" ? "published" : "submitted";
       }
       people.add(g.foremanUid);
       rows.push({siteId: siteDoc.id, siteName: String(site.name ?? ""),
@@ -335,7 +411,7 @@ export const getMeetingOversight = onCall(async (request) => {
   }
   rows.forEach((r) => r.foremanName = names.get(r.foremanUid) ?? r.foremanUid);
   const rank = ["missing", "overdue", "returned", "notStarted", "inProgress",
-    "submitted", "accepted"];
+    "submitted", "published", "accepted"];
   rows.sort((a, b) => rank.indexOf(a.state) - rank.indexOf(b.state) ||
     b.date.localeCompare(a.date) || a.siteName.localeCompare(b.siteName));
   const counts: Record<string, number> = {};

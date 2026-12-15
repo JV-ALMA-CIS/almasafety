@@ -225,6 +225,10 @@ const OPERATIONAL = [
   ["reviewMakeSafeEntry", {organizationId: ORG, scheduleId: "s-1",
     entryId: "e-1", outcome: "acknowledged", note: "x"}],
   ["getScheduleWeekView", {...site, weekStart: "2030-01-07"}],
+  // UPGRADE PHASE 1 — primary crews (Site Manager only).
+  ["getSiteCrews", site],
+  ["setPrimaryForeman", {...site, workerUid: "worker-1",
+    foremanUid: "foreman-1"}],
   // R4 — worker learning evidence and crew briefings (the Admin manages
   // video CONTENT only; it never sees or records worker evidence).
   ["getMyBriefings", {organizationId: ORG}],

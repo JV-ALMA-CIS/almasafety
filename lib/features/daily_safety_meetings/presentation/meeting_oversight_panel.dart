@@ -12,21 +12,27 @@ import '../../safety_plans/presentation/safety_plan_dialogs.dart';
 import '../data/meeting_review_service.dart';
 
 /// R4/P5 (Area D) — expected Daily Safety Meetings from the schedule:
-/// missing, overdue, returned, awaiting review. A Site Manager may return
-/// a submitted meeting for correction (with a reason) or accept it; a
-/// Safety Officer sees the same, read-only. Every rule is the server's.
+/// missing, overdue, returned, awaiting Safety Officer publication, and
+/// awaiting Site Manager acceptance. A Safety Officer publishes a
+/// submitted meeting (after reviewing and, if needed, correcting it);
+/// a Site Manager may return a published meeting for correction (with
+/// a reason) or accept it. Every rule is the server's.
 class MeetingOversightPanel extends StatefulWidget {
   const MeetingOversightPanel({
     super.key,
     required this.organizationId,
     required this.canReview,
+    this.canPublish = false,
     this.service,
   });
 
   final String organizationId;
 
-  /// Site Manager: may return or accept.
+  /// Site Manager: may return or accept a published meeting.
   final bool canReview;
+
+  /// Safety Officer: may publish a submitted meeting.
+  final bool canPublish;
   final MeetingReviewService? service;
 
   @override
@@ -67,6 +73,7 @@ class _MeetingOversightPanelState extends State<MeetingOversightPanel> {
     'missing' || 'overdue' => AppColors.stop,
     'returned' || 'notStarted' => AppColors.warning,
     'submitted' => AppColors.meetings,
+    'published' => AppColors.success,
     'accepted' => AppColors.success,
     _ => AppColors.primaryBright,
   };
@@ -151,6 +158,7 @@ class _MeetingOversightPanelState extends State<MeetingOversightPanel> {
     'notStarted' => l10n.ovShortNotStarted,
     'inProgress' => l10n.ovShortInProgress,
     'submitted' => l10n.ovShortSubmitted,
+    'published' => l10n.ovShortPublished,
     'accepted' => l10n.ovShortAccepted,
     _ => state,
   };
@@ -183,7 +191,17 @@ class _MeetingOversightPanelState extends State<MeetingOversightPanel> {
         ),
     ],
     actions: [
-      if (widget.canReview && r.state == 'submitted') ...[
+      if (widget.canPublish && r.state == 'submitted')
+        ElevatedButton(
+          onPressed: _busy
+              ? null
+              : () => _act(
+                  l10n.ovPublishedDone,
+                  () => _service.publish(widget.organizationId, r.meetingId),
+                ),
+          child: Text(l10n.ovPublish),
+        ),
+      if (widget.canReview && r.state == 'published') ...[
         TextButton(
           onPressed: _busy
               ? null

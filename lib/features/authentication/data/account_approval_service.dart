@@ -202,6 +202,27 @@ class AccountApprovalService {
     'organizationId': organizationId,
   });
 
+  /// Places every already-created active user into [organizationId] —
+  /// platform Admin only. Each person keeps the role/worker type of
+  /// their existing membership; sites start empty and are assigned
+  /// afterwards. Returns the server's per-category counts.
+  Future<({int added, int alreadyMembers, int skipped})>
+  addAllActiveUsersToOrganization(String organizationId) async {
+    final result = await _call<Map<Object?, Object?>>(
+      'addAllActiveUsersToOrganization',
+      {'organizationId': organizationId},
+    );
+    int count(String key) => (result[key] as num?)?.toInt() ?? 0;
+    return (
+      added: count('added'),
+      alreadyMembers: count('alreadyMembers'),
+      skipped:
+          count('skippedPlatformAdmins') +
+          count('skippedNoActiveMembership') +
+          count('skippedIneligibleSafetyOfficers'),
+    );
+  }
+
   /// Changes the role on [uid]'s existing membership in [organizationId] —
   /// Admin only, and only into or out of [AppRole.safetyOfficer]
   /// (`changeMembershipRole` refuses every other caller and transition).
