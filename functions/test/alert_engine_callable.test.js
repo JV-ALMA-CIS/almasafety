@@ -536,6 +536,28 @@ describe("daily run: short safety reminders and occupant prompt", () => {
     expect(await inbox("so-1")).toHaveLength(1);
   });
 
+  test("the evening run is about tomorrow's work, and says what to do " +
+    "when sick", async () => {
+    await seedToday({
+      "e-paint": entry("e-paint", "SYNTHETIC painting",
+        ["foreman-1", "worker-1"], groundReq),
+      "e-later": {...entry("e-later", "SYNTHETIC later work",
+        ["foreman-1", "worker-2"], groundReq), days: ["2026-12-16"]},
+    });
+    const evening = new Date("2026-12-15T16:00:00Z");
+    await engine.runDailyActivityReminders(evening, "evening");
+    expect(await inbox("worker-1")).toHaveLength(0);
+    const [n] = await inbox("worker-2");
+    expect(n.title).toBe("Get ready for tomorrow: SYNTHETIC later work");
+    expect(n.message).toContain("go to a clinic");
+    expect((await inbox("so-1"))[0].title).toBe("Tomorrow on site: 1 activity");
+    // The next morning's reminder is a separate message.
+    await engine.runDailyActivityReminders(new Date("2026-12-16T04:00:00Z"));
+    const titles = (await inbox("worker-2")).map((m) => m.title);
+    expect(titles).toContain("Stay safe today: SYNTHETIC later work");
+    expect(titles).toHaveLength(2);
+  });
+
   test("the reminder uses the town's weather", async () => {
     const weather = require("../lib/weather");
     weather.setWeatherFetchForTesting(async () => ({forecastHours: [{

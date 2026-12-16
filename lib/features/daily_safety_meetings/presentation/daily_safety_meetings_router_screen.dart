@@ -8,7 +8,6 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../authentication/data/account_approval_service.dart';
 import '../../authentication/domain/app_role.dart';
-import '../../authentication/domain/worker_type.dart';
 import '../../organizations/data/organization_repository.dart';
 import '../../organizations/data/project_repository.dart';
 import '../../organizations/data/site_repository.dart';
@@ -22,9 +21,9 @@ import '../../../core/widgets/async_error_view.dart';
 /// dispatches to the right screen for the signed-in user's own role, rather
 /// than assuming every visitor is a foreman.
 ///
-/// A recorder — a Foreman, the company Safety Officer (recording at any
-/// site, plus a Review action into the submitted list), or a
-/// subcontractor-type Worker running their own crew's talk — gets
+/// A recorder — a Foreman (the account a subcontractor's Safety Officer
+/// shares), or the company Safety Officer (recording at any site, plus a
+/// Review action into the submitted list) — gets
 /// [ScheduledFieldDayScreen]. Since 2026-12-02 the meeting comes ONLY
 /// from today's schedule (activities adopted from the approved Safety
 /// Plan); the retired manual-activity workspace is gone.
@@ -96,14 +95,11 @@ class DailySafetyMeetingsRouterScreen extends StatelessWidget {
         organizationRepository ??
         OrganizationRepository(firestoreService: resolvedFirestoreService);
 
-    // Recorders first: Foreman, Safety Officer, and subcontractor-type
-    // Worker all record through the schedule-linked field day (the
-    // server re-checks the same shapes in `requireActiveRecorder`).
-    final workerType = sessionController.activeMembership?.workerType;
+    // Recorders first: Foreman and Safety Officer record through the
+    // schedule-linked field day (the server re-checks the same shapes in
+    // `requireActiveRecorder`). A Worker never records one.
     final isRecorder =
-        role == AppRole.foreman ||
-        role == AppRole.safetyOfficer ||
-        (role == AppRole.worker && workerType == WorkerType.subcontractor);
+        role == AppRole.foreman || role == AppRole.safetyOfficer;
     if (isRecorder) {
       final org = sessionController.activeOrganizationId;
       if (org != null) {

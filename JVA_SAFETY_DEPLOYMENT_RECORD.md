@@ -330,3 +330,13 @@ What changed for users: each AI proposal group's expansion state is isolated
 from the Safety Plan page's saved scroll offset; Safety Video site workspaces
 are nested under their project folder. Hosting-only UI and the matching
 Functions were deployed together.
+
+## 2026-12-16 — Scheduling, Stop Work, picture briefings, plan review guide, real weather (commit `42519a4`)
+
+| Step | Result |
+|---|---|
+| Verification | Flutter: 1,775 tests passed. Server: 1,201 of 1,202 passed on the full run; the one failure was a test expecting old wording, corrected, and its suite then passed 22/22. Firestore rules: 372/372 |
+| Functions | All 236 serve the new version. Google quota limits made the first full run fail for 40 functions, and 18 still served the old version after the first retries although Google listed them as active. These were redeployed in groups of three; the last 6 from a clean copy of the commit. Checked in Cloud Run: latest ready revision equals latest created revision for 236 of 236 |
+| Hosting | https://jva-safety.web.app; live `main.dart.js` identical to the local build (sha256 prefix `ff64ee8d`). It went live before the last 18 functions were current |
+| Google Cloud | The Google Maps Platform Weather API (`weather.googleapis.com`) was enabled on the project |
+| Not changed | Firestore rules, Firestore indexes, Storage rules, production data |

@@ -159,15 +159,18 @@ export const UNKNOWN_WEATHER_LINES: readonly string[] = [
  *
  * @param {DayWeather | null} w the weather, or null when it is not known.
  * @param {string} [town] where the forecast is for.
+ * @param {string} [when] "Today" or "Tomorrow".
  * @return {string[]} one line per thing to do.
  */
-export function weatherLines(w: DayWeather | null, town = ""): string[] {
+export function weatherLines(
+  w: DayWeather | null, town = "", when = "Today",
+): string[] {
   if (!w) return [...UNKNOWN_WEATHER_LINES];
   const wet = w.rainMm >= 1;
   const sunny = w.cloud < 60 && w.maxUv >= 3;
   const name = town.replace(/(^|\s)\S/g, (c) => c.toUpperCase());
   return [
-    `Today${name ? ` in ${name}` : ""}: ${sunny ? "sunny" : "cloudy"}` +
+    `${when}${name ? ` in ${name}` : ""}: ${sunny ? "sunny" : "cloudy"}` +
       `${wet ? ", with rain" : ""} (weather: Google Maps).`,
     sunny ? "Wear a hat and sunscreen, and drink water often." :
       "Drink water often, even when it is cloudy.",
@@ -190,11 +193,12 @@ export function weatherLines(w: DayWeather | null, town = ""): string[] {
  * @param {string} day yyyy-MM-dd.
  * @param {Map<string, Promise<DayWeather | null>>} cache one request per
  * town and run.
+ * @param {string} [when] "Today" or "Tomorrow".
  * @return {Promise<string[]>} the lines.
  */
 export async function siteWeatherLines(
   location: unknown, day: string,
-  cache: Map<string, Promise<DayWeather | null>>,
+  cache: Map<string, Promise<DayWeather | null>>, when = "Today",
 ): Promise<string[]> {
   const town = townOf(location);
   if (!town) return weatherLines(null);
@@ -210,5 +214,5 @@ export async function siteWeatherLines(
       });
     cache.set(town, weather);
   }
-  return weatherLines(await weather, town);
+  return weatherLines(await weather, town, when);
 }

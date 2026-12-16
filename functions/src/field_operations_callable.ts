@@ -20,9 +20,8 @@
  * WHO: the entry's own Foreman (an active Foreman assigned to the site)
  * starts and records it — never for another Foreman's entries. The
  * organization's Safety Officer may also record one at any site, over
- * any of the site's entries (company oversight), and so may a
- * subcontractor-type Worker for entries they crew or lead at their own
- * assigned sites — see `requireActiveRecorder` in
+ * any of the site's entries (company oversight). A Worker never does —
+ * see `requireActiveRecorder` in
  * `daily_safety_meeting_callable.ts`. Site Managers review it through
  * the existing meeting read rules; nobody else gains access.
  *
@@ -169,7 +168,7 @@ export const getMyFieldDay = onCall(async (request) => {
   const isRecorder = me.role === "foreman" || me.role === "safetyOfficer";
   // A Safety Officer records at any site of the organization, so their
   // field day covers every site with work scheduled today; Foremen and
-  // (subcontractor) Workers only their assigned sites.
+  // Workers only their assigned sites.
   const siteIds = me.role === "safetyOfficer" ?
     (await db.collection(`organizations/${organizationId}/sites`).get())
       .docs.map((doc) => doc.id) :
@@ -297,12 +296,9 @@ export const startScheduledMeeting = onCall(async (request) => {
     throw new HttpsError("failed-precondition", (e as Error).message);
   }
   // Which entries this recorder may run the meeting over: a Foreman only
-  // their own; the Safety Officer any at the site; a subcontractor Worker
-  // the ones they lead or crew on.
+  // their own; the Safety Officer any at the site.
   const mayRecord = (e: TodaysEntry): boolean =>
-    recorder.role === "safetyOfficer" ? true :
-      recorder.role === "foreman" ? e.foremanUid === foremanId :
-        e.foremanUid === foremanId || e.crewUids.includes(foremanId);
+    recorder.role === "safetyOfficer" || e.foremanUid === foremanId;
   if (entries.some((e) => !mayRecord(e))) throw denied();
 
   const db = getFirestore();

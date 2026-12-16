@@ -14,6 +14,8 @@ Standing rules for every phase:
 
 ## Phase status
 
+Commit `42519a4` was deployed on 2026-12-16 (see `JVA_SAFETY_DEPLOYMENT_RECORD.md`). Notes below that say "not deployed" were correct on their own dates.
+
 | Phase | Content | Status |
 |---|---|---|
 | 0 | Governance decisions G1–G7; demo environment check | G1–G7 approved 2026-12-11. Demo check: no demo organisation, project or accounts exist in production. Creating them (Phase 0b) needs separate approval. |
@@ -101,10 +103,11 @@ Implemented locally. Not committed or deployed.
 - **Scheduling, controls:** an activity that is not in the Safety Plan stays "not cleared" until a Safety Officer sets its controls.
 - **Scheduling, reasons:** changing or cancelling published work needs a reason (one tap). Adding work or marking it urgent does not.
 - **Week calendar:** the Site Manager sees every project's week as a colour-coded calendar (a column per day and a row per project; day by day on a phone). Each activity has its own colour, the same on every project. Red is urgent.
-- **Safety alerts are reminders (user, 2026-12-16):** each person on the day's work gets one short reminder at 05:00: the plan's PPE, a tip per kind of work, water, sun and rain. The crew briefing has the detail. The weather lines use the day's forecast for the site's town (see below). The general tips are fixed text a Safety Officer has not yet reviewed.
+- **Safety alerts are reminders (user, 2026-12-16):** each person on the day's work gets one short reminder at 07:00 (today's work) and 19:00 (tomorrow's work, with what to do when sick): the plan's PPE, a tip per kind of work, water, sun and rain. The crew briefing has the detail. The weather lines use the day's forecast for the site's town (see below). The general tips are fixed text a Safety Officer has not yet reviewed.
 - **Ready for work:** the crew and Foreman confirm a briefing with "I've read this. I'm ready to work safely". This is stored as `ready: true` and, as before (P3-13), satisfies only that activity's briefing requirement.
 - **Escalation:** stays off. The user describes safety alerts as reminders.
-- **Weather by town (user, 2026-12-16):** the 05:00 reminders use the Google Maps Platform Weather API (user's choice), called with the functions' own identity, no API key. Only the town's fixed coordinates are sent. The town is read from the site's location in its published Safety Plan against a fixed list of Kenyan towns. With no known town or a failed request, the reminder says "if it is sunny / if it rains". Google restricts storing forecasts, so the stored reminder holds words and advice, not figures, and credits Google Maps.
+- **Weather by town (user, 2026-12-16):** the reminders use the Google Maps Platform Weather API (user's choice), called with the functions' own identity, no API key. Only the town's fixed coordinates are sent. The town is read from the site's location in its published Safety Plan against a fixed list of Kenyan towns. With no known town or a failed request, the reminder says "if it is sunny / if it rains". Google restricts storing forecasts, so the stored reminder holds words and advice, not figures, and credits Google Maps.
+- **Daily meeting recorders (user, 2026-12-16):** only the Foreman account (shared with the subcontractor's Safety Officer) and the company Safety Officer. A Worker, subcontractor or not, can no longer record one.
 - **Crew briefings as picture cards (2026-12-16):** the crew goes through the work, each hazard with its controls, the PPE and the approved wording, then confirms they are ready. The Safety Officer can preview it as the crew sees it. Pictures are chosen from words in the plan; they illustrate and never replace the text. Past days are collapsed.
 - **Pre-Start follows the day's work (2026-12-16):** PPE, tools and controls are asked only when the plan names them for the activities scheduled that day.
 - **Safety Officer plan review in three steps (2026-12-16):** put every item in its place, check the items, confirm and send to the Site Manager. The officer may now also adopt, reject or defer proposals while the version is in review. Verifying a draft opens the review. An officer still cannot verify wording they changed.

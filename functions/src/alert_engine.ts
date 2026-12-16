@@ -608,10 +608,12 @@ const MAX_REMINDER_TIPS = 4;
  *
  * @param {Data[]} entries the person's activities that day.
  * @param {string[]} weather the day's weather lines.
+ * @param {string} slot morning (today's work) or evening (tomorrow's).
  * @return {object} the title and message.
  */
 export function dailyReminder(
   entries: Data[], weather: readonly string[] = UNKNOWN_WEATHER_LINES,
+  slot: "morning" | "evening" = "morning",
 ): {title: string; message: string} {
   const name = (e: Data) => String(e.activityName ?? "") || "Activity";
   const urgent = entries.some((e) => e.urgent === true);
@@ -632,15 +634,20 @@ export function dailyReminder(
   const work = entries.map((e) =>
     `${name(e)}${e.urgent === true ? " (urgent)" : ""}`);
   return {
-    title: (`${urgent ? "URGENT work today" : "Stay safe today"}: ` +
+    title: ((slot === "evening" ?
+      `${urgent ? "URGENT work tomorrow" : "Get ready for tomorrow"}: ` :
+      `${urgent ? "URGENT work today" : "Stay safe today"}: `) +
       (entries.length === 1 ? name(entries[0]) :
         `${entries.length} activities`)).slice(0, 140),
     message: [
-      ...(entries.length > 1 ? [`Today: ${work.join(", ")}`] : []),
+      ...(entries.length > 1 ? [`${slot === "evening" ?
+        "Tomorrow" : "Today"}: ${work.join(", ")}`] : []),
       ...(ppe.size > 0 ? [`Wear: ${[...ppe.values()]
         .slice(0, MAX_REMINDER_PPE).join(", ")}`] : []),
       ...tips,
       ...weather,
+      ...(slot === "evening" ? ["If you are sick or hurt, tell your " +
+        "Foreman and go to a clinic. Do not come to work unwell."] : []),
       "If anything is unsafe, stop and tell your Foreman.",
       ...(entries.some((e) => e.kind !== "manual") ?
         ["Read your crew briefing before you start."] : []),
@@ -649,18 +656,20 @@ export function dailyReminder(
 }
 
 /**
- * Sends each person on today's activities their one reminder.
+ * Sends each person on a day's activities their one reminder.
  *
  * @param {string} organizationId the organization.
  * @param {string | null} siteId the site.
  * @param {string} scheduleId the week's id.
- * @param {string} today yyyy-MM-dd.
- * @param {Data[]} entries today's activities.
+ * @param {string} day yyyy-MM-dd, the day of the work.
+ * @param {Data[]} entries that day's activities.
  * @param {string[]} weather the day's weather lines.
+ * @param {string} slot morning or evening.
  */
 async function sendDailyReminders(
   organizationId: string, siteId: string | null, scheduleId: string,
-  today: string, entries: Data[], weather: readonly string[],
+  day: string, entries: Data[], weather: readonly string[],
+  slot: "morning" | "evening",
 ): Promise<void> {
   const byPerson = new Map<string, Data[]>();
   for (const entry of entries) {
@@ -675,10 +684,10 @@ async function sendDailyReminders(
     try {
       await createNotification({
         organizationId, recipientUid: uid, type: "safetyAlert",
-        ...dailyReminder(byPerson.get(uid) ?? [], weather),
+        ...dailyReminder(byPerson.get(uid) ?? [], weather, slot),
         relatedEntityType: "workSchedule",
         relatedEntityId: scheduleId,
-        id: `daily-safety-${scheduleId}-${today}-${uid}`
+        id: `daily-safety-${scheduleId}-${day}-${slot}-${uid}`
           .replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 128),
         alert: {kind: "activityReminder", siteId},
       });
@@ -689,20 +698,25 @@ async function sendDailyReminders(
 }
 
 /**
- * Daily reminders for TODAY's scheduled activities: each assigned person
+ * Daily reminders for the scheduled activities of TODAY (07:00 run) or
+ * TOMORROW (19:00 run): each assigned person
  * gets ONE short safety reminder ([dailyReminder]; the crew briefing has the
  * detail), and the organisation's Safety Officers get one digest per site
- * listing today's activities — with an occupants/visitors/access-controls
- * prompt only when today's work is renovation-, demolition- or height-type
- * work. One notification id per person, week and day, so a re-run of the
- * same day never double-sends.
+ * listing the day's activities — with an occupants/visitors/access-controls
+ * prompt only when the work is renovation-, demolition- or height-type
+ * work. One notification id per person, week, day and run, so a re-run of the
+ * same run never double-sends.
  *
  * @param {Date} now the instant to take "today" (Africa/Nairobi) from.
+ * @param {string} slot morning or evening.
  */
-export async function runDailyActivityReminders(now: Date): Promise<void> {
+export async function runDailyActivityReminders(
+  now: Date, slot: "morning" | "evening" = "morning",
+): Promise<void> {
   const db = getFirestore();
-  const today = now.toLocaleDateString("en-CA",
-    {timeZone: "Africa/Nairobi"});
+  const evening = slot === "evening";
+  const day = new Date(now.getTime() + (evening ? 86400000 : 0))
+    .toLocaleDateString("en-CA", {timeZone: "Africa/Nairobi"});
   const weather = new Map<string, Promise<DayWeather | null>>();
   const orgs = await db.collection("organizations").get();
   for (const orgDoc of orgs.docs) {
@@ -720,15 +734,16 @@ export async function runDailyActivityReminders(now: Date): Promise<void> {
           .where("status", "==", "scheduled").get();
         const todays = entries.docs.filter((d) => {
           const days = d.data().days;
-          return Array.isArray(days) && days.includes(today);
+          return Array.isArray(days) && days.includes(day);
         });
         if (todays.length === 0) continue;
         const site = siteId ? (await db.doc(
           `organizations/${organizationId}/sites/${siteId}`).get()).data() :
           null;
-        await sendDailyReminders(organizationId, siteId, weekDoc.id, today,
+        await sendDailyReminders(organizationId, siteId, weekDoc.id, day,
           todays.map((d) => d.data()),
-          await siteWeatherLines(site?.location, today, weather));
+          await siteWeatherLines(site?.location, day, weather,
+            evening ? "Tomorrow" : "Today"), slot);
         const lines = todays.map((d) => activityReminderLine(d.data()));
         const todayText = lines.join("\n");
         if (siteId && officers.length > 0) {
@@ -736,19 +751,21 @@ export async function runDailyActivityReminders(now: Date): Promise<void> {
             ...lines,
             ...(OCCUPANCY_RISK.test(todayText) ?
               ["Reminder: check occupants, visitors, access controls " +
-              "and welfare facilities for today's work."] : []),
+              "and welfare facilities for " +
+              `${evening ? "tomorrow" : "today"}'s work.`] : []),
           ].join("\n");
           for (const officer of officers) {
             try {
               await createNotification({
                 organizationId, recipientUid: officer,
                 type: "safetyAlert",
-                title: `Today on site: ${todays.length} ` +
+                title: `${evening ? "Tomorrow" : "Today"} on site: ` +
+                  `${todays.length} ` +
                   (todays.length === 1 ? "activity" : "activities"),
                 message: message.slice(0, 2000),
                 relatedEntityType: "workSchedule",
                 relatedEntityId: weekDoc.id,
-                id: `daily-officer-${weekDoc.id}-${today}-${officer}`
+                id: `daily-officer-${weekDoc.id}-${day}-${slot}-${officer}`
                   .replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 128),
                 alert: {kind: "activityReminder", siteId},
               });
@@ -764,9 +781,11 @@ export async function runDailyActivityReminders(now: Date): Promise<void> {
   }
 }
 
-/** The 05:00 Africa/Nairobi daily run — see [runDailyActivityReminders]. */
+/** The 07:00 and 19:00 Nairobi runs — see [runDailyActivityReminders]. */
 export const sendDailyActivityReminders = onSchedule(
-  {schedule: "0 5 * * *", timeZone: "Africa/Nairobi"},
+  {schedule: "0 7,19 * * *", timeZone: "Africa/Nairobi"},
   async () => {
-    await runDailyActivityReminders(new Date());
+    const now = new Date();
+    const hour = new Date(now.getTime() + 3 * 3600000).getUTCHours();
+    await runDailyActivityReminders(now, hour < 12 ? "morning" : "evening");
   });

@@ -245,8 +245,8 @@ describe("starting the schedule-linked meeting", () => {
       .toMatchObject({code: "failed-precondition"});
   });
 
-  test("the Safety Officer may start a meeting over any entry; a " +
-    "subcontractor Worker only over entries they lead or crew on",
+  test("the Safety Officer may start a meeting over any entry; no " +
+    "Worker may, subcontractor or not",
   async () => {
     const officerStart = await start("so-1", [ref("e-trench")]);
     expect(officerStart).toMatchObject({created: true, status: "inProgress"});
@@ -262,11 +262,7 @@ describe("starting the schedule-linked meeting", () => {
       status: "active", siteIds: ["site-1"]});
     await db.doc(`${O}/work_schedules/${WEEK}/entries/e-roof`)
       .update({crewUids: ["worker-1", "worker-2", "sub-1"]});
-    const subStart = await start("sub-1", [ref("e-roof")]);
-    expect(subStart).toMatchObject({created: true, status: "inProgress"});
-    expect((await meetingDoc(subStart.id)).recorderDesignation)
-      .toBe("subcontractorSafetyOfficer");
-    await expect(start("sub-1", [ref("e-trench")])).rejects
+    await expect(start("sub-1", [ref("e-roof")])).rejects
       .toMatchObject({code: "permission-denied"});
   });
 

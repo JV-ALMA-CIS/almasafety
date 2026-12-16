@@ -403,7 +403,7 @@ export interface ActiveRecorder {
 
 /**
  * Authorizes the caller to RECORD a daily safety meeting at [siteId] —
- * three recorder shapes, all checked against the caller's own stored
+ * two recorder shapes, both checked against the caller's own stored
  * membership server-side:
  *
  * - an active `foreman` with [siteId] in their own `siteIds` (the classic
@@ -411,14 +411,13 @@ export interface ActiveRecorder {
  *   account and is displayed as such — D-4);
  * - an active `safetyOfficer` of the organization (company Safety Officer
  *   recording at any site — their `siteIds` are always empty by design,
- *   so the site check is the site-exists check at the call site);
- * - an active `worker` whose `workerType` is `subcontractor`, with
- *   [siteId] in their own `siteIds` (a subcontractor crew member running
- *   their own crew's toolbox talk, never another crew's).
+ *   so the site check is the site-exists check at the call site).
  *
- * Foreman and subcontractor recorders must additionally be cleared by
- * the site's project induction where that project has induction in
- * enforcement; the company Safety Officer is exempt.
+ * A Worker never records one, subcontractor or not (user, 2026-12-16).
+ *
+ * A Foreman must additionally be cleared by the site's project induction
+ * where that project has induction in enforcement; the company Safety
+ * Officer is exempt.
  *
  * @param {CallableRequest} request the incoming callable request.
  * @param {string} organizationId the organization the action targets.
@@ -454,15 +453,11 @@ export async function requireActiveRecorder(
 
   const isForeman = role === "foreman" && atSite;
   const isSafetyOfficer = role === "safetyOfficer";
-  const isSubcontractorWorker =
-    role === "worker" && workerType === "subcontractor" && atSite;
-  if (!isForeman && !isSafetyOfficer && !isSubcontractorWorker) {
-    throw denied();
-  }
+  if (!isForeman && !isSafetyOfficer) throw denied();
 
-  // Project induction blocks recording: a Foreman or subcontractor
-  // recorder who has not completed this project's induction (or owes
-  // its re-acknowledgement) cannot record its daily meetings. The
+  // Project induction blocks recording: a Foreman who has not completed
+  // this project's induction (or owes its re-acknowledgement) cannot
+  // record its daily meetings. The
   // company Safety Officer leads induction and is never blocked here;
   // awaiting sign-off never blocks (B1).
   if (!isSafetyOfficer) {
