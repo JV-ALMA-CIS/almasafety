@@ -163,6 +163,9 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
     final readOnly = session.isSafetyOversightReadOnly && !isOfficer;
     final canStart = isManager || isForeman || isOfficer;
     final seesAll = isManager || isOfficer || readOnly;
+    // Independent sign-off: a Site Manager or the Safety Officer, never the
+    // inspector. With one Site Manager, the Safety Officer signs off theirs.
+    final signsOff = isManager || isOfficer;
     final mySiteIds = session.activeMembership?.siteIds ?? const <String>[];
     final l10n = context.l10n;
 
@@ -305,13 +308,13 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
                 for (final inspection in toSignOff) ...[
                   InspectionCard(
                     inspection: inspection,
-                    action: isManager && inspection.inspectorUid != uid
+                    action: signsOff && inspection.inspectorUid != uid
                         ? l10n.inspReviewSignOff
                         : null,
                     onTap: () => _openDetail(
                       organizationId,
                       inspection,
-                      isManager && inspection.inspectorUid != uid,
+                      signsOff && inspection.inspectorUid != uid,
                     ),
                   ),
                   const SizedBox(height: AppSpacing.sm),
@@ -333,7 +336,7 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
                   onTap: () => _openDetail(
                     organizationId,
                     inspection,
-                    isManager && inspection.inspectorUid != uid,
+                    signsOff && inspection.inspectorUid != uid,
                   ),
                 ),
                 const SizedBox(height: AppSpacing.sm),

@@ -65,6 +65,14 @@ void main() {
     );
   });
 
+  testWidgets('a Worker can stop work from here', (tester) async {
+    await openChooser(tester);
+    await tester.tap(find.text('Work must STOP now'));
+    await tester.pumpAndSettle();
+    expect(find.text('Record a Stop Work'), findsWidgets);
+    expect(find.text('An occupant of the building'), findsOneWidget);
+  });
+
   testWidgets('"could happen" opens the hazard form', (tester) async {
     await openChooser(tester);
     await tester.tap(find.text('Something COULD happen'));

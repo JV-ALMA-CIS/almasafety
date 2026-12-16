@@ -179,11 +179,15 @@ class _FakeService extends ScheduleService {
   final bool ganttFails;
   Map<String, Object?> crewsData = Map.of(_crews);
   final calls = <String>[];
+  final viewed = <String>[];
+  final overviewWeeks = <String>[];
   var ganttReads = 0;
 
   @override
-  Future<ScheduleWeekView> weekView(String o, String s, String w) async =>
-      ScheduleWeekView.fromMap(view);
+  Future<ScheduleWeekView> weekView(String o, String s, String w) async {
+    viewed.add('$s:$w');
+    return ScheduleWeekView.fromMap(view);
+  }
 
   @override
   Future<ScheduleCatalogue> catalogue(String o, String s) async =>
@@ -215,7 +219,6 @@ class _FakeService extends ScheduleService {
     required String activityItemId,
     required List<String> days,
     String? foremanUid,
-    required List<String> crewUids,
     String? ganttRunId,
     String? ganttProposalId,
     bool makeSafe = false,
@@ -223,25 +226,61 @@ class _FakeService extends ScheduleService {
   }) async {
     calls.add(
       'schedule:$scheduleId:$activityItemId:${days.join(",")}:$foremanUid:'
-      '${crewUids.join("+")}:$ganttRunId:$ganttProposalId'
+      '$ganttRunId:$ganttProposalId'
       '${makeSafe ? ":makeSafe" : ""}${reason == null ? "" : ":$reason"}',
     );
   }
 
   @override
-  Future<void> scheduleManualActivity({
+  Future<PlannedWorkResult> scheduleWork({
     required String organizationId,
-    required String scheduleId,
-    required String name,
-    required String reason,
+    required String siteId,
+    required String submissionId,
+    required List<PlannedWork> work,
     required List<String> days,
-    String? foremanUid,
-    List<String> crewUids = const [],
+    required bool urgent,
   }) async {
-    calls.add(
-      'manual:$scheduleId:$name:${days.join(",")}:$foremanUid:'
-      '${crewUids.join("+")}:$reason',
+    calls.add('work:$siteId:${work.single.activityItemId}:${days.join(",")}');
+    return const PlannedWorkResult(
+      created: 1,
+      weeks: ['2026-12-07'],
+      unpublished: ['2026-12-07'],
     );
+  }
+
+  @override
+  Future<List<SiteWeekSummary>> overview(String org, String week) async {
+    overviewWeeks.add(week);
+    return const [
+      SiteWeekSummary(
+        siteId: 'site-1',
+        status: 'issued',
+        hasPlan: true,
+        activities: 4,
+        needForeman: 0,
+        urgent: 1,
+        work: [
+          PlannedDayWork(
+            name: 'SYNTHETIC calendar scaffold',
+            days: ['2026-11-30', '2026-12-01'],
+            urgent: true,
+          ),
+          PlannedDayWork(
+            name: 'SYNTHETIC calendar paint',
+            days: ['2026-12-01'],
+            needsForeman: true,
+          ),
+        ],
+      ),
+      SiteWeekSummary(
+        siteId: 'site-2',
+        status: 'draft',
+        hasPlan: true,
+        activities: 2,
+        needForeman: 2,
+        urgent: 0,
+      ),
+    ];
   }
 
   @override
@@ -252,10 +291,15 @@ class _FakeService extends ScheduleService {
     List<String>? days,
     String? foremanUid,
     List<String>? crewUids,
+    bool? urgent,
+    List<String>? subActivities,
     String? reason,
   }) async {
     calls.add(
       'change:$entryId:$foremanUid:${crewUids?.join("+")}'
+      '${days == null ? "" : ":days=${days.join(",")}"}'
+      '${subActivities == null ? "" : ":sub=${subActivities.join(",")}"}'
+      '${urgent == null ? "" : ":urgent=$urgent"}'
       '${reason == null ? "" : ":$reason"}',
     );
   }
@@ -266,13 +310,13 @@ class _FakeService extends ScheduleService {
   }
 
   @override
-  Future<void> setPrimaryForeman({
+  Future<void> setForemanCrew({
     required String organizationId,
     required String siteId,
-    required String workerUid,
-    String? foremanUid,
+    required String foremanUid,
+    required List<String> workerUids,
   }) async {
-    calls.add('primary:$siteId:$workerUid:$foremanUid');
+    calls.add('crew:$siteId:$foremanUid:${workerUids.join("+")}');
   }
 }
 
@@ -280,6 +324,7 @@ Future<void> _pump(
   WidgetTester tester,
   _FakeService service, {
   bool narrow = false,
+  List<String> otherSites = const [],
 }) async {
   if (narrow) {
     TestLocale.narrowPhone(tester, height: 4000);
@@ -296,6 +341,15 @@ Future<void> _pump(
     'code': 'S1',
     'status': 'active',
   });
+  for (final id in otherSites) {
+    await firestore.doc('organizations/$_org/sites/$id').set({
+      'organizationId': _org,
+      'projectId': 'p-2',
+      'name': 'SYNTHETIC $id',
+      'code': id,
+      'status': 'active',
+    });
+  }
   await tester.pumpWidget(
     ChangeNotifierProvider<SessionController>.value(
       value: _Session(),
@@ -478,7 +532,7 @@ void main() {
     expect(find.text('Not started'), findsOneWidget);
     expect(find.text('To plan (1)'), findsOneWidget);
     expect(find.byKey(const ValueKey('plan-a-1')), findsOneWidget);
-    expect(find.text('2026-12-01, 2026-12-02'), findsOneWidget);
+    expect(find.text('Tue, Dec 1 · Wed, Dec 2'), findsOneWidget);
     expect(find.text('Planned (0)'), findsOneWidget);
     expect(find.text('Needs attention (2)'), findsOneWidget);
     expect(find.text('SYNTHETIC Stop Work in force'), findsOneWidget);
@@ -486,7 +540,7 @@ void main() {
       find.textContaining('1 Gantt row has no clear dates'),
       findsOneWidget,
     );
-    expect(find.text('Add activity'), findsOneWidget);
+    expect(find.text('Schedule work'), findsOneWidget);
     expect(find.text('Crews'), findsOneWidget);
     // One primary action, disabled until something is planned.
     final publish = tester.widget<FilledButton>(
@@ -518,7 +572,7 @@ void main() {
     await _tap(tester, _inSheet('Faith Foreman'));
     expect(service.calls, [
       'open:$_week',
-      'schedule:site-1_$_week:a-1:2026-12-01,2026-12-02:f-1:w-1+w-2:'
+      'schedule:site-1_$_week:a-1:2026-12-01,2026-12-02:f-1:'
           'run-1:prop-SYNTHETIC formwork',
     ]);
     expect(find.text('Planned: SYNTHETIC formwork'), findsOneWidget);
@@ -560,81 +614,92 @@ void main() {
     expect(find.textContaining('To plan'), findsNothing);
     expect(
       find.text(
-        'Nothing planned yet. Use "Add activity" to plan work for '
-        'this week.',
+        'Nothing planned yet. Tap "Schedule work" to start.',
       ),
       findsOneWidget,
     );
-    await _tap(tester, find.text('Add activity'));
-    final dialog = find.byType(AlertDialog);
-    await _tap(
-      tester,
-      find.descendant(of: dialog, matching: find.text('SYNTHETIC rebar')),
-    );
-    await _tap(tester, find.byKey(const ValueKey('schedule-day-2026-11-30')));
-    await _tap(tester, find.widgetWithText(ElevatedButton, 'Schedule'));
-    expect(
-      service.calls.last,
-      'schedule:site-1_$_week:a-2:2026-11-30:null::null:null',
-    );
   });
 
-  testWidgets('Add activity: pick the Foreman only — his crew comes '
-      'with him, and there is no Type of entry choice', (tester) async {
+  testWidgets('Schedule work opens one page, then the week the work is in', (
+    tester,
+  ) async {
     final service = _FakeService(_view(), ganttFails: true);
     await _pump(tester, service);
-    await _tap(tester, find.text('Add activity'));
-    final dialog = find.byType(AlertDialog);
-    expect(find.text('Type of entry'), findsNothing);
-    await _tap(
-      tester,
-      find.descendant(of: dialog, matching: find.text('SYNTHETIC rebar')),
-    );
-    await _tap(tester, find.byKey(const ValueKey('schedule-day-2026-11-30')));
-    await _tap(
-      tester,
-      find.descendant(
-        of: dialog,
-        matching: find.text('Faith Foreman', skipOffstage: false),
-      ),
-    );
-    expect(find.text('Crew: 2 workers'), findsOneWidget);
-    await _tap(tester, find.widgetWithText(ElevatedButton, 'Schedule'));
-    expect(
-      service.calls.last,
-      'schedule:site-1_$_week:a-2:2026-11-30:f-1:w-1+w-2:null:null',
-    );
+    await _tap(tester, find.byKey(const ValueKey('schedule-work')));
+    await _tap(tester, find.byKey(const ValueKey('work-a-2')));
+    await _tap(tester, find.byKey(const ValueKey('day-2026-11-30')));
+    await _tap(tester, find.byKey(const ValueKey('save-work')));
+    expect(service.calls.single, 'work:site-1:a-2:2026-11-30');
+    await _tap(tester, find.text('Done'));
+    expect(service.viewed.last, 'site-1:2026-12-07');
+    expect(find.text('Week of 2026-12-07'), findsOneWidget);
   });
 
-  testWidgets('Add manual activity: name + reason + days + Foreman only',
-      (tester) async {
-    final service = _FakeService(_view(), ganttFails: true);
+  testWidgets('with several sites, every project\'s week is shown first', (
+    tester,
+  ) async {
+    final service = _FakeService(_view());
+    await _pump(tester, service, otherSites: ['site-2', 'site-3']);
+    expect(service.viewed, isEmpty);
+    expect(find.text('4 jobs planned'), findsOneWidget);
+    expect(find.text('1 urgent'), findsOneWidget);
+    expect(find.text('2 need a Foreman'), findsOneWidget);
+    await _tap(tester, find.byTooltip('Next week'));
+    expect(service.overviewWeeks, [_week, '2026-12-07']);
+    // A site without a summary still opens.
+    await _tap(tester, find.byKey(const ValueKey('site-site-3')));
+    expect(service.viewed.single, 'site-3:2026-12-07');
+    expect(find.text('SYNTHETIC site-3'), findsOneWidget);
+    await _tap(tester, find.text('All projects'));
+    expect(find.byKey(const ValueKey('site-site-2')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the calendar shows every project\'s work by day; tapping '
+      'work opens its project', (tester) async {
+    final service = _FakeService(_view());
+    await _pump(tester, service, otherSites: ['site-2']);
+    expect(find.byKey(const ValueKey('work-calendar-grid')), findsOneWidget);
+    // One block per day it runs.
+    expect(find.text('SYNTHETIC calendar scaffold'), findsNWidgets(2));
+    expect(find.text('Needs a Foreman'), findsOneWidget);
+    await _tap(tester, find.text('SYNTHETIC calendar paint'));
+    expect(service.viewed.single, 'site-1:$_week');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('planned work shows what is urgent, its steps and the crew '
+      'size; both can be changed', (tester) async {
+    final service = _FakeService(
+      _view(
+        issued: true,
+        entries: [
+          {
+            ..._entry(crew: [for (var i = 0; i < 20; i++) 'x-$i']),
+            'urgent': true,
+            'subActivities': ['SYNTHETIC base'],
+          },
+        ],
+      ),
+    );
     await _pump(tester, service);
-    await _tap(tester, find.text('Add manual activity'));
-    final dialog = find.byType(AlertDialog);
-    await tester.enterText(
-      find.descendant(
-        of: dialog,
-        matching: find.widgetWithText(TextField, 'Activity name'),
-      ),
-      'Make good scaffold boards',
-    );
-    await tester.enterText(
-      find.descendant(
-        of: dialog,
-        matching: find.widgetWithText(
-          TextField,
-          'Why is it not in the Safety Plan?',
-        ),
-      ),
-      'Sub-activity missing from extraction',
-    );
-    await _tap(tester, find.byKey(const ValueKey('schedule-day-2026-11-30')));
-    await _tap(tester, find.widgetWithText(ElevatedButton, 'Schedule'));
+    expect(find.text('Urgent'), findsNWidgets(2));
+    expect(find.text('Sub-activities: SYNTHETIC base'), findsOneWidget);
+    expect(find.text('Crew: 20 workers'), findsOneWidget);
+    await _tap(tester, find.byTooltip('More'));
+    // Urgency changes nothing that was published: no reason is asked.
+    await _tap(tester, find.text('No longer urgent'));
+    expect(service.calls.last, 'change:e-1:null:null:urgent=false');
+
+    await _tap(tester, find.byTooltip('More'));
+    await _tap(tester, find.text('Change days and sub-activities'));
+    await _tap(tester, find.byKey(const ValueKey('schedule-day-2026-12-03')));
+    await _tap(tester, find.text('SYNTHETIC base'));
+    await _tap(tester, find.text('Save change'));
+    await _tap(tester, _inSheet('Weather'));
     expect(
       service.calls.last,
-      'manual:site-1_$_week:Make good scaffold boards:2026-11-30:null::'
-      'Sub-activity missing from extraction',
+      'change:e-1:null:null:days=2026-12-01,2026-12-03:sub=:Weather',
     );
   });
 
@@ -649,7 +714,7 @@ void main() {
     await _pump(tester, service);
     expect(find.text('The Gantt has a newer revision'), findsOneWidget);
     expect(find.textContaining('To plan'), findsNothing);
-    expect(find.text('Add activity'), findsOneWidget);
+    expect(find.text('Schedule work'), findsOneWidget);
   });
 
   testWidgets('no published Safety Plan: nothing can be planned', (
@@ -663,12 +728,7 @@ void main() {
     expect(find.text('No published Safety Plan for this site'), findsOneWidget);
     expect(
       tester
-          .widget<OutlinedButton>(
-            find.ancestor(
-              of: find.text('Add activity'),
-              matching: find.byWidgetPredicate((w) => w is OutlinedButton),
-            ),
-          )
+          .widget<FilledButton>(find.byKey(const ValueKey('schedule-work')))
           .onPressed,
       isNull,
     );
@@ -795,18 +855,13 @@ void main() {
     final service = _FakeService(_view(issued: true, entries: [_entry()]));
     await _pump(tester, service);
     expect(find.text('This week is published'), findsOneWidget);
-    expect(
-      tester
-          .widget<FilledButton>(find.byKey(const ValueKey('publish-week')))
-          .onPressed,
-      isNull,
-    );
+    expect(find.byKey(const ValueKey('publish-week')), findsNothing);
     await _tap(tester, find.text('Change Foreman'));
     await _tap(tester, _inSheet('Fred Foreman'));
     expect(find.text('Reason for changing a published week'), findsOneWidget);
     await tester.enterText(find.byType(TextField).last, 'SYNTHETIC rain');
     await tester.pumpAndSettle();
-    await _tap(tester, find.widgetWithText(ElevatedButton, 'Save'));
+    await _tap(tester, find.text('Save change'));
     expect(service.calls.last, 'change:e-1:f-2::SYNTHETIC rain');
   });
 
@@ -862,31 +917,21 @@ void main() {
     expect(find.text('Cleared for work'), findsNothing);
   });
 
-  testWidgets('Crews: the Site Manager sets and clears a primary Foreman', (
+  testWidgets('Crews: the Site Manager sets a Foreman\'s whole crew at once', (
     tester,
   ) async {
     final service = _FakeService(_view());
     await _pump(tester, service);
     await _tap(tester, find.text('Crews'));
-    expect(
-      find.textContaining('Give each worker one primary Foreman'),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('crew-w-3')),
-        matching: find.text('No primary Foreman'),
-      ),
-      findsOneWidget,
-    );
-    await _tap(tester, find.byKey(const ValueKey('crew-w-3')));
-    expect(_inSheet('Primary Foreman for Wairimu Worker'), findsOneWidget);
-    await _tap(tester, _inSheet('Fred Foreman'));
-    expect(service.calls.last, 'primary:site-1:w-3:f-2');
-
-    await _tap(tester, find.byKey(const ValueKey('crew-w-1')));
-    await _tap(tester, _inSheet('No primary Foreman'));
-    expect(service.calls.last, 'primary:site-1:w-1:null');
+    expect(find.text('1 worker has no Foreman'), findsOneWidget);
+    await _tap(tester, find.byKey(const ValueKey('crew-f-2')));
+    expect(find.text('Crew of Fred Foreman'), findsOneWidget);
+    expect(find.text('Foreman: Faith Foreman'), findsNWidgets(2));
+    await _tap(tester, find.text('Wairimu Worker'));
+    await _tap(tester, find.text('Wanjiru Worker'));
+    expect(service.calls, isEmpty);
+    await _tap(tester, find.text('Save crew (2)'));
+    expect(service.calls.single, 'crew:site-1:f-2:w-1+w-3');
   });
 
   group('Kiswahili', () {
@@ -911,7 +956,7 @@ void main() {
         sw.wpAssignForeman,
         sw.wpChangeForeman,
         sw.wpAdjustCrew,
-        sw.wpAddActivity,
+        sw.pwTitle,
         sw.wpCrews,
         sw.wpPublishWeek,
         sw.wpPublishReady(1),

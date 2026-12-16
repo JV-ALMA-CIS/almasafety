@@ -11,7 +11,8 @@ import 'site_select_list.dart';
 /// The sites [role] may file a report (hazard, near-miss, incident) at —
 /// matching `functions/src/hazard_callable.ts`'s `requireReporterAtSite`:
 /// every site of the organization for the System Administrator and an
-/// org-wide role (Admin/Site Manager), otherwise only [assignedSiteIds].
+/// org-wide role (Admin/Site Manager/Safety Officer), otherwise only
+/// [assignedSiteIds].
 ///
 /// Returns null when [role] may report at every site.
 List<String>? reportableSiteIds({
@@ -21,7 +22,8 @@ List<String>? reportableSiteIds({
 }) {
   if (isPlatformAdministrator ||
       role == AppRole.admin ||
-      role == AppRole.siteManager) {
+      role == AppRole.siteManager ||
+      role == AppRole.safetyOfficer) {
     return null;
   }
   return assignedSiteIds;

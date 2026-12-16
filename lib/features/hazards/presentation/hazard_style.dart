@@ -21,7 +21,7 @@ extension HazardCategoryStyle on HazardCategory {
   };
 
   String get emoji => switch (this) {
-    HazardCategory.workingAtHeight => '🪜',
+    HazardCategory.workingAtHeight => '🏗️',
     HazardCategory.electrical => '⚡',
     HazardCategory.equipment => '🔧',
     HazardCategory.ppe => '🦺',

@@ -15,7 +15,7 @@ Keys are grouped by prefix: `nav…` (menus, tabs, page titles), `role…`,
 `language…` and `signOut…`. Phase 3c adds `common…`, `error…`, `time…`,
 `hazard…`/`hz…` (hazards and near-misses), `incident…`/`inc…`/`reporting…`
 (incidents), `ca…`/`progress…` (corrective actions), `issue…` (the Report a
-Safety Issue chooser), `person…` (person picker) and `emergency…`.
+Safety Issue chooser, including `issueStop…`), `person…` (person picker) and `emergency…`.
 Inspections add `inspection…`/`insp…` (inspections) and `def…` (Deficiency
 Log), and `loadError…` (the shared load-error view).
 Meetings add `meeting…` (weekly/monthly kinds, schedules, audiences and
@@ -29,9 +29,11 @@ intake), `doc…`/`docRole…` (plan documents), `planStatus…`,
 `planVersionLabel`/`planOriginal`/`planAmendment`, `planItemType…`,
 `planItemStatus…`, `planIssueType…`, `planResolution…`, `ps…` (one plan),
 `pd…` (plan dialogs, including `pdField…` item field labels and `pdRole…`
-upload document types), `pv…` (plan version workspace), `ax…`/`aiFlag…`/
+upload document types), `pv…` (plan version workspace), `og…`
+(the Safety Officer's three-step plan review), `ax…`/`aiFlag…`/
 `aiCitationLabel` (AI extraction panel), `controlType…`, `ws…` (Work
-Schedule), `sd…` (schedule dialogs), `sr…` (weekly safety review),
+Schedule), `sd…` (change and make-safe forms), `pw…`
+(the Schedule work page and Foremen's crews), `sr…` (weekly safety review),
 `reviewStatus…`/`reviewNotApplicable` and `finding…` (review findings).
 Man-hours, alerts and risk assessments add `mh…` (monthly man-hours),
 `al…` (Safety Alerts list and form), `alertSeverity…`/
@@ -59,6 +61,9 @@ week), `inbox…` (the Safety Officer's Reviews inbox), more `dashSo…` keys
 review (G4) and the old Site Manager schedule page, but kept so nothing
 else breaks: `wsMakeSafe…` queue keys, `wsAwaitingYourReview`,
 `wsReview…`, the `sd…` review-dialog keys and `navSchedulesMakeSafe`.
+Stop Work adds `stopWork…` (the Stop Work page, recording a stop, one stop's
+details, the emergency record and headcounts) and `navStopWork`.
+
 Daily briefings and site emergency contacts add `br…` (Briefings page and
 the daily briefings panel), `briefingStatus…`, `visual…` (briefing
 illustrations) and more `emergency…` keys (built-in call labels and the

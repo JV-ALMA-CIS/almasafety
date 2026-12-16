@@ -131,6 +131,7 @@ void main() {
           AppRoutes.safetyMeetings,
           AppRoutes.briefings,
           AppRoutes.reportSafetyIssue,
+          AppRoutes.stopWork,
           AppRoutes.administration,
           AppRoutes.pendingApprovals,
           AppRoutes.workers,

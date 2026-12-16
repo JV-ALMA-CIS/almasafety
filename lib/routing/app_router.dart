@@ -49,6 +49,7 @@ import '../features/notifications/presentation/notifications_screen.dart';
 import '../features/reports/presentation/reports_screen.dart';
 import '../features/safety_alerts/presentation/safety_alerts_screen.dart';
 import '../features/settings/presentation/settings_screen.dart';
+import '../features/stop_work/presentation/stop_work_screen.dart';
 import 'app_routes.dart';
 import '../core/navigation/overlay_history.dart';
 import 'app_shell.dart';
@@ -65,8 +66,8 @@ const Set<String> _publicRoutes = {AppRoutes.login, AppRoutes.register};
 /// daily-briefing review; the callables enforce those boundaries.
 /// Deliberately absent: account review and user lists, Site and
 /// Activity Workers (workforce assignment), the learning library and
-/// meeting-point authoring, man-hours entry, Report a Safety Issue, and every
-/// other administration route.
+/// meeting-point authoring, man-hours entry, and every other administration
+/// route.
 const Set<String> safetyOfficerRoutes = {
   AppRoutes.dashboard,
   AppRoutes.notifications,
@@ -75,6 +76,8 @@ const Set<String> safetyOfficerRoutes = {
   AppRoutes.projects,
   AppRoutes.manageSites,
   // BRIEF / WORK / REPORT / CORRECT.
+  AppRoutes.reportSafetyIssue,
+  AppRoutes.stopWork,
   AppRoutes.dailySafetyMeetings,
   AppRoutes.safetyMeetings,
   AppRoutes.hazards,
@@ -414,6 +417,10 @@ GoRouter buildAppRouter(SessionController session) {
             path: AppRoutes.reportSafetyIssue,
             builder: (context, state) =>
                 const ReportSafetyIssueScreen(embedded: true),
+          ),
+          GoRoute(
+            path: AppRoutes.stopWork,
+            builder: (context, state) => const StopWorkScreen(),
           ),
           GoRoute(
             path: AppRoutes.correctiveActions,

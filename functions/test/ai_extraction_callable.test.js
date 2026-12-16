@@ -853,6 +853,28 @@ describe("adopting and rejecting proposals", () => {
       code: "failed-precondition"});
   });
 
+  test("the Safety Officer sees a draft the Admin left part-adopted, and " +
+    "can still place an item during their own review; the Admin cannot",
+  async () => {
+    const x = await extracted();
+    const ids = {planId: x.v.planId, versionId: x.v.versionId};
+    await adopt(x.v, x.wp);
+    const queue = async () => (await call(plan.getSafetyPlanReviewQueue,
+      "so-1", {})).entries;
+    expect(await queue()).toEqual([expect.objectContaining({
+      versionId: ids.versionId, status: "draft"})]);
+    await call(plan.startSafetyPlanReview, "so-1", ids);
+    await expect(adopt(x.v, x.act)).rejects.toThrow(/with the Safety Off/);
+    const {itemId} = await adopt(x.v, x.act, {}, "so-1");
+    expect(await item(x.v, itemId)).toMatchObject({
+      verificationStatus: "unverified"});
+    await reject(x.v, x.guard, {}, "so-1");
+    // Returned to the Admin: no longer the officer's to do.
+    await call(plan.returnSafetyPlanToAdmin, "so-1",
+      {...ids, reason: "SYNTHETIC reason"});
+    expect(await queue()).toEqual([]);
+  });
+
   test("a child cannot be adopted before its parent; an unresolved parent " +
     "must be chosen", async () => {
     const x = await extracted();

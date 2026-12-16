@@ -56,7 +56,7 @@ function call(uid, data) {
 
 async function installDefaults(keys) {
   await fns.installDefaultInspectionTemplates.run(
-    call("manager-a", keys ? {keys} : {})
+    call("officer-a", keys ? {keys} : {})
   );
   const snapshot = await db
     .collection(`organizations/${ORG_A}/inspection_templates`).get();
@@ -102,19 +102,33 @@ describe("templates", () => {
 
     // Again: nothing is duplicated.
     const result =
-      await fns.installDefaultInspectionTemplates.run(call("manager-a", {}));
+      await fns.installDefaultInspectionTemplates.run(call("officer-a", {}));
     expect(result.added).toBe(0);
   });
 
-  test("a Foreman cannot install or edit templates", async () => {
-    await expect(
-      fns.installDefaultInspectionTemplates.run(call("foreman-a", {}))
-    ).rejects.toThrow();
-  });
-
-  test("a Site Manager can create a template; items keep their ids",
+  test("only the Admin and the Safety Officer manage checklists",
     async () => {
-      const {id} = await fns.saveInspectionTemplate.run(call("manager-a", {
+      const template = {name: "Dust", kind: "other", sections: [
+        {title: "Dust", items: [{text: "Dust suppressed"}]}]};
+      for (const uid of ["manager-a", "foreman-a", "worker-a"]) {
+        await expect(fns.installDefaultInspectionTemplates
+          .run(call(uid, {}))).rejects.toThrow(/permission/);
+        await expect(fns.listStandardInspectionTemplates
+          .run(call(uid, {}))).rejects.toThrow(/permission/);
+        await expect(fns.saveInspectionTemplate.run(call(uid, template)))
+          .rejects.toThrow(/permission/);
+      }
+      await db.doc(`organizations/${ORG_A}`).set({name: "JV"});
+      await db.doc("users/admin-a").set({uid: "admin-a",
+        accountStatus: "active", platformRole: "admin"});
+      const {id} = await fns.saveInspectionTemplate
+        .run(call("admin-a", template));
+      expect(id).toBeTruthy();
+    });
+
+  test("a Safety Officer can create a template; items keep their ids",
+    async () => {
+      const {id} = await fns.saveInspectionTemplate.run(call("officer-a", {
         name: "Environmental check",
         kind: "environmental",
         sections: [{
@@ -135,7 +149,7 @@ describe("templates", () => {
     });
 
   test("rejects a template with an empty section", async () => {
-    await expect(fns.saveInspectionTemplate.run(call("manager-a", {
+    await expect(fns.saveInspectionTemplate.run(call("officer-a", {
       name: "Bad", kind: "other", sections: [{title: "Empty", items: []}],
     }))).rejects.toThrow(/at least one item/);
   });
@@ -262,11 +276,26 @@ describe("sign-off", () => {
     expect(inspection.signOffNote).toBe("Good week");
   });
 
+  test("the Safety Officer signs off the only Site Manager's, and the " +
+    "Site Manager the Safety Officer's", async () => {
+    const byManager = await submitted("manager-a");
+    await fns.signOffInspection.run(call("officer-a",
+      {inspectionId: byManager}));
+    expect((await getInspection(byManager)).signedOffByName)
+      .toBe("Olivia Officer");
+    const byOfficer = await submitted("officer-a");
+    await expect(fns.signOffInspection.run(call("officer-a",
+      {inspectionId: byOfficer}))).rejects.toThrow();
+    await fns.signOffInspection.run(call("manager-a",
+      {inspectionId: byOfficer}));
+    expect((await getInspection(byOfficer)).status).toBe("signedOff");
+  });
+
   test("the inspector cannot sign off their own inspection", async () => {
     const id = await submitted("manager-a");
     await expect(fns.signOffInspection.run(call("manager-a", {
       inspectionId: id,
-    }))).rejects.toThrow(/another manager/);
+    }))).rejects.toThrow(/your own inspection/);
   });
 
   test("a Foreman cannot sign off", async () => {
@@ -297,7 +326,7 @@ describe("checklists used at chosen sites", () => {
       ).get()).data();
       expect(template.siteIds).toEqual([]);
 
-      await fns.saveInspectionTemplate.run(call("manager-a", {
+      await fns.saveInspectionTemplate.run(call("officer-a", {
         templateId: roofId,
         name: template.name,
         kind: template.kind,
@@ -313,7 +342,7 @@ describe("checklists used at chosen sites", () => {
     });
 
   test("only real sites can be chosen", async () => {
-    await expect(fns.saveInspectionTemplate.run(call("manager-a", {
+    await expect(fns.saveInspectionTemplate.run(call("officer-a", {
       name: "Embassy check",
       kind: "daily",
       sections: [{title: "A", items: [{text: "x", hazardCategory: "other"}]}],
@@ -336,7 +365,7 @@ describe("the checklist library", () => {
   test("lists every standard checklist and which are installed", async () => {
     await installDefaults();
     const {templates} = await fns.listStandardInspectionTemplates.run(
-      call("manager-a", {})
+      call("officer-a", {})
     );
     const byKey = Object.fromEntries(templates.map((t) => [t.key, t]));
     expect(byKey["daily-site-inspection"]).toMatchObject({
@@ -351,12 +380,12 @@ describe("the checklist library", () => {
 
   test("a library checklist is added on its own, once", async () => {
     const first = await fns.installDefaultInspectionTemplates.run(
-      call("manager-a", {keys: ["scaffolds-ladders"]})
+      call("officer-a", {keys: ["scaffolds-ladders"]})
     );
     expect(first.added).toBe(1);
     expect(first.ids).toHaveLength(1);
     const again = await fns.installDefaultInspectionTemplates.run(
-      call("manager-a", {keys: ["scaffolds-ladders"]})
+      call("officer-a", {keys: ["scaffolds-ladders"]})
     );
     expect(again.added).toBe(0);
     const all = await db
@@ -368,7 +397,7 @@ describe("the checklist library", () => {
   test("unknown keys are refused; Foremen cannot use the library",
     async () => {
       await expect(fns.installDefaultInspectionTemplates.run(
-        call("manager-a", {keys: ["nope"]})
+        call("officer-a", {keys: ["nope"]})
       )).rejects.toThrow(/Unknown/);
       await expect(fns.listStandardInspectionTemplates.run(
         call("foreman-a", {})

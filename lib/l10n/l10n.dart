@@ -79,6 +79,7 @@ String localizedNavLabel(AppLocalizations l10n, String english) =>
       'Crew Briefings' => l10n.navCrewBriefings,
       'Project Induction' => l10n.navProjectInduction,
       'Report a Safety Issue' => l10n.navReportSafetyIssue,
+      'Stop Work' => l10n.navStopWork,
       'Report Issue' => l10n.navReportIssueTab,
       'Hazards' => l10n.navHazards,
       'Incidents' => l10n.navIncidents,

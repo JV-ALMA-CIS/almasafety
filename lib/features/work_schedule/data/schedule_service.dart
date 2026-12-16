@@ -91,7 +91,6 @@ class ScheduleService {
     required String activityItemId,
     required List<String> days,
     String? foremanUid,
-    required List<String> crewUids,
     String? ganttRunId,
     String? ganttProposalId,
     bool makeSafe = false,
@@ -102,32 +101,75 @@ class ScheduleService {
     'activityItemId': activityItemId,
     'days': days,
     'foremanUid': ?foremanUid,
-    'crewUids': crewUids,
+    // The server fills in the Foreman's own crew.
+    'crewUids': const <String>[],
+    'crewFromForeman': true,
     'ganttRunId': ?ganttRunId,
     'ganttProposalId': ?ganttProposalId,
     'kind': makeSafe ? 'urgentMakeSafe' : 'normal',
     'reason': ?reason,
   });
 
-  /// MANUAL activity: Site-Manager work that is not in the Safety
-  /// Plan. Flagged server-side, briefings none, reason mandatory.
-  Future<void> scheduleManualActivity({
+  /// Plans several activities on several dates with several Foremen in one
+  /// go. Sending the same [submissionId] again adds nothing twice.
+  Future<PlannedWorkResult> scheduleWork({
+    required String organizationId,
+    required String siteId,
+    required String submissionId,
+    required List<PlannedWork> work,
+    required List<String> days,
+    required bool urgent,
+  }) async => PlannedWorkResult.fromMap(
+    await _call('scheduleWork', {
+      'organizationId': organizationId,
+      'siteId': siteId,
+      'submissionId': submissionId,
+      'items': [for (final w in work) w.toMap()],
+      'days': days,
+      'urgent': urgent,
+    }),
+  );
+
+  /// Every site's week at a glance (Site Manager).
+  Future<List<SiteWeekSummary>> overview(
+    String organizationId,
+    String weekStart,
+  ) async {
+    final result = await _call('getScheduleOverview', {
+      'organizationId': organizationId,
+      'weekStart': weekStart,
+    });
+    return [
+      for (final site in (result['sites'] as List?) ?? const [])
+        if (site is Map) SiteWeekSummary.fromMap(site),
+    ];
+  }
+
+  /// Safety Officer: the controls for work that is not in the Safety Plan.
+  Future<void> setManualControls({
     required String organizationId,
     required String scheduleId,
-    required String name,
-    required String reason,
-    required List<String> days,
-    String? foremanUid,
-    List<String> crewUids = const [],
-  }) => _call('scheduleActivity', {
+    required String entryId,
+    required String controls,
+  }) => _call('checkManualActivity', {
     'organizationId': organizationId,
     'scheduleId': scheduleId,
-    'kind': 'manual',
-    'activityName': name,
-    'reason': reason,
-    'days': days,
-    'foremanUid': ?foremanUid,
-    'crewUids': crewUids,
+    'entryId': entryId,
+    'controls': controls,
+  });
+
+  /// Sets a Foreman's whole crew at a site: the Site Manager for any
+  /// Foreman, a Foreman for their own crew.
+  Future<void> setForemanCrew({
+    required String organizationId,
+    required String siteId,
+    required String foremanUid,
+    required List<String> workerUids,
+  }) => _call('setForemanCrew', {
+    'organizationId': organizationId,
+    'siteId': siteId,
+    'foremanUid': foremanUid,
+    'workerUids': workerUids,
   });
 
   /// The entry's Foreman (or the Site Manager) confirms/adjusts ITS
@@ -186,6 +228,8 @@ class ScheduleService {
     List<String>? days,
     String? foremanUid,
     List<String>? crewUids,
+    bool? urgent,
+    List<String>? subActivities,
     String? reason,
   }) => _call('updateScheduledActivity', {
     'organizationId': organizationId,
@@ -194,6 +238,8 @@ class ScheduleService {
     'days': ?days,
     'foremanUid': ?foremanUid,
     'crewUids': ?crewUids,
+    'urgent': ?urgent,
+    'subActivities': ?subActivities,
     'reason': ?reason,
   });
 
@@ -232,18 +278,4 @@ class ScheduleService {
           'siteId': siteId,
         }),
       );
-
-  /// UPGRADE PHASE 1: sets (or clears, with null) a Worker's primary
-  /// Foreman on the site's project.
-  Future<void> setPrimaryForeman({
-    required String organizationId,
-    required String siteId,
-    required String workerUid,
-    String? foremanUid,
-  }) => _call('setPrimaryForeman', {
-    'organizationId': organizationId,
-    'siteId': siteId,
-    'workerUid': workerUid,
-    'foremanUid': foremanUid,
-  });
 }

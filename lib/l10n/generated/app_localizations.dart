@@ -158,6 +158,12 @@ abstract class AppLocalizations {
   /// **'Report a Safety Issue'**
   String get navReportSafetyIssue;
 
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop Work'**
+  String get navStopWork;
+
   /// Phone bottom-bar tab: keep short (about 14 characters).
   ///
   /// In en, this message translates to:
@@ -1975,6 +1981,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Someone hurt, or something damaged, spilled or on fire'**
   String get issueActuallyExamples;
+
+  /// Report a Safety Issue: stop work choice
+  ///
+  /// In en, this message translates to:
+  /// **'Work must STOP now'**
+  String get issueStopTitle;
+
+  /// Report a Safety Issue: stop work choice
+  ///
+  /// In en, this message translates to:
+  /// **'Anyone can stop unsafe work. Stop it first, then record it here.'**
+  String get issueStopExamples;
 
   /// Phase 3c: hazards, incidents and corrective actions.
   ///
@@ -7403,12 +7421,6 @@ abstract class AppLocalizations {
   /// Phase 3c: Safety Plans and schedules.
   ///
   /// In en, this message translates to:
-  /// **'Complete the review'**
-  String get pvCompleteReview;
-
-  /// Phase 3c: Safety Plans and schedules.
-  ///
-  /// In en, this message translates to:
   /// **'Return to the Admin'**
   String get pvReturnToAdmin;
 
@@ -7630,12 +7642,6 @@ abstract class AppLocalizations {
   /// Phase 3c: Safety Plans and schedules.
   ///
   /// In en, this message translates to:
-  /// **'{count, plural, other{{count} item(s) adopted so far. Press \"Start verifying\" under Transcribed items to verify them now, one by one or all at once.}}'**
-  String pvAdoptedSoFar(int count);
-
-  /// Phase 3c: Safety Plans and schedules.
-  ///
-  /// In en, this message translates to:
   /// **'Next: send it to the Safety Officer'**
   String get pvNextSubmitTitle;
 
@@ -7840,56 +7846,8 @@ abstract class AppLocalizations {
   /// Phase 3c: Safety Plans and schedules.
   ///
   /// In en, this message translates to:
-  /// **'{verified} verified · {unverified} to verify · {disputed} disputed ({total} items)'**
-  String pvCounts(int verified, int unverified, int disputed, int total);
-
-  /// Phase 3c: Safety Plans and schedules.
-  ///
-  /// In en, this message translates to:
-  /// **'Ready for you to verify?'**
-  String get pvReadyToVerify;
-
-  /// Phase 3c: Safety Plans and schedules.
-  ///
-  /// In en, this message translates to:
-  /// **'{counts}. The Admin has not submitted this version yet. Start the review to verify the items here (the Admin can then no longer change them; you can return it to the Admin).'**
-  String pvNotYetBody(String counts);
-
-  /// Phase 3c: Safety Plans and schedules.
-  ///
-  /// In en, this message translates to:
   /// **'Review started. Verify the items below.'**
   String get pvReviewStarted;
-
-  /// Phase 3c: Safety Plans and schedules.
-  ///
-  /// In en, this message translates to:
-  /// **'Start verifying'**
-  String get pvStartVerifying;
-
-  /// Phase 3c: Safety Plans and schedules.
-  ///
-  /// In en, this message translates to:
-  /// **'Review {status}'**
-  String pvReviewState(String status);
-
-  /// Phase 3c: Safety Plans and schedules.
-  ///
-  /// In en, this message translates to:
-  /// **'Every item is decided. Next: complete the review.'**
-  String get pvAllDecided;
-
-  /// Phase 3c: Safety Plans and schedules.
-  ///
-  /// In en, this message translates to:
-  /// **'Verify the transcribed items'**
-  String get pvVerifyTitle;
-
-  /// Phase 3c: Safety Plans and schedules.
-  ///
-  /// In en, this message translates to:
-  /// **'{counts}. Verify or dispute each item below, or verify all the remaining ones at once.'**
-  String pvVerifyBody(String counts);
 
   /// Phase 3c: Safety Plans and schedules.
   ///
@@ -7924,7 +7882,7 @@ abstract class AppLocalizations {
   /// Phase 3c: Safety Plans and schedules.
   ///
   /// In en, this message translates to:
-  /// **'Verified {n}. Next: complete the review.'**
+  /// **'Verified {n}. Next: send it to the Site Manager.'**
   String pvVerifiedNext(int n);
 
   /// Phase 3c: Safety Plans and schedules.
@@ -7942,19 +7900,19 @@ abstract class AppLocalizations {
   /// Phase 3c: Safety Plans and schedules.
   ///
   /// In en, this message translates to:
-  /// **'Review completed.'**
+  /// **'Sent to the Site Manager.'**
   String get pvReviewCompleted;
 
   /// Phase 3c: Safety Plans and schedules.
   ///
   /// In en, this message translates to:
-  /// **'{count, plural, other{Review blocked. Resolve the {count} open issue(s) below, then complete the review.}}'**
+  /// **'{count, plural, other{Not sent yet. First decide the {count} open finding(s) below.}}'**
   String pvBlockedIssues(int count);
 
   /// Phase 3c: Safety Plans and schedules.
   ///
   /// In en, this message translates to:
-  /// **'Review blocked: {reason}'**
+  /// **'Not sent yet: {reason}'**
   String pvBlocked(String reason);
 
   /// Phase 3c: Safety Plans and schedules.
@@ -7992,6 +7950,342 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Issue resolved.'**
   String get pvIssueResolved;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Your review in 3 steps'**
+  String get ogTitle;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Put every item in its place'**
+  String get ogStep1;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Ready to add: {n}'**
+  String ogReadyLine(int n);
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for you to choose where they belong: {n}'**
+  String ogPlaceLine(int n);
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Every item is in its place.'**
+  String get ogStep1Done;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Add the ready items ({n})'**
+  String ogAddReady(int n);
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose where they belong ({n})'**
+  String ogPlace(int n);
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Items added: {n}.'**
+  String ogAdded(int n);
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Items added: {n}. Not added: {skipped} ({reason})'**
+  String ogAddedSkipped(int n, int skipped, String reason);
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the items against the documents'**
+  String get ogStep2;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Verified: {verified} of {total}'**
+  String ogStep2Counts(int verified, int total);
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Marked wrong: {n}'**
+  String ogWrong(int n);
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Check one by one'**
+  String get ogCheckOne;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Look again at those marked wrong'**
+  String get ogLookAgain;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Every item is verified.'**
+  String get ogStep2Done;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Add the items first (step 1).'**
+  String get ogStep2None;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Send it to the Site Manager'**
+  String get ogStep3;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Finish step 2 first.'**
+  String get ogStep3Wait;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Findings that need your decision first: {n}'**
+  String ogFindings(int n);
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'See the findings'**
+  String get ogSeeFindings;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'This plan changes one that is already published. First say what it affects.'**
+  String get ogImpactFirst;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm and send to the Site Manager'**
+  String get ogSend;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Sent to the Site Manager'**
+  String get ogSentTitle;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Your review is finished. The Site Manager can now publish the plan to the site.'**
+  String get ogSentBody;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Send without some items?'**
+  String get ogLeftOutTitle;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Items never added to the plan: {n}. The crew will not see them.'**
+  String ogLeftOutBody(int n);
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Send without them'**
+  String get ogSendAnyway;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Go back'**
+  String get ogGoBack;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'With the Admin for corrections'**
+  String get ogWithAdminTitle;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'You returned this plan. It comes back to you when the Admin sends it again.'**
+  String get ogWithAdminBody;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue the review now'**
+  String get ogContinueNow;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'There is nothing to review yet.'**
+  String get ogNothingYet;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the items waiting to be added.'**
+  String get ogLoadFailed;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Where does this belong?'**
+  String get ogPlaceTitle;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Which one is the right site?'**
+  String get ogWhichSite;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'The documents do not agree on the site. The ones you do not choose are left out.'**
+  String get ogWhichSiteBody;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'The closest in the document come first'**
+  String get ogNearest;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Save and next'**
+  String get ogSaveNext;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Add it and next'**
+  String get ogAddIt;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave it out'**
+  String get ogLeaveOut;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave it out, with everything under it ({n})'**
+  String ogLeaveOutWith(int n);
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip for now'**
+  String get ogSkip;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Change the wording'**
+  String get ogChangeWords;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'If you change the wording, another Safety Officer must verify this item. You cannot verify your own change.'**
+  String get ogChangeWordsNote;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'There is nothing to put this under yet. Skip it, or leave it out.'**
+  String get ogNoPlaceYet;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'The Admin set this aside: {reason}'**
+  String ogSetAside(String reason);
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Left: {n}'**
+  String ogLeft(int n);
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'That was the last one.'**
+  String get ogFinished;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'You can go back to the plan now.'**
+  String get ogFinishedBody;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'It is correct'**
+  String get ogCorrect;
+
+  /// Title of the one-at-a-time check in the plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Is this correct?'**
+  String get ogCheckTitle;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Something is wrong'**
+  String get ogSomethingWrong;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Under: {path}'**
+  String ogUnder(String path);
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the document'**
+  String get ogOpenDoc;
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'See every item ({n})'**
+  String ogEveryItem(int n);
+
+  /// The Safety Officer's three-step plan review guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Extraction details'**
+  String get ogAiDetails;
 
   /// Phase 3c: Safety Plans and schedules.
   ///
@@ -8982,30 +9276,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The Foreman\'s crew is added automatically. Adjust it on the activity afterwards if needed.'**
   String get sdCrewAuto;
-
-  /// Planner button/dialog title for an activity not in the Safety Plan.
-  ///
-  /// In en, this message translates to:
-  /// **'Add manual activity'**
-  String get sdManualActivity;
-
-  /// Free-text name of a manual (not-in-plan) activity.
-  ///
-  /// In en, this message translates to:
-  /// **'Activity name'**
-  String get sdManualName;
-
-  /// Mandatory reason for scheduling a manual activity.
-  ///
-  /// In en, this message translates to:
-  /// **'Why is it not in the Safety Plan?'**
-  String get sdManualReason;
-
-  /// Manual activity warning in the planner dialog.
-  ///
-  /// In en, this message translates to:
-  /// **'Manual activities are flagged and reviewed by the Safety Officer. They have no Safety Plan briefings.'**
-  String get sdManualHint;
 
   /// Foreman action confirming/adjusting his entry's crew.
   ///
@@ -11991,13 +12261,13 @@ abstract class AppLocalizations {
   /// Phase 3c: daily briefings and site emergency contacts.
   ///
   /// In en, this message translates to:
-  /// **'Review AHA based activity briefings and crew acknowledgements'**
+  /// **'Approve activity briefings and follow crew acknowledgements'**
   String get brSubtitleSupervisor;
 
   /// Phase 3c: daily briefings and site emergency contacts.
   ///
   /// In en, this message translates to:
-  /// **'Daily text briefings use the adopted, verified AHA and issued work schedule. The Safety Officer reviews and publishes each briefing before the assigned crew receives it.'**
+  /// **'Daily text briefings use the adopted, verified AHA and issued work schedule. The Safety Officer approves each briefing, then the Site Manager confirms it, and the assigned crew receives it.'**
   String get brSupervisorNote;
 
   /// Phase 3c: daily briefings and site emergency contacts.
@@ -12039,7 +12309,7 @@ abstract class AppLocalizations {
   /// Phase 3c: daily briefings and site emergency contacts.
   ///
   /// In en, this message translates to:
-  /// **'Daily briefings for independent review'**
+  /// **'Crew briefings to publish'**
   String get brForReview;
 
   /// Phase 3c: daily briefings and site emergency contacts.
@@ -12072,11 +12342,17 @@ abstract class AppLocalizations {
   /// **'Return'**
   String get brReturn;
 
-  /// Phase 3c: daily briefings and site emergency contacts.
+  /// Daily briefing review (Safety Officer)
   ///
   /// In en, this message translates to:
-  /// **'Daily briefing published.'**
-  String get brPublished;
+  /// **'{count, plural, =1{Daily briefing published. The crew is told.} other{Daily briefing published for {count} days. The crew is told.}}'**
+  String brPublishedDays(int count);
+
+  /// Daily briefing review (Safety Officer)
+  ///
+  /// In en, this message translates to:
+  /// **'The crew receives it as soon as you publish. The same work on other days is published with it.'**
+  String get brPublishHint;
 
   /// Phase 3c: daily briefings and site emergency contacts.
   ///
@@ -12093,25 +12369,25 @@ abstract class AppLocalizations {
   /// Phase 3c: daily briefings and site emergency contacts.
   ///
   /// In en, this message translates to:
-  /// **'Could not record your acknowledgement.'**
+  /// **'Could not record that you are ready.'**
   String get brAckFailed;
 
   /// Phase 3c: daily briefings and site emergency contacts.
   ///
   /// In en, this message translates to:
-  /// **'Your daily text and visual safety briefings'**
+  /// **'Your safety briefings'**
   String get brPanelTitle;
 
   /// Phase 3c: daily briefings and site emergency contacts.
   ///
   /// In en, this message translates to:
-  /// **'Check that the English and Kiswahili instructions match and each illustration accurately represents its control.'**
+  /// **'Look through the cards as the crew will see them, check the words match in both languages, then publish.'**
   String get brPanelReviewBody;
 
   /// Phase 3c: daily briefings and site emergency contacts.
   ///
   /// In en, this message translates to:
-  /// **'Read the adopted AHA hazards and controls in English or Kiswahili, use the matching safety visuals, then acknowledge each published briefing before work.'**
+  /// **'Go through the cards, then tell us you are ready.'**
   String get brPanelCrewBody;
 
   /// Phase 3c: daily briefings and site emergency contacts.
@@ -12123,38 +12399,20 @@ abstract class AppLocalizations {
   /// Phase 3c: daily briefings and site emergency contacts.
   ///
   /// In en, this message translates to:
-  /// **'No published text briefing is available for your assigned work yet. The Site Manager must issue the week; JVA prepares drafts from assigned activities and adopted, verified AHA. The Safety Officer then reviews and publishes them before crew members can see them.'**
+  /// **'No published text briefing is available for your assigned work yet. The Site Manager must issue the week; JVA prepares drafts from assigned activities and adopted, verified AHA. The Safety Officer approves each one and the Site Manager confirms it before crew members can see it.'**
   String get brNoneCrew;
 
   /// Phase 3c: daily briefings and site emergency contacts.
   ///
   /// In en, this message translates to:
-  /// **'No daily briefing is available yet. JVA prepares drafts on Sunday for issued activities with active Foreman/crew assignments and adopted, verified AHA hazards and controls. Opening this page also catches up the current and upcoming weeks. The Safety Officer must review and publish each draft before the crew can see it.'**
+  /// **'No daily briefing is available yet. JVA prepares drafts on Sunday for issued activities with active Foreman/crew assignments and adopted, verified AHA hazards and controls. Opening this page also catches up the current and upcoming weeks. The Safety Officer approves each draft and the Site Manager confirms it before the crew can see it.'**
   String get brNoneSupervisor;
 
   /// Phase 3c: daily briefings and site emergency contacts.
   ///
   /// In en, this message translates to:
-  /// **'Individual acknowledgements ({done}/{total})'**
+  /// **'Crew ready ({done}/{total})'**
   String brAcks(int done, int total);
-
-  /// Phase 3c visual briefings: the briefing card's activity heading.
-  ///
-  /// In en, this message translates to:
-  /// **'Today\'s activity'**
-  String get brTodayActivity;
-
-  /// Phase 3c visual briefings: heading over the pictured controls.
-  ///
-  /// In en, this message translates to:
-  /// **'Safety controls'**
-  String get brControlsTitle;
-
-  /// Phase 3c visual briefings: heading over the briefing text.
-  ///
-  /// In en, this message translates to:
-  /// **'Today\'s briefing'**
-  String get brBriefingTextTitle;
 
   /// Phase 3c visual alerts: more grouped alert items than are shown.
   ///
@@ -12165,13 +12423,13 @@ abstract class AppLocalizations {
   /// Phase 3c: daily briefings and site emergency contacts.
   ///
   /// In en, this message translates to:
-  /// **'Acknowledged'**
+  /// **'Ready'**
   String get brPersonAcknowledged;
 
   /// Phase 3c: daily briefings and site emergency contacts.
   ///
   /// In en, this message translates to:
-  /// **'Pending'**
+  /// **'Not confirmed yet'**
   String get brPersonPending;
 
   /// Phase 3c: daily briefings and site emergency contacts.
@@ -12186,29 +12444,179 @@ abstract class AppLocalizations {
   /// **'Return for revision'**
   String get brReturnForRevision;
 
-  /// Phase 3c: daily briefings and site emergency contacts.
-  ///
-  /// In en, this message translates to:
-  /// **'Publish reviewed revision'**
-  String get brPublishRevision;
-
-  /// Phase 3c: daily briefings and site emergency contacts.
+  /// Daily briefing approval: Safety Officer approves, Site Manager confirms.
   ///
   /// In en, this message translates to:
   /// **'Publish briefing'**
-  String get brPublish;
+  String get brApprove;
+
+  /// Daily briefing approval: Safety Officer approves, Site Manager confirms.
+  ///
+  /// In en, this message translates to:
+  /// **'Publish reviewed revision'**
+  String get brApproveRevision;
+
+  /// Daily briefing approval: Safety Officer approves, Site Manager confirms.
+  ///
+  /// In en, this message translates to:
+  /// **'The AI language check found something'**
+  String get brLanguageIssuesTitle;
+
+  /// Daily briefing approval: Safety Officer approves, Site Manager confirms.
+  ///
+  /// In en, this message translates to:
+  /// **'Go back to correct the wording, or publish it if you have considered each point.'**
+  String get brLanguageIssuesBody;
+
+  /// Daily briefing approval: Safety Officer approves, Site Manager confirms.
+  ///
+  /// In en, this message translates to:
+  /// **'Go back and edit'**
+  String get brGoBackAndEdit;
+
+  /// Daily briefing approval: Safety Officer approves, Site Manager confirms.
+  ///
+  /// In en, this message translates to:
+  /// **'Publish as written'**
+  String get brApproveAnyway;
+
+  /// Daily briefing approval: Safety Officer approves, Site Manager confirms.
+  ///
+  /// In en, this message translates to:
+  /// **'Kiswahili written by AI. If anything differs, follow the English.'**
+  String get brKiswahiliAi;
+
+  /// Daily briefing approval: Safety Officer approves, Site Manager confirms.
+  ///
+  /// In en, this message translates to:
+  /// **'Kiswahili written by AI and edited by the Safety Officer. If anything differs, follow the English.'**
+  String get brKiswahiliAiEdited;
+
+  /// Daily briefing approval: Safety Officer approves, Site Manager confirms.
+  ///
+  /// In en, this message translates to:
+  /// **'AI language check: no issues found.'**
+  String get brCheckNoIssues;
+
+  /// Daily briefing approval: Safety Officer approves, Site Manager confirms.
+  ///
+  /// In en, this message translates to:
+  /// **'AI language check: {count} point(s) to consider.'**
+  String brCheckIssues(int count);
+
+  /// Daily briefing approval: Safety Officer approves, Site Manager confirms.
+  ///
+  /// In en, this message translates to:
+  /// **'AI language check: not available. Compare both languages yourself.'**
+  String get brCheckUnavailable;
 
   /// Phase 3c: daily briefings and site emergency contacts.
   ///
   /// In en, this message translates to:
-  /// **'Acknowledge briefing'**
+  /// **'I\'ve read this. I\'m ready to work safely'**
   String get brAcknowledge;
 
   /// Phase 3c: daily briefings and site emergency contacts.
   ///
   /// In en, this message translates to:
-  /// **'You acknowledged this briefing.'**
+  /// **'You confirmed you are ready for this work.'**
   String get brYouAcknowledged;
+
+  /// The crew briefing shown card by card
+  ///
+  /// In en, this message translates to:
+  /// **'Start briefing'**
+  String get brStart;
+
+  /// The crew briefing shown card by card
+  ///
+  /// In en, this message translates to:
+  /// **'See it again'**
+  String get brReadAgain;
+
+  /// The crew briefing shown card by card
+  ///
+  /// In en, this message translates to:
+  /// **'See it as the crew does'**
+  String get brPreview;
+
+  /// The crew briefing shown card by card
+  ///
+  /// In en, this message translates to:
+  /// **'{hazards, plural, =0{} =1{1 thing to watch for} other{{hazards} things to watch for}}'**
+  String brCoverCounts(int hazards);
+
+  /// The crew briefing shown card by card
+  ///
+  /// In en, this message translates to:
+  /// **'Before you start'**
+  String get brCoverTitle;
+
+  /// The crew briefing shown card by card
+  ///
+  /// In en, this message translates to:
+  /// **'Watch out!'**
+  String get brWatchOut;
+
+  /// The crew briefing shown card by card
+  ///
+  /// In en, this message translates to:
+  /// **'Do this'**
+  String get brDoThis;
+
+  /// The crew briefing shown card by card
+  ///
+  /// In en, this message translates to:
+  /// **'Wear this today'**
+  String get brWearThis;
+
+  /// The crew briefing shown card by card
+  ///
+  /// In en, this message translates to:
+  /// **'The briefing in full'**
+  String get brInFull;
+
+  /// The crew briefing shown card by card
+  ///
+  /// In en, this message translates to:
+  /// **'Are you ready?'**
+  String get brReadyTitle;
+
+  /// The crew briefing shown card by card
+  ///
+  /// In en, this message translates to:
+  /// **'If anything is unsafe, stop and tell your Foreman.'**
+  String get brReadyBody;
+
+  /// The crew briefing shown card by card
+  ///
+  /// In en, this message translates to:
+  /// **'Next'**
+  String get brNext;
+
+  /// The crew briefing shown card by card
+  ///
+  /// In en, this message translates to:
+  /// **'Back'**
+  String get brBack;
+
+  /// The crew briefing shown card by card
+  ///
+  /// In en, this message translates to:
+  /// **'Card {page} of {total}'**
+  String brPageOf(int page, int total);
+
+  /// The crew briefing shown card by card
+  ///
+  /// In en, this message translates to:
+  /// **'Earlier briefings ({count})'**
+  String brEarlier(int count);
+
+  /// The crew briefing shown card by card
+  ///
+  /// In en, this message translates to:
+  /// **'The words the crew reads'**
+  String get brWords;
 
   /// Phase 3c: daily briefings and site emergency contacts.
   ///
@@ -12239,48 +12647,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'published'**
   String get briefingStatusPublished;
-
-  /// Phase 3c: daily briefings and site emergency contacts.
-  ///
-  /// In en, this message translates to:
-  /// **'Personal protective equipment'**
-  String get visualPpe;
-
-  /// Phase 3c: daily briefings and site emergency contacts.
-  ///
-  /// In en, this message translates to:
-  /// **'Fall protection'**
-  String get visualFallProtection;
-
-  /// Phase 3c: daily briefings and site emergency contacts.
-  ///
-  /// In en, this message translates to:
-  /// **'Edge protection'**
-  String get visualEdgeProtection;
-
-  /// Phase 3c: daily briefings and site emergency contacts.
-  ///
-  /// In en, this message translates to:
-  /// **'Tool safety'**
-  String get visualToolSafety;
-
-  /// Phase 3c: daily briefings and site emergency contacts.
-  ///
-  /// In en, this message translates to:
-  /// **'Manual handling'**
-  String get visualManualHandling;
-
-  /// Phase 3c: daily briefings and site emergency contacts.
-  ///
-  /// In en, this message translates to:
-  /// **'Work area'**
-  String get visualWorkArea;
-
-  /// Phase 3c: daily briefings and site emergency contacts.
-  ///
-  /// In en, this message translates to:
-  /// **'{name} illustration'**
-  String visualIllustration(String name);
 
   /// Phase 3c: daily briefings and site emergency contacts.
   ///
@@ -14358,6 +14724,66 @@ abstract class AppLocalizations {
   /// **'Vehicles & plant'**
   String get preStartPicVehicles;
 
+  /// A picture caption in Pre-Start and crew briefings
+  ///
+  /// In en, this message translates to:
+  /// **'Hand tools'**
+  String get preStartPicHandTools;
+
+  /// A picture caption in Pre-Start and crew briefings
+  ///
+  /// In en, this message translates to:
+  /// **'Harness'**
+  String get preStartPicHarness;
+
+  /// A picture caption in Pre-Start and crew briefings
+  ///
+  /// In en, this message translates to:
+  /// **'Dust mask'**
+  String get preStartPicMask;
+
+  /// A picture caption in Pre-Start and crew briefings
+  ///
+  /// In en, this message translates to:
+  /// **'Work clothes'**
+  String get preStartPicClothes;
+
+  /// A picture caption in Pre-Start and crew briefings
+  ///
+  /// In en, this message translates to:
+  /// **'Falling objects'**
+  String get preStartPicFallingObjects;
+
+  /// A picture caption in Pre-Start and crew briefings
+  ///
+  /// In en, this message translates to:
+  /// **'Dust & fumes'**
+  String get preStartPicFumes;
+
+  /// A picture caption in Pre-Start and crew briefings
+  ///
+  /// In en, this message translates to:
+  /// **'Sharp edges'**
+  String get preStartPicSharp;
+
+  /// A picture caption in Pre-Start and crew briefings
+  ///
+  /// In en, this message translates to:
+  /// **'Slips & trips'**
+  String get preStartPicSlips;
+
+  /// A picture caption in Pre-Start and crew briefings
+  ///
+  /// In en, this message translates to:
+  /// **'Heavy loads'**
+  String get preStartPicHeavy;
+
+  /// A picture caption in Pre-Start and crew briefings
+  ///
+  /// In en, this message translates to:
+  /// **'Sun & heat'**
+  String get preStartPicHeat;
+
   /// Phase 3c: offline outbox and shared ChoiceList.
   ///
   /// In en, this message translates to:
@@ -14477,6 +14903,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Hazard report'**
   String get outboxLabelHazard;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop Work'**
+  String get outboxLabelStopWork;
 
   /// Phase 3c: offline outbox and shared ChoiceList.
   ///
@@ -14687,6 +15119,618 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Stop Work'**
   String get notifTypeStopWork;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Where work is stopped, and what must be done before it resumes.'**
+  String get stopWorkSubtitle;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} stopped now'**
+  String stopWorkActiveChip(int count);
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Record a Stop Work'**
+  String get stopWorkRecord;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop the work on site first. Then record it here.'**
+  String get stopWorkRecordSubtitle;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped now'**
+  String get stopWorkSectionActive;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Work resumed'**
+  String get stopWorkSectionPast;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'No work is stopped.'**
+  String get stopWorkNoneActive;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load Stop Work records.'**
+  String get stopWorkLoadFailed;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Work stopped'**
+  String get stopWorkStatusStopped;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Resumed'**
+  String get stopWorkStatusResumed;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Low'**
+  String get stopWorkSeverityLow;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Medium'**
+  String get stopWorkSeverityMedium;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'High'**
+  String get stopWorkSeverityHigh;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Critical'**
+  String get stopWorkSeverityCritical;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'The whole site'**
+  String get stopWorkWholeSite;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'One activity'**
+  String get stopWorkOneActivity;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'What must stop?'**
+  String get stopWorkWhatStops;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Why is work stopped?'**
+  String get stopWorkWhy;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'What is unsafe, and what must not continue'**
+  String get stopWorkWhyHint;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Describe why work is stopped.'**
+  String get stopWorkWhyRequired;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'How serious is it?'**
+  String get stopWorkHowSerious;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Who called the stop?'**
+  String get stopWorkWhoCalled;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'I did'**
+  String get stopWorkCalledByMe;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'A Worker'**
+  String get stopWorkCallerWorker;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'A Foreman'**
+  String get stopWorkCallerForeman;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'The Site Manager'**
+  String get stopWorkCallerSiteManager;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'A Safety Officer'**
+  String get stopWorkCallerSafetyOfficer;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'A subcontractor'**
+  String get stopWorkCallerSubcontractor;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'A visitor'**
+  String get stopWorkCallerVisitor;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'The client'**
+  String get stopWorkCallerClient;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Someone else'**
+  String get stopWorkCallerOther;
+
+  /// Stop Work: who called it
+  ///
+  /// In en, this message translates to:
+  /// **'An occupant of the building'**
+  String get stopWorkCallerOccupant;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Their name'**
+  String get stopWorkCallerName;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter their name.'**
+  String get stopWorkCallerNameRequired;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Their company (optional)'**
+  String get stopWorkCallerCompany;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop Work recorded. The Safety Officer, the Site Manager and the site\'s Foremen are being told.'**
+  String get stopWorkRecorded;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'No signal - this is saved on this phone and will be sent by itself. Nobody has been told yet: keep the work stopped, and call the Safety Officer now.'**
+  String get stopWorkSavedOffline;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Work stays stopped until a Safety Officer authorises it to resume.'**
+  String get stopWorkKeepStopped;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Recorded by {name}'**
+  String stopWorkRecordedBy(String name);
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Called by {name} ({relationship})'**
+  String stopWorkCalledBy(String name, String relationship);
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped automatically because of a serious or dangerous incident. The Foreman leads the headcount and the emergency response.'**
+  String get stopWorkFromIncident;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Before work resumes'**
+  String get stopWorkBeforeResuming;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'No corrective actions are linked.'**
+  String get stopWorkNoActions;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} corrective action(s) must be completed and verified first.'**
+  String stopWorkActionCount(int count);
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Link a corrective action'**
+  String get stopWorkLinkAction;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose an open action at this site. Work cannot resume until it is completed and verified.'**
+  String get stopWorkLinkHint;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'There are no other open corrective actions at this site. Create one from the hazard or incident first.'**
+  String get stopWorkNothingToLink;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlink'**
+  String get stopWorkUnlink;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Why is this action being unlinked?'**
+  String get stopWorkUnlinkTitle;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason'**
+  String get stopWorkReason;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Authorise work to resume'**
+  String get stopWorkResume;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Every linked corrective action must be completed and verified before you can authorise work to resume.'**
+  String get stopWorkResumeBlocked;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Is it safe to resume?'**
+  String get stopWorkResumeTitle;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Describe what you checked on site. The Site Manager and the site\'s Foremen are told that work may resume. This cannot be undone.'**
+  String get stopWorkResumeBody;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'What you checked'**
+  String get stopWorkResumeNote;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} authorised work to resume'**
+  String stopWorkResumedBy(String name);
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Work may resume. The site has been told.'**
+  String get stopWorkResumedDone;
+
+  /// Stop Work screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Work stopped'**
+  String get stopWorkKpi;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'What happened'**
+  String get stopWorkWhatHappened;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'Not recorded yet'**
+  String get stopWorkNotRecordedYet;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'Was anyone in danger or hurt? Work cannot resume until this is answered.'**
+  String get stopWorkNotRecordedBody;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'Record what happened'**
+  String get stopWorkRecordResponse;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'Update what happened'**
+  String get stopWorkUpdateResponse;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'Was anyone in danger or hurt?'**
+  String get stopWorkDangerQuestion;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'People were in danger'**
+  String get stopWorkDangerYes;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'Nobody was in danger'**
+  String get stopWorkDangerNo;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'Yes'**
+  String get stopWorkYes;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'No'**
+  String get stopWorkNo;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'What was done?'**
+  String get stopWorkWhatWasDone;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'Everyone was moved to safety'**
+  String get stopWorkDidEvacuate;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'The area was closed off'**
+  String get stopWorkDidClose;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'First aid was given'**
+  String get stopWorkDidFirstAid;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'An ambulance was called'**
+  String get stopWorkDidAmbulance;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'The fire service was called'**
+  String get stopWorkDidFire;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'The police were called'**
+  String get stopWorkDidPolice;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'Power or machines were switched off'**
+  String get stopWorkDidPower;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'How many people were hurt?'**
+  String get stopWorkHowManyHurt;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'How many were taken to hospital?'**
+  String get stopWorkHowManyHospital;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'Which hospital?'**
+  String get stopWorkHospitalName;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{Nobody was hurt} =1{1 person was hurt} other{{count} people were hurt}}'**
+  String stopWorkHurt(int count);
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 taken to hospital} other{{count} taken to hospital}}'**
+  String stopWorkHospital(int count);
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'Anything else (optional)'**
+  String get stopWorkResponseNote;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'Do not write the names of people who were hurt. Report an incident for the details.'**
+  String get stopWorkNoNames;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get stopWorkSaveResponse;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'Count my crew'**
+  String get stopWorkCountMine;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'Count the whole site'**
+  String get stopWorkCountWhole;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'Crew of {name}'**
+  String stopWorkCountCrew(String name);
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'Whole site, counted by {name}'**
+  String stopWorkCountSite(String name);
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'{here} of {expected} accounted for'**
+  String stopWorkCounted(int here, int expected);
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'How many were at work?'**
+  String get stopWorkExpected;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'How many are accounted for?'**
+  String get stopWorkAccounted;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'Everyone is here'**
+  String get stopWorkEveryoneHere;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'This is more than were at work.'**
+  String get stopWorkTooMany;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 person is missing. Tell the emergency services.} other{{count} people are missing. Tell the emergency services.}}'**
+  String stopWorkMissing(int count);
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'Who is missing, or where they were last seen (optional)'**
+  String get stopWorkCountNote;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'Save headcount'**
+  String get stopWorkSaveCount;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'Headcount saved.'**
+  String get stopWorkCountSaved;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'Saved.'**
+  String get stopWorkResponseSaved;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'First record what happened.'**
+  String get stopWorkNeedResponse;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'First confirm that everyone is accounted for.'**
+  String get stopWorkNeedCount;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'Anyone can stop unsafe work: occupants, visitors and crew. Record it for someone who has no account.'**
+  String get stopWorkAnyone;
+
+  /// Stop Work: what happened and the headcount
+  ///
+  /// In en, this message translates to:
+  /// **'Next: open this stop in the list and record what happened. Foremen count their crews.'**
+  String get stopWorkNextStep;
 
   /// Phase 3c: notifications and camera.
   ///
@@ -15015,7 +16059,7 @@ abstract class AppLocalizations {
   /// Upgrade Phase 1: Site Manager Weekly Planner.
   ///
   /// In en, this message translates to:
-  /// **'Plan the week from the Gantt, then publish it to the crews'**
+  /// **'Choose the work, the days and the Foremen'**
   String get wpSubtitle;
 
   /// Upgrade Phase 1: Site Manager Weekly Planner.
@@ -15069,7 +16113,7 @@ abstract class AppLocalizations {
   /// Upgrade Phase 1: Site Manager Weekly Planner.
   ///
   /// In en, this message translates to:
-  /// **'Crews can see their work. Every change now needs a reason.'**
+  /// **'Crews can see their work. You can add work at any time; changing or cancelling work asks for a reason.'**
   String get wpPublishedBody;
 
   /// Upgrade Phase 1: Site Manager Weekly Planner.
@@ -15099,7 +16143,7 @@ abstract class AppLocalizations {
   /// Upgrade Phase 1: Site Manager Weekly Planner.
   ///
   /// In en, this message translates to:
-  /// **'Nothing planned yet. Use \"Add activity\" to plan work for this week.'**
+  /// **'Nothing planned yet. Tap \"Schedule work\" to start.'**
   String get wpNothingPlannedNoGantt;
 
   /// Upgrade Phase 1: Site Manager Weekly Planner.
@@ -15195,7 +16239,7 @@ abstract class AppLocalizations {
   /// Upgrade Phase 1: Site Manager Weekly Planner.
   ///
   /// In en, this message translates to:
-  /// **'Edit days and people'**
+  /// **'Change days and sub-activities'**
   String get wpEditDays;
 
   /// Upgrade Phase 1: Site Manager Weekly Planner.
@@ -15225,12 +16269,6 @@ abstract class AppLocalizations {
   /// Upgrade Phase 1: Site Manager Weekly Planner.
   ///
   /// In en, this message translates to:
-  /// **'Add activity'**
-  String get wpAddActivity;
-
-  /// Upgrade Phase 1: Site Manager Weekly Planner.
-  ///
-  /// In en, this message translates to:
   /// **'Crews'**
   String get wpCrews;
 
@@ -15239,12 +16277,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Crews'**
   String get wpCrewsTitle;
-
-  /// Upgrade Phase 1: Site Manager Weekly Planner.
-  ///
-  /// In en, this message translates to:
-  /// **'Give each worker one primary Foreman on this project. Assigning an activity to a Foreman then brings their crew.'**
-  String get wpCrewsHint;
 
   /// Upgrade Phase 1: Site Manager Weekly Planner.
   ///
@@ -15267,12 +16299,6 @@ abstract class AppLocalizations {
   /// Upgrade Phase 1: Site Manager Weekly Planner.
   ///
   /// In en, this message translates to:
-  /// **'Primary Foreman for {name}'**
-  String wpPrimaryForemanFor(String name);
-
-  /// Upgrade Phase 1: Site Manager Weekly Planner.
-  ///
-  /// In en, this message translates to:
   /// **'Publish week'**
   String get wpPublishWeek;
 
@@ -15287,12 +16313,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Plan at least one activity to publish the week.'**
   String get wpPublishNeedsWork;
-
-  /// Upgrade Phase 1: Site Manager Weekly Planner.
-  ///
-  /// In en, this message translates to:
-  /// **'Published. Changes need a reason.'**
-  String get wpPublishedHint;
 
   /// Upgrade Phase 1: Site Manager Weekly Planner.
   ///
@@ -15315,7 +16335,7 @@ abstract class AppLocalizations {
   /// Upgrade Phase 1: Site Manager Weekly Planner.
   ///
   /// In en, this message translates to:
-  /// **'Crews will see their work and briefings. After publishing, every change needs a reason.'**
+  /// **'The Foremen and their crews are told. You can still add work afterwards.'**
   String get wpPublishAfter;
 
   /// Upgrade Phase 1: Site Manager Weekly Planner.
@@ -15447,8 +16467,464 @@ abstract class AppLocalizations {
   /// Weekly Planner: several Gantt rows resolve to one published activity
   ///
   /// In en, this message translates to:
-  /// **'This activity appears in more than one Gantt row this week. Check the Gantt, then plan it once with \"Add activity\".'**
+  /// **'This activity appears in more than one Gantt row this week. Check the Gantt, then plan it once with \"Schedule work\".'**
   String get wpDuplicateRows;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Schedule work'**
+  String get pwTitle;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'1. What work?'**
+  String get pwWhat;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Tap one or several activities.'**
+  String get pwWhatHint;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Search activities'**
+  String get pwSearch;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Other activities'**
+  String get pwOtherWork;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Not in the list? Add it'**
+  String get pwAddOwnTitle;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Name of the work'**
+  String get pwAddOwnLabel;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Work that is not in the Safety Plan goes to the Safety Officer, who sets its controls before it starts.'**
+  String get pwAddOwnNote;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Not in the Safety Plan'**
+  String get pwNotInPlan;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Add'**
+  String get pwAdd;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get pwRemove;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Chosen: 1 activity} other{Chosen: {count} activities}}'**
+  String pwChosen(int count);
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Add a sub-activity'**
+  String get pwSubLabel;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'For example: lay the scaffold base'**
+  String get pwSubHint;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Sub-activities: {items}'**
+  String pwSubActivities(String items);
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Sub-activities'**
+  String get pwSubTitle;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'2. Which days?'**
+  String get pwWhen;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Tap any days, in any week.'**
+  String get pwWhenHint;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Today'**
+  String get pwToday;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Tomorrow'**
+  String get pwTomorrow;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Rest of this week'**
+  String get pwRestOfWeek;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Next week (Mon–Sat)'**
+  String get pwNextWeek;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Clear days'**
+  String get pwClearDays;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Previous month'**
+  String get pwPrevMonth;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Next month'**
+  String get pwNextMonth;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'3. Which Foremen?'**
+  String get pwWho;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Choose Foremen only. Each Foreman brings their own crew.'**
+  String get pwWhoHint;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'No Foreman yet? You can save now and assign one before publishing.'**
+  String get pwWhoLater;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Different Foremen for each activity'**
+  String get pwEachOwn;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'For example a mason Foreman and an electrical Foreman'**
+  String get pwEachOwnHint;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Urgent'**
+  String get pwUrgent;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'The Foreman and crew are reminded that this work is urgent.'**
+  String get pwUrgentHint;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Mark as urgent'**
+  String get pwMarkUrgent;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'No longer urgent'**
+  String get pwUnmarkUrgent;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the work'**
+  String get pwNeedWork;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the days'**
+  String get pwNeedDays;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'{work, plural, =1{1 activity} other{{work} activities}} · {days, plural, =1{1 day} other{{days} days}} · {foremen, plural, =0{no Foreman yet} =1{1 Foreman} other{{foremen} Foremen}}'**
+  String pwSummary(int work, int days, int foremen);
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Schedule'**
+  String get pwSave;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{Nothing was added} =1{1 job added to the schedule} other{{count} jobs added to the schedule}}'**
+  String pwSavedTitle(int count);
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'The crews can see it now.'**
+  String get pwSavedVisible;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'The crews cannot see it yet. Publish to tell them.'**
+  String get pwSavedDraft;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Publish and tell the crews'**
+  String get pwPublishNow;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Keep planning'**
+  String get pwPublishLater;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Not added'**
+  String get pwSkipped;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Left out until they finish project induction: {names}'**
+  String pwLeftOut(String names);
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Leave without saving?'**
+  String get pwDiscardTitle;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'What you chose will be lost.'**
+  String get pwDiscardBody;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Leave'**
+  String get pwDiscardLeave;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Stay'**
+  String get pwDiscardStay;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'All projects'**
+  String get pwAllProjects;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Every project\'s work this week. Red is urgent. Tap any work or project to plan its week.'**
+  String get pwAllProjectsHint;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Search projects'**
+  String get pwSearchProjects;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{No work planned} =1{1 job planned} other{{count} jobs planned}}'**
+  String pwActivitiesCount(int count);
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 needs a Foreman} other{{count} need a Foreman}}'**
+  String pwNeedForeman(int count);
+
+  /// One activity on the week calendar that has no Foreman yet
+  ///
+  /// In en, this message translates to:
+  /// **'Needs a Foreman'**
+  String get pwNeedsForeman;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 urgent} other{{count} urgent}}'**
+  String pwUrgentCount(int count);
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'No Safety Plan yet'**
+  String get pwNoPlanYet;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Controls: {text}'**
+  String pwControls(String text);
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'The Safety Officer has not set the controls yet'**
+  String get pwControlsNeeded;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Set controls'**
+  String get pwSetControls;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Change controls'**
+  String get pwChangeControls;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'What must the crew do to work safely?'**
+  String get pwControlsLabel;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Controls saved. The crew can see them.'**
+  String get pwControlsSaved;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a Foreman to choose their crew. Foremen can also do this themselves.'**
+  String get pwCrewsHint;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 worker has no Foreman} other{{count} workers have no Foreman}}'**
+  String pwNoForemanWorkers(int count);
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Crew of {name}'**
+  String pwCrewOf(String name);
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'My crew'**
+  String get pwMyCrew;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Choose who works with you. They are added to the work the Site Manager gives you.'**
+  String get pwMyCrewHint;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Crew saved.'**
+  String get pwCrewSaved;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Weather'**
+  String get pwReasonWeather;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Materials or equipment'**
+  String get pwReasonMaterials;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'People not available'**
+  String get pwReasonPeople;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Safety'**
+  String get pwReasonSafety;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'The plan changed'**
+  String get pwReasonPlan;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Another reason'**
+  String get pwReasonOther;
+
+  /// Planning work in one step (Site Manager)
+  ///
+  /// In en, this message translates to:
+  /// **'Days already worked stay on the schedule.'**
+  String get pwPastDays;
 
   /// Upgrade Phase 2: alert categories and acknowledgement.
   ///

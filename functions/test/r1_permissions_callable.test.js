@@ -76,13 +76,13 @@ describe("permissions.ts — role capabilities", () => {
     }
   });
 
-  test("Stop Work is recorded by a Foreman or Safety Officer only", () => {
+  test("everyone on site may record a Stop Work", () => {
     const records = (role) => permissions.hasRoleCapability(active(role),
       "stopWork.record");
     expect(records("foreman")).toBe(true);
     expect(records("safetyOfficer")).toBe(true);
-    expect(records("worker")).toBe(false);
-    expect(records("siteManager")).toBe(false);
+    expect(records("worker")).toBe(true);
+    expect(records("siteManager")).toBe(true);
   });
 
   test("only the Safety Officer authorises resumption, verifies site " +

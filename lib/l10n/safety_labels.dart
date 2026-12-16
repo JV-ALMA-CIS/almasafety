@@ -713,17 +713,6 @@ String localizedBriefingStatus(AppLocalizations l10n, String status) {
   };
 }
 
-/// The name of a built-in briefing illustration, by its stored id.
-String localizedBriefingVisual(AppLocalizations l10n, String id) =>
-    switch (id) {
-      'ppe' => l10n.visualPpe,
-      'fall_protection' => l10n.visualFallProtection,
-      'edge_protection' => l10n.visualEdgeProtection,
-      'tool_safety' => l10n.visualToolSafety,
-      'manual_handling' => l10n.visualManualHandling,
-      _ => l10n.visualWorkArea,
-    };
-
 /// A daily-briefing failure. English is the service's message; the
 /// service's own "could not load" wrapper (which carries a raw error) is
 /// replaced by a plain sentence in other languages.
@@ -854,6 +843,16 @@ String localizedPreStartVisual(AppLocalizations l10n, String label) =>
       'Hazardous substances' => l10n.preStartPicSubstances,
       'Hearing protection' => l10n.preStartPicHearing,
       'Vehicles & plant' => l10n.preStartPicVehicles,
+      'Hand tools' => l10n.preStartPicHandTools,
+      'Harness' => l10n.preStartPicHarness,
+      'Dust mask' => l10n.preStartPicMask,
+      'Work clothes' => l10n.preStartPicClothes,
+      'Falling objects' => l10n.preStartPicFallingObjects,
+      'Dust & fumes' => l10n.preStartPicFumes,
+      'Sharp edges' => l10n.preStartPicSharp,
+      'Slips & trips' => l10n.preStartPicSlips,
+      'Heavy loads' => l10n.preStartPicHeavy,
+      'Sun & heat' => l10n.preStartPicHeat,
       _ => label,
     };
 
@@ -940,6 +939,7 @@ String localizedOutboxLabel(AppLocalizations l10n, String label) {
     'Meeting summary' => l10n.fdSummaryTitle,
     'Incident report' => l10n.outboxLabelIncident,
     'Hazard report' => l10n.outboxLabelHazard,
+    'Stop Work' => l10n.outboxLabelStopWork,
     'Near-miss report' => l10n.outboxLabelNearMiss,
     'Inspection answer' => l10n.outboxLabelInspectionAnswer,
     'Inspection submitted' => l10n.outboxLabelInspectionSubmitted,

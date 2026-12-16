@@ -455,6 +455,34 @@ export async function requireOrganizationScopedReviewer(
   return uid;
 }
 
+/**
+ * Refuses a FOREMAN acting on a record at [siteId] unless that site is one
+ * of their own membership sites. A Site Manager is organization-wide and
+ * passes unchanged. Call it after [requireOrganizationScopedReviewer], which
+ * does not narrow a Foreman to their sites.
+ *
+ * @param {string} uid the already-authorized caller.
+ * @param {string} organizationId the organization the action targets.
+ * @param {unknown} siteId the record's site.
+ * @return {Promise<void>} resolves when the caller may act at [siteId].
+ */
+export async function requireForemanSiteScope(
+  uid: string,
+  organizationId: string,
+  siteId: unknown
+): Promise<void> {
+  const membership = (
+    await getFirestore()
+      .doc(`users/${uid}/memberships/${organizationId}`)
+      .get()
+  ).data();
+  if (membership?.role !== "foreman") return;
+  const siteIds: unknown = membership.siteIds;
+  if (!Array.isArray(siteIds) || !siteIds.includes(siteId)) {
+    throw denied();
+  }
+}
+
 const CORRECTIVE_ACTION_STATUSES = [
   "open",
   "inProgress",
@@ -574,6 +602,7 @@ export async function createCorrectiveActionForHazard(
     organizationId,
     hazardId
   );
+  await requireForemanSiteScope(callerId, organizationId, hazard.siteId);
   if (hazard.status === "closed") {
     throw new HttpsError(
       "failed-precondition",
@@ -1013,6 +1042,7 @@ export const updateCorrectiveActionStatus = onCall(async (request) => {
       "That corrective action does not belong to the given organization."
     );
   }
+  await requireForemanSiteScope(uid, organizationId, action.siteId);
   if (action.status === "completed") {
     throw new HttpsError(
       "failed-precondition",

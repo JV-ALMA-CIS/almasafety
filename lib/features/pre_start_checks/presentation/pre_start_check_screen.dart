@@ -268,6 +268,7 @@ class _QuestionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final visuals = visualsFor(question);
     final isYes = answer == PreStartAnswer.yes;
     final isNo = saidNo || (answer != null && answer!.needsNote);
     final accent = isYes
@@ -336,11 +337,20 @@ class _QuestionCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: AppSpacing.md),
-            PreStartVisualStrip(
-              visuals: visualsFor(question),
-              color: question.isHighRisk ? AppColors.danger : null,
-            ),
+            // The controls themselves, so the worker knows what they confirm.
+            if (question.kind == 'requirement')
+              for (final item in question.items ?? const <String>[])
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.xs),
+                  child: Text('✅ $item', style: AppTextStyles.bodyMedium),
+                ),
+            if (visuals.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.md),
+              PreStartVisualStrip(
+                visuals: visuals,
+                color: question.isHighRisk ? AppColors.danger : null,
+              ),
+            ],
             const SizedBox(height: AppSpacing.md),
             Row(
               children: [

@@ -136,6 +136,10 @@ const site = {organizationId: ORG, siteId: "site-1"};
 const OPERATIONAL = [
   // Stop Work
   ["recordStopWork", {...site, description: "Edge", severity: "high"}],
+  ["recordStopWorkEmergency", {organizationId: ORG, stopWorkId: "sw-1",
+    danger: false}],
+  ["recordStopWorkHeadcount", {organizationId: ORG, stopWorkId: "sw-1",
+    expected: 1, accounted: 1}],
   ["linkStopWorkBlockingAction", {organizationId: ORG, stopWorkId: "sw-1",
     correctiveActionId: "ca-1"}],
   ["unlinkStopWorkBlockingAction", {organizationId: ORG, stopWorkId: "sw-1",
@@ -175,11 +179,7 @@ const OPERATIONAL = [
   ["recordIncidentReportingStep", {organizationId: ORG,
     incidentId: "inc-1", stepId: "notified"}],
   // Inspections
-  ["installDefaultInspectionTemplates", {organizationId: ORG}],
-  ["listStandardInspectionTemplates", {organizationId: ORG}],
-  ["saveInspectionTemplate", {organizationId: ORG, name: "T",
-    kind: "daily", sections: [{title: "S", items: [{text: "I",
-      hazardCategory: "fall"}]}]}],
+  // (Checklist templates are content the Admin does manage — G3.)
   ["startInspection", {...site, templateId: "tpl-1"}],
   ["recordInspectionItem", {organizationId: ORG, inspectionId: "insp-1",
     itemId: "i1", result: "ok"}],
@@ -227,6 +227,12 @@ const OPERATIONAL = [
   ["getScheduleWeekView", {...site, weekStart: "2030-01-07"}],
   // UPGRADE PHASE 1 — primary crews (Site Manager only).
   ["getSiteCrews", site],
+  ["setForemanCrew", {...site, foremanUid: "foreman-1", workerUids: []}],
+  ["scheduleWork", {...site, submissionId: "s", days: ["2026-12-01"],
+    items: [{name: "SYNTHETIC"}]}],
+  ["checkManualActivity", {organizationId: ORG, scheduleId: "s-1",
+    entryId: "e-1", controls: "x"}],
+  ["getScheduleOverview", {organizationId: ORG, weekStart: "2026-11-30"}],
   ["setPrimaryForeman", {...site, workerUid: "worker-1",
     foremanUid: "foreman-1"}],
   // R4 — worker learning evidence and crew briefings (the Admin manages
@@ -248,6 +254,10 @@ const OPERATIONAL = [
     workerUids: ["w"], deliveredAt: new Date().toISOString()}],
   ["raiseLearningConcern", {organizationId: ORG, subject: {kind: "video",
     videoId: "v", versionId: "x", language: "en"}, text: "x"}],
+  // Daily briefings: the Safety Officer approves, the Site Manager
+  // confirms; the Admin has no part in it (D-7).
+  ["reviewDailyBriefing", {...site, briefingId: "b-1",
+    decision: "publish"}],
   // P1 — the weekly safety review is the Safety Officer's (operational
   // findings answered by the Site Manager). The Admin only answers
   // content-only learning-content issues (tested in

@@ -39,6 +39,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get navReportSafetyIssue => 'Report a Safety Issue';
 
   @override
+  String get navStopWork => 'Stop Work';
+
+  @override
   String get navReportIssueTab => 'Report Issue';
 
   @override
@@ -1170,6 +1173,13 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get issueActuallyExamples =>
       'Someone hurt, or something damaged, spilled or on fire';
+
+  @override
+  String get issueStopTitle => 'Work must STOP now';
+
+  @override
+  String get issueStopExamples =>
+      'Anyone can stop unsafe work. Stop it first, then record it here.';
 
   @override
   String get issueNotSure =>
@@ -4352,9 +4362,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pvVerifyAllRemaining => 'Verify all remaining items';
 
   @override
-  String get pvCompleteReview => 'Complete the review';
-
-  @override
   String get pvReturnToAdmin => 'Return to the Admin';
 
   @override
@@ -4495,17 +4502,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pvBeingPrepared => 'Being prepared by the Admin';
 
   @override
-  String pvAdoptedSoFar(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other:
-          '$count item(s) adopted so far. Press \"Start verifying\" under Transcribed items to verify them now, one by one or all at once.',
-    );
-    return '$_temp0';
-  }
-
-  @override
   String get pvNextSubmitTitle => 'Next: send it to the Safety Officer';
 
   @override
@@ -4627,40 +4623,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Document added to this plan version. Extracting it now.';
 
   @override
-  String pvCounts(int verified, int unverified, int disputed, int total) {
-    return '$verified verified · $unverified to verify · $disputed disputed ($total items)';
-  }
-
-  @override
-  String get pvReadyToVerify => 'Ready for you to verify?';
-
-  @override
-  String pvNotYetBody(String counts) {
-    return '$counts. The Admin has not submitted this version yet. Start the review to verify the items here (the Admin can then no longer change them; you can return it to the Admin).';
-  }
-
-  @override
   String get pvReviewStarted => 'Review started. Verify the items below.';
-
-  @override
-  String get pvStartVerifying => 'Start verifying';
-
-  @override
-  String pvReviewState(String status) {
-    return 'Review $status';
-  }
-
-  @override
-  String get pvAllDecided =>
-      'Every item is decided. Next: complete the review.';
-
-  @override
-  String get pvVerifyTitle => 'Verify the transcribed items';
-
-  @override
-  String pvVerifyBody(String counts) {
-    return '$counts. Verify or dispute each item below, or verify all the remaining ones at once.';
-  }
 
   @override
   String pvVerifyAllN(int count) {
@@ -4683,7 +4646,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String pvVerifiedNext(int n) {
-    return 'Verified $n. Next: complete the review.';
+    return 'Verified $n. Next: send it to the Site Manager.';
   }
 
   @override
@@ -4695,22 +4658,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pvSeeItems => 'see the items';
 
   @override
-  String get pvReviewCompleted => 'Review completed.';
+  String get pvReviewCompleted => 'Sent to the Site Manager.';
 
   @override
   String pvBlockedIssues(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other:
-          'Review blocked. Resolve the $count open issue(s) below, then complete the review.',
+      other: 'Not sent yet. First decide the $count open finding(s) below.',
     );
     return '$_temp0';
   }
 
   @override
   String pvBlocked(String reason) {
-    return 'Review blocked: $reason';
+    return 'Not sent yet: $reason';
   }
 
   @override
@@ -4731,6 +4693,210 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pvIssueResolved => 'Issue resolved.';
+
+  @override
+  String get ogTitle => 'Your review in 3 steps';
+
+  @override
+  String get ogStep1 => 'Put every item in its place';
+
+  @override
+  String ogReadyLine(int n) {
+    return 'Ready to add: $n';
+  }
+
+  @override
+  String ogPlaceLine(int n) {
+    return 'Waiting for you to choose where they belong: $n';
+  }
+
+  @override
+  String get ogStep1Done => 'Every item is in its place.';
+
+  @override
+  String ogAddReady(int n) {
+    return 'Add the ready items ($n)';
+  }
+
+  @override
+  String ogPlace(int n) {
+    return 'Choose where they belong ($n)';
+  }
+
+  @override
+  String ogAdded(int n) {
+    return 'Items added: $n.';
+  }
+
+  @override
+  String ogAddedSkipped(int n, int skipped, String reason) {
+    return 'Items added: $n. Not added: $skipped ($reason)';
+  }
+
+  @override
+  String get ogStep2 => 'Check the items against the documents';
+
+  @override
+  String ogStep2Counts(int verified, int total) {
+    return 'Verified: $verified of $total';
+  }
+
+  @override
+  String ogWrong(int n) {
+    return 'Marked wrong: $n';
+  }
+
+  @override
+  String get ogCheckOne => 'Check one by one';
+
+  @override
+  String get ogLookAgain => 'Look again at those marked wrong';
+
+  @override
+  String get ogStep2Done => 'Every item is verified.';
+
+  @override
+  String get ogStep2None => 'Add the items first (step 1).';
+
+  @override
+  String get ogStep3 => 'Send it to the Site Manager';
+
+  @override
+  String get ogStep3Wait => 'Finish step 2 first.';
+
+  @override
+  String ogFindings(int n) {
+    return 'Findings that need your decision first: $n';
+  }
+
+  @override
+  String get ogSeeFindings => 'See the findings';
+
+  @override
+  String get ogImpactFirst =>
+      'This plan changes one that is already published. First say what it affects.';
+
+  @override
+  String get ogSend => 'Confirm and send to the Site Manager';
+
+  @override
+  String get ogSentTitle => 'Sent to the Site Manager';
+
+  @override
+  String get ogSentBody =>
+      'Your review is finished. The Site Manager can now publish the plan to the site.';
+
+  @override
+  String get ogLeftOutTitle => 'Send without some items?';
+
+  @override
+  String ogLeftOutBody(int n) {
+    return 'Items never added to the plan: $n. The crew will not see them.';
+  }
+
+  @override
+  String get ogSendAnyway => 'Send without them';
+
+  @override
+  String get ogGoBack => 'Go back';
+
+  @override
+  String get ogWithAdminTitle => 'With the Admin for corrections';
+
+  @override
+  String get ogWithAdminBody =>
+      'You returned this plan. It comes back to you when the Admin sends it again.';
+
+  @override
+  String get ogContinueNow => 'Continue the review now';
+
+  @override
+  String get ogNothingYet => 'There is nothing to review yet.';
+
+  @override
+  String get ogLoadFailed => 'Could not load the items waiting to be added.';
+
+  @override
+  String get ogPlaceTitle => 'Where does this belong?';
+
+  @override
+  String get ogWhichSite => 'Which one is the right site?';
+
+  @override
+  String get ogWhichSiteBody =>
+      'The documents do not agree on the site. The ones you do not choose are left out.';
+
+  @override
+  String get ogNearest => 'The closest in the document come first';
+
+  @override
+  String get ogSaveNext => 'Save and next';
+
+  @override
+  String get ogAddIt => 'Add it and next';
+
+  @override
+  String get ogLeaveOut => 'Leave it out';
+
+  @override
+  String ogLeaveOutWith(int n) {
+    return 'Leave it out, with everything under it ($n)';
+  }
+
+  @override
+  String get ogSkip => 'Skip for now';
+
+  @override
+  String get ogChangeWords => 'Change the wording';
+
+  @override
+  String get ogChangeWordsNote =>
+      'If you change the wording, another Safety Officer must verify this item. You cannot verify your own change.';
+
+  @override
+  String get ogNoPlaceYet =>
+      'There is nothing to put this under yet. Skip it, or leave it out.';
+
+  @override
+  String ogSetAside(String reason) {
+    return 'The Admin set this aside: $reason';
+  }
+
+  @override
+  String ogLeft(int n) {
+    return 'Left: $n';
+  }
+
+  @override
+  String get ogFinished => 'That was the last one.';
+
+  @override
+  String get ogFinishedBody => 'You can go back to the plan now.';
+
+  @override
+  String get ogCorrect => 'It is correct';
+
+  @override
+  String get ogCheckTitle => 'Is this correct?';
+
+  @override
+  String get ogSomethingWrong => 'Something is wrong';
+
+  @override
+  String ogUnder(String path) {
+    return 'Under: $path';
+  }
+
+  @override
+  String get ogOpenDoc => 'Open the document';
+
+  @override
+  String ogEveryItem(int n) {
+    return 'See every item ($n)';
+  }
+
+  @override
+  String get ogAiDetails => 'Extraction details';
 
   @override
   String get planItemStatusVerified => 'verified';
@@ -5348,19 +5514,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sdCrewAuto =>
       'The Foreman\'s crew is added automatically. Adjust it on the activity afterwards if needed.';
-
-  @override
-  String get sdManualActivity => 'Add manual activity';
-
-  @override
-  String get sdManualName => 'Activity name';
-
-  @override
-  String get sdManualReason => 'Why is it not in the Safety Plan?';
-
-  @override
-  String get sdManualHint =>
-      'Manual activities are flagged and reviewed by the Safety Officer. They have no Safety Plan briefings.';
 
   @override
   String get wpConfirmCrew => 'Confirm crew';
@@ -7209,11 +7362,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get brSubtitleSupervisor =>
-      'Review AHA based activity briefings and crew acknowledgements';
+      'Approve activity briefings and follow crew acknowledgements';
 
   @override
   String get brSupervisorNote =>
-      'Daily text briefings use the adopted, verified AHA and issued work schedule. The Safety Officer reviews and publishes each briefing before the assigned crew receives it.';
+      'Daily text briefings use the adopted, verified AHA and issued work schedule. The Safety Officer approves each briefing, then the Site Manager confirms it, and the assigned crew receives it.';
 
   @override
   String get brOpenMeetings => 'Open Daily Safety Meetings';
@@ -7236,7 +7389,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get brForReview => 'Daily briefings for independent review';
+  String get brForReview => 'Crew briefings to publish';
 
   @override
   String get brCrewDaily => 'Crew daily briefings';
@@ -7254,7 +7407,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get brReturn => 'Return';
 
   @override
-  String get brPublished => 'Daily briefing published.';
+  String brPublishedDays(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Daily briefing published for $count days. The crew is told.',
+      one: 'Daily briefing published. The crew is told.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get brPublishHint =>
+      'The crew receives it as soon as you publish. The same work on other days is published with it.';
 
   @override
   String get brReturned => 'Briefing returned with your review note.';
@@ -7263,43 +7428,34 @@ class AppLocalizationsEn extends AppLocalizations {
   String get brUpdateFailed => 'Could not update the briefing.';
 
   @override
-  String get brAckFailed => 'Could not record your acknowledgement.';
+  String get brAckFailed => 'Could not record that you are ready.';
 
   @override
-  String get brPanelTitle => 'Your daily text and visual safety briefings';
+  String get brPanelTitle => 'Your safety briefings';
 
   @override
   String get brPanelReviewBody =>
-      'Check that the English and Kiswahili instructions match and each illustration accurately represents its control.';
+      'Look through the cards as the crew will see them, check the words match in both languages, then publish.';
 
   @override
   String get brPanelCrewBody =>
-      'Read the adopted AHA hazards and controls in English or Kiswahili, use the matching safety visuals, then acknowledge each published briefing before work.';
+      'Go through the cards, then tell us you are ready.';
 
   @override
   String get brLoadFailed => 'Could not load daily briefings.';
 
   @override
   String get brNoneCrew =>
-      'No published text briefing is available for your assigned work yet. The Site Manager must issue the week; JVA prepares drafts from assigned activities and adopted, verified AHA. The Safety Officer then reviews and publishes them before crew members can see them.';
+      'No published text briefing is available for your assigned work yet. The Site Manager must issue the week; JVA prepares drafts from assigned activities and adopted, verified AHA. The Safety Officer approves each one and the Site Manager confirms it before crew members can see it.';
 
   @override
   String get brNoneSupervisor =>
-      'No daily briefing is available yet. JVA prepares drafts on Sunday for issued activities with active Foreman/crew assignments and adopted, verified AHA hazards and controls. Opening this page also catches up the current and upcoming weeks. The Safety Officer must review and publish each draft before the crew can see it.';
+      'No daily briefing is available yet. JVA prepares drafts on Sunday for issued activities with active Foreman/crew assignments and adopted, verified AHA hazards and controls. Opening this page also catches up the current and upcoming weeks. The Safety Officer approves each draft and the Site Manager confirms it before the crew can see it.';
 
   @override
   String brAcks(int done, int total) {
-    return 'Individual acknowledgements ($done/$total)';
+    return 'Crew ready ($done/$total)';
   }
-
-  @override
-  String get brTodayActivity => 'Today\'s activity';
-
-  @override
-  String get brControlsTitle => 'Safety controls';
-
-  @override
-  String get brBriefingTextTitle => 'Today\'s briefing';
 
   @override
   String alertMoreItems(int count) {
@@ -7307,10 +7463,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get brPersonAcknowledged => 'Acknowledged';
+  String get brPersonAcknowledged => 'Ready';
 
   @override
-  String get brPersonPending => 'Pending';
+  String get brPersonPending => 'Not confirmed yet';
 
   @override
   String brReviewNoteLine(String note) {
@@ -7321,16 +7477,111 @@ class AppLocalizationsEn extends AppLocalizations {
   String get brReturnForRevision => 'Return for revision';
 
   @override
-  String get brPublishRevision => 'Publish reviewed revision';
+  String get brApprove => 'Publish briefing';
 
   @override
-  String get brPublish => 'Publish briefing';
+  String get brApproveRevision => 'Publish reviewed revision';
 
   @override
-  String get brAcknowledge => 'Acknowledge briefing';
+  String get brLanguageIssuesTitle => 'The AI language check found something';
 
   @override
-  String get brYouAcknowledged => 'You acknowledged this briefing.';
+  String get brLanguageIssuesBody =>
+      'Go back to correct the wording, or publish it if you have considered each point.';
+
+  @override
+  String get brGoBackAndEdit => 'Go back and edit';
+
+  @override
+  String get brApproveAnyway => 'Publish as written';
+
+  @override
+  String get brKiswahiliAi =>
+      'Kiswahili written by AI. If anything differs, follow the English.';
+
+  @override
+  String get brKiswahiliAiEdited =>
+      'Kiswahili written by AI and edited by the Safety Officer. If anything differs, follow the English.';
+
+  @override
+  String get brCheckNoIssues => 'AI language check: no issues found.';
+
+  @override
+  String brCheckIssues(int count) {
+    return 'AI language check: $count point(s) to consider.';
+  }
+
+  @override
+  String get brCheckUnavailable =>
+      'AI language check: not available. Compare both languages yourself.';
+
+  @override
+  String get brAcknowledge => 'I\'ve read this. I\'m ready to work safely';
+
+  @override
+  String get brYouAcknowledged => 'You confirmed you are ready for this work.';
+
+  @override
+  String get brStart => 'Start briefing';
+
+  @override
+  String get brReadAgain => 'See it again';
+
+  @override
+  String get brPreview => 'See it as the crew does';
+
+  @override
+  String brCoverCounts(int hazards) {
+    String _temp0 = intl.Intl.pluralLogic(
+      hazards,
+      locale: localeName,
+      other: '$hazards things to watch for',
+      one: '1 thing to watch for',
+      zero: '',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get brCoverTitle => 'Before you start';
+
+  @override
+  String get brWatchOut => 'Watch out!';
+
+  @override
+  String get brDoThis => 'Do this';
+
+  @override
+  String get brWearThis => 'Wear this today';
+
+  @override
+  String get brInFull => 'The briefing in full';
+
+  @override
+  String get brReadyTitle => 'Are you ready?';
+
+  @override
+  String get brReadyBody =>
+      'If anything is unsafe, stop and tell your Foreman.';
+
+  @override
+  String get brNext => 'Next';
+
+  @override
+  String get brBack => 'Back';
+
+  @override
+  String brPageOf(int page, int total) {
+    return 'Card $page of $total';
+  }
+
+  @override
+  String brEarlier(int count) {
+    return 'Earlier briefings ($count)';
+  }
+
+  @override
+  String get brWords => 'The words the crew reads';
 
   @override
   String get brEnglishWording => 'English wording for review';
@@ -7346,29 +7597,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get briefingStatusPublished => 'published';
-
-  @override
-  String get visualPpe => 'Personal protective equipment';
-
-  @override
-  String get visualFallProtection => 'Fall protection';
-
-  @override
-  String get visualEdgeProtection => 'Edge protection';
-
-  @override
-  String get visualToolSafety => 'Tool safety';
-
-  @override
-  String get visualManualHandling => 'Manual handling';
-
-  @override
-  String get visualWorkArea => 'Work area';
-
-  @override
-  String visualIllustration(String name) {
-    return '$name illustration';
-  }
 
   @override
   String get emergencyAmbulance => 'Ambulance';
@@ -8636,6 +8864,36 @@ class AppLocalizationsEn extends AppLocalizations {
   String get preStartPicVehicles => 'Vehicles & plant';
 
   @override
+  String get preStartPicHandTools => 'Hand tools';
+
+  @override
+  String get preStartPicHarness => 'Harness';
+
+  @override
+  String get preStartPicMask => 'Dust mask';
+
+  @override
+  String get preStartPicClothes => 'Work clothes';
+
+  @override
+  String get preStartPicFallingObjects => 'Falling objects';
+
+  @override
+  String get preStartPicFumes => 'Dust & fumes';
+
+  @override
+  String get preStartPicSharp => 'Sharp edges';
+
+  @override
+  String get preStartPicSlips => 'Slips & trips';
+
+  @override
+  String get preStartPicHeavy => 'Heavy loads';
+
+  @override
+  String get preStartPicHeat => 'Sun & heat';
+
+  @override
   String outboxFailed(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -8730,6 +8988,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get outboxLabelHazard => 'Hazard report';
+
+  @override
+  String get outboxLabelStopWork => 'Stop Work';
 
   @override
   String get outboxLabelNearMiss => 'Near-miss report';
@@ -8846,6 +9107,369 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get notifTypeStopWork => 'Stop Work';
+
+  @override
+  String get stopWorkSubtitle =>
+      'Where work is stopped, and what must be done before it resumes.';
+
+  @override
+  String stopWorkActiveChip(int count) {
+    return '$count stopped now';
+  }
+
+  @override
+  String get stopWorkRecord => 'Record a Stop Work';
+
+  @override
+  String get stopWorkRecordSubtitle =>
+      'Stop the work on site first. Then record it here.';
+
+  @override
+  String get stopWorkSectionActive => 'Stopped now';
+
+  @override
+  String get stopWorkSectionPast => 'Work resumed';
+
+  @override
+  String get stopWorkNoneActive => 'No work is stopped.';
+
+  @override
+  String get stopWorkLoadFailed => 'Could not load Stop Work records.';
+
+  @override
+  String get stopWorkStatusStopped => 'Work stopped';
+
+  @override
+  String get stopWorkStatusResumed => 'Resumed';
+
+  @override
+  String get stopWorkSeverityLow => 'Low';
+
+  @override
+  String get stopWorkSeverityMedium => 'Medium';
+
+  @override
+  String get stopWorkSeverityHigh => 'High';
+
+  @override
+  String get stopWorkSeverityCritical => 'Critical';
+
+  @override
+  String get stopWorkWholeSite => 'The whole site';
+
+  @override
+  String get stopWorkOneActivity => 'One activity';
+
+  @override
+  String get stopWorkWhatStops => 'What must stop?';
+
+  @override
+  String get stopWorkWhy => 'Why is work stopped?';
+
+  @override
+  String get stopWorkWhyHint => 'What is unsafe, and what must not continue';
+
+  @override
+  String get stopWorkWhyRequired => 'Describe why work is stopped.';
+
+  @override
+  String get stopWorkHowSerious => 'How serious is it?';
+
+  @override
+  String get stopWorkWhoCalled => 'Who called the stop?';
+
+  @override
+  String get stopWorkCalledByMe => 'I did';
+
+  @override
+  String get stopWorkCallerWorker => 'A Worker';
+
+  @override
+  String get stopWorkCallerForeman => 'A Foreman';
+
+  @override
+  String get stopWorkCallerSiteManager => 'The Site Manager';
+
+  @override
+  String get stopWorkCallerSafetyOfficer => 'A Safety Officer';
+
+  @override
+  String get stopWorkCallerSubcontractor => 'A subcontractor';
+
+  @override
+  String get stopWorkCallerVisitor => 'A visitor';
+
+  @override
+  String get stopWorkCallerClient => 'The client';
+
+  @override
+  String get stopWorkCallerOther => 'Someone else';
+
+  @override
+  String get stopWorkCallerOccupant => 'An occupant of the building';
+
+  @override
+  String get stopWorkCallerName => 'Their name';
+
+  @override
+  String get stopWorkCallerNameRequired => 'Enter their name.';
+
+  @override
+  String get stopWorkCallerCompany => 'Their company (optional)';
+
+  @override
+  String get stopWorkRecorded =>
+      'Stop Work recorded. The Safety Officer, the Site Manager and the site\'s Foremen are being told.';
+
+  @override
+  String get stopWorkSavedOffline =>
+      'No signal - this is saved on this phone and will be sent by itself. Nobody has been told yet: keep the work stopped, and call the Safety Officer now.';
+
+  @override
+  String get stopWorkKeepStopped =>
+      'Work stays stopped until a Safety Officer authorises it to resume.';
+
+  @override
+  String stopWorkRecordedBy(String name) {
+    return 'Recorded by $name';
+  }
+
+  @override
+  String stopWorkCalledBy(String name, String relationship) {
+    return 'Called by $name ($relationship)';
+  }
+
+  @override
+  String get stopWorkFromIncident =>
+      'Stopped automatically because of a serious or dangerous incident. The Foreman leads the headcount and the emergency response.';
+
+  @override
+  String get stopWorkBeforeResuming => 'Before work resumes';
+
+  @override
+  String get stopWorkNoActions => 'No corrective actions are linked.';
+
+  @override
+  String stopWorkActionCount(int count) {
+    return '$count corrective action(s) must be completed and verified first.';
+  }
+
+  @override
+  String get stopWorkLinkAction => 'Link a corrective action';
+
+  @override
+  String get stopWorkLinkHint =>
+      'Choose an open action at this site. Work cannot resume until it is completed and verified.';
+
+  @override
+  String get stopWorkNothingToLink =>
+      'There are no other open corrective actions at this site. Create one from the hazard or incident first.';
+
+  @override
+  String get stopWorkUnlink => 'Unlink';
+
+  @override
+  String get stopWorkUnlinkTitle => 'Why is this action being unlinked?';
+
+  @override
+  String get stopWorkReason => 'Reason';
+
+  @override
+  String get stopWorkResume => 'Authorise work to resume';
+
+  @override
+  String get stopWorkResumeBlocked =>
+      'Every linked corrective action must be completed and verified before you can authorise work to resume.';
+
+  @override
+  String get stopWorkResumeTitle => 'Is it safe to resume?';
+
+  @override
+  String get stopWorkResumeBody =>
+      'Describe what you checked on site. The Site Manager and the site\'s Foremen are told that work may resume. This cannot be undone.';
+
+  @override
+  String get stopWorkResumeNote => 'What you checked';
+
+  @override
+  String stopWorkResumedBy(String name) {
+    return '$name authorised work to resume';
+  }
+
+  @override
+  String get stopWorkResumedDone => 'Work may resume. The site has been told.';
+
+  @override
+  String get stopWorkKpi => 'Work stopped';
+
+  @override
+  String get stopWorkWhatHappened => 'What happened';
+
+  @override
+  String get stopWorkNotRecordedYet => 'Not recorded yet';
+
+  @override
+  String get stopWorkNotRecordedBody =>
+      'Was anyone in danger or hurt? Work cannot resume until this is answered.';
+
+  @override
+  String get stopWorkRecordResponse => 'Record what happened';
+
+  @override
+  String get stopWorkUpdateResponse => 'Update what happened';
+
+  @override
+  String get stopWorkDangerQuestion => 'Was anyone in danger or hurt?';
+
+  @override
+  String get stopWorkDangerYes => 'People were in danger';
+
+  @override
+  String get stopWorkDangerNo => 'Nobody was in danger';
+
+  @override
+  String get stopWorkYes => 'Yes';
+
+  @override
+  String get stopWorkNo => 'No';
+
+  @override
+  String get stopWorkWhatWasDone => 'What was done?';
+
+  @override
+  String get stopWorkDidEvacuate => 'Everyone was moved to safety';
+
+  @override
+  String get stopWorkDidClose => 'The area was closed off';
+
+  @override
+  String get stopWorkDidFirstAid => 'First aid was given';
+
+  @override
+  String get stopWorkDidAmbulance => 'An ambulance was called';
+
+  @override
+  String get stopWorkDidFire => 'The fire service was called';
+
+  @override
+  String get stopWorkDidPolice => 'The police were called';
+
+  @override
+  String get stopWorkDidPower => 'Power or machines were switched off';
+
+  @override
+  String get stopWorkHowManyHurt => 'How many people were hurt?';
+
+  @override
+  String get stopWorkHowManyHospital => 'How many were taken to hospital?';
+
+  @override
+  String get stopWorkHospitalName => 'Which hospital?';
+
+  @override
+  String stopWorkHurt(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count people were hurt',
+      one: '1 person was hurt',
+      zero: 'Nobody was hurt',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String stopWorkHospital(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count taken to hospital',
+      one: '1 taken to hospital',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get stopWorkResponseNote => 'Anything else (optional)';
+
+  @override
+  String get stopWorkNoNames =>
+      'Do not write the names of people who were hurt. Report an incident for the details.';
+
+  @override
+  String get stopWorkSaveResponse => 'Save';
+
+  @override
+  String get stopWorkCountMine => 'Count my crew';
+
+  @override
+  String get stopWorkCountWhole => 'Count the whole site';
+
+  @override
+  String stopWorkCountCrew(String name) {
+    return 'Crew of $name';
+  }
+
+  @override
+  String stopWorkCountSite(String name) {
+    return 'Whole site, counted by $name';
+  }
+
+  @override
+  String stopWorkCounted(int here, int expected) {
+    return '$here of $expected accounted for';
+  }
+
+  @override
+  String get stopWorkExpected => 'How many were at work?';
+
+  @override
+  String get stopWorkAccounted => 'How many are accounted for?';
+
+  @override
+  String get stopWorkEveryoneHere => 'Everyone is here';
+
+  @override
+  String get stopWorkTooMany => 'This is more than were at work.';
+
+  @override
+  String stopWorkMissing(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count people are missing. Tell the emergency services.',
+      one: '1 person is missing. Tell the emergency services.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get stopWorkCountNote =>
+      'Who is missing, or where they were last seen (optional)';
+
+  @override
+  String get stopWorkSaveCount => 'Save headcount';
+
+  @override
+  String get stopWorkCountSaved => 'Headcount saved.';
+
+  @override
+  String get stopWorkResponseSaved => 'Saved.';
+
+  @override
+  String get stopWorkNeedResponse => 'First record what happened.';
+
+  @override
+  String get stopWorkNeedCount =>
+      'First confirm that everyone is accounted for.';
+
+  @override
+  String get stopWorkAnyone =>
+      'Anyone can stop unsafe work: occupants, visitors and crew. Record it for someone who has no account.';
+
+  @override
+  String get stopWorkNextStep =>
+      'Next: open this stop in the list and record what happened. Foremen count their crews.';
 
   @override
   String get camNoCamera => 'No camera was found on this device.';
@@ -9033,8 +9657,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get wpTitle => 'Weekly Planner';
 
   @override
-  String get wpSubtitle =>
-      'Plan the week from the Gantt, then publish it to the crews';
+  String get wpSubtitle => 'Choose the work, the days and the Foremen';
 
   @override
   String get wpNotStarted => 'Not started';
@@ -9064,7 +9687,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get wpPublishedBody =>
-      'Crews can see their work. Every change now needs a reason.';
+      'Crews can see their work. You can add work at any time; changing or cancelling work asks for a reason.';
 
   @override
   String wpToPlan(int count) {
@@ -9105,7 +9728,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get wpNothingPlannedNoGantt =>
-      'Nothing planned yet. Use \"Add activity\" to plan work for this week.';
+      'Nothing planned yet. Tap \"Schedule work\" to start.';
 
   @override
   String wpUndated(int count) {
@@ -9172,7 +9795,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get wpMore => 'More';
 
   @override
-  String get wpEditDays => 'Edit days and people';
+  String get wpEditDays => 'Change days and sub-activities';
 
   @override
   String get wpChangeReasonTitle => 'Reason for changing a published week';
@@ -9190,17 +9813,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'More than one published activity has this name.';
 
   @override
-  String get wpAddActivity => 'Add activity';
-
-  @override
   String get wpCrews => 'Crews';
 
   @override
   String get wpCrewsTitle => 'Crews';
-
-  @override
-  String get wpCrewsHint =>
-      'Give each worker one primary Foreman on this project. Assigning an activity to a Foreman then brings their crew.';
 
   @override
   String get wpNoWorkers => 'No workers are assigned to this site yet.';
@@ -9211,11 +9827,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String wpPrimaryForemanIs(String name) {
     return 'Foreman: $name';
-  }
-
-  @override
-  String wpPrimaryForemanFor(String name) {
-    return 'Primary Foreman for $name';
   }
 
   @override
@@ -9235,9 +9846,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get wpPublishNeedsWork =>
       'Plan at least one activity to publish the week.';
-
-  @override
-  String get wpPublishedHint => 'Published. Changes need a reason.';
 
   @override
   String get wpPublishTitle => 'Publish this week?';
@@ -9272,7 +9880,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get wpPublishAfter =>
-      'Crews will see their work and briefings. After publishing, every change needs a reason.';
+      'The Foremen and their crews are told. You can still add work afterwards.';
 
   @override
   String get wpNotYet => 'Not yet';
@@ -9369,7 +9977,324 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get wpDuplicateRows =>
-      'This activity appears in more than one Gantt row this week. Check the Gantt, then plan it once with \"Add activity\".';
+      'This activity appears in more than one Gantt row this week. Check the Gantt, then plan it once with \"Schedule work\".';
+
+  @override
+  String get pwTitle => 'Schedule work';
+
+  @override
+  String get pwWhat => '1. What work?';
+
+  @override
+  String get pwWhatHint => 'Tap one or several activities.';
+
+  @override
+  String get pwSearch => 'Search activities';
+
+  @override
+  String get pwOtherWork => 'Other activities';
+
+  @override
+  String get pwAddOwnTitle => 'Not in the list? Add it';
+
+  @override
+  String get pwAddOwnLabel => 'Name of the work';
+
+  @override
+  String get pwAddOwnNote =>
+      'Work that is not in the Safety Plan goes to the Safety Officer, who sets its controls before it starts.';
+
+  @override
+  String get pwNotInPlan => 'Not in the Safety Plan';
+
+  @override
+  String get pwAdd => 'Add';
+
+  @override
+  String get pwRemove => 'Remove';
+
+  @override
+  String pwChosen(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Chosen: $count activities',
+      one: 'Chosen: 1 activity',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get pwSubLabel => 'Add a sub-activity';
+
+  @override
+  String get pwSubHint => 'For example: lay the scaffold base';
+
+  @override
+  String pwSubActivities(String items) {
+    return 'Sub-activities: $items';
+  }
+
+  @override
+  String get pwSubTitle => 'Sub-activities';
+
+  @override
+  String get pwWhen => '2. Which days?';
+
+  @override
+  String get pwWhenHint => 'Tap any days, in any week.';
+
+  @override
+  String get pwToday => 'Today';
+
+  @override
+  String get pwTomorrow => 'Tomorrow';
+
+  @override
+  String get pwRestOfWeek => 'Rest of this week';
+
+  @override
+  String get pwNextWeek => 'Next week (Mon–Sat)';
+
+  @override
+  String get pwClearDays => 'Clear days';
+
+  @override
+  String get pwPrevMonth => 'Previous month';
+
+  @override
+  String get pwNextMonth => 'Next month';
+
+  @override
+  String get pwWho => '3. Which Foremen?';
+
+  @override
+  String get pwWhoHint =>
+      'Choose Foremen only. Each Foreman brings their own crew.';
+
+  @override
+  String get pwWhoLater =>
+      'No Foreman yet? You can save now and assign one before publishing.';
+
+  @override
+  String get pwEachOwn => 'Different Foremen for each activity';
+
+  @override
+  String get pwEachOwnHint =>
+      'For example a mason Foreman and an electrical Foreman';
+
+  @override
+  String get pwUrgent => 'Urgent';
+
+  @override
+  String get pwUrgentHint =>
+      'The Foreman and crew are reminded that this work is urgent.';
+
+  @override
+  String get pwMarkUrgent => 'Mark as urgent';
+
+  @override
+  String get pwUnmarkUrgent => 'No longer urgent';
+
+  @override
+  String get pwNeedWork => 'Choose the work';
+
+  @override
+  String get pwNeedDays => 'Choose the days';
+
+  @override
+  String pwSummary(int work, int days, int foremen) {
+    String _temp0 = intl.Intl.pluralLogic(
+      work,
+      locale: localeName,
+      other: '$work activities',
+      one: '1 activity',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      days,
+      locale: localeName,
+      other: '$days days',
+      one: '1 day',
+    );
+    String _temp2 = intl.Intl.pluralLogic(
+      foremen,
+      locale: localeName,
+      other: '$foremen Foremen',
+      one: '1 Foreman',
+      zero: 'no Foreman yet',
+    );
+    return '$_temp0 · $_temp1 · $_temp2';
+  }
+
+  @override
+  String get pwSave => 'Schedule';
+
+  @override
+  String pwSavedTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count jobs added to the schedule',
+      one: '1 job added to the schedule',
+      zero: 'Nothing was added',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get pwSavedVisible => 'The crews can see it now.';
+
+  @override
+  String get pwSavedDraft =>
+      'The crews cannot see it yet. Publish to tell them.';
+
+  @override
+  String get pwPublishNow => 'Publish and tell the crews';
+
+  @override
+  String get pwPublishLater => 'Keep planning';
+
+  @override
+  String get pwSkipped => 'Not added';
+
+  @override
+  String pwLeftOut(String names) {
+    return 'Left out until they finish project induction: $names';
+  }
+
+  @override
+  String get pwDiscardTitle => 'Leave without saving?';
+
+  @override
+  String get pwDiscardBody => 'What you chose will be lost.';
+
+  @override
+  String get pwDiscardLeave => 'Leave';
+
+  @override
+  String get pwDiscardStay => 'Stay';
+
+  @override
+  String get pwAllProjects => 'All projects';
+
+  @override
+  String get pwAllProjectsHint =>
+      'Every project\'s work this week. Red is urgent. Tap any work or project to plan its week.';
+
+  @override
+  String get pwSearchProjects => 'Search projects';
+
+  @override
+  String pwActivitiesCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count jobs planned',
+      one: '1 job planned',
+      zero: 'No work planned',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String pwNeedForeman(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count need a Foreman',
+      one: '1 needs a Foreman',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get pwNeedsForeman => 'Needs a Foreman';
+
+  @override
+  String pwUrgentCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count urgent',
+      one: '1 urgent',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get pwNoPlanYet => 'No Safety Plan yet';
+
+  @override
+  String pwControls(String text) {
+    return 'Controls: $text';
+  }
+
+  @override
+  String get pwControlsNeeded =>
+      'The Safety Officer has not set the controls yet';
+
+  @override
+  String get pwSetControls => 'Set controls';
+
+  @override
+  String get pwChangeControls => 'Change controls';
+
+  @override
+  String get pwControlsLabel => 'What must the crew do to work safely?';
+
+  @override
+  String get pwControlsSaved => 'Controls saved. The crew can see them.';
+
+  @override
+  String get pwCrewsHint =>
+      'Tap a Foreman to choose their crew. Foremen can also do this themselves.';
+
+  @override
+  String pwNoForemanWorkers(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count workers have no Foreman',
+      one: '1 worker has no Foreman',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String pwCrewOf(String name) {
+    return 'Crew of $name';
+  }
+
+  @override
+  String get pwMyCrew => 'My crew';
+
+  @override
+  String get pwMyCrewHint =>
+      'Choose who works with you. They are added to the work the Site Manager gives you.';
+
+  @override
+  String get pwCrewSaved => 'Crew saved.';
+
+  @override
+  String get pwReasonWeather => 'Weather';
+
+  @override
+  String get pwReasonMaterials => 'Materials or equipment';
+
+  @override
+  String get pwReasonPeople => 'People not available';
+
+  @override
+  String get pwReasonSafety => 'Safety';
+
+  @override
+  String get pwReasonPlan => 'The plan changed';
+
+  @override
+  String get pwReasonOther => 'Another reason';
+
+  @override
+  String get pwPastDays => 'Days already worked stay on the schedule.';
 
   @override
   String get alertCatA => 'Activity briefing';

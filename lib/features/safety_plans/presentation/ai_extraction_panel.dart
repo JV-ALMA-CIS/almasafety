@@ -1077,17 +1077,15 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
       _snack(context.l10n.axNoParent);
       return;
     }
-    final result = await showDialog<_AdoptChoice>(
-      context: context,
-      builder: (_) => _AdoptDialog(
-        proposal: p,
-        edit: edit,
-        parents: needsParent ? parents : const [],
-        requiresParentSelection: needsParent,
-        initiallySelectedParentId: needsParent && parents.length == 1
-            ? parents.single.id
-            : null,
-      ),
+    final result = await showAdoptDialog(
+      context,
+      proposal: p,
+      edit: edit,
+      parents: needsParent ? parents : const [],
+      requiresParentSelection: needsParent,
+      initiallySelectedParentId: needsParent && parents.length == 1
+          ? parents.single.id
+          : null,
     );
     if (result == null || !mounted) return;
     await _act(
@@ -1185,9 +1183,30 @@ class _RejectDialogState extends State<_RejectDialog> {
   );
 }
 
-/// The Admin's corrections and parent choice.
-class _AdoptChoice {
-  const _AdoptChoice({this.fields, this.sourceText, this.parentItemId});
+/// Asks for the corrected wording and/or the parent; null when cancelled.
+Future<AdoptChoice?> showAdoptDialog(
+  BuildContext context, {
+  required AiProposal proposal,
+  required bool edit,
+  required List<PlanItem> parents,
+  bool requiresParentSelection = false,
+  String? initiallySelectedParentId,
+  String? note,
+}) => showDialog<AdoptChoice>(
+  context: context,
+  builder: (_) => _AdoptDialog(
+    proposal: proposal,
+    edit: edit,
+    parents: parents,
+    requiresParentSelection: requiresParentSelection,
+    initiallySelectedParentId: initiallySelectedParentId,
+    note: note,
+  ),
+);
+
+/// The decider's corrections and parent choice.
+class AdoptChoice {
+  const AdoptChoice({this.fields, this.sourceText, this.parentItemId});
 
   final Map<String, String>? fields;
   final String? sourceText;
@@ -1211,6 +1230,7 @@ class _AdoptDialog extends StatefulWidget {
     required this.parents,
     this.requiresParentSelection = false,
     this.initiallySelectedParentId,
+    this.note,
   });
 
   final AiProposal proposal;
@@ -1218,6 +1238,9 @@ class _AdoptDialog extends StatefulWidget {
   final List<PlanItem> parents;
   final bool requiresParentSelection;
   final String? initiallySelectedParentId;
+
+  /// A warning shown above the form.
+  final String? note;
 
   @override
   State<_AdoptDialog> createState() => _AdoptDialogState();
@@ -1287,6 +1310,10 @@ class _AdoptDialogState extends State<_AdoptDialog> {
                   localizedAiCitation(l10n, widget.proposal.citation),
                 ),
               ),
+              if (widget.note != null) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Text(widget.note!, style: AppTextStyles.label),
+              ],
               if (widget.edit) ...[
                 for (final e in _fields.entries) ...[
                   const SizedBox(height: AppSpacing.sm),
@@ -1362,7 +1389,7 @@ class _AdoptDialogState extends State<_AdoptDialog> {
               ? null
               : () => Navigator.pop(
                   context,
-                  _AdoptChoice(
+                  AdoptChoice(
                     fields: widget.edit ? _changedFields() : null,
                     sourceText:
                         widget.edit &&

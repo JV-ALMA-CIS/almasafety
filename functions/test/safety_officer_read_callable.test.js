@@ -227,6 +227,44 @@ describe("Safety Officer read callables — refused outside her scope", () => {
 });
 
 // ---------------------------------------------------------------------------
+describe("Safety Officer reports at any site", () => {
+  const hazard = (organizationId = JV) => ({organizationId,
+    siteId: "site-3", hazardId: "hazard-new", category: "other",
+    description: "x"});
+  const incident = (organizationId = JV) => ({organizationId,
+    siteId: "site-3", incidentId: "incident-new", type: "injury",
+    description: "x",
+    occurredAt: new Date(Date.now() - 60000).toISOString()});
+
+  test("hazards and incidents", async () => {
+    await writes.hazard.createHazard.run(call(SO, hazard()));
+    await writes.incident.createIncident.run(call(SO, incident()));
+    const root = `organizations/${JV}`;
+    for (const path of ["hazards/hazard-new", "incidents/incident-new"]) {
+      expect((await db.doc(`${root}/${path}`).get()).data())
+        .toMatchObject({siteId: "site-3", reportedByUid: SO});
+    }
+  });
+
+  test("not in another organization, nor with a malformed or suspended " +
+    "membership", async () => {
+    const refused = async (organizationId) => {
+      await expect(writes.hazard.createHazard
+        .run(call(SO, hazard(organizationId))))
+        .rejects.toMatchObject({code: "permission-denied"});
+      await expect(writes.incident.createIncident
+        .run(call(SO, incident(organizationId))))
+        .rejects.toMatchObject({code: "permission-denied"});
+    };
+    await refused(OTHER);
+    await seedPerson(SO, JV, "safetyOfficer", {siteIds: ["site-3"]});
+    await refused(JV);
+    await seedPerson(SO, JV, "safetyOfficer", {status: "suspended"});
+    await refused(JV);
+  });
+});
+
+// ---------------------------------------------------------------------------
 describe("Safety Officer still cannot write, approve, assign or close", () => {
   beforeEach(async () => {
     const root = `organizations/${JV}`;
@@ -262,9 +300,6 @@ describe("Safety Officer still cannot write, approve, assign or close", () => {
     ["linkHazardCorrectiveAction", writes.hazard.linkHazardCorrectiveAction,
       {organizationId: JV, hazardId: "hazard-1", title: "Fix",
         description: "x", assignedTo: `wk-${JV}`, dueDate: due}],
-    ["createHazard", writes.hazard.createHazard,
-      {organizationId: JV, siteId: "site-3", hazardId: "hazard-new",
-        category: "other", description: "x"}],
     ["updateCorrectiveActionStatus",
       writes.action.updateCorrectiveActionStatus,
       {organizationId: JV, actionId: "action-1", status: "completed"}],
@@ -272,10 +307,6 @@ describe("Safety Officer still cannot write, approve, assign or close", () => {
       {organizationId: JV, incidentId: "incident-1", severity: "minor"}],
     ["closeIncident", writes.incident.closeIncident,
       {organizationId: JV, incidentId: "incident-1", rootCause: "x"}],
-    ["createIncident", writes.incident.createIncident,
-      {organizationId: JV, siteId: "site-3", incidentId: "incident-new",
-        type: "injury", description: "x",
-        occurredAt: new Date(Date.now() - 60000).toISOString()}],
     ["createSafetyAlert", writes.alert.createSafetyAlert,
       {organizationId: JV, projectId: "project-2", siteId: "site-3",
         title: "x", description: "x", severity: "high",
@@ -284,10 +315,6 @@ describe("Safety Officer still cannot write, approve, assign or close", () => {
       {organizationId: JV, alertId: "alert-1"}],
     ["resolveSafetyAlert", writes.alert.resolveSafetyAlert,
       {organizationId: JV, alertId: "alert-1"}],
-    ["signOffInspection", writes.inspection.signOffInspection,
-      {organizationId: JV, inspectionId: "inspection-1"}],
-    ["startInspection", writes.inspection.startInspection,
-      {organizationId: JV, siteId: "site-3", templateId: "t-1"}],
     ["acceptRiskAssessment", writes.aha.acceptRiskAssessment,
       {organizationId: JV, id: "aha-1"}],
     ["saveManHours", writes.manHours.saveManHours,
@@ -295,8 +322,6 @@ describe("Safety Officer still cannot write, approve, assign or close", () => {
         workers: 1}],
     ["markManHoursReported", writes.manHours.markManHoursReported,
       {organizationId: JV, month: "2026-10"}],
-    ["recordSafetyMeeting", writes.safetyMeeting.recordSafetyMeeting,
-      {organizationId: JV, kind: "weeklyEmployee", siteId: "site-3"}],
     ["createProject", writes.organization.createProject,
       {organizationId: JV, name: "x", code: "x"}],
     ["createSite", writes.organization.createSite,

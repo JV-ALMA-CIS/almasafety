@@ -1943,8 +1943,10 @@ export const getSafetyPlanVersionSummary = onCall(async (request) => {
 
 /**
  * The Safety Officer's REVIEW QUEUE: every plan version awaiting their
- * verification (`inReview`) — plus, for an Admin, versions still in draft
- * and reviewed versions awaiting publication.
+ * verification (`inReview`), and drafts with adopted items the Admin has
+ * not sent on (some may still need their place chosen) unless the officer
+ * returned them — plus, for an Admin, every draft and reviewed versions
+ * awaiting publication.
  */
 export const getSafetyPlanReviewQueue = onCall(async (request) => {
   const organizationId = arg(request, "organizationId");
@@ -1953,14 +1955,16 @@ export const getSafetyPlanReviewQueue = onCall(async (request) => {
     .collection(`organizations/${organizationId}/safety_plans`)
     .where("openVersionId", "!=", null)
     .get();
-  const wanted = caller.role === "safetyOfficer" ?
-    ["inReview"] :
-    ["draft", "inReview", "reviewed"];
+  const officer = caller.role === "safetyOfficer";
   const entries = [];
   for (const plan of plans.docs) {
     const summary = await versionSummary(organizationId, plan.id,
       plan.data().openVersionId);
-    if (wanted.includes(summary.status as string)) entries.push(summary);
+    const wanted = officer ? summary.status === "inReview" ||
+      (summary.status === "draft" && !summary.returnedReason &&
+        ((summary.items as Data)?.active ?? 0) > 0) :
+      ["draft", "inReview", "reviewed"].includes(summary.status as string);
+    if (wanted) entries.push(summary);
   }
   return {entries};
 });

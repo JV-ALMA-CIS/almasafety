@@ -143,6 +143,16 @@ async function requireAdmin(request: CallableRequest): Promise<string> {
 }
 
 /**
+ * Who decides a proposal, and while the version is in which states: the
+ * Admin in draft; the Safety Officer also during their own review, so an
+ * item that still needs its place never sends the plan back.
+ */
+interface Triager {
+  uid: string;
+  statuses: readonly string[];
+}
+
+/**
  * Authorises whoever may TRIAGE proposals (read them, adopt, reject or
  * defer): an active Admin, or the organization's Safety Officer — the
  * knowledgeable role that sorts the few exceptions the extraction
@@ -153,10 +163,10 @@ async function requireAdmin(request: CallableRequest): Promise<string> {
  *
  * @param {CallableRequest} request the request.
  * @param {string} organizationId the organization.
- * @return {Promise<string>} the caller's uid.
+ * @return {Promise<Triager>} the caller and when they may decide.
  */
 async function requireProposalTriager(
-  request: CallableRequest, organizationId: string): Promise<string> {
+  request: CallableRequest, organizationId: string): Promise<Triager> {
   const uid = request.auth?.uid;
   if (!uid) throw denied();
   const db = getFirestore();
@@ -166,13 +176,13 @@ async function requireProposalTriager(
   ]);
   try {
     requireContentGovernanceAdmin(profile.data());
-    return uid;
+    return {uid, statuses: ["draft"]};
   } catch {
     // Not an Admin: fall through to the Safety Officer check.
   }
   if (profile.data()?.accountStatus === "active" &&
     hasRoleCapability(membership.data(), "verification.siteSafety")) {
-    return uid;
+    return {uid, statuses: ["draft", "inReview"]};
   }
   throw denied();
 }
@@ -663,9 +673,10 @@ export const adoptSafetyPlanAiProposal = onCall(async (request) => {
   const proposalId = arg(request, "proposalId", 128);
   const data = (request.data ?? {}) as Record<string, unknown>;
   const parentItemId = optionalArg(request, "parentItemId", 128);
-  const uid = await requireProposalTriager(request, organizationId);
+  const {uid, statuses} = await requireProposalTriager(request,
+    organizationId);
   return adoptProposal({organizationId, planId, versionId, proposalId,
-    data, parentItemId, uid});
+    data, parentItemId, uid, statuses});
 });
 
 /**
@@ -676,17 +687,17 @@ export const adoptSafetyPlanAiProposal = onCall(async (request) => {
  */
 async function adoptProposal(a: {organizationId: string; planId: string;
   versionId: string; proposalId: string; data: Record<string, unknown>;
-  parentItemId: string | null; uid: string}):
+  parentItemId: string | null; uid: string; statuses: readonly string[]}):
   Promise<Record<string, unknown>> {
   const {organizationId, planId, versionId, proposalId, data, parentItemId,
-    uid} = a;
+    uid, statuses} = a;
   const db = getFirestore();
   const refs = aiRefs(organizationId, planId, versionId);
   const proposalRef = refs.proposals.doc(proposalId);
 
   return db.runTransaction(async (tx) => {
     const version = await load(tx, refs.version, "plan version");
-    requireStatus(version, ["draft"], "adopt proposals into");
+    requireStatus(version, statuses, "adopt proposals into");
     const proposal = await undecidedProposal(tx, proposalRef, refs.runs);
     const citations = data.citations ?? [{
       documentRevisionId: proposal.citation.documentRevisionId,
@@ -834,10 +845,11 @@ export const adoptAllSafetyPlanAiProposals = onCall(
     ) {
       throw new HttpsError("invalid-argument", "Unknown proposal type.");
     }
-    const uid = await requireProposalTriager(request, organizationId);
+    const {uid, statuses} = await requireProposalTriager(request,
+      organizationId);
     const refs = aiRefs(organizationId, planId, versionId);
     const version = (await refs.version.get()).data();
-    if (!version || version.status !== "draft") {
+    if (!version || !statuses.includes(version.status)) {
       throw new HttpsError("failed-precondition",
         "Proposals can only be adopted into a draft version.");
     }
@@ -896,7 +908,7 @@ export const adoptAllSafetyPlanAiProposals = onCall(
             "individually first; reject the duplicates.");
         }
         await adoptProposal({organizationId, planId, versionId,
-          proposalId: d.id, data: {}, parentItemId: null, uid});
+          proposalId: d.id, data: {}, parentItemId: null, uid, statuses});
         adopted++;
       } catch (e) {
         skipped.push({proposalId: d.id,
@@ -914,12 +926,13 @@ export const rejectSafetyPlanAiProposal = onCall(async (request) => {
   const versionId = arg(request, "versionId");
   const proposalId = arg(request, "proposalId", 128);
   const reason = optionalArg(request, "reason", 1000);
-  const uid = await requireProposalTriager(request, organizationId);
+  const {uid, statuses} = await requireProposalTriager(request,
+    organizationId);
   const refs = aiRefs(organizationId, planId, versionId);
   const proposalRef = refs.proposals.doc(proposalId);
   await getFirestore().runTransaction(async (tx) => {
     const version = await load(tx, refs.version, "plan version");
-    requireStatus(version, ["draft"], "decide proposals on");
+    requireStatus(version, statuses, "decide proposals on");
     await undecidedProposal(tx, proposalRef, refs.runs);
     tx.update(proposalRef, {status: "rejected", rejectReason: reason,
       decidedBy: uid, decidedAt: FieldValue.serverTimestamp()});
@@ -942,12 +955,13 @@ export const deferSafetyPlanAiProposal = onCall(async (request) => {
   const versionId = arg(request, "versionId");
   const proposalId = arg(request, "proposalId", 128);
   const reason = arg(request, "reason", 1000);
-  const uid = await requireProposalTriager(request, organizationId);
+  const {uid, statuses} = await requireProposalTriager(request,
+    organizationId);
   const refs = aiRefs(organizationId, planId, versionId);
   const proposalRef = refs.proposals.doc(proposalId);
   await getFirestore().runTransaction(async (tx) => {
     const version = await load(tx, refs.version, "plan version");
-    requireStatus(version, ["draft"], "decide proposals on");
+    requireStatus(version, statuses, "decide proposals on");
     await undecidedProposal(tx, proposalRef, refs.runs);
     tx.update(proposalRef, {status: "deferred", deferReason: reason,
       deferredBy: uid, deferredAt: FieldValue.serverTimestamp()});

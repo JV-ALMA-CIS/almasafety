@@ -23,6 +23,7 @@ import 'package:jva_safety/features/organizations/data/organization_repository.d
 import 'package:jva_safety/features/organizations/data/project_repository.dart';
 import 'package:jva_safety/features/organizations/data/site_repository.dart';
 import 'package:jva_safety/features/safety_alerts/data/safety_alert_repository.dart';
+import 'package:jva_safety/features/stop_work/data/stop_work_repository.dart';
 
 class _FakeSession extends SessionController {
   _FakeSession({
@@ -157,6 +158,10 @@ void main() {
               firestoreService: firestoreService,
             ),
             safetyAlertRepository: SafetyAlertRepository(
+              firestoreService: firestoreService,
+              organizationId: resolvedOrganizationId,
+            ),
+            stopWorkRepository: StopWorkRepository(
               firestoreService: firestoreService,
               organizationId: resolvedOrganizationId,
             ),

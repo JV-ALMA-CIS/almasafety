@@ -17,9 +17,17 @@
  *  - Only an active Site Manager schedules (cross-project operational
  *    scope). Admin, Safety Officers, Foremen and Workers read only
  *    (Admin not at all).
- *  - Only activities of the site's ACTIVE published baseline; no manual
- *    activity ever. A Foreman must be assigned to the site; the crew must
- *    be Workers assigned to the site. The trade is the work package's.
+ *  - Activities come from the site's ACTIVE published baseline. Work that
+ *    is missing from it may be added by hand (kind `manual`): it has no AHA,
+ *    so it is not cleared until a Safety Officer records the controls it
+ *    needs (`checkManualActivity`). SUB-ACTIVITIES (`subActivities`) are
+ *    names the Site Manager adds under a baseline activity; that activity's
+ *    AHA, hazards and controls apply to them. A Foreman must be assigned to
+ *    the site; the crew must be Workers assigned to the site. The trade is
+ *    the work package's.
+ *  - The Site Manager plans in one step with `scheduleWork`
+ *    (`schedule_planning_callable.ts`): several activities, any dates,
+ *    several Foremen. Each Foreman's crew is filled in by the server.
  *  - An activity blocked by an outstanding gap (R2
  *    `blockedActivityItemIds`) or by an active Stop Work cannot be
  *    normally scheduled, issued or executed. The ONLY exception is an
@@ -27,8 +35,9 @@
  *    `authorizesNormalWork: false`; it never authorises normal work and
  *    never resumes stopped work — only a Safety Officer authorises
  *    resumption (`stop_work_callable.ts`).
- *  - A week is `draft` until ISSUED. Every change to an ISSUED week is a
- *    material change and needs a reason. Every change is in `history`.
+ *  - A week is `draft` until ISSUED. Changing or cancelling work in an
+ *    ISSUED week needs a reason. ADDING work to it, and a Foreman confirming
+ *    the crew, are everyday steps and do not. Everything is in `history`.
  *  - When a new baseline is published, current and future weeks are
  *    REBASED onto it ([rebaseSchedulesForBaseline]); entries for activities
  *    no longer in it become `needsReplanning`; people on new or changed
@@ -58,6 +67,7 @@ import {
   hasRoleCapability,
   operationalScope,
 } from "./permissions";
+import {clearedForemanCrew, sitePeople} from "./crew_callable";
 import {requiredString} from "./safety_plan_model";
 import {activityWorkTypeKeys} from "./activity_work_types";
 import {
@@ -111,7 +121,7 @@ function denied(): HttpsError {
  * @param {string} message the message.
  * @return {HttpsError} the error.
  */
-function precondition(message: string): HttpsError {
+export function precondition(message: string): HttpsError {
   return new HttpsError("failed-precondition", message);
 }
 
@@ -123,7 +133,11 @@ function precondition(message: string): HttpsError {
  * @param {number} [max] the longest accepted value.
  * @return {string} the value.
  */
-function arg(request: CallableRequest, field: string, max = 200): string {
+export function arg(
+  request: CallableRequest,
+  field: string,
+  max = 200
+): string {
   return requiredString((request.data ?? {})[field], field, max);
 }
 
@@ -135,7 +149,7 @@ function arg(request: CallableRequest, field: string, max = 200): string {
  * @param {number} [max] the longest accepted value.
  * @return {string | null} the value.
  */
-function optionalArg(
+export function optionalArg(
   request: CallableRequest,
   field: string,
   max = 1000
@@ -156,7 +170,7 @@ function optionalArg(
  * @param {string} organizationId the organization.
  * @return {Promise<string>} the Site Manager's uid.
  */
-async function requireScheduler(
+export async function requireScheduler(
   request: CallableRequest,
   organizationId: string
 ): Promise<string> {
@@ -208,7 +222,7 @@ async function requireReader(
  * @param {string} siteId the site.
  * @return {Promise<object>} the site, baseline and items.
  */
-async function loadBaseline(
+export async function loadBaseline(
   tx: Transaction | null,
   organizationId: string,
   siteId: string
@@ -257,7 +271,7 @@ function toBaselineItem(id: string, data: Data): BaselineItem {
  * @param {string} siteId the site.
  * @return {Promise<ActiveStop[]>} the stops.
  */
-async function loadActiveStops(
+export async function loadActiveStops(
   tx: Transaction | null,
   organizationId: string,
   siteId: string
@@ -279,7 +293,7 @@ async function loadActiveStops(
  *
  * @param {ScheduleBlock[]} blocks the blocks.
  */
-function refuseIfBlocked(blocks: readonly ScheduleBlock[]): void {
+export function refuseIfBlocked(blocks: readonly ScheduleBlock[]): void {
   if (blocks.length > 0) {
     throw precondition(blocks.map((b) => BLOCK_MESSAGES[b]).join(" "));
   }
@@ -300,7 +314,7 @@ function refuseIfBlocked(blocks: readonly ScheduleBlock[]): void {
  * @param {string[]} crewUids the crew.
  * @param {boolean} [skipInduction] urgent make-safe entries only.
  */
-async function requirePeople(
+export async function requirePeople(
   tx: Transaction,
   organizationId: string,
   siteId: string,
@@ -323,7 +337,8 @@ async function requirePeople(
     }
   };
   if (foremanUid) await check(foremanUid, "foreman", "The Foreman");
-  for (const uid of crewUids) await check(uid, "worker", "Each crew member");
+  await Promise.all(crewUids.map((uid) =>
+    check(uid, "worker", "Each crew member")));
   if (!skipInduction) {
     const people = [...(foremanUid ? [foremanUid] : []), ...crewUids];
     if (people.length > 0) {
@@ -372,7 +387,7 @@ function requireCrew(raw: unknown): string[] {
  * @param {unknown} change.before the values before.
  * @param {unknown} change.after the values after.
  */
-function recordHistory(tx: Transaction, scheduleRef: Ref, change: {
+export function recordHistory(tx: Transaction, scheduleRef: Ref, change: {
   kind: string;
   entryId: string | null;
   actorUid: string | null;
@@ -399,7 +414,7 @@ function recordHistory(tx: Transaction, scheduleRef: Ref, change: {
  * @param {string} event.action the action.
  * @param {Record<string, unknown>} event.metadata details.
  */
-function audit(tx: Transaction, event: {
+export function audit(tx: Transaction, event: {
   organizationId: string;
   scheduleId: string;
   actorUid: string | null;
@@ -430,7 +445,7 @@ interface BriefingNeed {
  * @param {string} activityItemId the activity item id.
  * @return {string[]} normalized work-type keys.
  */
-function workTypesForActivity(
+export function workTypesForActivity(
   items: readonly BaselineItem[],
   activityItemId: string
 ): string[] {
@@ -458,7 +473,7 @@ function workTypesForActivity(
  * @param {BriefingNeed[]} needs who needs briefing, and why.
  * @return {Promise<Function>} the writes, to run after other reads.
  */
-async function prepareBriefings(tx: Transaction, scope: {
+export async function prepareBriefings(tx: Transaction, scope: {
   organizationId: string;
   siteId: string;
   planId: string;
@@ -536,7 +551,7 @@ async function loadWeek(
 
 /** The fields of a scheduled entry that a change may alter. */
 const TRACKED = ["days", "foremanUid", "crewUids", "status",
-  "ganttSource", "assignmentStatus"] as const;
+  "ganttSource", "assignmentStatus", "urgent", "subActivities"] as const;
 
 /**
  * The tracked fields of an entry.
@@ -544,8 +559,37 @@ const TRACKED = ["days", "foremanUid", "crewUids", "status",
  * @param {Data} entry the entry.
  * @return {Record<string, unknown>} the tracked values.
  */
-function tracked(entry: Data): Record<string, unknown> {
-  return Object.fromEntries(TRACKED.map((f) => [f, entry[f] ?? null]));
+export function tracked(entry: Data): Record<string, unknown> {
+  return {...Object.fromEntries(TRACKED.map((f) => [f, entry[f] ?? null])),
+    urgent: entry.urgent === true, subActivities: entry.subActivities ?? []};
+}
+
+/**
+ * Why work that is not in the Safety Plan cannot go ahead: a Stop Work for
+ * the whole site. (A stop naming one baseline activity cannot name it.)
+ *
+ * @param {ActiveStop[]} stops the site's active stops.
+ * @return {ScheduleBlock[]} the blocks.
+ */
+export function manualBlocks(stops: readonly ActiveStop[]): ScheduleBlock[] {
+  return stops.some((s) => s.baselineActivityItemId === null) ?
+    ["stopWork"] : [];
+}
+
+/**
+ * The sub-activities argument: up to 20 distinct short names.
+ *
+ * @param {unknown} raw the untrusted list.
+ * @return {string[]} the names.
+ */
+export function requireSubActivities(raw: unknown): string[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw) || raw.length > 20) {
+    throw new HttpsError("invalid-argument",
+      "Add at most 20 sub-activities.");
+  }
+  return Array.from(new Set(raw.map((name) =>
+    requiredString(name, "A sub-activity", 120))));
 }
 
 // ------------------------------------------------------------- catalogue
@@ -562,6 +606,10 @@ export const getSiteScheduleCatalogue = onCall(async (request) => {
   const {baseline, items} = await loadBaseline(null, organizationId, siteId);
   if (!baseline) return {baseline: null, activities: []};
   const stops = await loadActiveStops(null, organizationId, siteId);
+  // Sub-activities the Site Manager has used before, per activity.
+  const saved = new Map((await getFirestore().collection(
+    `organizations/${organizationId}/sites/${siteId}/sub_activities`).get())
+    .docs.map((d) => [d.id, d.data().names ?? []]));
   const uid = request.auth?.uid as string;
   const membership = (await getFirestore().doc(
     `users/${uid}/memberships/${organizationId}`).get()).data();
@@ -582,6 +630,7 @@ export const getSiteScheduleCatalogue = onCall(async (request) => {
           name: activity.fields.name ?? "",
           blocks,
           blockMessages: blocks.map((b) => BLOCK_MESSAGES[b]),
+          subActivities: saved.get(activity.id) ?? [],
           requirements: activityRequirements(items, activity.id),
         };
       }),
@@ -679,40 +728,6 @@ export const getOrganizationPublishedPlanCatalogues = onCall(
   }
 );
 
-/**
- * The active Foremen and Workers assigned to [siteId], with names.
- *
- * @param {string} organizationId the organization.
- * @param {string} siteId the site.
- * @return {Promise<object>} the Foremen and Workers.
- */
-async function sitePeople(
-  organizationId: string,
-  siteId: string
-): Promise<{foremen: Array<{uid: string; name: string}>;
-  workers: Array<{uid: string; name: string}>}> {
-  const db = getFirestore();
-  const memberships = await db.collectionGroup("memberships")
-    .where("organizationId", "==", organizationId)
-    .where("siteIds", "array-contains", siteId)
-    .get();
-  const foremen: Array<{uid: string; name: string}> = [];
-  const workers: Array<{uid: string; name: string}> = [];
-  for (const doc of memberships.docs) {
-    const m = doc.data();
-    const uid = doc.ref.parent.parent?.id;
-    if (!uid || m.status !== "active") continue;
-    const profile = (await db.doc(`users/${uid}`).get()).data();
-    if (profile?.accountStatus !== "active") continue;
-    const person = {uid, name: profile.name ?? uid};
-    if (m.role === "foreman") foremen.push(person);
-    if (m.role === "worker") workers.push(person);
-  }
-  const byName = (a: {name: string}, b: {name: string}) =>
-    a.name.localeCompare(b.name);
-  return {foremen: foremen.sort(byName), workers: workers.sort(byName)};
-}
-
 // ------------------------------------------------------------------ weeks
 
 /**
@@ -781,6 +796,10 @@ export const issueScheduleWeek = onCall(async (request) => {
         !entry.data().foremanUid) {
         throw precondition("Assign a Foreman to every imported activity " +
           "before issuing this week.");
+      }
+      if (entry.data().kind === "manual") {
+        refuseIfBlocked(manualBlocks(stops));
+        continue;
       }
       if (entry.data().kind !== "normal") continue;
       refuseIfBlocked(scheduleBlocks({activeBaseline: baseline, items,
@@ -1096,7 +1115,8 @@ export const scheduleActivity = onCall(async (request) => {
       "A manual activity needs its name.");
   }
   const foremanUid = optionalArg(request, "foremanUid", 128);
-  const crewUids = requireCrew((request.data ?? {}).crewUids);
+  let crewUids = requireCrew((request.data ?? {}).crewUids);
+  let leftOut: string[] = [];
   const reason = optionalArg(request, "reason");
   const ganttRunId = optionalArg(request, "ganttRunId", 128);
   const ganttProposalId = optionalArg(request, "ganttProposalId", 128);
@@ -1112,12 +1132,19 @@ export const scheduleActivity = onCall(async (request) => {
     throw new HttpsError("invalid-argument",
       "A manual activity has no Gantt source.");
   }
-  if (isManual && !reason) {
-    throw new HttpsError("invalid-argument",
-      "A manual activity needs the reason it is not in the Safety Plan.");
-  }
   const uid = await requireScheduler(request, organizationId);
   const db = getFirestore();
+  // The server fills in the Foreman's crew, leaving out (and naming) anyone
+  // induction still holds back rather than refusing the whole activity.
+  if ((request.data ?? {}).crewFromForeman === true && foremanUid) {
+    const siteId = scheduleId.slice(0, -11);
+    const site = (await db.doc(
+      `organizations/${organizationId}/sites/${siteId}`).get()).data();
+    if (typeof site?.projectId === "string") {
+      ({crewUids, leftOut} = await clearedForemanCrew(organizationId, siteId,
+        site.projectId, foremanUid));
+    }
+  }
 
   const created = await db.runTransaction(async (tx) => {
     const {ref, week, today} = await loadWeek(tx, organizationId,
@@ -1173,9 +1200,9 @@ export const scheduleActivity = onCall(async (request) => {
     const blocks = scheduleBlocks({activeBaseline: baseline, items,
       activityId: baselineActivityId, activeStops: stops});
     if (isManual) {
-      // Manual activity: not in the Safety Plan, so no baseline blocks
-      // apply. The mandatory reason (checked above) + the entry flag
-      // are the control; the Safety Officer reviews it weekly.
+      // Not in the Safety Plan, so only a site-wide stop applies. It stays
+      // uncleared until a Safety Officer records its controls.
+      refuseIfBlocked(manualBlocks(stops));
     } else if (kind === "normal") {
       refuseIfBlocked(blocks);
     } else {
@@ -1194,10 +1221,6 @@ export const scheduleActivity = onCall(async (request) => {
         throw new HttpsError("invalid-argument",
           "An urgent make-safe entry covers a single day.");
       }
-    }
-    if (week.status === "issued" && !reason) {
-      throw new HttpsError("invalid-argument",
-        "This week has been issued: give the reason for the change.");
     }
     const duplicate = isManual ? null : await tx.get(ref.collection("entries")
       .where("activityItemId", "==", activityItemId)
@@ -1278,13 +1301,13 @@ export const scheduleActivity = onCall(async (request) => {
       workerUids: created.people}, {cause: "scheduled", actorUid: uid}),
     {organizationId, scheduleId});
   }
-  return {scheduleId, entryId: created.entryId};
+  return {scheduleId, entryId: created.entryId, leftOut};
 });
 
 /**
- * Changes an entry's days, Foreman or crew. Site Manager only; a reason is
- * needed once the week is issued. A blocked activity's entry can only be
- * cancelled, not changed.
+ * Changes an entry's days, Foreman, crew, sub-activities or urgency. Site
+ * Manager only; a reason is needed once the week is issued. A blocked
+ * activity's entry can only be cancelled, not changed.
  */
 export const updateScheduledActivity = onCall(async (request) => {
   const organizationId = arg(request, "organizationId");
@@ -1306,10 +1329,6 @@ export const updateScheduledActivity = onCall(async (request) => {
     if (entry.kind !== "normal" && entry.kind !== "manual") {
       throw precondition("A make-safe entry can only be cancelled.");
     }
-    if (week.status === "issued" && !reason) {
-      throw new HttpsError("invalid-argument",
-        "This week has been issued: give the reason for the change.");
-    }
     const {baseline, items} = await loadBaseline(tx, organizationId,
       week.siteId);
     const stops = await loadActiveStops(tx, organizationId, week.siteId);
@@ -1317,8 +1336,12 @@ export const updateScheduledActivity = onCall(async (request) => {
       refuseIfBlocked(scheduleBlocks({activeBaseline: baseline, items,
         activityId: entry.activityItemId, activeStops: stops}));
     }
+    // Days already worked stay on the entry, so it can be changed midweek.
+    const worked = (entry.days as string[]).filter((day) => day < today);
     const days = data.days === undefined ? entry.days :
-      requireDays(data.days, week.weekStart, today);
+      [...worked, ...requireDays(Array.isArray(data.days) ?
+        data.days.filter((day: unknown) => !worked.includes(day as string)) :
+        data.days, week.weekStart, today)];
     const foremanUid = data.foremanUid === undefined ?
       (typeof entry.foremanUid === "string" && entry.foremanUid ?
         entry.foremanUid : null) :
@@ -1328,11 +1351,21 @@ export const updateScheduledActivity = onCall(async (request) => {
       requireCrew(data.crewUids);
     await requirePeople(tx, organizationId, week.siteId, foremanUid,
       crewUids);
+    const urgent = data.urgent === undefined ? entry.urgent === true :
+      data.urgent === true;
+    const subActivities = data.subActivities === undefined ?
+      entry.subActivities ?? [] : requireSubActivities(data.subActivities);
     const before = tracked(entry);
-    const after = {...before, days, foremanUid, crewUids,
-      assignmentStatus: foremanUid ? "assigned" : "required"};
+    const after = {...before, days, foremanUid, crewUids, urgent,
+      subActivities, assignmentStatus: foremanUid ? "assigned" : "required"};
     if (JSON.stringify(before) === JSON.stringify(after)) {
       throw new HttpsError("invalid-argument", "Nothing was changed.");
+    }
+    // Marking work urgent changes nothing that was published.
+    if (week.status === "issued" && !reason &&
+      JSON.stringify({...before, urgent}) !== JSON.stringify(after)) {
+      throw new HttpsError("invalid-argument",
+        "This week has been issued: give the reason for the change.");
     }
     const previous = new Set([entry.foremanUid, ...(entry.crewUids ?? [])]
       .filter((person): person is string => typeof person === "string" &&
@@ -1348,7 +1381,11 @@ export const updateScheduledActivity = onCall(async (request) => {
         workTypeKeys: workTypesForActivity(items, entry.activityItemId),
       }, added.map((u) => ({uid: u, reason: "initial" as const})));
     }
-    tx.update(entryRef, {days, foremanUid, crewUids,
+    // New steps in work with no AHA need the Safety Officer's controls again.
+    const recheck = entry.kind === "manual" &&
+      JSON.stringify(before.subActivities) !== JSON.stringify(subActivities);
+    tx.update(entryRef, {days, foremanUid, crewUids, urgent, subActivities,
+      ...(recheck ? {manualCheck: null} : {}),
       assignmentStatus: foremanUid ? "assigned" : "required",
       updatedAt: FieldValue.serverTimestamp()});
     writeBriefings?.();
@@ -1359,7 +1396,7 @@ export const updateScheduledActivity = onCall(async (request) => {
     return {versionId: entry.baselineVersionId as string,
       activityItemId: entry.activityItemId as string, added};
   });
-  if (changed.added.length > 0) {
+  if (changed.added.length > 0 && changed.activityItemId) {
     await reconcileQuietly(() => reconcileForActivity(organizationId, {
       baselineVersionId: changed.versionId,
       activityItemId: changed.activityItemId, workerUids: changed.added},
@@ -1373,8 +1410,8 @@ export const updateScheduledActivity = onCall(async (request) => {
  * its crew: the Site Manager picks the Foreman while planning —
  * never forty crew names — and the Foreman finalises who of his
  * people actually does the work. Only the crew can change here:
- * days, Foreman and activity are untouched. A change on an issued
- * week needs a reason, whoever makes it. People added get their
+ * days, Foreman and activity are untouched. A reason is optional, even on
+ * an issued week: this is the Foreman's ordinary job. People added get their
  * briefings prepared exactly as a Site Manager change prepares them.
  */
 export const confirmScheduleCrew = onCall(async (request) => {
@@ -1409,10 +1446,6 @@ export const confirmScheduleCrew = onCall(async (request) => {
     }
     if (entry.kind === "urgentMakeSafe") {
       throw precondition("A make-safe entry can only be cancelled.");
-    }
-    if (week.status === "issued" && !reason) {
-      throw new HttpsError("invalid-argument",
-        "This week has been issued: give the reason for the change.");
     }
     const {baseline, items} = await loadBaseline(tx, organizationId,
       week.siteId);
@@ -1577,8 +1610,10 @@ async function entryStatus(
   currentMonday: string,
   projectId: string | null = null
 ): Promise<Record<string, unknown>> {
-  const blocks: ScheduleBlock[] = scheduleBlocks({activeBaseline: baseline,
-    items, activityId: entry.activityItemId, activeStops: stops});
+  const isManual = entry.kind === "manual";
+  const blocks: ScheduleBlock[] = isManual ? manualBlocks(stops) :
+    scheduleBlocks({activeBaseline: baseline,
+      items, activityId: entry.activityItemId, activeStops: stops});
   if (entry.baselineVersionId !== baseline?.versionId) {
     blocks.push("supersededBaseline");
   }
@@ -1616,8 +1651,11 @@ async function entryStatus(
     ...(typeof entry.foremanUid === "string" && entry.foremanUid ? [] :
       ["A Foreman must be assigned before this week can be issued."]),
     ...(entry.status === "scheduled" ? [] : [`It is ${entry.status}.`]),
-    ...(entry.kind === "normal" ? [] :
-      ["It is an urgent make-safe entry, not normal work."]),
+    ...(entry.kind === "urgentMakeSafe" ?
+      ["It is an urgent make-safe entry, not normal work."] : []),
+    ...(isManual && !entry.manualCheck ?
+      ["This work is not in the Safety Plan. The Safety Officer must set " +
+        "its controls before it starts."] : []),
     ...(outstandingBriefings.length === 0 ? [] :
       [`${outstandingBriefings.length} assigned ` +
         `${outstandingBriefings.length === 1 ? "person has" : "people have"}` +
@@ -1708,6 +1746,12 @@ export async function rebaseSchedulesForBaseline(params: {
         const people: string[] = [entry.foremanUid, ...entry.crewUids]
           .filter((person): person is string => typeof person === "string" &&
             person.length > 0);
+        if (entry.kind === "manual") {
+          // Never was in a Safety Plan: it simply moves with its week.
+          tx.update(entryDoc.ref, {baselineVersionId: baseline.versionId,
+            updatedAt: FieldValue.serverTimestamp()});
+          return;
+        }
         if (!activeActivities.has(entry.activityItemId)) {
           tx.update(entryDoc.ref, {status: "needsReplanning",
             updatedAt: FieldValue.serverTimestamp()});
@@ -1752,6 +1796,7 @@ export async function rebaseSchedulesForBaseline(params: {
           after: {baselineVersionId: baseline.versionId}});
         rebased++;
       });
+      if (entry.kind === "manual") continue;
       // R4: carried-forward requirements may already be met by a video
       // whose content is unchanged in the new baseline.
       await reconcileQuietly(() => reconcileForActivity(organizationId, {
@@ -1953,6 +1998,12 @@ export const getScheduleWeekView = onCall(async (request) => {
       authorizesNormalWork: e.authorizesNormalWork === true,
       makeSafeReason: e.makeSafeReason ?? null,
       makeSafeReview: e.makeSafeReview ?? null,
+      manualReason: e.manualReason ?? null,
+      manualCheck: e.manualCheck ?
+        {controls: e.manualCheck.controls, byName: e.manualCheck.byName} :
+        null,
+      urgent: e.urgent === true,
+      subActivities: e.subActivities ?? [],
       days: e.days,
       sequence: e.sequence,
       foremanUid: e.foremanUid,
@@ -2011,7 +2062,7 @@ export const getScheduleWeekView = onCall(async (request) => {
  * @param {string} organizationId the organization.
  * @return {Promise<string>} the uid.
  */
-async function requireOverseer(
+export async function requireOverseer(
   request: CallableRequest,
   organizationId: string
 ): Promise<string> {

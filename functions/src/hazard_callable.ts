@@ -85,6 +85,7 @@ import {FieldValue, getFirestore} from "firebase-admin/firestore";
 import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
 import {
   createCorrectiveActionForHazard,
+  requireForemanSiteScope,
   requireOrganizationScopedReviewer,
 } from "./corrective_action_callable";
 
@@ -368,7 +369,7 @@ async function requireOrganizationHazard(
  *
  * - The System Administrator (`platformRole == "admin"`) may report at any
  *   site of any organization.
- * - An org-wide role (`admin`/`siteManager` membership) may report at any
+ * - An org-wide role (`siteManager` or `safetyOfficer`) may report at any
  *   site of their organization — they oversee every site, and are rarely
  *   "assigned" to one.
  * - Everyone else (`foreman`/`worker`) only at a site in their own
@@ -407,6 +408,11 @@ export async function requireReporterAtSite(
 
   if (membership.role === "siteManager") return uid;
   const siteIds: unknown = membership.siteIds;
+  if (membership.role === "safetyOfficer") {
+    // Covers every site; one carrying site ids is malformed (fail closed).
+    if (Array.isArray(siteIds) && siteIds.length > 0) throw denied();
+    return uid;
+  }
   if (!Array.isArray(siteIds) || !siteIds.includes(siteId)) throw denied();
   return uid;
 }
@@ -530,6 +536,7 @@ export const acknowledgeHazard = onCall(async (request) => {
 
   const uid = await requireOrganizationScopedReviewer(request, organizationId);
   const {ref, data} = await requireOrganizationHazard(organizationId, hazardId);
+  await requireForemanSiteScope(uid, organizationId, data.siteId);
 
   if (data.status !== "reported") {
     throw new HttpsError(
@@ -577,6 +584,7 @@ export const closeHazard = onCall(async (request) => {
 
   const uid = await requireOrganizationScopedReviewer(request, organizationId);
   const {ref, data} = await requireOrganizationHazard(organizationId, hazardId);
+  await requireForemanSiteScope(uid, organizationId, data.siteId);
 
   if (data.status === "closed") {
     throw new HttpsError(

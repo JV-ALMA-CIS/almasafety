@@ -326,16 +326,20 @@ describe("updateCorrectiveActionStatus", () => {
     expect(action.status).toBe("open");
   });
 
-  test("a foreman IS an authorized reviewer and may update status within " +
-    "their own organization", async () => {
-    await seedReviewer("foreman-a", "foreman");
-    await seedAction("action-8b", {status: "open"});
+  test("a foreman IS an authorized reviewer, at their own sites only",
+    async () => {
+      await seedReviewer("foreman-a", "foreman");
+      await seedAction("action-8b", {status: "open"});
+      await seedMembership("foreman-a", ORG_A, "foreman", ["site-2"]);
+      await expect(callUpdateStatus("foreman-a", "action-8b", "inProgress"))
+        .rejects.toMatchObject({code: "permission-denied"});
+      await seedMembership("foreman-a", ORG_A, "foreman", ["site-1"]);
 
-    await callUpdateStatus("foreman-a", "action-8b", "inProgress");
+      await callUpdateStatus("foreman-a", "action-8b", "inProgress");
 
-    const action = await getAction("action-8b");
-    expect(action.status).toBe("inProgress");
-  });
+      const action = await getAction("action-8b");
+      expect(action.status).toBe("inProgress");
+    });
 
   test("preserves organization isolation: a reviewer from another " +
     "organization is refused", async () => {

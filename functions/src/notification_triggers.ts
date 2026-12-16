@@ -12,7 +12,8 @@
  *   Foremen;
  * - an incident reported → Site Managers/Admins and the site's Foremen
  *   (set its reporting level);
- * - an inspection submitted → Site Managers/Admins (not the inspector);
+ * - an inspection submitted → Site Managers and Safety Officers (not the
+ *   inspector);
  * - a new AHA draft → the other Site Managers/Admins (to accept);
  * - a Safety Alert raised → everyone at its site (Workers, Foremen) and
  *   every Site Manager/Admin.
@@ -328,7 +329,27 @@ export async function correctiveActionChanged(
 }
 
 /**
- * A hazard or near-miss was reported.
+ * Whether [uid] is an active Safety Officer of [organizationId].
+ *
+ * @param {string} organizationId the organization.
+ * @param {unknown} uid the person.
+ * @return {Promise<boolean>} true for a Safety Officer.
+ */
+async function isSafetyOfficer(
+  organizationId: string,
+  uid: unknown
+): Promise<boolean> {
+  if (typeof uid !== "string" || !uid) return false;
+  const membership = (await getFirestore()
+    .doc(`users/${uid}/memberships/${organizationId}`).get()).data();
+  return membership?.status === "active" &&
+    membership.role === "safetyOfficer";
+}
+
+/**
+ * A hazard or near-miss was reported. One a Safety Officer reports directly
+ * also goes to the site's Workers; an inspection deficiency does not (one
+ * inspection can raise many).
  *
  * @param {string} organizationId the organization.
  * @param {string} hazardId the hazard.
@@ -344,11 +365,14 @@ export async function hazardReported(
   const where = await siteName(organizationId, siteId);
   const nearMiss = hazard.kind === "nearMiss";
   const fromInspection = typeof hazard.inspectionId === "string";
+  const alertCrew = !fromInspection &&
+    await isSafetyOfficer(organizationId, hazard.reportedByUid);
   return notify(
     [...new Set([
       ...await managersOf(organizationId),
       ...await safetyOfficersOf(organizationId),
-      ...await foremenAt(organizationId, siteId),
+      ...await siteMembersAt(organizationId, siteId,
+        alertCrew ? ["foreman", "worker"] : ["foreman"]),
     ])],
     hazard.reportedByUid,
     {
@@ -372,7 +396,9 @@ export async function hazardReported(
 }
 
 /**
- * An incident was reported.
+ * An incident was reported. When a Safety Officer reports it, the site's
+ * Workers get a plain safety alert: that something happened, never the
+ * description or who was hurt (Workers cannot read incident records).
  *
  * @param {string} organizationId the organization.
  * @param {string} incidentId the incident.
@@ -386,7 +412,28 @@ export async function incidentReported(
 ): Promise<number> {
   const siteId = String(incident.siteId ?? "");
   const where = await siteName(organizationId, siteId);
-  return notify(
+  const projectId = typeof incident.projectId === "string" ?
+    incident.projectId : null;
+  let crewSent = 0;
+  if (await isSafetyOfficer(organizationId, incident.reportedByUid)) {
+    crewSent = await notify(
+      await siteMembersAt(organizationId, siteId, ["worker"]),
+      incident.reportedByUid,
+      {
+        organizationId,
+        type: "safetyAlert",
+        relatedEntityType: "safetyAlert",
+        relatedEntityId: incidentId,
+        urgent: true,
+        alert: {kind: "safetyAlert", siteId: siteId || null, projectId},
+        title: `SAFETY ALERT at ${where}`,
+        message: "The Safety Officer has reported an incident at your site. " +
+          "Take care, and follow your Foreman's instructions before you " +
+          "continue work.",
+      }
+    );
+  }
+  return crewSent + await notify(
     [...new Set([
       ...await managersOf(organizationId),
       ...await safetyOfficersOf(organizationId),
@@ -399,9 +446,7 @@ export async function incidentReported(
       relatedEntityType: "incident",
       relatedEntityId: incidentId,
       urgent: true,
-      alert: {kind: "incidentReported", siteId: siteId || null,
-        projectId: typeof incident.projectId === "string" ?
-          incident.projectId : null},
+      alert: {kind: "incidentReported", siteId: siteId || null, projectId},
       title: `INCIDENT reported at ${where}`,
       message: from(
         await nameOf(incident.reportedByUid),
@@ -432,7 +477,10 @@ export async function inspectionChanged(
     return 0;
   }
   const notOk = Number(after.notOkCount ?? 0);
-  return notify(await managersOf(organizationId), after.inspectorUid, {
+  return notify([
+    ...await managersOf(organizationId),
+    ...await safetyOfficersOf(organizationId),
+  ], after.inspectorUid, {
     organizationId,
     type: "inspection",
     relatedEntityType: "inspection",

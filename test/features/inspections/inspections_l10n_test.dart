@@ -516,8 +516,8 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('the Safety Officer can start their own inspection but '
-        'cannot sign off', (tester) async {
+    testWidgets('the Safety Officer can start their own inspection and '
+        'sign off a Foreman\'s', (tester) async {
       kiswahili(tester);
       await seedInspection(status: 'submitted', inspector: 'foreman-1');
       await tester.pumpWidget(
@@ -527,7 +527,7 @@ void main() {
 
       expect(find.text('Daily site inspection'), findsWidgets);
       expect(find.text(sw.inspStartInspection), findsOneWidget);
-      expect(find.text(sw.inspReviewSignOff), findsNothing);
+      expect(find.text(sw.inspReviewSignOff), findsOneWidget);
       expect(find.text(sw.inspDeficiencyLog), findsOneWidget);
       expect(tester.takeException(), isNull);
     });

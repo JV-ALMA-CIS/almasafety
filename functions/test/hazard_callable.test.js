@@ -495,6 +495,27 @@ describe("createHazard", () => {
   });
 });
 
+describe("a Foreman acts on hazards at their own sites only", () => {
+  test("another site's hazard: no acknowledge, close or action", async () => {
+    await db.doc("users/foreman-2").set(profile("foreman-2"));
+    await seedMembership("foreman-2", ORG_A, "foreman", ["site-2"]);
+    await seedHazard("hazard-1");
+    const target = {organizationId: ORG_A, hazardId: "hazard-1"};
+    for (const [fn, extra] of [[acknowledgeHazard, {}], [closeHazard, {}],
+      [linkHazardCorrectiveAction, {title: "Fix", description: "Fix it",
+        assignedTo: "worker-1",
+        dueDate: new Date(Date.now() + 86400000).toISOString()}]]) {
+      await expect(fn.run(callRequest("foreman-2", {...target, ...extra})))
+        .rejects.toMatchObject({code: "permission-denied"});
+    }
+    expect((await getHazard("hazard-1")).status).toBe("reported");
+
+    await seedMembership("foreman-2", ORG_A, "foreman", ["site-1"]);
+    await acknowledgeHazard.run(callRequest("foreman-2", target));
+    expect((await getHazard("hazard-1")).status).toBe("acknowledged");
+  });
+});
+
 describe("acknowledgeHazard", () => {
   test("an authorized reviewer can acknowledge a reported hazard", async () => {
     await seedHazard("hazard-1", {status: "reported"});

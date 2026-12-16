@@ -180,7 +180,7 @@ beforeEach(async () => {
 
 describe("getMyPreStartCheck", () => {
   test("asks only what today's scheduled work needs: the five standard " +
-    "questions, then the activity's PPE and AHA controls; the retired " +
+    "questions with its PPE, then its AHA controls; the retired " +
     "learning requirements add nothing", async () => {
     await seedRequirement(ORG_A, "req-roof", {name: "Working at Height",
       risk: "high", activityId: "act-roof"});
@@ -195,8 +195,10 @@ describe("getMyPreStartCheck", () => {
     expect(result.site).toEqual({id: "site-1", name: "Test Site"});
     const ids = result.questions.map((q) => q.id);
     expect(ids.slice(0, 5)).toEqual(STANDARD_QUESTIONS.map((q) => q.id));
-    expect(ids.slice(5)).toEqual(["ppe-e-roof", "ctl-e-roof"]);
-    expect(result.questions[5].prompt).toContain("Harness");
+    expect(ids.slice(5)).toEqual(["ctl-e-roof"]);
+    expect(result.questions[0]).toMatchObject({items: ["Harness"],
+      prompt: expect.stringMatching(/^SYNTHETIC Roof sheets: .*Harness/)});
+    expect(result.questions[5].items).toEqual(["Edge protection"]);
     expect(JSON.stringify(result.questions)).not.toMatch(
       /Working at Height|Fire Safety/);
     expect(result.schedule.entries).toHaveLength(1);
@@ -414,7 +416,7 @@ describe("getSiteCrewPreStartChecks", () => {
           workerName: "Name worker-1",
           outcome: "goCorrected",
           issues: [{
-            prompt: STANDARD_QUESTIONS[0].prompt,
+            prompt: questions.find((q) => q.id === "std-ppe").prompt,
             answer: "fixed",
             note: "Swapped gloves",
           }],
@@ -524,6 +526,33 @@ describe("the Safety Plan's daily worker checks", () => {
       expect(tools.prompt).toMatch(/hand and power tools/);
       expect(tools.prompt).toMatch(/machinery/);
     });
+
+  test("only what the day's activities need is asked", () => {
+    const {questionsForWork} = require("../lib/pre_start_check_callable");
+    const work = (activityName, ppe) => ({entryId: activityName,
+      activityName, ppe, controls: []});
+    const find = (questions, id) => questions.find((q) => q.id === id);
+    // Painting: no harness, boots, cords or machinery.
+    const painting = questionsForWork([work("Painting", ["Gloves", "Mask"])]);
+    expect(painting).toHaveLength(5);
+    expect(find(painting, "std-ppe").items).toEqual(["Gloves", "Mask"]);
+    expect(find(painting, "std-tools").items).toEqual(["hand tools"]);
+    expect(JSON.stringify(painting))
+      .not.toMatch(/harness|boots|cords|machinery/i);
+    // Electrical work is asked about its cords and power tools.
+    const wiring = questionsForWork([work("Electrical wiring", ["Gloves"])]);
+    expect(find(wiring, "std-tools").prompt).toContain("cords");
+    // Two activities: one PPE question, each item once.
+    const both = questionsForWork([work("Painting", ["Gloves", "Mask"]),
+      work("Excavation", ["gloves", "Boots"])]);
+    expect(both.filter((q) => q.id === "std-ppe")).toHaveLength(1);
+    expect(find(both, "std-ppe").items).toHaveLength(3);
+    expect(find(both, "std-tools").prompt).toContain("machinery");
+    // The plan lists no PPE: nothing is invented.
+    expect(find(questionsForWork([work("Cleaning", [])]), "std-ppe"))
+      .toMatchObject({items: [],
+        prompt: "Cleaning: I am wearing the right PPE for this work."});
+  });
 
   test("still only five standard questions", () => {
     expect(STANDARD_QUESTIONS).toHaveLength(5);

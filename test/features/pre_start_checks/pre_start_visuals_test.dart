@@ -42,6 +42,25 @@ void main() {
     );
   });
 
+  test('painting shows only what the plan asks for today', () {
+    PreStartQuestion q(String id, List<String> items) => PreStartQuestion(
+      id: id,
+      prompt: 'SYNTHETIC',
+      kind: 'standard',
+      items: items,
+    );
+    expect(
+      visualsFor(
+        q('std-ppe', ['Dust mask', 'Nitrile gloves']),
+      ).map((v) => v.label),
+      ['Dust mask', 'Gloves'],
+    );
+    expect(visualsFor(q('std-ppe', const [])), isEmpty);
+    expect(visualsFor(q('std-tools', ['hand tools'])).map((v) => v.label), [
+      'Hand tools',
+    ]);
+  });
+
   testWidgets('the strip shows every picture with its label', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

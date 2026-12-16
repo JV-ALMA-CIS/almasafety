@@ -142,14 +142,38 @@ describe("daily visual briefings", () => {
         baselineVersionId: "v-1", recipients: ["worker"],
         kiswahili: "Maelekezo ya Kiswahili ya mfano",
       }));
+      // Picture cards quote the verified plan.
+      expect(saved.docs[0].data().cards).toEqual({hazards: [
+        {hazard: "SYNTHETIC fall", controls: ["SYNTHETIC guard rail"]}],
+      ppe: []});
       const again = await briefing.prepareNextWeekBriefings(
         new Date("2026-12-06T08:00:00Z"));
       expect(again.created).toBe(0);
     });
 
-  test("Safety Officer reviews; only assigned people see published content",
-    async () => {
-      const ref = db.doc(`${O}/sites/site-1/daily_briefings/brief-1`);
+  describe("the Safety Officer publishes in one step", () => {
+    let ref;
+    let checks;
+    const entryPath =
+      `${O}/work_schedules/site-1_2026-12-07/entries/entry-1`;
+    const languageCheck = (issues) => {
+      checks = 0;
+      setAiProviderForTesting({name: "synthetic", model: "test",
+        location: null, extract: async () => {
+          checks++;
+          if (issues instanceof Error) throw issues;
+          return {rawText: JSON.stringify({issues})};
+        }});
+    };
+    const review = (uid, data) => call(briefing.reviewDailyBriefing, uid,
+      {briefingId: "brief-1", ...data});
+    const stored = async () => (await ref.get()).data();
+    const seen = async (uid) =>
+      (await call(briefing.getDailyBriefings, uid, {})).briefings;
+
+    beforeEach(async () => {
+      languageCheck([]);
+      ref = db.doc(`${O}/sites/site-1/daily_briefings/brief-1`);
       const source = "SYNTHETIC adopted AHA";
       const sourceHash = createHash("sha256")
         .update(`${source}|foreman,worker`).digest("hex");
@@ -158,42 +182,114 @@ describe("daily visual briefings", () => {
       await db.doc(`${O}/work_schedules/site-1_2026-12-07`).set({
         status: "issued",
       });
-      await db.doc(`${O}/work_schedules/site-1_2026-12-07/entries/entry-1`)
-        .set({status: "scheduled", days: ["2026-12-07"],
-          foremanUid: "foreman", crewUids: ["worker"]});
-      await expect(call(briefing.reviewDailyBriefing, "manager",
-        {briefingId: "brief-1", decision: "publish"}))
-        .rejects.toThrow(/permission/);
-      await expect(call(briefing.reviewDailyBriefing, "admin",
-        {briefingId: "brief-1", decision: "publish"}))
-        .rejects.toThrow(/permission/);
-      await db.doc(`${O}/work_schedules/site-1_2026-12-07/entries/entry-1`)
-        .update({crewUids: ["outsider"]});
-      await expect(call(briefing.reviewDailyBriefing, "officer",
-        {briefingId: "brief-1", decision: "publish"}))
-        .rejects.toThrow(/schedule/);
-      await db.doc(`${O}/work_schedules/site-1_2026-12-07/entries/entry-1`)
-        .update({crewUids: ["worker"]});
-      await call(briefing.reviewDailyBriefing, "officer",
-        {briefingId: "brief-1", decision: "publish"});
-      expect((await ref.get()).data()).toEqual(expect.objectContaining({
-        status: "published", reviewedBy: "officer",
-      }));
-      const worker = await call(briefing.getDailyBriefings, "worker", {});
-      expect(worker.briefings).toHaveLength(1);
+      await db.doc(entryPath).set({status: "scheduled",
+        days: ["2026-12-07"], foremanUid: "foreman", crewUids: ["worker"]});
+    });
+
+    test("a briefing prepared before picture cards still shows its " +
+      "hazards and controls", async () => {
+      expect((await seen("officer"))[0].cards)
+        .toEqual({hazards: [], ppe: []});
+      await ref.update({source: JSON.stringify({hazards: ["SYNTHETIC dust"],
+        controls: ["SYNTHETIC damp down"]})});
+      expect((await seen("officer"))[0].cards).toEqual({ppe: [], hazards: [
+        {hazard: "SYNTHETIC dust", controls: []},
+        {hazard: "", controls: ["SYNTHETIC damp down"]}]});
+    });
+
+    test("publishing sends it to the crew; nobody else may", async () => {
+      for (const uid of ["manager", "admin", "foreman", "worker"]) {
+        await expect(review(uid, {decision: "publish"}))
+          .rejects.toThrow(/permission/);
+      }
+      expect(await seen("worker")).toHaveLength(0);
+      expect(await review("officer", {decision: "publish"}))
+        .toEqual({status: "published", days: 1});
+      expect(await stored()).toMatchObject({status: "published",
+        reviewedBy: "officer"});
+
+      expect(await seen("worker")).toHaveLength(1);
       await call(briefing.acknowledgeDailyBriefing, "worker",
         {briefingId: "brief-1"});
       await expect(call(briefing.getDailyBriefings, "outsider", {}))
         .rejects.toThrow(/permission/);
-      const siteManager = await call(briefing.getDailyBriefings, "manager", {});
-      expect(siteManager.briefings).toHaveLength(1);
-      const foreman = await call(briefing.getDailyBriefings, "foreman", {});
-      expect(foreman.briefings[0]).toMatchObject({recipientCount: 2,
+      expect(await seen("manager")).toHaveLength(1);
+      expect((await seen("foreman"))[0]).toMatchObject({recipientCount: 2,
         acknowledgedCount: 1,
         recipientStatus: expect.arrayContaining([
           {uid: "worker", name: "Synthetic worker", acknowledged: true},
-        ])});
+        ]), acknowledged: false});
+      // A Foreman confirms too, and is told so.
+      await call(briefing.acknowledgeDailyBriefing, "foreman",
+        {briefingId: "brief-1", ready: true});
+      expect((await seen("foreman"))[0]).toMatchObject({acknowledged: true,
+        acknowledgedCount: 2});
+      expect((await db.doc(`organizations/${ORG}/sites/site-1/` +
+        "daily_briefings/brief-1/acknowledgements/foreman").get()).data())
+        .toMatchObject({ready: true, workerUid: "foreman"});
+      const audit = await db.collection("audit_logs").get();
+      expect(audit.docs.map((d) => d.data().action).sort()).toEqual([
+        "dailyBriefing.acknowledged", "dailyBriefing.acknowledged",
+        "dailyBriefing.publish"]);
     });
+
+    test("the other days of the same work are published with it", async () => {
+      const first = await stored();
+      const at = (id) => db.doc(`${O}/sites/site-1/daily_briefings/${id}`);
+      await at("brief-2").set({...first, day: "2026-12-08"});
+      await at("edited").set({...first, english: "SYNTHETIC different"});
+      await at("other-work").set({...first, entryId: "entry-2"});
+      expect(await review("officer", {decision: "publish",
+        english: "SYNTHETIC corrected"}))
+        .toEqual({status: "published", days: 2});
+      expect((await at("brief-2").get()).data()).toMatchObject({
+        status: "published", english: "SYNTHETIC corrected"});
+      for (const id of ["edited", "other-work"]) {
+        expect((await at(id).get()).data().status).toBe("proposed");
+      }
+    });
+
+    test("a changed crew blocks publishing", async () => {
+      await db.doc(entryPath).update({crewUids: ["outsider"]});
+      await expect(review("officer", {decision: "publish"}))
+        .rejects.toThrow(/schedule/);
+      expect((await stored()).status).toBe("proposed");
+    });
+
+    test("language issues are shown before publishing; only edited text is " +
+      "checked again", async () => {
+      languageCheck(["SYNTHETIC: guard rail is missing in Kiswahili"]);
+      expect(await review("officer", {decision: "publish"})).toEqual({
+        status: "languageIssues",
+        issues: ["SYNTHETIC: guard rail is missing in Kiswahili"]});
+      expect((await stored()).status).toBe("proposed");
+      expect((await seen("officer"))[0].kiswahiliCheck.result)
+        .toBe("issues");
+      await review("officer", {decision: "publish",
+        confirmLanguageIssues: true});
+      expect(checks).toBe(1);
+      // The crew is told it was checked, not what was found.
+      expect((await seen("worker"))[0].kiswahiliCheck)
+        .toEqual({result: "issues", issues: []});
+    });
+
+    test("editing the Kiswahili is recorded and rechecked", async () => {
+      await review("officer", {decision: "publish",
+        kiswahili: "SYNTHETIC maneno mapya"});
+      expect(checks).toBe(1);
+      expect(await stored()).toMatchObject({
+        kiswahili: "SYNTHETIC maneno mapya",
+        kiswahiliSource: "aiEditedBySafetyOfficer",
+        kiswahiliCheck: {result: "noIssues"}});
+    });
+
+    test("a failed check does not block the Safety Officer", async () => {
+      languageCheck(new Error("SYNTHETIC outage"));
+      expect(await review("officer", {decision: "publish"}))
+        .toEqual({status: "published", days: 1});
+      expect((await stored()).kiswahiliCheck.result).toBe("unavailable");
+    });
+  });
 
   test("daily text acknowledgement satisfies only its assigned activity",
     async () => {

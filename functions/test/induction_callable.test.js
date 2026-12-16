@@ -891,7 +891,7 @@ describe("clearance, register and separate records", () => {
   });
 
   test("the register is pre-filled from the project's people and crews; " +
-    "phones for the Site Manager only; no ID numbers", async () => {
+    "phones for the Site Manager and Safety Officer; no IDs", async () => {
     await db.doc(`${O}/primary_crews/p-1__worker-1`).set({
       organizationId: ORG, projectId: "p-1", workerUid: "worker-1",
       foremanUid: "foreman-1"});
@@ -910,7 +910,8 @@ describe("clearance, register and separate records", () => {
     expect(w1.phone).toBeTruthy();
     const so = await call(ind.getInductionRegister, "so-1",
       {projectId: "p-1"});
-    expect(so.people.find((p) => p.uid === "worker-1").phone).toBeUndefined();
+    expect(so.people.find((p) => p.uid === "worker-1").phone)
+      .toBe(w1.phone);
     const text = JSON.stringify(sm);
     expect(text).not.toMatch(/nationalId|passport|idNumber/i);
   });

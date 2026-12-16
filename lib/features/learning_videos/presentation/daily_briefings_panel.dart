@@ -6,10 +6,11 @@ import '../../../core/errors/app_exception.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../../core/widgets/accent_card.dart';
 import '../../../core/widgets/safety_visual_cards.dart';
+import '../../pre_start_checks/presentation/pre_start_visuals.dart'
+    show hazardEmojiFor;
 import '../data/daily_briefing_service.dart';
-import 'construction_safety_visual.dart';
+import 'briefing_cards_screen.dart';
 
 class DailyBriefingsPanel extends StatefulWidget {
   const DailyBriefingsPanel({
@@ -44,13 +45,8 @@ class _DailyBriefingsPanelState extends State<DailyBriefingsPanel> {
   );
   bool _busy = false;
 
-  /// The briefing language a crew member chose; until they choose, the
-  /// app's own language (English unless the app is in Kiswahili).
-  String? _chosenLanguage;
+  bool get _isCrew => widget.role == 'worker' || widget.role == 'foreman';
 
-  String get _selectedLanguage =>
-      _chosenLanguage ??
-      (context.l10n.localeName.startsWith('sw') ? 'Kiswahili' : 'English');
   final Map<String, String> _englishEdits = {};
   final Map<String, String> _kiswahiliEdits = {};
 
@@ -61,56 +57,114 @@ class _DailyBriefingsPanelState extends State<DailyBriefingsPanel> {
     await _briefings;
   }
 
-  Future<void> _review(DailyBriefing briefing, String decision) async {
+  /// Asks what needs to change; null when cancelled or left empty.
+  Future<String?> _askReturnNote(String title) async {
     final note = TextEditingController();
-    if (decision == 'return') {
-      final submitted = await showDialog<String>(
+    final submitted = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: TextField(
+          controller: note,
+          minLines: 2,
+          maxLines: 4,
+          decoration: InputDecoration(
+            labelText: dialogContext.l10n.brReviewNote,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(dialogContext.l10n.commonCancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, note.text.trim()),
+            child: Text(dialogContext.l10n.brReturn),
+          ),
+        ],
+      ),
+    );
+    return submitted == null || submitted.isEmpty ? null : submitted;
+  }
+
+  /// Shows what the AI language check found; true to publish as written.
+  Future<bool> _acceptLanguageIssues(List<String> issues) async =>
+      await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: Text(dialogContext.l10n.brReturnTitle),
-          content: TextField(
-            controller: note,
-            minLines: 2,
-            maxLines: 4,
-            decoration: InputDecoration(
-              labelText: dialogContext.l10n.brReviewNote,
-            ),
+          title: Text(dialogContext.l10n.brLanguageIssuesTitle),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final issue in issues) ...[
+                Text('• $issue'),
+                const SizedBox(height: AppSpacing.xs),
+              ],
+              const SizedBox(height: AppSpacing.sm),
+              Text(dialogContext.l10n.brLanguageIssuesBody),
+            ],
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: Text(dialogContext.l10n.commonCancel),
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(dialogContext.l10n.brGoBackAndEdit),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, note.text.trim()),
-              child: Text(dialogContext.l10n.brReturn),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(dialogContext.l10n.brApproveAnyway),
             ),
           ],
         ),
-      );
-      if (submitted == null || submitted.isEmpty) return;
+      ) ??
+      false;
+
+  /// The Safety Officer's decision: `publish` or `return`.
+  Future<void> _review(DailyBriefing briefing, String decision) async {
+    final l10n = context.l10n;
+    String? note;
+    if (decision == 'return') {
+      note = await _askReturnNote(l10n.brReturnTitle);
+      if (note == null) return;
     }
+    Future<({List<String> issues, int days})> send({
+      bool confirmLanguageIssues = false,
+    }) => _service.review(
+      organizationId: widget.organizationId,
+      siteId: widget.siteId,
+      briefingId: briefing.id,
+      decision: decision,
+      note: note,
+      english: _englishEdits[briefing.id] ?? briefing.english,
+      kiswahili: _kiswahiliEdits[briefing.id] ?? briefing.kiswahili,
+      confirmLanguageIssues: confirmLanguageIssues,
+    );
+    await _decide(() async {
+      var result = await send();
+      if (result.issues.isNotEmpty) {
+        if (!mounted || !await _acceptLanguageIssues(result.issues)) {
+          return null;
+        }
+        result = await send(confirmLanguageIssues: true);
+      }
+      return decision == 'return'
+          ? l10n.brReturned
+          : l10n.brPublishedDays(result.days < 1 ? 1 : result.days);
+    });
+  }
+
+  /// Runs [action], then shows the message it returns and reloads; null
+  /// means nothing was decided.
+  Future<void> _decide(Future<String?> Function() action) async {
     setState(() => _busy = true);
     try {
-      await _service.review(
-        organizationId: widget.organizationId,
-        siteId: widget.siteId,
-        briefingId: briefing.id,
-        decision: decision,
-        note: note.text.trim(),
-        english: _englishEdits[briefing.id] ?? briefing.english,
-        kiswahili: _kiswahiliEdits[briefing.id] ?? briefing.kiswahili,
-      );
+      final message = await action();
+      if (message == null) return;
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              decision == 'publish'
-                  ? context.l10n.brPublished
-                  : context.l10n.brReturned,
-            ),
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(message)));
       }
       await _refresh();
     } catch (error) {
@@ -196,34 +250,37 @@ class _DailyBriefingsPanelState extends State<DailyBriefingsPanel> {
                   : context.l10n.brNoneSupervisor,
             );
           }
-          final ordered = [...items];
-          if (widget.initialBriefingId case final id?) {
-            ordered.sort(
-              (a, b) => (a.id == id ? 0 : 1).compareTo(b.id == id ? 0 : 1),
-            );
-          }
+          // The one opened from a notification, then those waiting for this
+          // person's decision, then the rest.
+          int rank(DailyBriefing item) => item.id == widget.initialBriefingId
+              ? 0
+              : _canReview(item)
+              ? 1
+              : 2;
+          final ordered = [
+            for (var wanted = 0; wanted < 3; wanted++)
+              ...items.where((item) => rank(item) == wanted),
+          ];
+          // The past never hides today's work.
+          final now = DateTime.now().toIso8601String().substring(0, 10);
+          bool isEarlier(DailyBriefing item) =>
+              item.day.compareTo(now) < 0 &&
+              item.id != widget.initialBriefingId;
+          final earlier = ordered.where(isEarlier).toList();
+          final current = [
+            for (final item in ordered)
+              if (!isEarlier(item)) item,
+          ];
+          if (_isCrew) current.sort((a, b) => a.day.compareTo(b.day));
           return Column(
             children: [
-              if (widget.role == 'worker' || widget.role == 'foreman')
-                Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                  child: SegmentedButton<String>(
-                    segments: [
-                      ButtonSegment(
-                        value: 'English',
-                        label: Text(context.l10n.languageEnglish),
-                      ),
-                      ButtonSegment(
-                        value: 'Kiswahili',
-                        label: Text(context.l10n.languageKiswahili),
-                      ),
-                    ],
-                    selected: {_selectedLanguage},
-                    onSelectionChanged: (value) =>
-                        setState(() => _chosenLanguage = value.first),
-                  ),
+              for (final item in current) _briefingCard(item),
+              if (earlier.isNotEmpty)
+                ExpansionTile(
+                  key: const PageStorageKey('earlier-briefings'),
+                  title: Text(context.l10n.brEarlier(earlier.length)),
+                  children: [for (final item in earlier) _briefingCard(item)],
                 ),
-              for (final item in ordered) _briefingCard(item),
             ],
           );
         },
@@ -231,200 +288,222 @@ class _DailyBriefingsPanelState extends State<DailyBriefingsPanel> {
     ],
   );
 
-  Widget _briefingCard(DailyBriefing item) {
-    final focused = item.id == widget.initialBriefingId;
-    final canReview =
-        widget.role == 'safetyOfficer' &&
-        (item.status == 'proposed' || item.status == 'returned');
-    final canAcknowledge =
-        (widget.role == 'worker' || widget.role == 'foreman') &&
-        item.status == 'published' &&
-        !item.acknowledged;
+  bool _canReview(DailyBriefing item) =>
+      widget.role == 'safetyOfficer' &&
+      (item.status == 'proposed' || item.status == 'returned');
+
+  /// Where the Kiswahili came from, and for reviewers what its check found.
+  /// Never described as human-verified; the English is authoritative.
+  List<Widget> _kiswahiliNotes(DailyBriefing item) {
     final l10n = context.l10n;
-    final controlMappings = item.visualMappings
-        .where((m) => m.visualId != 'ppe')
-        .toList();
-    final ppeMappings = item.visualMappings
-        .where((m) => m.visualId == 'ppe')
-        .toList();
+    final isReviewer =
+        widget.role == 'safetyOfficer' || widget.role == 'siteManager';
+    final check = switch (item.languageCheck) {
+      'noIssues' => l10n.brCheckNoIssues,
+      'issues' => l10n.brCheckIssues(item.languageIssues.length),
+      'unavailable' => l10n.brCheckUnavailable,
+      _ => null,
+    };
+    return [
+      Text(
+        item.kiswahiliSource == 'aiEditedBySafetyOfficer'
+            ? l10n.brKiswahiliAiEdited
+            : l10n.brKiswahiliAi,
+        style: AppTextStyles.label,
+      ),
+      if (isReviewer && check != null) ...[
+        Text(check, style: AppTextStyles.label),
+        for (final issue in item.languageIssues) Text('• $issue'),
+      ],
+      const SizedBox(height: AppSpacing.sm),
+    ];
+  }
+
+  Future<void> _openCards(DailyBriefing item, {required bool confirm}) async {
+    final ready = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => BriefingCardsScreen(
+          briefing: item,
+          kiswahili: context.l10n.localeName.startsWith('sw'),
+          canConfirm: confirm,
+          english: _englishEdits[item.id],
+          swahili: _kiswahiliEdits[item.id],
+        ),
+      ),
+    );
+    if (ready == true && mounted) await _acknowledge(item);
+  }
+
+  Widget _briefingCard(DailyBriefing item) {
+    final canReview = _canReview(item);
+    final canConfirm =
+        _isCrew && item.status == 'published' && !item.acknowledged;
+    final l10n = context.l10n;
+    final color = AppColors.forLabel(item.activityName);
+    final ink = AppColors.onColor(color);
+    final date = DateTime.tryParse(item.day);
     return Card(
       key: ValueKey('daily-briefing-${item.id}'),
-      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
-      color: focused ? Theme.of(context).colorScheme.primaryContainer : null,
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // The status chip sits under the title so a long status
-            // (e.g. in Kiswahili) never pushes the row off a narrow phone.
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      margin: const EdgeInsets.only(bottom: AppSpacing.md),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: item.id == widget.initialBriefingId
+            ? BorderSide(color: color, width: 3)
+            : BorderSide.none,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            color: color,
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: Row(
               children: [
-                const AccentIconBadge(
-                  color: AppColors.meetings,
-                  icon: Icons.calendar_today_outlined,
+                ExcludeSemantics(
+                  child: Text(
+                    hazardEmojiFor(item.activityName),
+                    style: const TextStyle(fontSize: 40),
+                  ),
                 ),
-                const SizedBox(width: AppSpacing.sm),
+                const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        l10n.brTodayActivity,
-                        style: AppTextStyles.label.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
+                        item.activityName,
+                        style: AppTextStyles.titleLarge.copyWith(color: ink),
                       ),
                       Text(
-                        '${item.day} · ${item.activityName}',
-                        style: AppTextStyles.titleLarge,
-                      ),
-                      Chip(
-                        label: Text(
-                          localizedBriefingStatus(context.l10n, item.status),
-                        ),
+                        [
+                          date == null
+                              ? item.day
+                              : MaterialLocalizations.of(
+                                  context,
+                                ).formatMediumDate(date),
+                          if (!_isCrew)
+                            localizedBriefingStatus(l10n, item.status),
+                        ].join(' · '),
+                        style: AppTextStyles.bodyMedium.copyWith(color: ink),
                       ),
                     ],
                   ),
                 ),
+                if (item.acknowledged)
+                  Icon(Icons.check_circle, color: ink, size: 32),
               ],
             ),
-            if (controlMappings.isNotEmpty) ...[
-              const SizedBox(height: AppSpacing.md),
-              SafetySectionHeading(
-                icon: Icons.shield_outlined,
-                color: AppColors.correctiveActions,
-                text: l10n.brControlsTitle,
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              for (final mapping in controlMappings)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                  child: SafetyControlCard(
-                    visual: ConstructionSafetyVisual(
-                      visualId: mapping.visualId,
-                      dimension: 72,
-                    ),
-                    label: localizedBriefingVisual(l10n, mapping.visualId),
-                    text: mapping.control,
-                  ),
-                ),
-            ],
-            if (ppeMappings.isNotEmpty) ...[
-              const SizedBox(height: AppSpacing.sm),
-              PpeDisplay(
-                heading: localizedBriefingVisual(l10n, 'ppe'),
-                items: [for (final m in ppeMappings) m.control],
-                visual: const ConstructionSafetyVisual(
-                  visualId: 'ppe',
-                  dimension: 72,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-            ],
-            const SizedBox(height: AppSpacing.md),
-            SafetySectionHeading(
-              icon: Icons.menu_book,
-              color: AppColors.meetings,
-              text: l10n.brBriefingTextTitle,
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            if (canReview || _selectedLanguage == 'English')
-              _language(
-                'English',
-                item.english,
-                item.id,
-                _englishEdits,
-                canEdit: canReview,
-              ),
-            if (canReview || _selectedLanguage == 'Kiswahili')
-              _language(
-                'Kiswahili',
-                item.kiswahili,
-                item.id,
-                _kiswahiliEdits,
-                canEdit: canReview,
-              ),
-            if ((widget.role == 'safetyOfficer' ||
-                    widget.role == 'siteManager' ||
-                    widget.role == 'foreman') &&
-                item.recipientStatus.isNotEmpty) ...[
-              const SizedBox(height: AppSpacing.md),
-              AcknowledgementSection(
-                heading: l10n.brAcks(
-                  item.acknowledgedCount,
-                  item.recipientCount,
-                ),
-                entries: [
-                  for (final recipient in item.recipientStatus)
-                    AckEntry(
-                      name: recipient.name,
-                      acknowledged: recipient.acknowledged,
-                      statusLabel: recipient.acknowledged
-                          ? l10n.brPersonAcknowledged
-                          : l10n.brPersonPending,
-                    ),
-                ],
-              ),
-            ],
-            if (item.reviewNote?.isNotEmpty == true)
-              Text(context.l10n.brReviewNoteLine(item.reviewNote!)),
-            if (canReview)
-              Wrap(
-                spacing: AppSpacing.sm,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: _busy ? null : () => _review(item, 'return'),
-                    icon: const Icon(Icons.edit_note),
-                    label: Text(context.l10n.brReturnForRevision),
-                  ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                BriefingPictures(briefing: item),
+                const SizedBox(height: AppSpacing.md),
+                if (canConfirm)
                   FilledButton.icon(
-                    onPressed: _busy ? null : () => _review(item, 'publish'),
-                    icon: const Icon(Icons.verified_outlined),
-                    label: Text(
-                      item.status == 'returned'
-                          ? context.l10n.brPublishRevision
-                          : context.l10n.brPublish,
+                    key: ValueKey('start-briefing-${item.id}'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(56),
+                      backgroundColor: AppColors.go,
+                      foregroundColor: Colors.white,
                     ),
+                    onPressed: _busy
+                        ? null
+                        : () => _openCards(item, confirm: true),
+                    icon: const Icon(Icons.play_arrow),
+                    label: Text(l10n.brStart),
+                  )
+                else
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                    ),
+                    onPressed: () => _openCards(item, confirm: false),
+                    icon: const Icon(Icons.style_outlined),
+                    label: Text(_isCrew ? l10n.brReadAgain : l10n.brPreview),
+                  ),
+                if (item.acknowledged)
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppSpacing.sm),
+                    child: Text(l10n.brYouAcknowledged),
+                  ),
+                if (canReview) ..._reviewSection(item),
+                if (item.reviewNote?.isNotEmpty == true)
+                  Text(l10n.brReviewNoteLine(item.reviewNote!)),
+                if (item.recipientStatus.isNotEmpty &&
+                    item.status == 'published') ...[
+                  const SizedBox(height: AppSpacing.md),
+                  AcknowledgementSection(
+                    heading: l10n.brAcks(
+                      item.acknowledgedCount,
+                      item.recipientCount,
+                    ),
+                    entries: [
+                      for (final recipient in item.recipientStatus)
+                        AckEntry(
+                          name: recipient.name,
+                          acknowledged: recipient.acknowledged,
+                          statusLabel: recipient.acknowledged
+                              ? l10n.brPersonAcknowledged
+                              : l10n.brPersonPending,
+                        ),
+                    ],
                   ),
                 ],
-              ),
-            if (canAcknowledge) ...[
-              const SizedBox(height: AppSpacing.md),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(56),
-                  ),
-                  onPressed: _busy ? null : () => _acknowledge(item),
-                  icon: const Icon(Icons.check_circle_outline),
-                  label: Text(l10n.brAcknowledge),
-                ),
-              ),
-            ],
-            if (item.acknowledged)
-              Row(
-                children: [
-                  const Icon(Icons.check_circle, color: AppColors.go),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(child: Text(l10n.brYouAcknowledged)),
-                ],
-              ),
-          ],
-        ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
+  }
+
+  /// The Safety Officer's part: the words, then publish or return.
+  List<Widget> _reviewSection(DailyBriefing item) {
+    final l10n = context.l10n;
+    return [
+      const SizedBox(height: AppSpacing.md),
+      SafetySectionHeading(
+        icon: Icons.edit_note,
+        color: AppColors.meetings,
+        text: l10n.brWords,
+      ),
+      const SizedBox(height: AppSpacing.sm),
+      _language('English', item.english, item.id, _englishEdits),
+      _language('Kiswahili', item.kiswahili, item.id, _kiswahiliEdits),
+      ..._kiswahiliNotes(item),
+      FilledButton.icon(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size.fromHeight(56),
+          backgroundColor: AppColors.go,
+          foregroundColor: Colors.white,
+        ),
+        onPressed: _busy ? null : () => _review(item, 'publish'),
+        icon: const Icon(Icons.send),
+        label: Text(
+          item.status == 'returned' ? l10n.brApproveRevision : l10n.brApprove,
+        ),
+      ),
+      const SizedBox(height: AppSpacing.xs),
+      Text(l10n.brPublishHint, style: AppTextStyles.bodyMedium),
+      const SizedBox(height: AppSpacing.sm),
+      OutlinedButton.icon(
+        onPressed: _busy ? null : () => _review(item, 'return'),
+        icon: const Icon(Icons.undo),
+        label: Text(l10n.brReturnForRevision),
+      ),
+    ];
   }
 
   Widget _language(
     String label,
     String content,
     String id,
-    Map<String, String> edits, {
-    required bool canEdit,
-  }) => Padding(
+    Map<String, String> edits,
+  ) => Padding(
     padding: const EdgeInsets.only(bottom: AppSpacing.sm),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -435,22 +514,19 @@ class _DailyBriefingsPanelState extends State<DailyBriefingsPanel> {
               : context.l10n.languageKiswahili,
           style: AppTextStyles.label,
         ),
-        if (canEdit)
-          TextFormField(
-            key: ValueKey('$id-$label'),
-            initialValue: edits[id] ?? content,
-            minLines: 2,
-            maxLines: 5,
-            decoration: InputDecoration(
-              labelText: label == 'English'
-                  ? context.l10n.brEnglishWording
-                  : context.l10n.brKiswahiliWording,
-              alignLabelWithHint: true,
-            ),
-            onChanged: (value) => edits[id] = value.trim(),
-          )
-        else
-          Text(content),
+        TextFormField(
+          key: ValueKey('$id-$label'),
+          initialValue: edits[id] ?? content,
+          minLines: 2,
+          maxLines: 5,
+          decoration: InputDecoration(
+            labelText: label == 'English'
+                ? context.l10n.brEnglishWording
+                : context.l10n.brKiswahiliWording,
+            alignLabelWithHint: true,
+          ),
+          onChanged: (value) => edits[id] = value.trim(),
+        ),
       ],
     ),
   );

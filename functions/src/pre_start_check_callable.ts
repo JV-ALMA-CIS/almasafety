@@ -15,10 +15,11 @@
  *
  * No admin-authored question list exists. The questions are re-derived on
  * the server on every call from two sources:
- *  1. [STANDARD_QUESTIONS] — the same five every worker answers every day.
- *  2. [scheduleQuestions] — the PPE and AHA controls of each activity the
- *     worker is SCHEDULED on today (R3 schedule, from the adopted Safety
- *     Plan baseline).
+ *  1. [STANDARD_QUESTIONS] — five subjects every worker answers every day,
+ *     with the PPE and tools questions narrowed to today's activities
+ *     (painting never asks about a harness or electrical cords).
+ *  2. One question per SCHEDULED activity about its AHA controls (R3
+ *     schedule, from the adopted Safety Plan baseline).
  * The retired legacy model (manual activities, activity assignments and
  * the old learning `safety_requirements`) no longer adds questions or
  * decides the worker's site: a check needs scheduled work today.
@@ -82,9 +83,14 @@ interface PreStartQuestion {
   prompt: string;
   kind: "standard" | "requirement";
   risk: string | null;
+  /** What exactly is asked about (PPE items, controls): the app's pictures. */
+  items?: string[];
 }
 
-/** The five questions every worker answers every day. */
+/**
+ * The five questions every worker answers every day. The first two are
+ * narrowed to the day's activities by [questionsForWork].
+ */
 export const STANDARD_QUESTIONS: PreStartQuestion[] = [
   {
     id: "std-ppe",
@@ -267,27 +273,59 @@ type ScheduleContext = {
   myOpenCorrectiveActions: number;
 };
 
+/** Work done with cords and power tools, and work with machines. */
+const POWERED_WORK = new RegExp("electric|wiring|cable|drill|grind|weld|" +
+  "cutting|saw|demolit|power tool|chasing|polish|sanding", "i");
+const MACHINE_WORK = new RegExp("excavat|trench|crane|hoist|lifting|" +
+  "concret|compact|paving|earthwork|machine|demolit|piling", "i");
+
+/** The most controls one question lists as pictures. */
+const MAX_QUESTION_ITEMS = 6;
+
 /**
- * P5: the questions a SCHEDULED activity adds — its PPE and its AHA
- * controls, from the published plan snapshot on the entry. Answered like
- * every other question (a worker's "cannot fix" is their own STOP, as
- * before); the effect of missing PPE on readiness (D-6) is not decided and
- * nothing is blocked here.
+ * Today's questions for the worker's scheduled activities: the standard five
+ * with the PPE and tools questions naming only what today's work needs, then
+ * one question per activity about its controls, all from the published plan
+ * snapshot on the entry. A worker's "cannot fix" is their own STOP; nothing
+ * is blocked here.
  *
- * @param {TodaysEntry[]} entries the worker's entries today.
- * @return {PreStartQuestion[]} the extra questions.
+ * @param {Pick<TodaysEntry, "entryId" | "activityName" | "ppe" |
+ * "controls">[]} entries the worker's entries today.
+ * @return {PreStartQuestion[]} the questions, in display order.
  */
-export function scheduleQuestions(entries: TodaysEntry[]): PreStartQuestion[] {
-  const out: PreStartQuestion[] = [];
-  for (const e of entries) {
-    if (e.ppe.length > 0) {
-      out.push({id: `ppe-${e.entryId}`, kind: "requirement", risk: null,
-        prompt: `${e.activityName}: I have and am wearing the PPE it needs ` +
-          `— ${e.ppe.join(", ")}.`});
+export function questionsForWork(entries: Array<Pick<TodaysEntry,
+  "entryId" | "activityName" | "ppe" | "controls">>): PreStartQuestion[] {
+  const names = [...new Set(entries.map((e) => e.activityName))].join(", ");
+  const ppe = [...new Map(entries.flatMap((e) => e.ppe)
+    .map((p) => [p.trim().toLowerCase(), p.trim()])).values()]
+    .filter(Boolean);
+  const tools = [
+    ...(POWERED_WORK.test(names) ? ["power tools and cords"] : []),
+    ...(MACHINE_WORK.test(names) ? ["machinery"] : []),
+  ];
+  const narrowed = (q: PreStartQuestion): PreStartQuestion => {
+    if (!names) return q;
+    if (q.id === "std-ppe") {
+      return ppe.length > 0 ?
+        {...q, items: ppe, prompt: `${names}: I have and am wearing the ` +
+          `PPE it needs — ${ppe.join(", ")}.`} :
+        {...q, items: [], prompt: `${names}: I am wearing the right PPE ` +
+          "for this work."};
     }
+    if (q.id === "std-tools") {
+      return {...q, items: ["hand tools", ...tools], prompt: `${names}: I ` +
+        `checked the tools${tools.length ? `, ${tools.join(" and ")}` : ""} ` +
+        "I will use today — undamaged and safe to use."};
+    }
+    return q;
+  };
+  const out = STANDARD_QUESTIONS.map(narrowed);
+  for (const e of entries) {
     const controls = e.controls.filter((c) => c.controlType !== "ppe");
     if (controls.length > 0) {
       out.push({id: `ctl-${e.entryId}`, kind: "requirement", risk: null,
+        items: controls.map((c) => c.description).filter(Boolean)
+          .slice(0, MAX_QUESTION_ITEMS),
         prompt: `${e.activityName}: I know the ${controls.length} ` +
           `control${controls.length === 1 ? "" : "s"} in its risk ` +
           "assessment (AHA) and will follow them today."});
@@ -308,24 +346,6 @@ function scheduleView(s: ScheduleContext) {
     openHazardsAtSite: s.openHazards,
     myOpenCorrectiveActions: s.myOpenCorrectiveActions,
   };
-}
-
-/**
- * Today's questions: the standard five plus each scheduled activity's PPE
- * and AHA-control questions.
- *
- * @param {string} organizationId the organization (unused; kept for the
- * call shape).
- * @param {object} context the worker's context.
- * @return {Promise<PreStartQuestion[]>} the questions, in display order.
- */
-async function questionsFor(
-  organizationId: string,
-  context: {schedule: ScheduleContext | null}
-): Promise<PreStartQuestion[]> {
-  void organizationId;
-  return [...STANDARD_QUESTIONS,
-    ...(context.schedule ? scheduleQuestions(context.schedule.entries) : [])];
 }
 
 /**
@@ -562,7 +582,7 @@ export const getMyPreStartCheck = onCall(async (request) => {
     },
     questions: existing.exists ?
       [] :
-      await questionsFor(organizationId, context),
+      questionsForWork(context.schedule?.entries ?? []),
     submission: existing.exists ?
       submissionView(existing.id, existing.data() ?? {}) :
       null,
@@ -637,7 +657,7 @@ export const submitPreStartCheck = onCall(async (request) => {
     worker.siteIds,
     date
   );
-  const questions = await questionsFor(organizationId, context);
+  const questions = questionsForWork(context.schedule?.entries ?? []);
 
   const rawAnswers = (request.data ?? {}).answers;
   if (!Array.isArray(rawAnswers)) {

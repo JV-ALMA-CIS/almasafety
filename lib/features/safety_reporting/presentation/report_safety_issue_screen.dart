@@ -8,12 +8,14 @@ import '../../hazards/domain/hazard_kind.dart';
 import '../../hazards/presentation/report_hazard_screen.dart';
 import '../../incidents/presentation/report_incident_screen.dart';
 import '../../../core/widgets/mobile_title.dart';
+import '../../stop_work/presentation/record_stop_work_screen.dart';
 
 /// The single way in for anyone reporting something on site: **⚠️ Report
 /// a Safety Issue**. Instead of making a worker know the difference between
 /// a "hazard" and an "incident" at the worst moment, it asks one plain
 /// question and opens the right form:
 ///
+/// - ✋ Work must STOP now → Stop Work record (anyone on site),
 /// - ⚠️ Something COULD happen → hazard report,
 /// - 😮 Something NEARLY happened → hazard report of kind near-miss,
 /// - 🤕 Something ACTUALLY happened → incident report.
@@ -61,6 +63,17 @@ class ReportSafetyIssueScreen extends StatelessWidget {
           color: AppColors.stop,
         ),
         const SizedBox(height: AppSpacing.md),
+        // First: it cannot wait. An administrator has no part in site work.
+        if (organizationId == null) ...[
+          _IssueChoice(
+            emoji: '✋',
+            title: l10n.issueStopTitle,
+            examples: l10n.issueStopExamples,
+            color: AppColors.danger,
+            onTap: () => _open(context, const RecordStopWorkScreen()),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+        ],
         _IssueChoice(
           emoji: '⚠️',
           title: l10n.issueCouldTitle,

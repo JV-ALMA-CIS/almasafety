@@ -12,18 +12,21 @@ import '../../../core/widgets/accent_card.dart';
 import '../../../core/widgets/async_error_view.dart';
 import '../../../core/widgets/choice_list.dart';
 import '../../../core/widgets/feature_header.dart';
-import '../../../core/widgets/project_site_picker.dart';
 import '../../../l10n/l10n.dart';
 import '../../../l10n/safety_labels.dart';
 import '../../organizations/data/project_repository.dart';
 import '../../organizations/data/site_repository.dart';
+import '../../organizations/domain/project.dart';
 import '../../organizations/domain/site.dart';
-import '../../safety_plans/presentation/safety_plan_dialogs.dart';
 import '../data/safety_review_service.dart';
 import '../data/schedule_service.dart';
 import '../domain/schedule_models.dart';
 import 'safety_review_screen.dart';
 import 'schedule_dialogs.dart';
+import 'schedule_work_screen.dart';
+import 'site_crews_screen.dart';
+import 'work_calendar.dart';
+import 'work_days.dart';
 import 'work_schedule_screen.dart' show initialScheduleWeekOf, mondayOf;
 
 /// Why a Gantt row for this week can or cannot be planned.
@@ -210,18 +213,16 @@ class _PlannerData {
 
 /// UPGRADE PHASE 1 — the Site Manager's Weekly Planner.
 ///
-/// One screen, mobile-first: the week's Gantt activities are listed with
-/// their dates; tapping a Foreman schedules the activity with that
-/// Foreman's crew; individuals can be added or removed per activity;
-/// activities can still be added by hand (including urgent make-safe);
-/// and ONE primary action publishes the week.
+/// With several sites it opens on every project's week at a glance; tapping
+/// one opens it. A site's week starts with ONE button, "Schedule work"
+/// ([ScheduleWorkScreen]: what, which days, which Foremen, urgent). Below it
+/// the week's Gantt activities wait for a Foreman, planned work can be
+/// changed, and one action publishes the week.
 ///
-/// Only the Site Manager owns scheduling. Every write is an existing R3
-/// callable (`createScheduleWeek`, `scheduleActivity`,
-/// `updateScheduledActivity`, `cancelScheduledActivity`,
-/// `resequenceSchedule`, `issueScheduleWeek`), so the baseline, Stop Work,
-/// verification and people checks are unchanged; their refusals are shown
-/// as they are. "Publish week" is the existing issue step.
+/// Only the Site Manager owns scheduling, and only Foremen are chosen: each
+/// brings their own crew. Every rule is the server's (`schedule_callable.ts`
+/// and `schedule_planning_callable.ts`); refusals are shown as they are.
+/// "Publish week" is the existing issue step.
 class WeeklyPlannerScreen extends StatefulWidget {
   const WeeklyPlannerScreen({
     super.key,
@@ -235,8 +236,7 @@ class WeeklyPlannerScreen extends StatefulWidget {
   final ScheduleService? service;
   final SiteRepository? siteRepository;
 
-  /// Project-first picker source; injected in tests. Null (tests that
-  /// do not inject it) keeps the plain site picker.
+  /// Project names for the all-projects view; injected in tests.
   final ProjectRepository? projectRepository;
 
   /// P1 weekly safety review client (injected in tests).
@@ -259,7 +259,15 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
   Future<_PlannerData>? _data;
   bool _busy = false;
   Stream<List<Site>>? _sites;
+  ProjectRepository? _projectRepository;
+  Stream<List<Project>>? _projects;
   String? _sitesOrg;
+  Map<String, String> _siteNames = const {};
+
+  /// Every site's [_overviewWeek] at a glance.
+  Future<List<SiteWeekSummary>>? _overview;
+  String? _overviewWeek;
+  String _siteQuery = '';
 
   Future<_PlannerData> _fetch(String org, String siteId) async {
     final results = await Future.wait<Object>([
@@ -304,6 +312,7 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
   void _load(String org) {
     final site = _siteId;
     _data = site == null ? null : _fetch(org, site);
+    if (site == null) _overviewWeek = null;
   }
 
   void _shiftWeek(String org, int weeks) {
@@ -372,12 +381,7 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
   /// A change to a published week needs a reason; null when cancelled.
   Future<String?> _reasonIfPublished(ScheduleWeekView view) async {
     if (!view.isIssued) return '';
-    final l10n = context.l10n;
-    return promptForText(
-      context,
-      title: l10n.wpChangeReasonTitle,
-      label: l10n.wsReason,
-    );
+    return askChangeReason(context);
   }
 
   @override
@@ -402,6 +406,14 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
                     organizationId: org,
                   ))
               .watchAll();
+      _projectRepository =
+          widget.projectRepository ??
+          (Firebase.apps.isEmpty
+              ? null
+              : ProjectRepository(
+                  firestoreService: FirestoreService(),
+                  organizationId: org,
+                ));
     }
     return StreamBuilder<List<Site>>(
       stream: _sites,
@@ -411,6 +423,7 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
           _siteId = sites.single.id;
           _load(org);
         }
+        _siteNames = {for (final s in sites) s.id: s.name};
         final data = _data;
         return Column(
           children: [
@@ -425,26 +438,28 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
                     color: AppColors.projects,
                   ),
                   const SizedBox(height: AppSpacing.md),
-                  if (sites.length != 1)
-                    ProjectSitePicker(
-                      organizationId: org,
-                      uid: session.profile?.uid ?? '',
-                      sites: sites,
-                      selectedSiteId: _siteId,
-                      projectRepository:
-                          widget.projectRepository ??
-                          (Firebase.apps.isEmpty
-                              ? null
-                              : ProjectRepository(
-                                  firestoreService: FirestoreService(),
-                                  organizationId: org,
-                                )),
-                      onSiteChanged: (v) => setState(() {
-                        _siteId = v;
-                        _load(org);
-                      }),
+                  if (sites.length > 1 && _siteId != null)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _siteNames[_siteId] ?? '',
+                            style: AppTextStyles.titleLarge,
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => setState(() {
+                            _siteId = null;
+                            _load(org);
+                          }),
+                          icon: const Icon(Icons.grid_view),
+                          label: Text(l10n.pwAllProjects),
+                        ),
+                      ],
                     ),
                   _weekNavigator(org),
+                  if (_siteId == null && sites.length > 1)
+                    _allProjects(org, sites),
                   if (data != null)
                     FutureBuilder<_PlannerData>(
                       future: data,
@@ -476,6 +491,143 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
       },
     );
   }
+
+  /// Every project's week: what is published, what still needs a Foreman.
+  Widget _allProjects(String org, List<Site> sites) {
+    if (_overviewWeek != _weekStart) {
+      _overviewWeek = _weekStart;
+      _overview = _service.overview(org, _weekStart);
+      _projects = _projectRepository?.watchAll();
+    }
+    final l10n = context.l10n;
+    return StreamBuilder<List<Project>>(
+      stream: _projects,
+      builder: (context, projects) => FutureBuilder<List<SiteWeekSummary>>(
+        future: _overview,
+        builder: (context, snap) {
+          final summaries = {
+            for (final s in snap.data ?? const <SiteWeekSummary>[]) s.siteId: s,
+          };
+          final names = {
+            for (final p in projects.data ?? const <Project>[]) p.id: p.name,
+          };
+          final query = _siteQuery.trim().toLowerCase();
+          final shown = [
+            for (final s in sites)
+              if (query.isEmpty ||
+                  s.name.toLowerCase().contains(query) ||
+                  (names[s.projectId] ?? '').toLowerCase().contains(query))
+                s,
+          ]..sort((a, b) => a.name.compareTo(b.name));
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(l10n.pwAllProjectsHint, style: AppTextStyles.bodyMedium),
+              const SizedBox(height: AppSpacing.sm),
+              if (sites.length > 6) ...[
+                TextField(
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.search),
+                    hintText: l10n.pwSearchProjects,
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  onChanged: (value) => setState(() => _siteQuery = value),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+              ],
+              // A site opens even when the overview could not be read.
+              if (snap.hasError)
+                AsyncErrorView(error: snap.error)
+              else if (!snap.hasData)
+                const LinearProgressIndicator()
+              else ...[
+                WorkCalendar(
+                  weekStart: _weekStart,
+                  today: DateTime.now().toIso8601String().substring(0, 10),
+                  sites: [
+                    for (final site in shown)
+                      (
+                        id: site.id,
+                        name: site.name,
+                        work: summaries[site.id]?.work ?? const [],
+                      ),
+                  ],
+                  onOpenSite: (id) => _openSite(org, id),
+                ),
+                const SizedBox(height: AppSpacing.md),
+              ],
+              for (final site in shown)
+                _siteCard(org, site, names[site.projectId], summaries[site.id]),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _siteCard(
+    String org,
+    Site site,
+    String? projectName,
+    SiteWeekSummary? week,
+  ) {
+    final l10n = context.l10n;
+    final published = week?.status == 'issued';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: AccentCard(
+        key: ValueKey('site-${site.id}'),
+        color: week == null || !week.hasPlan
+            ? AppColors.primaryBright
+            : week.needForeman > 0
+            ? AppColors.warning
+            : published
+            ? AppColors.success
+            : AppColors.projects,
+        icon: Icons.location_city,
+        title: site.name,
+        body: projectName == null || projectName == site.name
+            ? null
+            : projectName,
+        badges: [
+          if (week != null && !week.hasPlan)
+            AccentBadge(label: l10n.pwNoPlanYet, color: AppColors.primaryBright)
+          else if (week != null) ...[
+            AccentBadge(
+              label: published
+                  ? l10n.wpPublished
+                  : week.status == 'draft'
+                  ? l10n.wpDraft
+                  : l10n.wpNotStarted,
+              color: published ? AppColors.success : AppColors.projects,
+            ),
+            AccentBadge(
+              label: l10n.pwActivitiesCount(week.activities),
+              color: AppColors.primaryBright,
+            ),
+            if (week.needForeman > 0)
+              AccentBadge(
+                label: l10n.pwNeedForeman(week.needForeman),
+                color: AppColors.warning,
+              ),
+            if (week.urgent > 0)
+              AccentBadge(
+                label: l10n.pwUrgentCount(week.urgent),
+                color: AppColors.stop,
+              ),
+          ],
+        ],
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => _openSite(org, site.id),
+      ),
+    );
+  }
+
+  void _openSite(String org, String siteId) => setState(() {
+    _siteId = siteId;
+    _load(org);
+  });
 
   Widget _weekNavigator(String org) {
     final l10n = context.l10n;
@@ -533,11 +685,28 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        FilledButton.icon(
+          key: const ValueKey('schedule-work'),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size.fromHeight(56),
+            backgroundColor: AppColors.projects,
+            foregroundColor: AppColors.onColor(AppColors.projects),
+          ),
+          onPressed: _busy || !canEdit ? null : () => _scheduleWork(org, data),
+          icon: const Icon(Icons.add_circle_outline),
+          label: Text(l10n.pwTitle),
+        ),
+        const SizedBox(height: AppSpacing.sm),
         Wrap(
           spacing: AppSpacing.sm,
           runSpacing: AppSpacing.xs,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
+            OutlinedButton.icon(
+              onPressed: _busy ? null : () => _openCrews(context, org, data),
+              icon: const Icon(Icons.groups_outlined),
+              label: Text(l10n.wpCrews),
+            ),
             Chip(
               label: Text(
                 view.isIssued
@@ -601,6 +770,28 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
             l10n.wpPublishedBody,
           ),
         const SizedBox(height: AppSpacing.md),
+        if (planned.isNotEmpty) ...[
+          WorkCalendar(
+            weekStart: view.weekStart,
+            today: view.today,
+            sites: [
+              (
+                id: view.siteId,
+                name: null,
+                work: [
+                  for (final e in planned)
+                    PlannedDayWork(
+                      name: e.activityName,
+                      days: e.days,
+                      urgent: e.urgent,
+                      needsForeman: e.foremanUid.isEmpty,
+                    ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+        ],
         if (ready.isNotEmpty) ...[
           _sectionTitle(l10n.wpToPlan(ready.length), Icons.timeline),
           for (final row in ready) _readyCard(context, org, data, row, canEdit),
@@ -633,44 +824,6 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
             ),
         ],
         for (final e in other) _otherCard(context, view, e),
-        const SizedBox(height: AppSpacing.sm),
-        Wrap(
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.sm,
-          children: [
-            OutlinedButton.icon(
-              onPressed: _busy || !canEdit
-                  ? null
-                  : () => _addActivity(context, org, data),
-              icon: const Icon(Icons.add),
-              label: Text(l10n.wpAddActivity),
-            ),
-            OutlinedButton.icon(
-              onPressed: _busy || !canEdit
-                  ? null
-                  : () => _addActivity(
-                      context,
-                      org,
-                      data,
-                      urgentMakeSafeOnly: true,
-                    ),
-              icon: const Icon(Icons.construction),
-              label: Text(l10n.wpUrgentMakeSafeWork),
-            ),
-            OutlinedButton.icon(
-              onPressed: _busy || !canEdit
-                  ? null
-                  : () => _addManualActivity(context, org, data),
-              icon: const Icon(Icons.edit_note),
-              label: Text(l10n.sdManualActivity),
-            ),
-            OutlinedButton.icon(
-              onPressed: _busy ? null : () => _openCrews(context, org, data),
-              icon: const Icon(Icons.groups_outlined),
-              label: Text(l10n.wpCrews),
-            ),
-          ],
-        ),
         const SizedBox(height: AppSpacing.md),
         Text(
           l10n.wsTimeZone(view.timeZone, view.today),
@@ -801,7 +954,7 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
           AccentBadge(label: l10n.wpFromGantt, color: AppColors.projects),
         ],
         details: [
-          AccentDetail(icon: Icons.event, text: row.days.join(', ')),
+          AccentDetail(icon: Icons.event, text: daysLabel(context, row.days)),
           if (row.workPackage != null)
             AccentDetail(icon: Icons.folder_outlined, text: row.workPackage!),
         ],
@@ -826,8 +979,6 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
   ) async {
     final foreman = await _chooseForeman(data.crews);
     if (foreman == null || !mounted) return;
-    final reason = await _reasonIfPublished(data.view);
-    if (reason == null || !mounted) return;
     final l10n = this.context.l10n;
     await _run(org, l10n.wpPlannedDone(row.name), () async {
       final scheduleId = await _ensureWeek(org, data.view);
@@ -837,10 +988,8 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
         activityItemId: row.activity!.activityItemId,
         days: row.days,
         foremanUid: foreman,
-        crewUids: data.crews.crewOf(foreman),
         ganttRunId: row.linkable ? row.runId : null,
         ganttProposalId: row.linkable ? row.proposalId : null,
-        reason: reason.isEmpty ? null : reason,
       );
     });
   }
@@ -872,10 +1021,12 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
         icon: e.isMakeSafe ? Icons.construction : Icons.engineering,
         title: e.activityName,
         badges: [
+          if (e.urgent)
+            AccentBadge(label: l10n.pwUrgent, color: AppColors.stop),
           if (e.isMakeSafe)
             AccentBadge(label: l10n.wpMakeSafe, color: AppColors.stop),
           if (e.isManual)
-            AccentBadge(label: l10n.sdManualActivity, color: AppColors.warning),
+            AccentBadge(label: l10n.pwNotInPlan, color: AppColors.warning),
           if (e.foremanUid.isEmpty)
             AccentBadge(label: l10n.wsForemanNeeded, color: AppColors.warning)
           else
@@ -907,7 +1058,12 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
           ],
         ],
         details: [
-          AccentDetail(icon: Icons.event, text: e.days.join(', ')),
+          AccentDetail(icon: Icons.event, text: daysLabel(context, e.days)),
+          if (e.subActivities.isNotEmpty)
+            AccentDetail(
+              icon: Icons.checklist,
+              text: l10n.pwSubActivities(e.subActivities.join(', ')),
+            ),
           AccentDetail(
             icon: Icons.engineering,
             text: e.foremanUid.isEmpty
@@ -916,10 +1072,13 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
           ),
           AccentDetail(
             icon: Icons.groups,
-            text: e.crewUids.isEmpty
-                ? l10n.wpNoCrew
-                : l10n.wsCrew(e.crewUids.map(view.nameOf).join(', ')),
+            text: l10n.wpCrewCount(e.crewUids.length),
           ),
+          if (e.manualControls != null)
+            AccentDetail(
+              icon: Icons.shield_outlined,
+              text: l10n.pwControls(e.manualControls!),
+            ),
           for (final r in e.clearance.reasons)
             AccentDetail(icon: Icons.block, text: r),
           if (e.makeSafeReason != null)
@@ -928,10 +1087,7 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
               text: l10n.wsMakeSafeReason(e.makeSafeReason!),
             ),
           if (e.manualReason != null)
-            AccentDetail(
-              icon: Icons.edit_note,
-              text: e.manualReason!,
-            ),
+            AccentDetail(icon: Icons.edit_note, text: e.manualReason!),
         ],
         actions: [
           if (editable)
@@ -981,6 +1137,13 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
               itemBuilder: (_) => [
                 if (editable)
                   PopupMenuItem(value: 'edit', child: Text(l10n.wpEditDays)),
+                if (editable)
+                  PopupMenuItem(
+                    value: 'urgent',
+                    child: Text(
+                      e.urgent ? l10n.pwUnmarkUrgent : l10n.pwMarkUrgent,
+                    ),
+                  ),
                 if (editable && index > 0)
                   PopupMenuItem(value: 'up', child: Text(l10n.wsMoveUp)),
                 if (editable && index < planned.length - 1)
@@ -1073,16 +1236,21 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
     final l10n = context.l10n;
     switch (choice) {
       case 'edit':
-        final form = await showScheduleForm(
+        final form = await showChangeWorkForm(
           context,
-          catalogue: data.catalogue,
+          entry: e,
           weekDays: view.days,
           today: view.today,
-          weekIssued: view.isIssued,
-          existing: e,
-          crews: data.crews,
+          suggestions:
+              data.catalogue.activities
+                  .where((a) => a.activityItemId == e.activityItemId)
+                  .firstOrNull
+                  ?.subActivities ??
+              const [],
         );
         if (form == null || !mounted) return;
+        final reason = await _reasonIfPublished(view);
+        if (reason == null || !mounted) return;
         await _run(
           org,
           l10n.wsChanged,
@@ -1091,9 +1259,19 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
             scheduleId: view.scheduleId!,
             entryId: e.entryId,
             days: form.days,
-            foremanUid: form.foremanUid,
-            crewUids: form.crewUids,
-            reason: form.reason,
+            subActivities: form.subActivities,
+            reason: reason.isEmpty ? null : reason,
+          ),
+        );
+      case 'urgent':
+        await _run(
+          org,
+          l10n.wsChanged,
+          () => _service.changeActivity(
+            organizationId: org,
+            scheduleId: view.scheduleId!,
+            entryId: e.entryId,
+            urgent: !e.urgent,
           ),
         );
       case 'up':
@@ -1114,11 +1292,7 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
           ),
         );
       case 'cancel':
-        final reason = await promptForText(
-          context,
-          title: l10n.wsCancelWork,
-          label: l10n.wsReason,
-        );
+        final reason = await askChangeReason(context, title: l10n.wsCancelWork);
         if (reason == null || !mounted) return;
         await _run(
           org,
@@ -1149,7 +1323,7 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
       icon: Icons.warning_amber,
       title: row.name,
       details: [
-        AccentDetail(icon: Icons.event, text: row.days.join(', ')),
+        AccentDetail(icon: Icons.event, text: daysLabel(context, row.days)),
         for (final reason in why)
           AccentDetail(icon: Icons.info_outline, text: reason),
       ],
@@ -1242,36 +1416,6 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
     );
   }
 
-  Future<void> _addManualActivity(
-    BuildContext context,
-    String org,
-    _PlannerData data,
-  ) async {
-    final view = data.view;
-    final form = await showManualActivityForm(
-      context,
-      catalogue: data.catalogue,
-      weekDays: view.days,
-      today: view.today,
-      weekIssued: view.isIssued,
-      crews: data.crews,
-    );
-    if (form == null || !mounted) return;
-    final l10n = this.context.l10n;
-    await _run(org, l10n.wsScheduledDone, () async {
-      final scheduleId = await _ensureWeek(org, view);
-      await _service.scheduleManualActivity(
-        organizationId: org,
-        scheduleId: scheduleId,
-        name: form.manualName!,
-        reason: form.reason ?? '',
-        days: form.days,
-        foremanUid: form.foremanUid,
-        crewUids: form.crewUids,
-      );
-    });
-  }
-
   Widget _otherCard(
     BuildContext context,
     ScheduleWeekView view,
@@ -1287,7 +1431,7 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
         dimmed: true,
         badges: [AccentBadge(label: e.status, color: AppColors.primaryBright)],
         details: [
-          AccentDetail(icon: Icons.event, text: e.days.join(', ')),
+          AccentDetail(icon: Icons.event, text: daysLabel(context, e.days)),
           if (e.cancellationReason != null)
             AccentDetail(
               icon: Icons.cancel_outlined,
@@ -1298,60 +1442,26 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
     );
   }
 
-  Future<void> _addActivity(
-    BuildContext context,
-    String org,
-    _PlannerData data, {
-    bool urgentMakeSafeOnly = false,
-  }) async {
-    final view = data.view;
-    final form = await showScheduleForm(
-      context,
-      catalogue: data.catalogue,
-      weekDays: view.days,
-      today: view.today,
-      weekIssued: view.isIssued,
-      crews: data.crews,
-      urgentMakeSafeOnly: urgentMakeSafeOnly,
+  /// Opens the planning page, then shows the week the new work is in.
+  Future<void> _scheduleWork(String org, _PlannerData data) async {
+    final week = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => ScheduleWorkScreen(
+          organizationId: org,
+          siteId: data.view.siteId,
+          siteName: _siteNames[data.view.siteId] ?? '',
+          today: data.view.today,
+          catalogue: data.catalogue,
+          crews: data.crews,
+          service: _service,
+        ),
+      ),
     );
-    if (form == null || !mounted) return;
-    final l10n = this.context.l10n;
-    var count = 0;
-    await _run(
-      org,
-      form.makeSafe
-          ? l10n.wsMakeSafeRecorded
-          : form.activityItemIds.length > 1
-          ? l10n.wsScheduledN(form.activityItemIds.length)
-          : l10n.wsScheduledDone,
-      () async {
-        final scheduleId = await _ensureWeek(org, view);
-        for (final activityItemId in form.activityItemIds) {
-          try {
-            await _service.scheduleActivity(
-              organizationId: org,
-              scheduleId: scheduleId,
-              activityItemId: activityItemId,
-              days: form.days,
-              foremanUid: form.foremanUid,
-              crewUids: form.crewUids,
-              makeSafe: form.makeSafe,
-              reason: form.reason,
-            );
-            count++;
-          } on AppException catch (e) {
-            if (count == 0) rethrow;
-            throw DataException(
-              l10n.wsPartial(
-                count,
-                form.activityItemIds.length,
-                localizedError(l10n, e),
-              ),
-            );
-          }
-        }
-      },
-    );
+    if (!mounted) return;
+    setState(() {
+      _weekStart = week ?? _weekStart;
+      _load(org);
+    });
   }
 
   Future<void> _openCrews(
@@ -1378,9 +1488,8 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
     final stale = view.hasWeek && !view.onCurrentBaseline;
     final canPublish =
         view.hasWeek && !view.isIssued && !stale && scheduled.isNotEmpty;
-    final hint = view.isIssued
-        ? l10n.wpPublishedHint
-        : scheduled.isEmpty
+    if (view.isIssued) return const SizedBox.shrink();
+    final hint = scheduled.isEmpty
         ? l10n.wpPublishNeedsWork
         : l10n.wpPublishReady(scheduled.length);
     return Material(
@@ -1413,10 +1522,8 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
                 onPressed: _busy || !canPublish
                     ? null
                     : () => _publish(context, org, data),
-                icon: Icon(view.isIssued ? Icons.verified : Icons.send),
-                label: Text(
-                  view.isIssued ? l10n.wpPublished : l10n.wpPublishWeek,
-                ),
+                icon: const Icon(Icons.send),
+                label: Text(l10n.wpPublishWeek),
               ),
             ],
           ),
@@ -1500,135 +1607,6 @@ class _WeeklyPlannerScreenState extends State<WeeklyPlannerScreen> {
       org,
       this.context.l10n.wpPublishedDone,
       () => _service.issueWeek(org, view.scheduleId!),
-    );
-  }
-}
-
-/// UPGRADE PHASE 1 — the Site Manager sets each Worker's ONE primary
-/// Foreman on this site's project. Assigning an activity to a Foreman then
-/// pre-fills their crew.
-class SiteCrewsScreen extends StatefulWidget {
-  const SiteCrewsScreen({
-    super.key,
-    required this.organizationId,
-    required this.siteId,
-    required this.service,
-  });
-
-  final String organizationId;
-  final String siteId;
-  final ScheduleService service;
-
-  @override
-  State<SiteCrewsScreen> createState() => _SiteCrewsScreenState();
-}
-
-class _SiteCrewsScreenState extends State<SiteCrewsScreen> {
-  late Future<SiteCrews> _crews = _fetch();
-  bool _busy = false;
-
-  Future<SiteCrews> _fetch() =>
-      widget.service.siteCrews(widget.organizationId, widget.siteId);
-
-  Future<void> _choose(SiteCrews crews, CrewWorker worker) async {
-    final l10n = context.l10n;
-    var cleared = false;
-    final picked = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (sheet) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          child: SingleChildScrollView(
-            child: ChoiceList<String>(
-              label: l10n.wpPrimaryForemanFor(worker.name),
-              noneLabel: l10n.wpNoPrimaryForeman,
-              items: [
-                for (final f in crews.foremen)
-                  ChoiceItem(
-                    value: f.uid,
-                    title: f.name,
-                    icon: Icons.engineering,
-                  ),
-              ],
-              selected: worker.primaryForemanUid,
-              onChanged: (uid) {
-                cleared = uid == null;
-                Navigator.of(sheet).pop(uid);
-              },
-            ),
-          ),
-        ),
-      ),
-    );
-    if (!mounted || (picked == null && !cleared)) return;
-    if (picked == worker.primaryForemanUid) return;
-    setState(() => _busy = true);
-    try {
-      await widget.service.setPrimaryForeman(
-        organizationId: widget.organizationId,
-        siteId: widget.siteId,
-        workerUid: worker.uid,
-        foremanUid: picked,
-      );
-    } on AppException catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(localizedError(context.l10n, e))),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _crews = _fetch();
-        });
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return Scaffold(
-      appBar: AppBar(title: Text(l10n.wpCrewsTitle)),
-      body: FutureBuilder<SiteCrews>(
-        future: _crews,
-        builder: (context, snap) {
-          if (snap.hasError) return AsyncErrorView(error: snap.error);
-          final crews = snap.data;
-          if (crews == null) return const LinearProgressIndicator();
-          return ListView(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            children: [
-              Text(l10n.wpCrewsHint, style: AppTextStyles.bodyMedium),
-              const SizedBox(height: AppSpacing.md),
-              if (crews.workers.isEmpty)
-                Text(l10n.wpNoWorkers, style: AppTextStyles.bodyMedium),
-              for (final w in crews.workers)
-                Card(
-                  child: ListTile(
-                    key: ValueKey('crew-${w.uid}'),
-                    minVerticalPadding: AppSpacing.sm,
-                    leading: const Icon(Icons.person_outline),
-                    title: Text(w.name),
-                    subtitle: Text(
-                      w.primaryForemanUid == null
-                          ? l10n.wpNoPrimaryForeman
-                          : l10n.wpPrimaryForemanIs(
-                              crews.nameOf(w.primaryForemanUid!),
-                            ),
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    enabled: !_busy,
-                    onTap: () => _choose(crews, w),
-                  ),
-                ),
-            ],
-          );
-        },
-      ),
     );
   }
 }

@@ -40,6 +40,10 @@
   "@navReportSafetyIssue": {
     "description": "App shell / navigation text."
   },
+  "navStopWork": "Stop Work",
+  "@navStopWork": {
+    "description": "Stop Work screens."
+  },
   "navReportIssueTab": "Report Issue",
   "@navReportIssueTab": {
     "description": "Phone bottom-bar tab: keep short (about 14 characters)."
@@ -1415,6 +1419,14 @@
   "issueActuallyExamples": "Someone hurt, or something damaged, spilled or on fire",
   "@issueActuallyExamples": {
     "description": "Phase 3c: hazards, incidents and corrective actions."
+  },
+  "issueStopTitle": "Work must STOP now",
+  "@issueStopTitle": {
+    "description": "Report a Safety Issue: stop work choice"
+  },
+  "issueStopExamples": "Anyone can stop unsafe work. Stop it first, then record it here.",
+  "@issueStopExamples": {
+    "description": "Report a Safety Issue: stop work choice"
   },
   "issueNotSure": "Not sure? Pick the closest one — a supervisor reviews every report. If someone is hurt, get help first.",
   "@issueNotSure": {
@@ -5747,10 +5759,6 @@
   "@pvVerifyAllRemaining": {
     "description": "Phase 3c: Safety Plans and schedules."
   },
-  "pvCompleteReview": "Complete the review",
-  "@pvCompleteReview": {
-    "description": "Phase 3c: Safety Plans and schedules."
-  },
   "pvReturnToAdmin": "Return to the Admin",
   "@pvReturnToAdmin": {
     "description": "Phase 3c: Safety Plans and schedules."
@@ -5924,15 +5932,6 @@
   "@pvBeingPrepared": {
     "description": "Phase 3c: Safety Plans and schedules."
   },
-  "pvAdoptedSoFar": "{count, plural, other{{count} item(s) adopted so far. Press \"Start verifying\" under Transcribed items to verify them now, one by one or all at once.}}",
-  "@pvAdoptedSoFar": {
-    "description": "Phase 3c: Safety Plans and schedules.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "pvNextSubmitTitle": "Next: send it to the Safety Officer",
   "@pvNextSubmitTitle": {
     "description": "Phase 3c: Safety Plans and schedules."
@@ -6100,70 +6099,9 @@
   "@pvDocumentAdded": {
     "description": "Phase 3c: Safety Plans and schedules."
   },
-  "pvCounts": "{verified} verified · {unverified} to verify · {disputed} disputed ({total} items)",
-  "@pvCounts": {
-    "description": "Phase 3c: Safety Plans and schedules.",
-    "placeholders": {
-      "verified": {
-        "type": "int"
-      },
-      "unverified": {
-        "type": "int"
-      },
-      "disputed": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
-      }
-    }
-  },
-  "pvReadyToVerify": "Ready for you to verify?",
-  "@pvReadyToVerify": {
-    "description": "Phase 3c: Safety Plans and schedules."
-  },
-  "pvNotYetBody": "{counts}. The Admin has not submitted this version yet. Start the review to verify the items here (the Admin can then no longer change them; you can return it to the Admin).",
-  "@pvNotYetBody": {
-    "description": "Phase 3c: Safety Plans and schedules.",
-    "placeholders": {
-      "counts": {
-        "type": "String"
-      }
-    }
-  },
   "pvReviewStarted": "Review started. Verify the items below.",
   "@pvReviewStarted": {
     "description": "Phase 3c: Safety Plans and schedules."
-  },
-  "pvStartVerifying": "Start verifying",
-  "@pvStartVerifying": {
-    "description": "Phase 3c: Safety Plans and schedules."
-  },
-  "pvReviewState": "Review {status}",
-  "@pvReviewState": {
-    "description": "Phase 3c: Safety Plans and schedules.",
-    "placeholders": {
-      "status": {
-        "type": "String"
-      }
-    }
-  },
-  "pvAllDecided": "Every item is decided. Next: complete the review.",
-  "@pvAllDecided": {
-    "description": "Phase 3c: Safety Plans and schedules."
-  },
-  "pvVerifyTitle": "Verify the transcribed items",
-  "@pvVerifyTitle": {
-    "description": "Phase 3c: Safety Plans and schedules."
-  },
-  "pvVerifyBody": "{counts}. Verify or dispute each item below, or verify all the remaining ones at once.",
-  "@pvVerifyBody": {
-    "description": "Phase 3c: Safety Plans and schedules.",
-    "placeholders": {
-      "counts": {
-        "type": "String"
-      }
-    }
   },
   "pvVerifyAllN": "Verify all {count}",
   "@pvVerifyAllN": {
@@ -6190,7 +6128,7 @@
   "@pvVerifiedDone": {
     "description": "Phase 3c: Safety Plans and schedules."
   },
-  "pvVerifiedNext": "Verified {n}. Next: complete the review.",
+  "pvVerifiedNext": "Verified {n}. Next: send it to the Site Manager.",
   "@pvVerifiedNext": {
     "description": "Phase 3c: Safety Plans and schedules.",
     "placeholders": {
@@ -6218,11 +6156,11 @@
   "@pvSeeItems": {
     "description": "Phase 3c: Safety Plans and schedules."
   },
-  "pvReviewCompleted": "Review completed.",
+  "pvReviewCompleted": "Sent to the Site Manager.",
   "@pvReviewCompleted": {
     "description": "Phase 3c: Safety Plans and schedules."
   },
-  "pvBlockedIssues": "{count, plural, other{Review blocked. Resolve the {count} open issue(s) below, then complete the review.}}",
+  "pvBlockedIssues": "{count, plural, other{Not sent yet. First decide the {count} open finding(s) below.}}",
   "@pvBlockedIssues": {
     "description": "Phase 3c: Safety Plans and schedules.",
     "placeholders": {
@@ -6231,7 +6169,7 @@
       }
     }
   },
-  "pvBlocked": "Review blocked: {reason}",
+  "pvBlocked": "Not sent yet: {reason}",
   "@pvBlocked": {
     "description": "Phase 3c: Safety Plans and schedules.",
     "placeholders": {
@@ -6263,6 +6201,314 @@
   "pvIssueResolved": "Issue resolved.",
   "@pvIssueResolved": {
     "description": "Phase 3c: Safety Plans and schedules."
+  },
+  "ogTitle": "Your review in 3 steps",
+  "@ogTitle": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogStep1": "Put every item in its place",
+  "@ogStep1": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogReadyLine": "Ready to add: {n}",
+  "@ogReadyLine": {
+    "description": "The Safety Officer's three-step plan review guide.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "ogPlaceLine": "Waiting for you to choose where they belong: {n}",
+  "@ogPlaceLine": {
+    "description": "The Safety Officer's three-step plan review guide.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "ogStep1Done": "Every item is in its place.",
+  "@ogStep1Done": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogAddReady": "Add the ready items ({n})",
+  "@ogAddReady": {
+    "description": "The Safety Officer's three-step plan review guide.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "ogPlace": "Choose where they belong ({n})",
+  "@ogPlace": {
+    "description": "The Safety Officer's three-step plan review guide.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "ogAdded": "Items added: {n}.",
+  "@ogAdded": {
+    "description": "The Safety Officer's three-step plan review guide.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "ogAddedSkipped": "Items added: {n}. Not added: {skipped} ({reason})",
+  "@ogAddedSkipped": {
+    "description": "The Safety Officer's three-step plan review guide.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "ogStep2": "Check the items against the documents",
+  "@ogStep2": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogStep2Counts": "Verified: {verified} of {total}",
+  "@ogStep2Counts": {
+    "description": "The Safety Officer's three-step plan review guide.",
+    "placeholders": {
+      "verified": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "ogWrong": "Marked wrong: {n}",
+  "@ogWrong": {
+    "description": "The Safety Officer's three-step plan review guide.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "ogCheckOne": "Check one by one",
+  "@ogCheckOne": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogLookAgain": "Look again at those marked wrong",
+  "@ogLookAgain": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogStep2Done": "Every item is verified.",
+  "@ogStep2Done": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogStep2None": "Add the items first (step 1).",
+  "@ogStep2None": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogStep3": "Send it to the Site Manager",
+  "@ogStep3": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogStep3Wait": "Finish step 2 first.",
+  "@ogStep3Wait": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogFindings": "Findings that need your decision first: {n}",
+  "@ogFindings": {
+    "description": "The Safety Officer's three-step plan review guide.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "ogSeeFindings": "See the findings",
+  "@ogSeeFindings": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogImpactFirst": "This plan changes one that is already published. First say what it affects.",
+  "@ogImpactFirst": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogSend": "Confirm and send to the Site Manager",
+  "@ogSend": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogSentTitle": "Sent to the Site Manager",
+  "@ogSentTitle": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogSentBody": "Your review is finished. The Site Manager can now publish the plan to the site.",
+  "@ogSentBody": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogLeftOutTitle": "Send without some items?",
+  "@ogLeftOutTitle": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogLeftOutBody": "Items never added to the plan: {n}. The crew will not see them.",
+  "@ogLeftOutBody": {
+    "description": "The Safety Officer's three-step plan review guide.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "ogSendAnyway": "Send without them",
+  "@ogSendAnyway": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogGoBack": "Go back",
+  "@ogGoBack": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogWithAdminTitle": "With the Admin for corrections",
+  "@ogWithAdminTitle": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogWithAdminBody": "You returned this plan. It comes back to you when the Admin sends it again.",
+  "@ogWithAdminBody": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogContinueNow": "Continue the review now",
+  "@ogContinueNow": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogNothingYet": "There is nothing to review yet.",
+  "@ogNothingYet": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogLoadFailed": "Could not load the items waiting to be added.",
+  "@ogLoadFailed": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogPlaceTitle": "Where does this belong?",
+  "@ogPlaceTitle": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogWhichSite": "Which one is the right site?",
+  "@ogWhichSite": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogWhichSiteBody": "The documents do not agree on the site. The ones you do not choose are left out.",
+  "@ogWhichSiteBody": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogNearest": "The closest in the document come first",
+  "@ogNearest": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogSaveNext": "Save and next",
+  "@ogSaveNext": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogAddIt": "Add it and next",
+  "@ogAddIt": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogLeaveOut": "Leave it out",
+  "@ogLeaveOut": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogLeaveOutWith": "Leave it out, with everything under it ({n})",
+  "@ogLeaveOutWith": {
+    "description": "The Safety Officer's three-step plan review guide.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "ogSkip": "Skip for now",
+  "@ogSkip": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogChangeWords": "Change the wording",
+  "@ogChangeWords": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogChangeWordsNote": "If you change the wording, another Safety Officer must verify this item. You cannot verify your own change.",
+  "@ogChangeWordsNote": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogNoPlaceYet": "There is nothing to put this under yet. Skip it, or leave it out.",
+  "@ogNoPlaceYet": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogSetAside": "The Admin set this aside: {reason}",
+  "@ogSetAside": {
+    "description": "The Safety Officer's three-step plan review guide.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "ogLeft": "Left: {n}",
+  "@ogLeft": {
+    "description": "The Safety Officer's three-step plan review guide.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "ogFinished": "That was the last one.",
+  "@ogFinished": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogFinishedBody": "You can go back to the plan now.",
+  "@ogFinishedBody": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogCorrect": "It is correct",
+  "@ogCorrect": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogCheckTitle": "Is this correct?",
+  "@ogCheckTitle": {
+    "description": "Title of the one-at-a-time check in the plan review guide."
+  },
+  "ogSomethingWrong": "Something is wrong",
+  "@ogSomethingWrong": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogUnder": "Under: {path}",
+  "@ogUnder": {
+    "description": "The Safety Officer's three-step plan review guide.",
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "ogOpenDoc": "Open the document",
+  "@ogOpenDoc": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogEveryItem": "See every item ({n})",
+  "@ogEveryItem": {
+    "description": "The Safety Officer's three-step plan review guide.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "ogAiDetails": "Extraction details",
+  "@ogAiDetails": {
+    "description": "The Safety Officer's three-step plan review guide."
   },
   "planItemStatusVerified": "verified",
   "@planItemStatusVerified": {
@@ -7161,22 +7407,6 @@
   "sdCrewAuto": "The Foreman's crew is added automatically. Adjust it on the activity afterwards if needed.",
   "@sdCrewAuto": {
     "description": "Schedule dialog: crew follows the chosen Foreman; no manual crew picking while planning."
-  },
-  "sdManualActivity": "Add manual activity",
-  "@sdManualActivity": {
-    "description": "Planner button/dialog title for an activity not in the Safety Plan."
-  },
-  "sdManualName": "Activity name",
-  "@sdManualName": {
-    "description": "Free-text name of a manual (not-in-plan) activity."
-  },
-  "sdManualReason": "Why is it not in the Safety Plan?",
-  "@sdManualReason": {
-    "description": "Mandatory reason for scheduling a manual activity."
-  },
-  "sdManualHint": "Manual activities are flagged and reviewed by the Safety Officer. They have no Safety Plan briefings.",
-  "@sdManualHint": {
-    "description": "Manual activity warning in the planner dialog."
   },
   "wpConfirmCrew": "Confirm crew",
   "@wpConfirmCrew": {
@@ -9760,11 +9990,11 @@
   "@brSubtitleForeman": {
     "description": "Phase 3c: daily briefings and site emergency contacts."
   },
-  "brSubtitleSupervisor": "Review AHA based activity briefings and crew acknowledgements",
+  "brSubtitleSupervisor": "Approve activity briefings and follow crew acknowledgements",
   "@brSubtitleSupervisor": {
     "description": "Phase 3c: daily briefings and site emergency contacts."
   },
-  "brSupervisorNote": "Daily text briefings use the adopted, verified AHA and issued work schedule. The Safety Officer reviews and publishes each briefing before the assigned crew receives it.",
+  "brSupervisorNote": "Daily text briefings use the adopted, verified AHA and issued work schedule. The Safety Officer approves each briefing, then the Site Manager confirms it, and the assigned crew receives it.",
   "@brSupervisorNote": {
     "description": "Phase 3c: daily briefings and site emergency contacts."
   },
@@ -9797,7 +10027,7 @@
       }
     }
   },
-  "brForReview": "Daily briefings for independent review",
+  "brForReview": "Crew briefings to publish",
   "@brForReview": {
     "description": "Phase 3c: daily briefings and site emergency contacts."
   },
@@ -9821,9 +10051,18 @@
   "@brReturn": {
     "description": "Phase 3c: daily briefings and site emergency contacts."
   },
-  "brPublished": "Daily briefing published.",
-  "@brPublished": {
-    "description": "Phase 3c: daily briefings and site emergency contacts."
+  "brPublishedDays": "{count, plural, =1{Daily briefing published. The crew is told.} other{Daily briefing published for {count} days. The crew is told.}}",
+  "@brPublishedDays": {
+    "description": "Daily briefing review (Safety Officer)",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "brPublishHint": "The crew receives it as soon as you publish. The same work on other days is published with it.",
+  "@brPublishHint": {
+    "description": "Daily briefing review (Safety Officer)"
   },
   "brReturned": "Briefing returned with your review note.",
   "@brReturned": {
@@ -9833,19 +10072,19 @@
   "@brUpdateFailed": {
     "description": "Phase 3c: daily briefings and site emergency contacts."
   },
-  "brAckFailed": "Could not record your acknowledgement.",
+  "brAckFailed": "Could not record that you are ready.",
   "@brAckFailed": {
     "description": "Phase 3c: daily briefings and site emergency contacts."
   },
-  "brPanelTitle": "Your daily text and visual safety briefings",
+  "brPanelTitle": "Your safety briefings",
   "@brPanelTitle": {
     "description": "Phase 3c: daily briefings and site emergency contacts."
   },
-  "brPanelReviewBody": "Check that the English and Kiswahili instructions match and each illustration accurately represents its control.",
+  "brPanelReviewBody": "Look through the cards as the crew will see them, check the words match in both languages, then publish.",
   "@brPanelReviewBody": {
     "description": "Phase 3c: daily briefings and site emergency contacts."
   },
-  "brPanelCrewBody": "Read the adopted AHA hazards and controls in English or Kiswahili, use the matching safety visuals, then acknowledge each published briefing before work.",
+  "brPanelCrewBody": "Go through the cards, then tell us you are ready.",
   "@brPanelCrewBody": {
     "description": "Phase 3c: daily briefings and site emergency contacts."
   },
@@ -9853,15 +10092,15 @@
   "@brLoadFailed": {
     "description": "Phase 3c: daily briefings and site emergency contacts."
   },
-  "brNoneCrew": "No published text briefing is available for your assigned work yet. The Site Manager must issue the week; JVA prepares drafts from assigned activities and adopted, verified AHA. The Safety Officer then reviews and publishes them before crew members can see them.",
+  "brNoneCrew": "No published text briefing is available for your assigned work yet. The Site Manager must issue the week; JVA prepares drafts from assigned activities and adopted, verified AHA. The Safety Officer approves each one and the Site Manager confirms it before crew members can see it.",
   "@brNoneCrew": {
     "description": "Phase 3c: daily briefings and site emergency contacts."
   },
-  "brNoneSupervisor": "No daily briefing is available yet. JVA prepares drafts on Sunday for issued activities with active Foreman/crew assignments and adopted, verified AHA hazards and controls. Opening this page also catches up the current and upcoming weeks. The Safety Officer must review and publish each draft before the crew can see it.",
+  "brNoneSupervisor": "No daily briefing is available yet. JVA prepares drafts on Sunday for issued activities with active Foreman/crew assignments and adopted, verified AHA hazards and controls. Opening this page also catches up the current and upcoming weeks. The Safety Officer approves each draft and the Site Manager confirms it before the crew can see it.",
   "@brNoneSupervisor": {
     "description": "Phase 3c: daily briefings and site emergency contacts."
   },
-  "brAcks": "Individual acknowledgements ({done}/{total})",
+  "brAcks": "Crew ready ({done}/{total})",
   "@brAcks": {
     "description": "Phase 3c: daily briefings and site emergency contacts.",
     "placeholders": {
@@ -9873,18 +10112,6 @@
       }
     }
   },
-  "brTodayActivity": "Today's activity",
-  "@brTodayActivity": {
-    "description": "Phase 3c visual briefings: the briefing card's activity heading."
-  },
-  "brControlsTitle": "Safety controls",
-  "@brControlsTitle": {
-    "description": "Phase 3c visual briefings: heading over the pictured controls."
-  },
-  "brBriefingTextTitle": "Today's briefing",
-  "@brBriefingTextTitle": {
-    "description": "Phase 3c visual briefings: heading over the briefing text."
-  },
   "alertMoreItems": "+{count} more",
   "@alertMoreItems": {
     "description": "Phase 3c visual alerts: more grouped alert items than are shown.",
@@ -9894,11 +10121,11 @@
       }
     }
   },
-  "brPersonAcknowledged": "Acknowledged",
+  "brPersonAcknowledged": "Ready",
   "@brPersonAcknowledged": {
     "description": "Phase 3c: daily briefings and site emergency contacts."
   },
-  "brPersonPending": "Pending",
+  "brPersonPending": "Not confirmed yet",
   "@brPersonPending": {
     "description": "Phase 3c: daily briefings and site emergency contacts."
   },
@@ -9915,21 +10142,144 @@
   "@brReturnForRevision": {
     "description": "Phase 3c: daily briefings and site emergency contacts."
   },
-  "brPublishRevision": "Publish reviewed revision",
-  "@brPublishRevision": {
-    "description": "Phase 3c: daily briefings and site emergency contacts."
+  "brApprove": "Publish briefing",
+  "@brApprove": {
+    "description": "Daily briefing approval: Safety Officer approves, Site Manager confirms."
   },
-  "brPublish": "Publish briefing",
-  "@brPublish": {
-    "description": "Phase 3c: daily briefings and site emergency contacts."
+  "brApproveRevision": "Publish reviewed revision",
+  "@brApproveRevision": {
+    "description": "Daily briefing approval: Safety Officer approves, Site Manager confirms."
   },
-  "brAcknowledge": "Acknowledge briefing",
+  "brLanguageIssuesTitle": "The AI language check found something",
+  "@brLanguageIssuesTitle": {
+    "description": "Daily briefing approval: Safety Officer approves, Site Manager confirms."
+  },
+  "brLanguageIssuesBody": "Go back to correct the wording, or publish it if you have considered each point.",
+  "@brLanguageIssuesBody": {
+    "description": "Daily briefing approval: Safety Officer approves, Site Manager confirms."
+  },
+  "brGoBackAndEdit": "Go back and edit",
+  "@brGoBackAndEdit": {
+    "description": "Daily briefing approval: Safety Officer approves, Site Manager confirms."
+  },
+  "brApproveAnyway": "Publish as written",
+  "@brApproveAnyway": {
+    "description": "Daily briefing approval: Safety Officer approves, Site Manager confirms."
+  },
+  "brKiswahiliAi": "Kiswahili written by AI. If anything differs, follow the English.",
+  "@brKiswahiliAi": {
+    "description": "Daily briefing approval: Safety Officer approves, Site Manager confirms."
+  },
+  "brKiswahiliAiEdited": "Kiswahili written by AI and edited by the Safety Officer. If anything differs, follow the English.",
+  "@brKiswahiliAiEdited": {
+    "description": "Daily briefing approval: Safety Officer approves, Site Manager confirms."
+  },
+  "brCheckNoIssues": "AI language check: no issues found.",
+  "@brCheckNoIssues": {
+    "description": "Daily briefing approval: Safety Officer approves, Site Manager confirms."
+  },
+  "brCheckIssues": "AI language check: {count} point(s) to consider.",
+  "@brCheckIssues": {
+    "description": "Daily briefing approval: Safety Officer approves, Site Manager confirms.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "brCheckUnavailable": "AI language check: not available. Compare both languages yourself.",
+  "@brCheckUnavailable": {
+    "description": "Daily briefing approval: Safety Officer approves, Site Manager confirms."
+  },
+  "brAcknowledge": "I've read this. I'm ready to work safely",
   "@brAcknowledge": {
     "description": "Phase 3c: daily briefings and site emergency contacts."
   },
-  "brYouAcknowledged": "You acknowledged this briefing.",
+  "brYouAcknowledged": "You confirmed you are ready for this work.",
   "@brYouAcknowledged": {
     "description": "Phase 3c: daily briefings and site emergency contacts."
+  },
+  "brStart": "Start briefing",
+  "@brStart": {
+    "description": "The crew briefing shown card by card"
+  },
+  "brReadAgain": "See it again",
+  "@brReadAgain": {
+    "description": "The crew briefing shown card by card"
+  },
+  "brPreview": "See it as the crew does",
+  "@brPreview": {
+    "description": "The crew briefing shown card by card"
+  },
+  "brCoverCounts": "{hazards, plural, =0{} =1{1 thing to watch for} other{{hazards} things to watch for}}",
+  "@brCoverCounts": {
+    "description": "The crew briefing shown card by card",
+    "placeholders": {
+      "hazards": {
+        "type": "int"
+      }
+    }
+  },
+  "brCoverTitle": "Before you start",
+  "@brCoverTitle": {
+    "description": "The crew briefing shown card by card"
+  },
+  "brWatchOut": "Watch out!",
+  "@brWatchOut": {
+    "description": "The crew briefing shown card by card"
+  },
+  "brDoThis": "Do this",
+  "@brDoThis": {
+    "description": "The crew briefing shown card by card"
+  },
+  "brWearThis": "Wear this today",
+  "@brWearThis": {
+    "description": "The crew briefing shown card by card"
+  },
+  "brInFull": "The briefing in full",
+  "@brInFull": {
+    "description": "The crew briefing shown card by card"
+  },
+  "brReadyTitle": "Are you ready?",
+  "@brReadyTitle": {
+    "description": "The crew briefing shown card by card"
+  },
+  "brReadyBody": "If anything is unsafe, stop and tell your Foreman.",
+  "@brReadyBody": {
+    "description": "The crew briefing shown card by card"
+  },
+  "brNext": "Next",
+  "@brNext": {
+    "description": "The crew briefing shown card by card"
+  },
+  "brBack": "Back",
+  "@brBack": {
+    "description": "The crew briefing shown card by card"
+  },
+  "brPageOf": "Card {page} of {total}",
+  "@brPageOf": {
+    "description": "The crew briefing shown card by card",
+    "placeholders": {
+      "page": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "brEarlier": "Earlier briefings ({count})",
+  "@brEarlier": {
+    "description": "The crew briefing shown card by card",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "brWords": "The words the crew reads",
+  "@brWords": {
+    "description": "The crew briefing shown card by card"
   },
   "brEnglishWording": "English wording for review",
   "@brEnglishWording": {
@@ -9950,39 +10300,6 @@
   "briefingStatusPublished": "published",
   "@briefingStatusPublished": {
     "description": "Phase 3c: daily briefings and site emergency contacts."
-  },
-  "visualPpe": "Personal protective equipment",
-  "@visualPpe": {
-    "description": "Phase 3c: daily briefings and site emergency contacts."
-  },
-  "visualFallProtection": "Fall protection",
-  "@visualFallProtection": {
-    "description": "Phase 3c: daily briefings and site emergency contacts."
-  },
-  "visualEdgeProtection": "Edge protection",
-  "@visualEdgeProtection": {
-    "description": "Phase 3c: daily briefings and site emergency contacts."
-  },
-  "visualToolSafety": "Tool safety",
-  "@visualToolSafety": {
-    "description": "Phase 3c: daily briefings and site emergency contacts."
-  },
-  "visualManualHandling": "Manual handling",
-  "@visualManualHandling": {
-    "description": "Phase 3c: daily briefings and site emergency contacts."
-  },
-  "visualWorkArea": "Work area",
-  "@visualWorkArea": {
-    "description": "Phase 3c: daily briefings and site emergency contacts."
-  },
-  "visualIllustration": "{name} illustration",
-  "@visualIllustration": {
-    "description": "Phase 3c: daily briefings and site emergency contacts.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
   },
   "emergencyAmbulance": "Ambulance",
   "@emergencyAmbulance": {
@@ -11735,6 +12052,46 @@
   "@preStartPicVehicles": {
     "description": "Phase 3c: Daily Pre-Start Check."
   },
+  "preStartPicHandTools": "Hand tools",
+  "@preStartPicHandTools": {
+    "description": "A picture caption in Pre-Start and crew briefings"
+  },
+  "preStartPicHarness": "Harness",
+  "@preStartPicHarness": {
+    "description": "A picture caption in Pre-Start and crew briefings"
+  },
+  "preStartPicMask": "Dust mask",
+  "@preStartPicMask": {
+    "description": "A picture caption in Pre-Start and crew briefings"
+  },
+  "preStartPicClothes": "Work clothes",
+  "@preStartPicClothes": {
+    "description": "A picture caption in Pre-Start and crew briefings"
+  },
+  "preStartPicFallingObjects": "Falling objects",
+  "@preStartPicFallingObjects": {
+    "description": "A picture caption in Pre-Start and crew briefings"
+  },
+  "preStartPicFumes": "Dust & fumes",
+  "@preStartPicFumes": {
+    "description": "A picture caption in Pre-Start and crew briefings"
+  },
+  "preStartPicSharp": "Sharp edges",
+  "@preStartPicSharp": {
+    "description": "A picture caption in Pre-Start and crew briefings"
+  },
+  "preStartPicSlips": "Slips & trips",
+  "@preStartPicSlips": {
+    "description": "A picture caption in Pre-Start and crew briefings"
+  },
+  "preStartPicHeavy": "Heavy loads",
+  "@preStartPicHeavy": {
+    "description": "A picture caption in Pre-Start and crew briefings"
+  },
+  "preStartPicHeat": "Sun & heat",
+  "@preStartPicHeat": {
+    "description": "A picture caption in Pre-Start and crew briefings"
+  },
   "outboxFailed": "{count, plural, =1{1 entry could not be sent - tap to see why} other{{count} entries could not be sent - tap to see why}}",
   "@outboxFailed": {
     "description": "Phase 3c: offline outbox and shared ChoiceList.",
@@ -11849,6 +12206,10 @@
   "outboxLabelHazard": "Hazard report",
   "@outboxLabelHazard": {
     "description": "Phase 3c: offline outbox and shared ChoiceList."
+  },
+  "outboxLabelStopWork": "Stop Work",
+  "@outboxLabelStopWork": {
+    "description": "Stop Work screens."
   },
   "outboxLabelNearMiss": "Near-miss report",
   "@outboxLabelNearMiss": {
@@ -12009,6 +12370,475 @@
   "notifTypeStopWork": "Stop Work",
   "@notifTypeStopWork": {
     "description": "Phase 3c: notifications and camera."
+  },
+  "stopWorkSubtitle": "Where work is stopped, and what must be done before it resumes.",
+  "@stopWorkSubtitle": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkActiveChip": "{count} stopped now",
+  "@stopWorkActiveChip": {
+    "description": "Stop Work screens.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "stopWorkRecord": "Record a Stop Work",
+  "@stopWorkRecord": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkRecordSubtitle": "Stop the work on site first. Then record it here.",
+  "@stopWorkRecordSubtitle": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkSectionActive": "Stopped now",
+  "@stopWorkSectionActive": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkSectionPast": "Work resumed",
+  "@stopWorkSectionPast": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkNoneActive": "No work is stopped.",
+  "@stopWorkNoneActive": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkLoadFailed": "Could not load Stop Work records.",
+  "@stopWorkLoadFailed": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkStatusStopped": "Work stopped",
+  "@stopWorkStatusStopped": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkStatusResumed": "Resumed",
+  "@stopWorkStatusResumed": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkSeverityLow": "Low",
+  "@stopWorkSeverityLow": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkSeverityMedium": "Medium",
+  "@stopWorkSeverityMedium": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkSeverityHigh": "High",
+  "@stopWorkSeverityHigh": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkSeverityCritical": "Critical",
+  "@stopWorkSeverityCritical": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkWholeSite": "The whole site",
+  "@stopWorkWholeSite": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkOneActivity": "One activity",
+  "@stopWorkOneActivity": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkWhatStops": "What must stop?",
+  "@stopWorkWhatStops": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkWhy": "Why is work stopped?",
+  "@stopWorkWhy": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkWhyHint": "What is unsafe, and what must not continue",
+  "@stopWorkWhyHint": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkWhyRequired": "Describe why work is stopped.",
+  "@stopWorkWhyRequired": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkHowSerious": "How serious is it?",
+  "@stopWorkHowSerious": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkWhoCalled": "Who called the stop?",
+  "@stopWorkWhoCalled": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkCalledByMe": "I did",
+  "@stopWorkCalledByMe": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkCallerWorker": "A Worker",
+  "@stopWorkCallerWorker": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkCallerForeman": "A Foreman",
+  "@stopWorkCallerForeman": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkCallerSiteManager": "The Site Manager",
+  "@stopWorkCallerSiteManager": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkCallerSafetyOfficer": "A Safety Officer",
+  "@stopWorkCallerSafetyOfficer": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkCallerSubcontractor": "A subcontractor",
+  "@stopWorkCallerSubcontractor": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkCallerVisitor": "A visitor",
+  "@stopWorkCallerVisitor": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkCallerClient": "The client",
+  "@stopWorkCallerClient": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkCallerOther": "Someone else",
+  "@stopWorkCallerOther": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkCallerOccupant": "An occupant of the building",
+  "@stopWorkCallerOccupant": {
+    "description": "Stop Work: who called it"
+  },
+  "stopWorkCallerName": "Their name",
+  "@stopWorkCallerName": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkCallerNameRequired": "Enter their name.",
+  "@stopWorkCallerNameRequired": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkCallerCompany": "Their company (optional)",
+  "@stopWorkCallerCompany": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkRecorded": "Stop Work recorded. The Safety Officer, the Site Manager and the site's Foremen are being told.",
+  "@stopWorkRecorded": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkSavedOffline": "No signal - this is saved on this phone and will be sent by itself. Nobody has been told yet: keep the work stopped, and call the Safety Officer now.",
+  "@stopWorkSavedOffline": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkKeepStopped": "Work stays stopped until a Safety Officer authorises it to resume.",
+  "@stopWorkKeepStopped": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkRecordedBy": "Recorded by {name}",
+  "@stopWorkRecordedBy": {
+    "description": "Stop Work screens.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "stopWorkCalledBy": "Called by {name} ({relationship})",
+  "@stopWorkCalledBy": {
+    "description": "Stop Work screens.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "relationship": {
+        "type": "String"
+      }
+    }
+  },
+  "stopWorkFromIncident": "Stopped automatically because of a serious or dangerous incident. The Foreman leads the headcount and the emergency response.",
+  "@stopWorkFromIncident": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkBeforeResuming": "Before work resumes",
+  "@stopWorkBeforeResuming": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkNoActions": "No corrective actions are linked.",
+  "@stopWorkNoActions": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkActionCount": "{count} corrective action(s) must be completed and verified first.",
+  "@stopWorkActionCount": {
+    "description": "Stop Work screens.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "stopWorkLinkAction": "Link a corrective action",
+  "@stopWorkLinkAction": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkLinkHint": "Choose an open action at this site. Work cannot resume until it is completed and verified.",
+  "@stopWorkLinkHint": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkNothingToLink": "There are no other open corrective actions at this site. Create one from the hazard or incident first.",
+  "@stopWorkNothingToLink": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkUnlink": "Unlink",
+  "@stopWorkUnlink": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkUnlinkTitle": "Why is this action being unlinked?",
+  "@stopWorkUnlinkTitle": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkReason": "Reason",
+  "@stopWorkReason": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkResume": "Authorise work to resume",
+  "@stopWorkResume": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkResumeBlocked": "Every linked corrective action must be completed and verified before you can authorise work to resume.",
+  "@stopWorkResumeBlocked": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkResumeTitle": "Is it safe to resume?",
+  "@stopWorkResumeTitle": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkResumeBody": "Describe what you checked on site. The Site Manager and the site's Foremen are told that work may resume. This cannot be undone.",
+  "@stopWorkResumeBody": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkResumeNote": "What you checked",
+  "@stopWorkResumeNote": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkResumedBy": "{name} authorised work to resume",
+  "@stopWorkResumedBy": {
+    "description": "Stop Work screens.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "stopWorkResumedDone": "Work may resume. The site has been told.",
+  "@stopWorkResumedDone": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkKpi": "Work stopped",
+  "@stopWorkKpi": {
+    "description": "Stop Work screens."
+  },
+  "stopWorkWhatHappened": "What happened",
+  "@stopWorkWhatHappened": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkNotRecordedYet": "Not recorded yet",
+  "@stopWorkNotRecordedYet": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkNotRecordedBody": "Was anyone in danger or hurt? Work cannot resume until this is answered.",
+  "@stopWorkNotRecordedBody": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkRecordResponse": "Record what happened",
+  "@stopWorkRecordResponse": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkUpdateResponse": "Update what happened",
+  "@stopWorkUpdateResponse": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkDangerQuestion": "Was anyone in danger or hurt?",
+  "@stopWorkDangerQuestion": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkDangerYes": "People were in danger",
+  "@stopWorkDangerYes": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkDangerNo": "Nobody was in danger",
+  "@stopWorkDangerNo": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkYes": "Yes",
+  "@stopWorkYes": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkNo": "No",
+  "@stopWorkNo": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkWhatWasDone": "What was done?",
+  "@stopWorkWhatWasDone": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkDidEvacuate": "Everyone was moved to safety",
+  "@stopWorkDidEvacuate": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkDidClose": "The area was closed off",
+  "@stopWorkDidClose": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkDidFirstAid": "First aid was given",
+  "@stopWorkDidFirstAid": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkDidAmbulance": "An ambulance was called",
+  "@stopWorkDidAmbulance": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkDidFire": "The fire service was called",
+  "@stopWorkDidFire": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkDidPolice": "The police were called",
+  "@stopWorkDidPolice": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkDidPower": "Power or machines were switched off",
+  "@stopWorkDidPower": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkHowManyHurt": "How many people were hurt?",
+  "@stopWorkHowManyHurt": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkHowManyHospital": "How many were taken to hospital?",
+  "@stopWorkHowManyHospital": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkHospitalName": "Which hospital?",
+  "@stopWorkHospitalName": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkHurt": "{count, plural, =0{Nobody was hurt} =1{1 person was hurt} other{{count} people were hurt}}",
+  "@stopWorkHurt": {
+    "description": "Stop Work: what happened and the headcount",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "stopWorkHospital": "{count, plural, =1{1 taken to hospital} other{{count} taken to hospital}}",
+  "@stopWorkHospital": {
+    "description": "Stop Work: what happened and the headcount",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "stopWorkResponseNote": "Anything else (optional)",
+  "@stopWorkResponseNote": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkNoNames": "Do not write the names of people who were hurt. Report an incident for the details.",
+  "@stopWorkNoNames": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkSaveResponse": "Save",
+  "@stopWorkSaveResponse": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkCountMine": "Count my crew",
+  "@stopWorkCountMine": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkCountWhole": "Count the whole site",
+  "@stopWorkCountWhole": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkCountCrew": "Crew of {name}",
+  "@stopWorkCountCrew": {
+    "description": "Stop Work: what happened and the headcount",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "stopWorkCountSite": "Whole site, counted by {name}",
+  "@stopWorkCountSite": {
+    "description": "Stop Work: what happened and the headcount",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "stopWorkCounted": "{here} of {expected} accounted for",
+  "@stopWorkCounted": {
+    "description": "Stop Work: what happened and the headcount",
+    "placeholders": {
+      "here": {
+        "type": "int"
+      },
+      "expected": {
+        "type": "int"
+      }
+    }
+  },
+  "stopWorkExpected": "How many were at work?",
+  "@stopWorkExpected": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkAccounted": "How many are accounted for?",
+  "@stopWorkAccounted": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkEveryoneHere": "Everyone is here",
+  "@stopWorkEveryoneHere": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkTooMany": "This is more than were at work.",
+  "@stopWorkTooMany": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkMissing": "{count, plural, =1{1 person is missing. Tell the emergency services.} other{{count} people are missing. Tell the emergency services.}}",
+  "@stopWorkMissing": {
+    "description": "Stop Work: what happened and the headcount",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "stopWorkCountNote": "Who is missing, or where they were last seen (optional)",
+  "@stopWorkCountNote": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkSaveCount": "Save headcount",
+  "@stopWorkSaveCount": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkCountSaved": "Headcount saved.",
+  "@stopWorkCountSaved": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkResponseSaved": "Saved.",
+  "@stopWorkResponseSaved": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkNeedResponse": "First record what happened.",
+  "@stopWorkNeedResponse": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkNeedCount": "First confirm that everyone is accounted for.",
+  "@stopWorkNeedCount": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkAnyone": "Anyone can stop unsafe work: occupants, visitors and crew. Record it for someone who has no account.",
+  "@stopWorkAnyone": {
+    "description": "Stop Work: what happened and the headcount"
+  },
+  "stopWorkNextStep": "Next: open this stop in the list and record what happened. Foremen count their crews.",
+  "@stopWorkNextStep": {
+    "description": "Stop Work: what happened and the headcount"
   },
   "camNoCamera": "No camera was found on this device.",
   "@camNoCamera": {
@@ -12280,7 +13110,7 @@
   "@wpTitle": {
     "description": "Upgrade Phase 1: Site Manager Weekly Planner."
   },
-  "wpSubtitle": "Plan the week from the Gantt, then publish it to the crews",
+  "wpSubtitle": "Choose the work, the days and the Foremen",
   "@wpSubtitle": {
     "description": "Upgrade Phase 1: Site Manager Weekly Planner."
   },
@@ -12316,7 +13146,7 @@
   "@wpPublishedTitle": {
     "description": "Upgrade Phase 1: Site Manager Weekly Planner."
   },
-  "wpPublishedBody": "Crews can see their work. Every change now needs a reason.",
+  "wpPublishedBody": "Crews can see their work. You can add work at any time; changing or cancelling work asks for a reason.",
   "@wpPublishedBody": {
     "description": "Upgrade Phase 1: Site Manager Weekly Planner."
   },
@@ -12351,7 +13181,7 @@
   "@wpNothingYet": {
     "description": "Upgrade Phase 1: Site Manager Weekly Planner."
   },
-  "wpNothingPlannedNoGantt": "Nothing planned yet. Use \"Add activity\" to plan work for this week.",
+  "wpNothingPlannedNoGantt": "Nothing planned yet. Tap \"Schedule work\" to start.",
   "@wpNothingPlannedNoGantt": {
     "description": "Upgrade Phase 1: Site Manager Weekly Planner."
   },
@@ -12425,7 +13255,7 @@
   "@wpMore": {
     "description": "Upgrade Phase 1: Site Manager Weekly Planner."
   },
-  "wpEditDays": "Edit days and people",
+  "wpEditDays": "Change days and sub-activities",
   "@wpEditDays": {
     "description": "Upgrade Phase 1: Site Manager Weekly Planner."
   },
@@ -12450,20 +13280,12 @@
   "@wpMultipleMatches": {
     "description": "Upgrade Phase 1: Site Manager Weekly Planner."
   },
-  "wpAddActivity": "Add activity",
-  "@wpAddActivity": {
-    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
-  },
   "wpCrews": "Crews",
   "@wpCrews": {
     "description": "Upgrade Phase 1: Site Manager Weekly Planner."
   },
   "wpCrewsTitle": "Crews",
   "@wpCrewsTitle": {
-    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
-  },
-  "wpCrewsHint": "Give each worker one primary Foreman on this project. Assigning an activity to a Foreman then brings their crew.",
-  "@wpCrewsHint": {
     "description": "Upgrade Phase 1: Site Manager Weekly Planner."
   },
   "wpNoWorkers": "No workers are assigned to this site yet.",
@@ -12476,15 +13298,6 @@
   },
   "wpPrimaryForemanIs": "Foreman: {name}",
   "@wpPrimaryForemanIs": {
-    "description": "Upgrade Phase 1: Site Manager Weekly Planner.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "wpPrimaryForemanFor": "Primary Foreman for {name}",
-  "@wpPrimaryForemanFor": {
     "description": "Upgrade Phase 1: Site Manager Weekly Planner.",
     "placeholders": {
       "name": {
@@ -12507,10 +13320,6 @@
   },
   "wpPublishNeedsWork": "Plan at least one activity to publish the week.",
   "@wpPublishNeedsWork": {
-    "description": "Upgrade Phase 1: Site Manager Weekly Planner."
-  },
-  "wpPublishedHint": "Published. Changes need a reason.",
-  "@wpPublishedHint": {
     "description": "Upgrade Phase 1: Site Manager Weekly Planner."
   },
   "wpPublishTitle": "Publish this week?",
@@ -12538,7 +13347,7 @@
       }
     }
   },
-  "wpPublishAfter": "Crews will see their work and briefings. After publishing, every change needs a reason.",
+  "wpPublishAfter": "The Foremen and their crews are told. You can still add work afterwards.",
   "@wpPublishAfter": {
     "description": "Upgrade Phase 1: Site Manager Weekly Planner."
   },
@@ -12647,9 +13456,374 @@
   "@dashSoThisWeekHint": {
     "description": "Upgrade Phase 1: Safety Officer dashboard, Reviews inbox, This Week on Site."
   },
-  "wpDuplicateRows": "This activity appears in more than one Gantt row this week. Check the Gantt, then plan it once with \"Add activity\".",
+  "wpDuplicateRows": "This activity appears in more than one Gantt row this week. Check the Gantt, then plan it once with \"Schedule work\".",
   "@wpDuplicateRows": {
     "description": "Weekly Planner: several Gantt rows resolve to one published activity"
+  },
+  "pwTitle": "Schedule work",
+  "@pwTitle": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwWhat": "1. What work?",
+  "@pwWhat": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwWhatHint": "Tap one or several activities.",
+  "@pwWhatHint": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwSearch": "Search activities",
+  "@pwSearch": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwOtherWork": "Other activities",
+  "@pwOtherWork": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwAddOwnTitle": "Not in the list? Add it",
+  "@pwAddOwnTitle": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwAddOwnLabel": "Name of the work",
+  "@pwAddOwnLabel": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwAddOwnNote": "Work that is not in the Safety Plan goes to the Safety Officer, who sets its controls before it starts.",
+  "@pwAddOwnNote": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwNotInPlan": "Not in the Safety Plan",
+  "@pwNotInPlan": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwAdd": "Add",
+  "@pwAdd": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwRemove": "Remove",
+  "@pwRemove": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwChosen": "{count, plural, =1{Chosen: 1 activity} other{Chosen: {count} activities}}",
+  "@pwChosen": {
+    "description": "Planning work in one step (Site Manager)",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pwSubLabel": "Add a sub-activity",
+  "@pwSubLabel": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwSubHint": "For example: lay the scaffold base",
+  "@pwSubHint": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwSubActivities": "Sub-activities: {items}",
+  "@pwSubActivities": {
+    "description": "Planning work in one step (Site Manager)",
+    "placeholders": {
+      "items": {
+        "type": "String"
+      }
+    }
+  },
+  "pwSubTitle": "Sub-activities",
+  "@pwSubTitle": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwWhen": "2. Which days?",
+  "@pwWhen": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwWhenHint": "Tap any days, in any week.",
+  "@pwWhenHint": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwToday": "Today",
+  "@pwToday": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwTomorrow": "Tomorrow",
+  "@pwTomorrow": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwRestOfWeek": "Rest of this week",
+  "@pwRestOfWeek": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwNextWeek": "Next week (Mon–Sat)",
+  "@pwNextWeek": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwClearDays": "Clear days",
+  "@pwClearDays": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwPrevMonth": "Previous month",
+  "@pwPrevMonth": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwNextMonth": "Next month",
+  "@pwNextMonth": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwWho": "3. Which Foremen?",
+  "@pwWho": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwWhoHint": "Choose Foremen only. Each Foreman brings their own crew.",
+  "@pwWhoHint": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwWhoLater": "No Foreman yet? You can save now and assign one before publishing.",
+  "@pwWhoLater": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwEachOwn": "Different Foremen for each activity",
+  "@pwEachOwn": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwEachOwnHint": "For example a mason Foreman and an electrical Foreman",
+  "@pwEachOwnHint": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwUrgent": "Urgent",
+  "@pwUrgent": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwUrgentHint": "The Foreman and crew are reminded that this work is urgent.",
+  "@pwUrgentHint": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwMarkUrgent": "Mark as urgent",
+  "@pwMarkUrgent": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwUnmarkUrgent": "No longer urgent",
+  "@pwUnmarkUrgent": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwNeedWork": "Choose the work",
+  "@pwNeedWork": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwNeedDays": "Choose the days",
+  "@pwNeedDays": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwSummary": "{work, plural, =1{1 activity} other{{work} activities}} · {days, plural, =1{1 day} other{{days} days}} · {foremen, plural, =0{no Foreman yet} =1{1 Foreman} other{{foremen} Foremen}}",
+  "@pwSummary": {
+    "description": "Planning work in one step (Site Manager)",
+    "placeholders": {
+      "work": {
+        "type": "int"
+      },
+      "days": {
+        "type": "int"
+      },
+      "foremen": {
+        "type": "int"
+      }
+    }
+  },
+  "pwSave": "Schedule",
+  "@pwSave": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwSavedTitle": "{count, plural, =0{Nothing was added} =1{1 job added to the schedule} other{{count} jobs added to the schedule}}",
+  "@pwSavedTitle": {
+    "description": "Planning work in one step (Site Manager)",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pwSavedVisible": "The crews can see it now.",
+  "@pwSavedVisible": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwSavedDraft": "The crews cannot see it yet. Publish to tell them.",
+  "@pwSavedDraft": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwPublishNow": "Publish and tell the crews",
+  "@pwPublishNow": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwPublishLater": "Keep planning",
+  "@pwPublishLater": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwSkipped": "Not added",
+  "@pwSkipped": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwLeftOut": "Left out until they finish project induction: {names}",
+  "@pwLeftOut": {
+    "description": "Planning work in one step (Site Manager)",
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "pwDiscardTitle": "Leave without saving?",
+  "@pwDiscardTitle": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwDiscardBody": "What you chose will be lost.",
+  "@pwDiscardBody": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwDiscardLeave": "Leave",
+  "@pwDiscardLeave": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwDiscardStay": "Stay",
+  "@pwDiscardStay": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwAllProjects": "All projects",
+  "@pwAllProjects": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwAllProjectsHint": "Every project's work this week. Red is urgent. Tap any work or project to plan its week.",
+  "@pwAllProjectsHint": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwSearchProjects": "Search projects",
+  "@pwSearchProjects": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwActivitiesCount": "{count, plural, =0{No work planned} =1{1 job planned} other{{count} jobs planned}}",
+  "@pwActivitiesCount": {
+    "description": "Planning work in one step (Site Manager)",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pwNeedForeman": "{count, plural, =1{1 needs a Foreman} other{{count} need a Foreman}}",
+  "@pwNeedForeman": {
+    "description": "Planning work in one step (Site Manager)",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pwNeedsForeman": "Needs a Foreman",
+  "@pwNeedsForeman": {
+    "description": "One activity on the week calendar that has no Foreman yet"
+  },
+  "pwUrgentCount": "{count, plural, =1{1 urgent} other{{count} urgent}}",
+  "@pwUrgentCount": {
+    "description": "Planning work in one step (Site Manager)",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pwNoPlanYet": "No Safety Plan yet",
+  "@pwNoPlanYet": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwControls": "Controls: {text}",
+  "@pwControls": {
+    "description": "Planning work in one step (Site Manager)",
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "pwControlsNeeded": "The Safety Officer has not set the controls yet",
+  "@pwControlsNeeded": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwSetControls": "Set controls",
+  "@pwSetControls": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwChangeControls": "Change controls",
+  "@pwChangeControls": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwControlsLabel": "What must the crew do to work safely?",
+  "@pwControlsLabel": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwControlsSaved": "Controls saved. The crew can see them.",
+  "@pwControlsSaved": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwCrewsHint": "Tap a Foreman to choose their crew. Foremen can also do this themselves.",
+  "@pwCrewsHint": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwNoForemanWorkers": "{count, plural, =1{1 worker has no Foreman} other{{count} workers have no Foreman}}",
+  "@pwNoForemanWorkers": {
+    "description": "Planning work in one step (Site Manager)",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pwCrewOf": "Crew of {name}",
+  "@pwCrewOf": {
+    "description": "Planning work in one step (Site Manager)",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "pwMyCrew": "My crew",
+  "@pwMyCrew": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwMyCrewHint": "Choose who works with you. They are added to the work the Site Manager gives you.",
+  "@pwMyCrewHint": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwCrewSaved": "Crew saved.",
+  "@pwCrewSaved": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwReasonWeather": "Weather",
+  "@pwReasonWeather": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwReasonMaterials": "Materials or equipment",
+  "@pwReasonMaterials": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwReasonPeople": "People not available",
+  "@pwReasonPeople": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwReasonSafety": "Safety",
+  "@pwReasonSafety": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwReasonPlan": "The plan changed",
+  "@pwReasonPlan": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwReasonOther": "Another reason",
+  "@pwReasonOther": {
+    "description": "Planning work in one step (Site Manager)"
+  },
+  "pwPastDays": "Days already worked stay on the schedule.",
+  "@pwPastDays": {
+    "description": "Planning work in one step (Site Manager)"
   },
   "alertCatA": "Activity briefing",
   "@alertCatA": {

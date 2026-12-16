@@ -161,6 +161,7 @@ void main() {
       for (final operational in [
         'SAFETY',
         'Report a Safety Issue',
+        'Stop Work',
         'Hazards',
         'Incidents',
         'Inspections',
@@ -490,6 +491,8 @@ void main() {
       expect(find.text('Safety Officer'), findsWidgets); // sidebar role
       for (final shown in [
         'Projects',
+        'Report a Safety Issue',
+        'Stop Work',
         'Hazards',
         'Incidents',
         'Inspections',
@@ -517,7 +520,6 @@ void main() {
         expect(find.text(shown), findsOneWidget, reason: '$shown is shown');
       }
       for (final hidden in [
-        'Report a Safety Issue',
         'Monthly Man-Hours',
         'Administration',
         'Pending Approvals',

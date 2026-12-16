@@ -188,8 +188,8 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
     final canManage =
         isPlatformAdministrator ||
         (session.activeMembership?.role.canReviewPendingAccounts ?? false);
-    // PHASE 2: a Safety Officer sees every incident (canView) but acts on
-    // none — canManage stays false for her, and the report button is hidden.
+    // A Safety Officer sees every incident (canView) and may report one, but
+    // investigates none — canManage stays false for this role.
     final readOnlyOversight = session.isSafetyOversightReadOnly;
     final canView = canManage || readOnlyOversight;
     final uid = session.profile?.uid;
@@ -330,16 +330,14 @@ class _IncidentsScreenState extends State<IncidentsScreen> {
           );
         },
       ),
-      floatingActionButton: readOnlyOversight
-          ? null
-          : FloatingActionButton.extended(
-              heroTag: 'report-incident',
-              backgroundColor: AppColors.stop,
-              foregroundColor: AppColors.onColor(AppColors.stop),
-              onPressed: _openReport,
-              icon: const Icon(Icons.campaign),
-              label: Text(l10n.navReportSafetyIssue),
-            ),
+      floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'report-incident',
+        backgroundColor: AppColors.stop,
+        foregroundColor: AppColors.onColor(AppColors.stop),
+        onPressed: _openReport,
+        icon: const Icon(Icons.campaign),
+        label: Text(l10n.navReportSafetyIssue),
+      ),
     );
   }
 }

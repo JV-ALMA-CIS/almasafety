@@ -8,8 +8,9 @@
  *
  * - `inspection_templates/{id}` — the checklists (sections of items). The
  *   standard ones come from `inspection_templates.ts` via
- *   `installDefaultInspectionTemplates`; a Site Manager/Admin can edit them
- *   (`saveInspectionTemplate`) or switch them off.
+ *   `installDefaultInspectionTemplates`; the Admin or a Safety Officer can
+ *   edit them (`saveInspectionTemplate`) or switch them off (G3). A Site
+ *   Manager does not manage templates.
  * - `inspections/{id}` — one inspection: a SNAPSHOT of the template's items
  *   (so later template edits never rewrite past records), each answered
  *   ok / notOk / na with an optional note and photo.
@@ -26,8 +27,9 @@
  *   corrective action → evidence → approval flow, which is exactly the
  *   Safety Plan's deficiency log (date found, description, person
  *   responsible, target date, date resolved, follow-up).
- * - `signOffInspection`: a Site Manager/Admin (the Safety Manager), never
- *   the inspector themselves.
+ * - `signOffInspection`: a Site Manager or a Safety Officer, never the
+ *   inspector themselves. With one Site Manager in the company, their own
+ *   inspections are signed off by a Safety Officer, and the reverse.
  *
  * `firestore.rules` denies every client write to both collections; reads
  * are for reviewer roles (Admin/Site Manager/Foreman) of the organization.
@@ -36,9 +38,9 @@
 import {FieldValue, getFirestore} from "firebase-admin/firestore";
 import {getStorage} from "firebase-admin/storage";
 import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
-import {requireIncidentInvestigator} from "./corrective_action_callable";
 import {DEFAULT_TEMPLATES, TemplateSection} from "./inspection_templates";
 import {toTodaysEntry} from "./field_operations";
+import {isContentGovernanceAdmin} from "./permissions";
 import {mondayOf, siteTimeZone, todayInSiteZone} from "./schedule_model";
 
 const KINDS = ["daily", "weekly", "environmental", "welfare", "other"];
@@ -171,6 +173,54 @@ async function requireInspector(
 }
 
 /**
+ * Authorizes the caller to manage checklists (G3): the Admin, or a Safety
+ * Officer of [organizationId].
+ *
+ * @param {CallableRequest} request the incoming callable request.
+ * @param {string} organizationId the organization.
+ * @return {Promise<string>} the caller's uid.
+ */
+async function requireTemplateManager(
+  request: CallableRequest,
+  organizationId: string
+): Promise<string> {
+  const uid = request.auth?.uid;
+  if (!uid) throw denied();
+  const db = getFirestore();
+  const profile = (await db.doc(`users/${uid}`).get()).data();
+  if (isContentGovernanceAdmin(profile)) {
+    const organization = await db.doc(`organizations/${organizationId}`).get();
+    if (!organization.exists) throw denied();
+    return uid;
+  }
+  const caller = await requireCaller(request, organizationId);
+  if (caller.role !== "safetyOfficer" || caller.siteIds.length > 0) {
+    throw denied();
+  }
+  return uid;
+}
+
+/**
+ * Authorizes the caller to sign off inspections: an active Site Manager or
+ * Safety Officer of [organizationId].
+ *
+ * @param {CallableRequest} request the incoming callable request.
+ * @param {string} organizationId the organization.
+ * @return {Promise<string>} the caller's uid.
+ */
+async function requireSignOffRole(
+  request: CallableRequest,
+  organizationId: string
+): Promise<string> {
+  const caller = await requireCaller(request, organizationId);
+  if (caller.role === "siteManager") return caller.uid;
+  if (caller.role === "safetyOfficer" && caller.siteIds.length === 0) {
+    return caller.uid;
+  }
+  throw denied();
+}
+
+/**
  * Validates and normalizes template sections from the request: 1–30
  * sections, each with a title and items (text + hazard category), at most
  * 200 items overall. Items keep their ids when given (so edits don't
@@ -266,11 +316,11 @@ async function readSiteIds(
 
 /**
  * The checklist library: every standard checklist, and whether this
- * organization already has it. Site Manager/Admin only.
+ * organization already has it. Admin or Safety Officer only (G3).
  */
 export const listStandardInspectionTemplates = onCall(async (request) => {
   const organizationId = requireString(request, "organizationId");
-  await requireIncidentInvestigator(request, organizationId);
+  await requireTemplateManager(request, organizationId);
   const existing = await getFirestore()
     .collection(`organizations/${organizationId}/inspection_templates`)
     .get();
@@ -294,11 +344,11 @@ export const listStandardInspectionTemplates = onCall(async (request) => {
  * Installs standard templates for [organizationId], skipping any already
  * installed — safe to call more than once. Without `keys`, the general
  * ones (`core`: daily site inspection, weekly HSE walk-down); with `keys`,
- * exactly those library checklists. Site Manager/Admin only.
+ * exactly those library checklists. Admin or Safety Officer only (G3).
  */
 export const installDefaultInspectionTemplates = onCall(async (request) => {
   const organizationId = requireString(request, "organizationId");
-  const uid = await requireIncidentInvestigator(request, organizationId);
+  const uid = await requireTemplateManager(request, organizationId);
   const rawKeys = (request.data ?? {}).keys;
   if (
     rawKeys !== undefined && rawKeys !== null &&
@@ -352,13 +402,13 @@ export const installDefaultInspectionTemplates = onCall(async (request) => {
 });
 
 /**
- * Creates (no `templateId`) or updates an inspection template. Site
- * Manager/Admin only. Past inspections are unaffected — each keeps its own
- * snapshot of the items it was started with.
+ * Creates (no `templateId`) or updates an inspection template. Admin or
+ * Safety Officer only (G3). Past inspections are unaffected — each keeps
+ * its own snapshot of the items it was started with.
  */
 export const saveInspectionTemplate = onCall(async (request) => {
   const organizationId = requireString(request, "organizationId");
-  const uid = await requireIncidentInvestigator(request, organizationId);
+  const uid = await requireTemplateManager(request, organizationId);
   const name = requireString(request, "name").slice(0, 120);
   const kind = requireString(request, "kind");
   if (!KINDS.includes(kind)) {
@@ -1072,19 +1122,20 @@ export const submitInspection = onCall(async (request) => {
 });
 
 /**
- * Signs off a submitted inspection — the Safety Manager's review. A Site
- * Manager/Admin of the organization, never the inspector themselves.
+ * Signs off a submitted inspection. A Site Manager or Safety Officer of the
+ * organization, never the inspector themselves.
  */
 export const signOffInspection = onCall(async (request) => {
   const organizationId = requireString(request, "organizationId");
   const inspectionId = requireString(request, "inspectionId");
   const note = optionalString(request, "note");
-  const uid = await requireIncidentInvestigator(request, organizationId);
+  const uid = await requireSignOffRole(request, organizationId);
   const {ref, data} = await requireInspection(organizationId, inspectionId);
   if (data.inspectorUid === uid) {
     throw new HttpsError(
       "failed-precondition",
-      "You can't sign off your own inspection — another manager must."
+      "You can't sign off your own inspection — the Site Manager or a " +
+        "Safety Officer other than you must."
     );
   }
   if (data.status !== "submitted") {

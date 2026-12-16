@@ -257,6 +257,8 @@ export {
 
 export {
   recordStopWork,
+  recordStopWorkEmergency,
+  recordStopWorkHeadcount,
   linkStopWorkBlockingAction,
   unlinkStopWorkBlockingAction,
   authorizeStopWorkResumption,
@@ -313,7 +315,12 @@ export {
 } from "./schedule_callable";
 
 // UPGRADE PHASE 1 — primary crews for the Weekly Planner.
-export {getSiteCrews, setPrimaryForeman} from "./crew_callable";
+export {getSiteCrews, setPrimaryForeman, setForemanCrew} from
+  "./crew_callable";
+
+// 2026-12-16 — planning several activities, dates and Foremen in one step.
+export {scheduleWork, checkManualActivity, getScheduleOverview} from
+  "./schedule_planning_callable";
 
 // UPGRADE PHASE 2 — the alert engine: acknowledgement (seen only), the
 // acknowledgement view, escalation (policy pending) and category C

@@ -839,7 +839,8 @@ export const getInductionRegister = onCall(async (request) => {
   const organizationId = idArg(request, "organizationId");
   const projectId = idArg(request, "projectId");
   const caller = await requireConductor(request, organizationId);
-  const withPhone = isManager(caller);
+  // D-4: JV ALMA Safety Officers see crew phone numbers too.
+  const withPhone = isManager(caller) || isOfficer(caller);
   await requireProject(organizationId, projectId);
   const db = getFirestore();
   const siteIds = await projectSiteIds(organizationId, projectId);

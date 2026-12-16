@@ -590,6 +590,7 @@ void main() {
           AppRoutes.hazards,
           AppRoutes.incidents,
           AppRoutes.reportSafetyIssue,
+          AppRoutes.stopWork,
           AppRoutes.inspections,
           AppRoutes.correctiveActions,
           AppRoutes.safetyAlerts,
@@ -822,6 +823,24 @@ void main() {
       }
     });
 
+    test('she reports issues and works on stops; a suspended one cannot', () {
+      for (final route in [AppRoutes.reportSafetyIssue, AppRoutes.stopWork]) {
+        expect(
+          authRedirect(AuthStatus.authenticated, route, isSafetyOfficer: true),
+          isNull,
+        );
+        expect(
+          authRedirect(
+            AuthStatus.authenticated,
+            route,
+            isSafetyOfficer: true,
+            safetyOfficerActive: false,
+          ),
+          AppRoutes.dashboard,
+        );
+      }
+    });
+
     test('management, workforce and authoring routes stay closed to her', () {
       for (final route in [
         AppRoutes.administration,
@@ -833,7 +852,6 @@ void main() {
         AppRoutes.manageSafetyMeetingPoints,
         AppRoutes.manageDailySafetyMeetings,
         AppRoutes.manHours,
-        AppRoutes.reportSafetyIssue,
       ]) {
         expect(
           authRedirect(AuthStatus.authenticated, route, isSafetyOfficer: true),

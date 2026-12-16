@@ -18,6 +18,7 @@ import '../data/safety_plan_repository.dart';
 import '../data/safety_plan_service.dart';
 import '../domain/safety_plan_models.dart';
 import 'ai_extraction_panel.dart';
+import 'officer_review_guide.dart';
 import 'plan_intake.dart';
 import 'safety_plan_dialogs.dart';
 import 'safety_plans_screen.dart';
@@ -28,9 +29,9 @@ import '../../../core/widgets/async_error_view.dart';
 ///  - Admin, `draft`: upload documents, transcribe/correct/withdraw items,
 ///    raise issues, submit for the Safety Officer's verification; withdraw;
 ///    `reviewed`: publish or reopen.
-///  - Safety Officer, `inReview`: verify or dispute items, raise and
-///    resolve issues, determine an amendment's impact, complete the review
-///    or return it to the Admin.
+///  - Safety Officer, until publication: the three-step
+///    [OfficerReviewGuide] (place items, check them, send), findings, and
+///    returning it to the Admin.
 ///  - Site Manager: a published or superseded baseline, read-only.
 ///
 /// Every button calls an R2 callable; every refusal comes from the server
@@ -76,6 +77,9 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
   bool _busy = false;
   double? _uploadProgress;
 
+  /// Bumped on every reload, so the guide and the panel load again.
+  int _loads = 0;
+
   String get _org => widget.organizationId;
   String get _plan => widget.planId;
   String get _version => widget.versionId;
@@ -87,6 +91,7 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
   }
 
   void _reload(SafetyPlanViewer viewer) {
+    _loads++;
     _revisions = _repository.loadRevisions(_plan);
     _summary = viewer == SafetyPlanViewer.siteManager
         ? null
@@ -228,52 +233,17 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
           l10n.pdRaiseTitle,
           () => _raiseIssue(viewer, items),
         ),
-      if (officerReviews &&
-          items.any((i) => i.isActive && i.verificationStatus == 'unverified'))
-        _action(
-          Icons.done_all,
-          context.l10n.pvVerifyAllRemaining,
-          () => _verifyAll(viewer),
-        ),
-      if (officerReviews) ...[
-        _action(
-          Icons.verified,
-          context.l10n.pvCompleteReview,
-          () => _completeReview(viewer),
-          key: const ValueKey('complete-review-action'),
-        ),
-        _action(
-          Icons.undo,
-          l10n.pvReturnToAdmin,
-          () => _withReason(
-            viewer,
-            l10n.pvReturnToAdmin,
-            l10n.pvWhatChange,
-            l10n.pvReturned,
-            (r) => _service.returnToAdmin(_org, _plan, _version, r),
-          ),
-        ),
-      ],
+      if (officerReviews)
+        _action(Icons.undo, l10n.pvReturnToAdmin, () => _returnToAdmin(viewer)),
       if (isOfficer &&
           version.isAmendment &&
           (status == PlanVersionStatus.inReview ||
               status == PlanVersionStatus.reviewed))
-        _action(Icons.balance, l10n.pvDetermineImpact, () async {
-          final result = await showImpactDetermination(context);
-          if (result == null || !mounted) return;
-          await _run(
-            viewer,
-            l10n.pvImpactRecorded,
-            () => _service.determineImpact(
-              organizationId: _org,
-              planId: _plan,
-              versionId: _version,
-              material: result.material,
-              affectedAreas: result.areas,
-              note: result.note,
-            ),
-          );
-        }),
+        _action(
+          Icons.balance,
+          l10n.pvDetermineImpact,
+          () => _determineImpact(viewer),
+        ),
       if (isAdmin && status == PlanVersionStatus.reviewed) ...[
         _action(
           Icons.lock_open,
@@ -287,6 +257,24 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
           ),
         ),
       ],
+    ];
+
+    final itemCards = [
+      for (final entry in _ordered(items))
+        Padding(
+          padding: EdgeInsets.only(
+            left: entry.depth * 16.0,
+            bottom: AppSpacing.sm,
+          ),
+          child: _itemCard(
+            viewer,
+            entry.item,
+            items,
+            revisions,
+            adminEdits: adminEdits,
+            officerReviews: officerReviews,
+          ),
+        ),
     ];
 
     return ListView(
@@ -437,7 +425,37 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
             ],
           ),
         ],
-        if (isAdmin || isOfficer) ...[
+        if (isOfficer && open) ...[
+          const SizedBox(height: AppSpacing.md),
+          OfficerReviewGuide(
+            target: (
+              organizationId: _org,
+              planId: _plan,
+              versionId: _version,
+              service: _service,
+              repository: _repository,
+              openDocument: (revisionId) {
+                for (final r in revisions) {
+                  if (r.revisionId == revisionId) _download(viewer, r);
+                }
+              },
+            ),
+            version: version,
+            items: items,
+            summary: _summary,
+            busy: _busy,
+            refresh: _loads,
+            onItemsAdded: () => setState(() => _reload(viewer)),
+            onStartReview: () => _startReview(viewer),
+            onVerifyAll: () =>
+                _verifyAll(viewer, start: status == PlanVersionStatus.draft),
+            onSend: (leftOut) => _sendToSiteManager(viewer, leftOut),
+            onReturn: () => _returnToAdmin(viewer),
+            onDetermineImpact: () => _determineImpact(viewer),
+            onSeeFindings: _showFindings,
+          ),
+        ],
+        if (isAdmin) ...[
           const SizedBox(height: AppSpacing.md),
           AiExtractionPanel(
             key: ValueKey('ai-$_version-${status.name}-$_extractRequests'),
@@ -445,13 +463,7 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
             organizationId: _org,
             planId: _plan,
             versionId: _version,
-            // The Safety Officer triages proposals in draft — the
-            // knowledgeable sorting the uploading Admin should not
-            // have to do. Runs and the submit handoff stay Admin.
-            editable: adminEdits ||
-                (isOfficer && status == PlanVersionStatus.draft),
-            canRunExtraction: isAdmin,
-            canSubmit: isAdmin,
+            editable: adminEdits,
             items: items,
             service: _service,
             hasGanttDocument: revisions.any((r) => r.role == 'gantt'),
@@ -459,7 +471,8 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
             onChanged: () => setState(() => _reload(viewer)),
           ),
         ],
-        if (_summary != null) ...[
+        // The officer's guide already says what is left.
+        if (_summary != null && !(isOfficer && open)) ...[
           const SizedBox(height: AppSpacing.md),
           FutureBuilder<PlanVersionSummary>(
             future: _summary,
@@ -505,39 +518,6 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
             spacing: AppSpacing.sm,
             runSpacing: AppSpacing.sm,
             children: actions,
-          ),
-        ],
-        if (isOfficer && status == PlanVersionStatus.draft) ...[
-          const SizedBox(height: AppSpacing.sm),
-          AccentCard(
-            key: const ValueKey('officer-waiting'),
-            color: AppColors.warning,
-            icon: Icons.hourglass_top,
-            title: l10n.pvBeingPrepared,
-            body: l10n.pvAdoptedSoFar(items.where((i) => i.isActive).length),
-            // Adopted items already exist, so the Officer need not wait
-            // for an Admin handoff they may never send: starting the
-            // review is theirs to do right away (undecided proposals
-            // simply stay out of the verified plan).
-            actions: [
-              if (items.any((i) => i.isActive))
-                FilledButton.icon(
-                  key: const ValueKey('officer-start-review-hero'),
-                  onPressed: _busy
-                      ? null
-                      : () => _run(
-                          viewer,
-                          l10n.pvReviewStarted,
-                          () => _service.startReview(
-                            _org,
-                            _plan,
-                            _version,
-                          ),
-                        ),
-                  icon: const Icon(Icons.play_arrow),
-                  label: Text(l10n.pvStartVerifying),
-                ),
-            ],
           ),
         ],
         if (adminEdits && items.any((i) => i.isActive)) ...[
@@ -665,27 +645,42 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
         const SizedBox(height: AppSpacing.lg),
         Text(l10n.pvTranscribed, style: AppTextStyles.titleLarge),
         const SizedBox(height: AppSpacing.sm),
-        if (isOfficer) ...[
-          _officerVerifyCard(viewer, status, items),
-          const SizedBox(height: AppSpacing.sm),
-        ],
         if (items.isEmpty)
           Text(l10n.pvNothingTranscribed, style: AppTextStyles.bodyMedium),
-        for (final entry in _ordered(items))
-          Padding(
-            padding: EdgeInsets.only(
-              left: entry.depth * 16.0,
-              bottom: AppSpacing.sm,
-            ),
-            child: _itemCard(
-              viewer,
-              entry.item,
-              items,
-              revisions,
-              adminEdits: adminEdits,
-              officerReviews: officerReviews,
-            ),
+        if (isOfficer && open && items.isNotEmpty)
+          // The guide walks through them; the full list is there to look up.
+          ExpansionTile(
+            key: const ValueKey('every-item'),
+            title: Text(l10n.ogEveryItem(items.length)),
+            children: itemCards,
+          )
+        else
+          ...itemCards,
+        if (isOfficer) ...[
+          const SizedBox(height: AppSpacing.sm),
+          ExpansionTile(
+            key: const ValueKey('officer-ai-details'),
+            title: Text(l10n.ogAiDetails),
+            children: [
+              AiExtractionPanel(
+                key: ValueKey('ai-$_version-${status.name}-$_loads'),
+                organizationId: _org,
+                planId: _plan,
+                versionId: _version,
+                editable:
+                    status == PlanVersionStatus.draft ||
+                    status == PlanVersionStatus.inReview,
+                canRunExtraction: false,
+                canSubmit: false,
+                items: items,
+                service: _service,
+                hasGanttDocument: revisions.any((r) => r.role == 'gantt'),
+                documents: revisions,
+                onChanged: () => setState(() => _reload(viewer)),
+              ),
+            ],
           ),
+        ],
         if (viewer != SafetyPlanViewer.siteManager)
           StreamBuilder<List<PlanIssue>>(
             stream: _repository.watchIssues(_plan, _version),
@@ -925,94 +920,19 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
     });
   }
 
-  /// The Safety Officer's card at the top of the transcribed items: how many
-  /// are left to verify, and "Verify all" right there.
-  Widget _officerVerifyCard(
-    SafetyPlanViewer viewer,
-    PlanVersionStatus status,
-    List<PlanItem> items,
-  ) {
-    final active = items.where((i) => i.isActive).toList();
-    final unverified = active
-        .where((i) => i.verificationStatus == 'unverified')
-        .length;
-    final verified = active
-        .where((i) => i.verificationStatus == 'verified')
-        .length;
-    final disputed = active
-        .where((i) => i.verificationStatus == 'disputed')
-        .length;
-    final l10n = context.l10n;
-    final counts = l10n.pvCounts(verified, unverified, disputed, active.length);
-    if (status == PlanVersionStatus.draft) {
-      return AccentCard(
-        key: const ValueKey('officer-verify-not-yet'),
-        color: AppColors.warning,
-        icon: Icons.hourglass_top,
-        title: l10n.pvReadyToVerify,
-        body: l10n.pvNotYetBody(counts),
-        actions: [
-          if (active.isNotEmpty)
-            FilledButton.icon(
-              key: const ValueKey('officer-start-review'),
-              onPressed: _busy
-                  ? null
-                  : () => _run(
-                      viewer,
-                      l10n.pvReviewStarted,
-                      () => _service.startReview(_org, _plan, _version),
-                    ),
-              icon: const Icon(Icons.play_arrow),
-              label: Text(l10n.pvStartVerifying),
-            ),
-        ],
-      );
-    }
-    if (status != PlanVersionStatus.inReview) {
-      return AccentCard(
-        key: const ValueKey('officer-verify-done'),
-        color: AppColors.success,
-        icon: Icons.verified,
-        title: l10n.pvReviewState(
-          localizedPlanVersionStatus(l10n, status).toLowerCase(),
-        ),
-        body: counts,
-      );
-    }
-    return AccentCard(
-      key: const ValueKey('officer-verify-card'),
-      color: unverified == 0 ? AppColors.success : AppColors.primaryBright,
-      icon: Icons.done_all,
-      title: unverified == 0 ? l10n.pvAllDecided : l10n.pvVerifyTitle,
-      body: l10n.pvVerifyBody(counts),
-      actions: [
-        if (unverified > 0)
-          FilledButton.icon(
-            key: const ValueKey('verify-all-items'),
-            onPressed: _busy ? null : () => _verifyAll(viewer),
-            icon: const Icon(Icons.done_all),
-            label: Text(l10n.pvVerifyAllN(unverified)),
-          ),
-        if (unverified == 0)
-          FilledButton.icon(
-            key: const ValueKey('complete-review-items'),
-            onPressed: _busy ? null : () => _completeReview(viewer),
-            icon: const Icon(Icons.verified),
-            label: Text(context.l10n.pvCompleteReview),
-          ),
-      ],
-    );
-  }
-
   /// The Safety Officer verifies every remaining item at once — only after
   /// confirming each was checked against its cited page.
-  Future<void> _verifyAll(SafetyPlanViewer viewer) async {
+  Future<void> _verifyAll(
+    SafetyPlanViewer viewer, {
+    required bool start,
+  }) async {
     var checked = false;
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setLocal) => AlertDialog(
           title: Text(context.l10n.pvVerifyAllRemaining),
+          scrollable: true,
           content: SizedBox(
             width: 460,
             child: Column(
@@ -1054,6 +974,8 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
     final l10n = context.l10n;
     var message = l10n.pvVerifiedDone;
     await _run(viewer, l10n.pvVerifiedDone, () async {
+      // Only items in review can be verified; a draft is opened first.
+      if (start) await _service.startReview(_org, _plan, _version);
       final r = await _service.verifyAll(_org, _plan, _version);
       message = r.skipped == 0
           ? l10n.pvVerifiedNext(r.verified)
@@ -1063,6 +985,79 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
               r.firstReason ?? l10n.pvSeeItems,
             );
     }, message: () => message);
+  }
+
+  Future<void> _returnToAdmin(SafetyPlanViewer viewer) {
+    final l10n = context.l10n;
+    return _withReason(
+      viewer,
+      l10n.pvReturnToAdmin,
+      l10n.pvWhatChange,
+      l10n.pvReturned,
+      (r) => _service.returnToAdmin(_org, _plan, _version, r),
+    );
+  }
+
+  Future<void> _determineImpact(SafetyPlanViewer viewer) async {
+    final result = await showImpactDetermination(context);
+    if (result == null || !mounted) return;
+    await _run(
+      viewer,
+      context.l10n.pvImpactRecorded,
+      () => _service.determineImpact(
+        organizationId: _org,
+        planId: _plan,
+        versionId: _version,
+        material: result.material,
+        affectedAreas: result.areas,
+        note: result.note,
+      ),
+    );
+  }
+
+  /// Opens the review of a draft; false when the server refused.
+  Future<bool> _startReview(SafetyPlanViewer viewer) async {
+    var started = false;
+    await _run(viewer, context.l10n.pvReviewStarted, () async {
+      await _service.startReview(_org, _plan, _version);
+      started = true;
+    });
+    return started;
+  }
+
+  Future<void> _showFindings() async {
+    final target = _issuesKey.currentContext;
+    if (target == null) return;
+    await Scrollable.ensureVisible(
+      target,
+      duration: const Duration(milliseconds: 250),
+      alignment: 0.08,
+    );
+  }
+
+  /// Completes the review; with items left out, only after saying so.
+  Future<void> _sendToSiteManager(SafetyPlanViewer viewer, int leftOut) async {
+    if (leftOut > 0) {
+      final send = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(context.l10n.ogLeftOutTitle),
+          content: Text(context.l10n.ogLeftOutBody(leftOut)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: Text(context.l10n.ogGoBack),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: Text(context.l10n.ogSendAnyway),
+            ),
+          ],
+        ),
+      );
+      if (send != true || !mounted) return;
+    }
+    await _completeReview(viewer);
   }
 
   /// Checks server readiness before calling the review completion action.
@@ -1078,13 +1073,7 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
         message = summary.openIssues > 0
             ? l10n.pvBlockedIssues(summary.openIssues)
             : l10n.pvBlocked(summary.reviewBlockers.first);
-        if (summary.openIssues > 0 && _issuesKey.currentContext != null) {
-          await Scrollable.ensureVisible(
-            _issuesKey.currentContext!,
-            duration: const Duration(milliseconds: 250),
-            alignment: 0.08,
-          );
-        }
+        if (summary.openIssues > 0) await _showFindings();
         return;
       }
       await _service.completeReview(_org, _plan, _version);

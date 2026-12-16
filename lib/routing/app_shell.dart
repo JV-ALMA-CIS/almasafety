@@ -176,6 +176,7 @@ class AppShell extends StatelessWidget {
     AppRoutes.projectInduction => 'Project Induction',
     AppRoutes.sites => 'Sites',
     AppRoutes.reportSafetyIssue => 'Report a Safety Issue',
+    AppRoutes.stopWork => 'Stop Work',
     AppRoutes.hazards => 'Hazards',
     AppRoutes.incidents => 'Incidents',
     AppRoutes.inspections => 'Inspections',
@@ -327,8 +328,8 @@ class AppShell extends StatelessWidget {
   /// [active] membership: organization-wide oversight screens and their
   /// explicitly assigned review actions. It mirrors
   /// `safetyOfficerRoutes` in app_router.dart exactly. Deliberately absent:
-  /// Report a Safety Issue, Monthly Man-Hours, personal Safety Learning, and
-  /// the whole Administration section. A suspended membership ([active]
+  /// Monthly Man-Hours, personal Safety Learning, and the whole
+  /// Administration section. A suspended membership ([active]
   /// false) keeps only Dashboard and Settings.
   static List<NavSection> safetyOfficerSections({required bool active}) => [
     const NavSection(
@@ -411,6 +412,20 @@ class AppShell extends StatelessWidget {
       NavSection(
         title: 'Safety',
         entries: [
+          NavSectionEntry(
+            icon: Icons.campaign_outlined,
+            selectedIcon: Icons.campaign,
+            label: 'Report a Safety Issue',
+            route: AppRoutes.reportSafetyIssue,
+            color: AppColors.stop,
+          ),
+          NavSectionEntry(
+            icon: Icons.front_hand_outlined,
+            selectedIcon: Icons.front_hand,
+            label: 'Stop Work',
+            route: AppRoutes.stopWork,
+            color: AppColors.stop,
+          ),
           NavSectionEntry(
             icon: Icons.warning_amber_outlined,
             selectedIcon: Icons.warning_amber,
@@ -780,6 +795,13 @@ class AppShell extends StatelessWidget {
             selectedIcon: Icons.campaign,
             label: 'Report a Safety Issue',
             route: AppRoutes.reportSafetyIssue,
+            color: AppColors.stop,
+          ),
+          const NavSectionEntry(
+            icon: Icons.front_hand_outlined,
+            selectedIcon: Icons.front_hand,
+            label: 'Stop Work',
+            route: AppRoutes.stopWork,
             color: AppColors.stop,
           ),
           const NavSectionEntry(

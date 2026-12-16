@@ -33,6 +33,9 @@ import '../../safety_alerts/data/safety_alert_repository.dart';
 import '../../safety_alerts/domain/safety_alert.dart';
 import '../../safety_plans/data/safety_plan_service.dart';
 import '../../safety_plans/domain/safety_plan_models.dart';
+import '../../safety_reporting/presentation/report_safety_issue_screen.dart';
+import '../../stop_work/data/stop_work_repository.dart';
+import '../../stop_work/domain/stop_work_event.dart';
 import '../../work_schedule/data/safety_review_service.dart';
 import '../../work_schedule/domain/safety_review_models.dart';
 
@@ -51,6 +54,7 @@ import '../../work_schedule/domain/safety_review_models.dart';
 /// Every number here is a plain count over records the role may read
 /// (`isOrgWideSafetyReader` / member reads in `firestore.rules`), using
 /// fields those records already carry — nothing is estimated or invented:
+///  - work stopped: a stop of work not yet authorised to resume;
 ///  - open hazards: status is not closed;
 ///  - open incidents: not closed;
 ///  - open corrective actions: not completed;
@@ -60,7 +64,7 @@ import '../../work_schedule/domain/safety_review_models.dart';
 /// Each tile opens the matching read-only screen. Today's Pre-Start results
 /// for a chosen site come from `getSiteCrewPreStartChecks` (read-only).
 ///
-/// It offers no actions. A suspended membership
+/// Its only action is Report a Safety Issue. A suspended membership
 /// ([MembershipStatus.suspended]) sees only a suspension notice.
 class SafetyOfficerDashboardScreen extends StatefulWidget {
   const SafetyOfficerDashboardScreen({
@@ -73,6 +77,7 @@ class SafetyOfficerDashboardScreen extends StatefulWidget {
     this.incidentRepository,
     this.correctiveActionRepository,
     this.safetyAlertRepository,
+    this.stopWorkRepository,
     this.siteRepository,
     this.projectRepository,
     this.preStartCheckService,
@@ -95,6 +100,7 @@ class SafetyOfficerDashboardScreen extends StatefulWidget {
   final IncidentRepository? incidentRepository;
   final CorrectiveActionRepository? correctiveActionRepository;
   final SafetyAlertRepository? safetyAlertRepository;
+  final StopWorkRepository? stopWorkRepository;
   final SiteRepository? siteRepository;
   final ProjectRepository? projectRepository;
   final PreStartCheckService? preStartCheckService;
@@ -145,6 +151,13 @@ class _SafetyOfficerDashboardScreenState
   late final Stream<List<SafetyAlert>> _alerts =
       (widget.safetyAlertRepository ??
               SafetyAlertRepository(
+                firestoreService: _firestore,
+                organizationId: widget.organizationId!,
+              ))
+          .watchForOrganization();
+  late final Stream<List<StopWorkEvent>> _stops =
+      (widget.stopWorkRepository ??
+              StopWorkRepository(
                 firestoreService: _firestore,
                 organizationId: widget.organizationId!,
               ))
@@ -226,6 +239,8 @@ class _SafetyOfficerDashboardScreenState
             subtitle: l10n.dashSoThisWeekHint,
             route: AppRoutes.thisWeekOnSite,
           ),
+          const SizedBox(height: AppSpacing.sm),
+          const ReportSafetyIssueButton(),
           const SizedBox(height: AppSpacing.lg),
           SiteEmergencyContactsSection(
             organizationId: organizationId,
@@ -238,6 +253,14 @@ class _SafetyOfficerDashboardScreenState
             icon: Icons.insights,
             child: DashboardGrid(
               children: [
+                _CountKpi<StopWorkEvent>(
+                  stream: _stops,
+                  count: (all) => all.where((s) => s.isStopped).length,
+                  label: l10n.stopWorkKpi,
+                  icon: Icons.front_hand,
+                  color: AppColors.stop,
+                  route: AppRoutes.stopWork,
+                ),
                 _CountKpi<Hazard>(
                   stream: _hazards,
                   count: (all) => all.where((h) => !h.isClosed).length,

@@ -73,12 +73,13 @@ export const ROLE_CAPABILITIES: Readonly<
   Record<AppRole, readonly RoleCapability[]>
 > = {
   admin: [],
-  worker: [],
+  // Anyone on site may stop unsafe work (2026-12-16).
+  worker: ["stopWork.record"],
   // Foreman: records stops and links blocking actions at ASSIGNED sites.
   foreman: ["stopWork.record", "stopWork.linkBlockingAction"],
   // Site Manager: coordinates corrective work across the operational scope
-  // (links blocking actions); never records a stop or resumes work.
-  siteManager: ["stopWork.linkBlockingAction"],
+  // (links blocking actions); may stop work but never resumes it.
+  siteManager: ["stopWork.record", "stopWork.linkBlockingAction"],
   safetyOfficer: [
     "stopWork.record",
     "stopWork.authorizeResumption",

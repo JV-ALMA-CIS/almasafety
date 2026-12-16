@@ -8,13 +8,21 @@
  * audit record.
  *
  * RULES (settled decisions):
- *  - On site, ANYONE may call a stop. On the platform it is RECORDED by a
- *    Foreman (at their own assigned sites) and/or a Safety Officer (any
- *    site) — `stopWork.record`. Workers, Site Managers and the system-only
- *    Admin do not record stops; visitors and clients have no platform
- *    reporting workflow at all.
+ *  - On site, ANYONE may call a stop: a Worker, a Foreman, the Site
+ *    Manager, a Safety Officer, an occupant or a visitor. Every member
+ *    records one here themselves (`stopWork.record`) — Workers and Foremen
+ *    at their own sites, Site Managers and Safety Officers at any site.
+ *    Occupants, visitors and clients have no account, so anyone with the
+ *    app records the stop in their name (`reportedBy`). The system-only
+ *    Admin does not record stops. (Revised 2026-12-16.)
+ *  - WHAT HAPPENED is kept on the same record: `emergency` (was anyone in
+ *    danger, what was done, how many were hurt or taken to hospital) and
+ *    `headcounts` (each Foreman's own crew, or the whole site counted by a
+ *    Site Manager or Safety Officer). Numbers only: no injured person's name
+ *    or medical detail. Work cannot resume until `emergency` is recorded
+ *    and, when anyone was in danger, everyone is accounted for.
  *  - `reportedBy` (optional) names who ORIGINALLY called the stop,
- *    separately from `recordedBy` (the Foreman/Safety Officer who recorded
+ *    separately from `recordedBy` (the member who recorded
  *    it): a platform member by `uid`, or anyone else — e.g. a visitor or
  *    the client — by name and relationship only. No account is created for
  *    them and they have no reporting workflow; no contact details are kept.
@@ -51,6 +59,8 @@ import {logger} from "firebase-functions";
 import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
 import {createNotification} from "./notification_callable";
 import {eligibleRecipients} from "./notification_pipeline";
+import {scheduledEntriesOn} from "./field_operations";
+import {siteTimeZone, todayInSiteZone} from "./schedule_model";
 import {
   assertIndependentVerifier,
   coversSite,
@@ -75,6 +85,7 @@ export const STOP_WORK_REPORTER_RELATIONSHIPS = [
   "siteManager",
   "safetyOfficer",
   "subcontractor",
+  "occupant",
   "visitor",
   "client",
   "other",
@@ -83,6 +94,7 @@ type ReporterRelationship = (typeof STOP_WORK_REPORTER_RELATIONSHIPS)[number];
 
 /** Relationships that can never be a platform account. */
 const EXTERNAL_RELATIONSHIPS: readonly ReporterRelationship[] = [
+  "occupant",
   "visitor",
   "client",
 ];
@@ -256,8 +268,8 @@ async function optionalReportedBy(
     ) {
       throw new HttpsError(
         "invalid-argument",
-        "Visitors and clients are recorded by name only — they have no " +
-          "platform account."
+        "Occupants, visitors and clients are recorded by name only — " +
+          "they have no platform account."
       );
     }
     const db = getFirestore();
@@ -349,6 +361,8 @@ function auditEntry(event: {
     | "stopWork.recorded"
     | "stopWork.blockingActionLinked"
     | "stopWork.blockingActionUnlinked"
+    | "stopWork.emergencyRecorded"
+    | "stopWork.headcountRecorded"
     | "stopWork.resumed";
   metadata: Record<string, unknown>;
 }): {
@@ -578,8 +592,8 @@ async function loadEvent(
 }
 
 /**
- * Records a stop of work at a site. A Foreman may record one at their own
- * assigned sites; a Safety Officer at any site of the organization.
+ * Records a stop of work at a site. A Worker or Foreman may record one at
+ * their own sites; a Site Manager or Safety Officer at any site.
  */
 export const recordStopWork = onCall(async (request) => {
   const organizationId = requireText(request, "organizationId");
@@ -600,8 +614,7 @@ export const recordStopWork = onCall(async (request) => {
     "stopWork.record"
   );
   const reportedBy = await optionalReportedBy(request, organizationId);
-  // A Foreman records only within their assigned sites; a Safety Officer
-  // covers every site.
+  // A Worker or Foreman records only within their assigned sites.
   if (!coversSite(actor.membership, siteId)) throw denied();
 
   const db = getFirestore();
@@ -701,7 +714,9 @@ export const recordStopWork = onCall(async (request) => {
       recipients,
       ref.id,
       `STOP WORK — ${site.name ?? "site"}`,
-      `${actor.name ?? "Someone"} stopped work: ${description}`,
+      `${actor.name ?? "Someone"} stopped work: ${description}\n` +
+        "Foremen: if anyone may be in danger, count your crew now and " +
+        "record it in the app.",
       siteId
     );
   }
@@ -836,10 +851,205 @@ export const unlinkStopWorkBlockingAction = onCall(async (request) => {
   return {id: stopWorkId, organizationId, correctiveActionId};
 });
 
+/** What may be recorded as done in an emergency. */
+export const EMERGENCY_ACTIONS = ["evacuated", "areaClosed", "firstAid",
+  "ambulance", "fireService", "police", "powerOff"] as const;
+
 /**
- * Authorises work to resume. SAFETY OFFICER ONLY, at every severity. Every
- * blocking corrective action must be completed (independently verified),
- * and the Safety Officer must not have carried out any of that work.
+ * A whole number from 0 to [max].
+ *
+ * @param {CallableRequest} request the request.
+ * @param {string} field the argument.
+ * @param {number} max the largest accepted value.
+ * @return {number} the value.
+ */
+function requireCount(request: CallableRequest, field: string,
+  max = 5000): number {
+  const value = (request.data ?? {})[field];
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 ||
+    value > max) {
+    throw new HttpsError("invalid-argument",
+      `${field} must be a whole number from 0 to ${max}.`);
+  }
+  return value;
+}
+
+/**
+ * Authorizes a Foreman of the site, a Site Manager or a Safety Officer and
+ * runs [change] on a stop that is still in force.
+ *
+ * @param {CallableRequest} request the request.
+ * @param {Function} change the fields to write and the audit details.
+ * @return {Promise<object>} the stop's id.
+ */
+async function updateActiveStop(
+  request: CallableRequest,
+  change: (actor: StopWorkActor) => {
+    action: "stopWork.emergencyRecorded" | "stopWork.headcountRecorded";
+    update: FirebaseFirestore.UpdateData<FirebaseFirestore.DocumentData>;
+    metadata: Record<string, unknown>;
+  }
+): Promise<{id: string; organizationId: string}> {
+  const organizationId = requireText(request, "organizationId");
+  const stopWorkId = requireText(request, "stopWorkId");
+  const actor = await requireActor(request, organizationId,
+    "stopWork.linkBlockingAction");
+  const ref = getFirestore().doc(
+    `organizations/${organizationId}/${COLLECTION}/${stopWorkId}`);
+  const {action, update, metadata} = change(actor);
+  await getFirestore().runTransaction(async (transaction) => {
+    const event = await loadEvent(transaction, ref, organizationId);
+    if (!coversSite(actor.membership, event.siteId)) throw denied();
+    if (event.status !== "stopped") {
+      throw new HttpsError("failed-precondition", "Work has already resumed.");
+    }
+    transaction.update(ref,
+      {...update, updatedAt: FieldValue.serverTimestamp()});
+    const audit = auditEntry({organizationId, stopWorkId,
+      actorUid: actor.uid, action, metadata});
+    transaction.set(audit.ref, audit.data);
+  });
+  return {id: stopWorkId, organizationId};
+}
+
+/**
+ * Records what happened: whether anyone was in danger, what was done, and
+ * how many people were hurt or taken to hospital. The site's Foremen, the
+ * Site Manager and Safety Officers; the latest answer replaces the one
+ * before, and every answer stays in the audit log.
+ */
+export const recordStopWorkEmergency = onCall(async (request) => {
+  const danger = (request.data ?? {}).danger;
+  if (typeof danger !== "boolean") {
+    throw new HttpsError("invalid-argument",
+      "Say whether anyone was in danger or hurt.");
+  }
+  const rawActions = (request.data ?? {}).actions ?? [];
+  if (!Array.isArray(rawActions) || rawActions.some((a) =>
+    !(EMERGENCY_ACTIONS as readonly unknown[]).includes(a))) {
+    throw new HttpsError("invalid-argument",
+      "actions may only contain: " + EMERGENCY_ACTIONS.join(", "));
+  }
+  const actions = danger ? [...new Set(rawActions as string[])] : [];
+  const hurtCount = danger ? requireCount(request, "hurtCount") : 0;
+  const hospitalCount = danger ? requireCount(request, "hospitalCount") : 0;
+  if (hospitalCount > hurtCount) {
+    throw new HttpsError("invalid-argument",
+      "More people were taken to hospital than were hurt.");
+  }
+  const hospital = hospitalCount > 0 ?
+    optionalText(request, "hospital", 200) : null;
+  const note = optionalText(request, "note", 2000);
+  return updateActiveStop(request, (actor) => ({
+    action: "stopWork.emergencyRecorded",
+    update: {emergency: {danger, actions, hurtCount, hospitalCount, hospital,
+      note, recordedBy: actor.uid, recordedByName: actor.name,
+      recordedAt: FieldValue.serverTimestamp()}},
+    metadata: {danger, actions, hurtCount, hospitalCount},
+  }));
+});
+
+/**
+ * Records a headcount. A Foreman counts their own crew; a Site Manager or
+ * Safety Officer counts the whole site. Counting again replaces that
+ * person's own count.
+ */
+export const recordStopWorkHeadcount = onCall(async (request) => {
+  const expected = requireCount(request, "expected");
+  const accounted = requireCount(request, "accounted");
+  if (expected < 1 || accounted > expected) {
+    throw new HttpsError("invalid-argument",
+      "The number accounted for cannot be more than the number on site.");
+  }
+  const note = optionalText(request, "note", 1000);
+  return updateActiveStop(request, (actor) => {
+    const wholeSite = actor.role !== "foreman";
+    return {
+      action: "stopWork.headcountRecorded",
+      update: {[`headcounts.${actor.uid}`]: {name: actor.name, wholeSite,
+        expected, accounted, note, at: FieldValue.serverTimestamp()}},
+      metadata: {expected, accounted, wholeSite},
+    };
+  });
+});
+
+/** One recorded headcount. */
+interface Headcount {
+  name: string | null;
+  wholeSite: boolean;
+  expected: number;
+  accounted: number;
+}
+
+/**
+ * Refuses resumption while the record of what happened is incomplete: it
+ * must say whether anyone was in danger and, if so, that everyone is
+ * accounted for — by a whole-site count, or by every Foreman who had work
+ * at the site that day.
+ *
+ * @param {FirebaseFirestore.DocumentData} event the stop.
+ * @param {Array<object>} foremen the Foremen scheduled at the site that day.
+ */
+function assertEveryoneSafe(event: FirebaseFirestore.DocumentData,
+  foremen: Array<{uid: string; name: string}>): void {
+  const refuse = (message: string) => {
+    throw new HttpsError("failed-precondition", message);
+  };
+  if (!event.emergency) {
+    refuse("First record what happened: whether anyone was in danger or " +
+      "hurt.");
+  }
+  if (event.emergency.danger !== true) return;
+  const counts = (event.headcounts ?? {}) as Record<string, Headcount>;
+  const missing = Object.values(counts).filter((c) =>
+    c.accounted < c.expected);
+  if (missing.length > 0) {
+    refuse("Not everyone is accounted for yet: " + missing.map((c) =>
+      `${c.name ?? "Headcount"} ${c.accounted}/${c.expected}`).join(", ") +
+      ".");
+  }
+  if (Object.values(counts).some((c) => c.wholeSite)) return;
+  const uncounted = foremen.filter((f) => !counts[f.uid]);
+  if (uncounted.length > 0) {
+    refuse("Waiting for the headcount from: " +
+      uncounted.map((f) => f.name).join(", ") + ".");
+  }
+  if (Object.keys(counts).length === 0) {
+    refuse("First record a headcount: confirm everyone is accounted for.");
+  }
+}
+
+/**
+ * The Foremen with published work at [siteId] on the day of the stop.
+ *
+ * @param {string} organizationId the organization.
+ * @param {FirebaseFirestore.DocumentData | undefined} event the stop.
+ * @return {Promise<Array<object>>} their uids and names.
+ */
+async function foremenOnTheDay(organizationId: string,
+  event: FirebaseFirestore.DocumentData | undefined
+): Promise<Array<{uid: string; name: string}>> {
+  if (event?.emergency?.danger !== true || !event.recordedAt?.toDate) {
+    return [];
+  }
+  const db = getFirestore();
+  const site = (await db.doc(
+    `organizations/${organizationId}/sites/${event.siteId}`).get()).data();
+  const entries = await scheduledEntriesOn(organizationId, event.siteId,
+    todayInSiteZone(event.recordedAt.toDate(), siteTimeZone(site)));
+  const uids = [...new Set(entries.map((e) => e.foremanUid)
+    .filter(Boolean))];
+  if (uids.length === 0) return [];
+  return (await db.getAll(...uids.map((uid) => db.doc(`users/${uid}`))))
+    .map((p) => ({uid: p.id, name: String(p.data()?.name ?? p.id)}));
+}
+
+/**
+ * Authorises work to resume. SAFETY OFFICER ONLY, at every severity. What
+ * happened must be recorded and everyone accounted for
+ * ([assertEveryoneSafe]); every blocking corrective action must be completed
+ * (independently verified), and the Safety Officer must not have carried out
+ * any of that work.
  */
 export const authorizeStopWorkResumption = onCall(async (request) => {
   const organizationId = requireText(request, "organizationId");
@@ -857,6 +1067,8 @@ export const authorizeStopWorkResumption = onCall(async (request) => {
     `organizations/${organizationId}/${COLLECTION}/${stopWorkId}`
   );
 
+  const foremen = await foremenOnTheDay(organizationId,
+    (await ref.get()).data());
   const event = await db.runTransaction(async (transaction) => {
     const data = await loadEvent(transaction, ref, organizationId);
     if (data.status !== "stopped") {
@@ -865,6 +1077,7 @@ export const authorizeStopWorkResumption = onCall(async (request) => {
         "Work has already resumed."
       );
     }
+    assertEveryoneSafe(data, foremen);
     const linked: string[] = Array.isArray(data.blockingCorrectiveActionIds) ?
       data.blockingCorrectiveActionIds :
       [];

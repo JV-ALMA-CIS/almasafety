@@ -271,7 +271,7 @@ class _FakeDailyBriefingService extends DailyBriefingService {
   ) async => items;
 
   @override
-  Future<void> review({
+  Future<({List<String> issues, int days})> review({
     required String organizationId,
     required String siteId,
     required String briefingId,
@@ -279,7 +279,8 @@ class _FakeDailyBriefingService extends DailyBriefingService {
     String? note,
     String? english,
     String? kiswahili,
-  }) async {}
+    bool confirmLanguageIssues = false,
+  }) async => (issues: const <String>[], days: 1);
 
   @override
   Future<void> acknowledge({
@@ -670,7 +671,7 @@ void main() {
       int acknowledgedCount = 0,
     }) => DailyBriefing(
       id: 'brief-1',
-      day: '2026-12-07',
+      day: '2099-12-07',
       activityItemId: 'act-site-induction',
       activityName: 'Site Induction',
       status: status,
@@ -697,11 +698,11 @@ void main() {
       expect(find.textContaining('Site Induction'), findsOneWidget);
       expect(
         find.text('Wear your hard hat and attend the site induction.'),
-        findsOneWidget,
+        findsNothing,
       );
       expect(find.text('No video'), findsNothing);
       expect(find.text('No approved video yet'), findsNothing);
-      expect(find.text('Acknowledge briefing'), findsOneWidget);
+      expect(find.text('Start briefing'), findsOneWidget);
     });
 
     testWidgets(
@@ -744,7 +745,7 @@ void main() {
           ),
         );
         expect(
-          find.textContaining('Individual acknowledgements (0/1)'),
+          find.textContaining('Crew ready (0/1)'),
           findsOneWidget,
         );
         expect(find.text('Wanjiru Worker'), findsOneWidget);
@@ -806,6 +807,17 @@ void main() {
         expect(find.text(sw.brMine), findsOneWidget);
         expect(find.text(sw.brSiteId('site-1')), findsOneWidget);
         expect(find.text(sw.brConcerns), findsOneWidget);
+        await tester.tap(find.text(sw.brStart));
+        await tester.pumpAndSettle();
+        for (
+          var i = 0;
+          i < 8 && find.text(sw.brInFull).evaluate().isEmpty;
+          i++
+        ) {
+          await tester.tap(find.byKey(const ValueKey('briefing-next')));
+          await tester.pumpAndSettle();
+        }
+        expect(tester.takeException(), isNull);
         // The stored Kiswahili wording, exactly as generated and reviewed.
         expect(
           find.text('Vaa kofia ngumu na uhudhurie utangulizi wa eneo.'),
@@ -815,6 +827,8 @@ void main() {
           find.text('Wear your hard hat and attend the site induction.'),
           findsNothing,
         );
+        await tester.tap(find.byKey(const ValueKey('briefing-next')));
+        await tester.pumpAndSettle();
         expect(find.text(sw.brAcknowledge), findsOneWidget);
         expect(find.text(sw.brOpenMeetings), findsNothing);
       });
@@ -850,7 +864,7 @@ void main() {
         expect(find.text(sw.commonSite), findsOneWidget);
         expect(find.text(sw.brAcks(0, 1)), findsOneWidget);
         expect(find.text(sw.brPersonPending), findsOneWidget);
-        expect(find.text(sw.brPublish), findsNothing);
+        expect(find.text(sw.brApprove), findsNothing);
         expect(find.text(sw.brAcknowledge), findsNothing);
       });
 
@@ -859,8 +873,11 @@ void main() {
       ) async {
         await open(tester, AppRole.safetyOfficer, [daily(status: 'proposed')]);
         expect(find.text(sw.brForReview), findsWidgets);
-        expect(find.text(sw.briefingStatusProposed), findsOneWidget);
-        expect(find.text(sw.brPublish), findsOneWidget);
+        expect(
+          find.textContaining(sw.briefingStatusProposed),
+          findsOneWidget,
+        );
+        expect(find.text(sw.brApprove), findsOneWidget);
         expect(find.text(sw.brReturnForRevision), findsOneWidget);
         expect(find.text(sw.brEnglishWording), findsOneWidget);
         expect(find.text(sw.brKiswahiliWording), findsOneWidget);

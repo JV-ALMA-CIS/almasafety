@@ -563,8 +563,8 @@ void main() {
     );
   });
 
-  group('IncidentsScreen (Safety Officer, Phase 2 read-only)', () {
-    testWidgets('sees every incident org-wide, with no report button', (
+  group('IncidentsScreen (Safety Officer)', () {
+    testWidgets('sees every incident org-wide, and may report one', (
       tester,
     ) async {
       await seedIncident('one', description: 'Cut hand');
@@ -576,7 +576,7 @@ void main() {
       expect(find.text('My Incident Reports'), findsNothing);
       expect(find.text('Cut hand'), findsOneWidget);
       expect(find.text('Fall'), findsOneWidget);
-      expect(find.text('Report a Safety Issue'), findsNothing);
+      expect(find.text('Report a Safety Issue'), findsOneWidget);
     });
   });
 
@@ -637,7 +637,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('the Safety Officer reads in Kiswahili with no report button', (
+    testWidgets('the Safety Officer reads and can report in Kiswahili', (
       tester,
     ) async {
       TestLocale.use(const Locale('sw'), scale: 1.3);
@@ -648,7 +648,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Cut hand'), findsOneWidget);
-      expect(find.text(sw.navReportSafetyIssue), findsNothing);
+      expect(find.text(sw.navReportSafetyIssue), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

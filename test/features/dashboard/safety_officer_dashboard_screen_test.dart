@@ -18,6 +18,7 @@ import 'package:jva_safety/features/organizations/data/site_repository.dart';
 import 'package:jva_safety/features/safety_alerts/data/safety_alert_repository.dart';
 import 'package:jva_safety/features/safety_plans/data/safety_plan_service.dart';
 import 'package:jva_safety/features/safety_plans/domain/safety_plan_models.dart';
+import 'package:jva_safety/features/stop_work/data/stop_work_repository.dart';
 import 'package:jva_safety/features/work_schedule/data/safety_review_service.dart';
 import 'package:jva_safety/features/work_schedule/domain/safety_review_models.dart';
 import 'package:jva_safety/features/work_schedule/presentation/reviews_inbox_screen.dart';
@@ -146,6 +147,10 @@ Future<GoRouter> _pump(
               organizationId: _org,
             ),
             safetyAlertRepository: SafetyAlertRepository(
+              firestoreService: firestore,
+              organizationId: _org,
+            ),
+            stopWorkRepository: StopWorkRepository(
               firestoreService: firestore,
               organizationId: _org,
             ),

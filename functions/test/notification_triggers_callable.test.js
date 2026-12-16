@@ -213,6 +213,44 @@ describe("reports", () => {
   });
 });
 
+describe("a Safety Officer's report reaches the crew", () => {
+  beforeEach(() => seedMember("olivia", "safetyOfficer"));
+
+  test("a hazard also goes to the site's Workers; an inspection " +
+    "deficiency does not", async () => {
+    await fns.hazardReported(ORG, "h-1", {siteId: "site-1",
+      reportedByUid: "olivia", kind: "hazard", description: "Open edge"});
+    expect(await allRecipients())
+      .toEqual(["eston", "fred", "mary", "wanjiru"]);
+    expect((await inbox("wanjiru"))[0].message).toMatch(/Open edge/);
+
+    await fns.hazardReported(ORG, "h-2", {siteId: "site-1",
+      reportedByUid: "olivia", kind: "hazard", description: "Deficiency",
+      inspectionId: "ins-1"});
+    expect(await inbox("wanjiru")).toHaveLength(1);
+  });
+
+  test("an incident alerts Workers without saying who was hurt",
+    async () => {
+      await fns.incidentReported(ORG, "i-1", {siteId: "site-1",
+        reportedByUid: "olivia", description: "SYNTHETIC John fell",
+        injuredPersonName: "SYNTHETIC John"});
+      const [alert, ...others] = await inbox("wanjiru");
+      expect(others).toEqual([]);
+      expect(alert).toMatchObject({type: "safetyAlert",
+        title: "SAFETY ALERT at Italian Embassy"});
+      expect(JSON.stringify(alert)).not.toMatch(/John/);
+      expect((await inbox("fred"))[0].type).toBe("incident");
+    });
+
+  test("a submitted inspection goes to the Safety Officer too", async () => {
+    await fns.inspectionChanged(ORG, "ins-1", {status: "inProgress"},
+      {status: "submitted", inspectorUid: "eston", inspectorName: "Eston",
+        templateName: "Daily", siteName: "Embassy", notOkCount: 0});
+    expect(await allRecipients()).toEqual(["mary", "olivia"]);
+  });
+});
+
 describe("inspections and AHAs", () => {
   test("submitted inspection → managers but not the inspector", async () => {
     await fns.inspectionChanged(ORG, "ins-1",

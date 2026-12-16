@@ -3,6 +3,13 @@ import 'package:cloud_functions/cloud_functions.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../organizations/data/organization_admin_service.dart';
 
+/// One picture card: a hazard of the plan and what controls it. An empty
+/// [hazard] holds controls that belong to no single hazard.
+typedef BriefingHazard = ({String hazard, List<String> controls});
+
+List<String> _texts(Object? raw) =>
+    raw is List ? raw.whereType<String>().toList() : const [];
+
 class DailyBriefing {
   const DailyBriefing({
     required this.id,
@@ -18,7 +25,34 @@ class DailyBriefing {
     required this.recipientCount,
     required this.recipientStatus,
     this.reviewNote,
+    this.kiswahiliSource,
+    this.languageCheck,
+    this.languageIssues = const [],
+    this.hazards = const [],
+    this.ppe = const [],
   });
+
+  /// The plan's own hazards, controls and PPE, for the picture cards.
+  final List<BriefingHazard> hazards;
+  final List<String> ppe;
+
+  /// The cards to show; a briefing without them uses the controls its
+  /// illustrations were chosen for.
+  List<BriefingHazard> get hazardCards {
+    if (hazards.isNotEmpty) return hazards;
+    final controls = [
+      for (final m in visualMappings)
+        if (m.visualId != 'ppe') m.control,
+    ];
+    return controls.isEmpty ? const [] : [(hazard: '', controls: controls)];
+  }
+
+  List<String> get ppeCards => ppe.isNotEmpty
+      ? ppe
+      : [
+          for (final m in visualMappings)
+            if (m.visualId == 'ppe') m.control,
+        ];
 
   final String id;
   final String day;
@@ -33,6 +67,16 @@ class DailyBriefing {
   final int recipientCount;
   final List<({String name, bool acknowledged})> recipientStatus;
   final String? reviewNote;
+
+  /// `ai`, or `aiEditedBySafetyOfficer`.
+  final String? kiswahiliSource;
+
+  /// The AI language check of exactly this text: `noIssues`, `issues` or
+  /// `unavailable`; null when this text has not been checked.
+  final String? languageCheck;
+
+  /// What the check found — sent to the reviewers only.
+  final List<String> languageIssues;
 
   factory DailyBriefing.fromMap(Map<Object?, Object?> map) => DailyBriefing(
     id: map['id'] as String? ?? '',
@@ -51,6 +95,15 @@ class DailyBriefing {
           ),
         )
         .toList(),
+    hazards: [
+      for (final h in ((map['cards'] as Map?)?['hazards'] as List?) ?? const [])
+        if (h is Map)
+          (
+            hazard: h['hazard'] as String? ?? '',
+            controls: _texts(h['controls']),
+          ),
+    ],
+    ppe: _texts((map['cards'] as Map?)?['ppe']),
     acknowledged: map['acknowledged'] as bool? ?? false,
     acknowledgedCount: map['acknowledgedCount'] as int? ?? 0,
     recipientCount: map['recipientCount'] as int? ?? 0,
@@ -64,8 +117,19 @@ class DailyBriefing {
         )
         .toList(),
     reviewNote: map['reviewNote'] as String?,
+    kiswahiliSource: map['kiswahiliSource'] as String?,
+    languageCheck: _check(map)?['result'] as String?,
+    languageIssues: _strings(_check(map)?['issues']),
   );
+
+  static Map<Object?, Object?>? _check(Map<Object?, Object?> map) {
+    final check = map['kiswahiliCheck'];
+    return check is Map ? check : null;
+  }
 }
+
+List<String> _strings(Object? value) =>
+    value is List ? value.whereType<String>().toList() : const [];
 
 class DailyBriefingService {
   DailyBriefingService({this._functions});
@@ -84,7 +148,13 @@ class DailyBriefingService {
         .toList();
   }
 
-  Future<void> review({
+  /// Safety Officer: `publish` sends it to the crew, with the same work's
+  /// other days; `return` has it prepared again.
+  ///
+  /// `issues` holds the AI language check's findings when there are any and
+  /// [confirmLanguageIssues] is false; nothing has been published then.
+  /// `days` is how many days were published.
+  Future<({List<String> issues, int days})> review({
     required String organizationId,
     required String siteId,
     required String briefingId,
@@ -92,15 +162,25 @@ class DailyBriefingService {
     String? note,
     String? english,
     String? kiswahili,
-  }) async => _call('reviewDailyBriefing', {
-    'organizationId': organizationId,
-    'siteId': siteId,
-    'briefingId': briefingId,
-    'decision': decision,
-    'note': ?note,
-    'english': ?english,
-    'kiswahili': ?kiswahili,
-  });
+    bool confirmLanguageIssues = false,
+  }) async {
+    final result = await _call('reviewDailyBriefing', {
+      'organizationId': organizationId,
+      'siteId': siteId,
+      'briefingId': briefingId,
+      'decision': decision,
+      'note': ?note,
+      'english': ?english,
+      'kiswahili': ?kiswahili,
+      if (confirmLanguageIssues) 'confirmLanguageIssues': true,
+    });
+    return (
+      issues: result['status'] == 'languageIssues'
+          ? _strings(result['issues'])
+          : const <String>[],
+      days: (result['days'] as num?)?.toInt() ?? 0,
+    );
+  }
 
   Future<void> acknowledge({
     required String organizationId,
@@ -110,6 +190,7 @@ class DailyBriefingService {
     'organizationId': organizationId,
     'siteId': siteId,
     'briefingId': briefingId,
+    'ready': true,
   });
 
   Future<Map<Object?, Object?>> _call(

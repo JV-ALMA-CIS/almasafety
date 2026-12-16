@@ -65,17 +65,24 @@ beforeEach(async () => {
 });
 
 describe("primary crews", () => {
-  test("only an active Site Manager reads or sets crews", async () => {
-    for (const uid of ["so-1", "admin-1", "foreman-1", "worker-1"]) {
-      await expect(call(crew.getSiteCrews, uid, {}))
+  test("only a Site Manager sets crews; a Foreman reads their own site's",
+    async () => {
+      for (const uid of ["so-1", "admin-1", "worker-1"]) {
+        await expect(call(crew.getSiteCrews, uid, {}))
+          .rejects.toThrow(/permission/);
+      }
+      expect((await call(crew.getSiteCrews, "foreman-1", {})).siteId)
+        .toBe("site-1");
+      await expect(call(crew.getSiteCrews, "foreman-1", {siteId: "site-2"}))
         .rejects.toThrow(/permission/);
-      await expect(call(crew.setPrimaryForeman, uid,
-        {workerUid: "worker-1", foremanUid: "foreman-1"}))
-        .rejects.toThrow(/permission/);
-    }
-    await expect(crew.getSiteCrews.run({data: {organizationId: ORG,
-      siteId: "site-1"}, rawRequest: {}})).rejects.toThrow(/permission/);
-  });
+      for (const uid of ["so-1", "admin-1", "foreman-1", "worker-1"]) {
+        await expect(call(crew.setPrimaryForeman, uid,
+          {workerUid: "worker-1", foremanUid: "foreman-1"}))
+          .rejects.toThrow(/permission/);
+      }
+      await expect(crew.getSiteCrews.run({data: {organizationId: ORG,
+        siteId: "site-1"}, rawRequest: {}})).rejects.toThrow(/permission/);
+    });
 
   test("lists the site's active people, with no primary Foreman yet",
     async () => {
@@ -199,6 +206,37 @@ describe("primary crews", () => {
         .get()).data()).toEqual(entries[scheduleId]);
       expect((await db.collection(`${O}/work_schedules/${scheduleId}/history`)
         .get()).size).toBe(0);
+    }
+  });
+
+  test("a Foreman's whole crew is set at once", async () => {
+    const set = (uid, foremanUid, workerUids) =>
+      call(crew.setForemanCrew, uid, {foremanUid, workerUids});
+    const of = async () => Object.fromEntries((await call(crew.getSiteCrews,
+      "sm-1", {})).workers.map((w) => [w.uid, w.primaryForemanUid]));
+    for (const uid of ["so-1", "admin-1", "worker-1", "foreman-other"]) {
+      await expect(set(uid, "foreman-1", ["worker-1"]))
+        .rejects.toThrow(/permission/);
+    }
+    expect(await set("sm-1", "foreman-1", ["worker-1", "worker-2"]))
+      .toEqual({foremanUid: "foreman-1", crewCount: 2, added: 2, removed: 0});
+    expect(await of()).toMatchObject({"worker-1": "foreman-1",
+      "worker-2": "foreman-1"});
+    // A Foreman manages their own crew, and takes nobody from another's.
+    await expect(set("foreman-2", "foreman-1", []))
+      .rejects.toThrow(/permission/);
+    await expect(set("foreman-2", "foreman-2", ["worker-2"]))
+      .rejects.toThrow(/another Foreman's crew/);
+    await set("foreman-1", "foreman-1", ["worker-1"]);
+    await set("foreman-2", "foreman-2", ["worker-2"]);
+    expect(await of()).toMatchObject({"worker-1": "foreman-1",
+      "worker-2": "foreman-2"});
+    // The Site Manager may move anyone.
+    await set("sm-1", "foreman-1", ["worker-1", "worker-2"]);
+    expect((await of())["worker-2"]).toBe("foreman-1");
+    for (const bad of ["worker-other", "worker-suspended", "foreman-2"]) {
+      await expect(set("sm-1", "foreman-1", [bad]))
+        .rejects.toThrow(/active worker/);
     }
   });
 

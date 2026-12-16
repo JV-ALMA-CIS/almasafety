@@ -17,6 +17,26 @@ typedef PreStartVisual = ({String emoji, String label});
 /// ("Roofing: the controls for … are in place") gets pictures matched from
 /// the hazard words in its text, falling back to a general warning sign.
 List<PreStartVisual> visualsFor(PreStartQuestion question) {
+  final items = question.items;
+  if (items != null && question.id != 'std-tools') {
+    // Only what today's work needs, as the server listed it.
+    final found = question.id == 'std-ppe'
+        ? items.map(ppeVisualFor)
+        : items.map(hazardVisualFor).nonNulls;
+    if (found.isNotEmpty) return _distinct(found).take(6).toList();
+    if (question.id == 'std-ppe') return const [];
+  }
+  if (items != null && question.id == 'std-tools') {
+    return [
+      for (final item in items)
+        ?switch (item) {
+          'hand tools' => (emoji: '🔧', label: 'Hand tools'),
+          'power tools and cords' => (emoji: '🔌', label: 'Cords & plugs'),
+          'machinery' => (emoji: '🚜', label: 'Machinery'),
+          _ => null,
+        },
+    ];
+  }
   final standard = _standard[question.id];
   if (standard != null) return standard;
 
@@ -30,6 +50,49 @@ List<PreStartVisual> visualsFor(PreStartQuestion question) {
       : matched.take(4).toList();
 }
 
+Iterable<PreStartVisual> _distinct(Iterable<PreStartVisual> visuals) =>
+    {for (final v in visuals) v.label: v}.values;
+
+/// The picture of one PPE item a plan names ("Safety harness with double
+/// lanyard"), or a vest with the item's own words when it is not known.
+PreStartVisual ppeVisualFor(String item) {
+  for (final entry in _ppeWords) {
+    if (entry.words.hasMatch(item)) return entry.visual;
+  }
+  return (emoji: '🦺', label: item);
+}
+
+/// The picture of the hazard [text] names, or null when none is known.
+PreStartVisual? hazardVisualFor(String text) {
+  final lower = text.toLowerCase();
+  for (final entry in _hazardWords) {
+    if (entry.words.any(lower.contains)) return entry.visual;
+  }
+  return null;
+}
+
+final List<({RegExp words, PreStartVisual visual})> _ppeWords = [
+  for (final (words, emoji, label) in const [
+    (r'harness|lanyard|fall arrest', '🧗', 'Harness'),
+    (r'helmet|hard ?hat', '⛑️', 'Helmet'),
+    (r'vest|hi-?vis|high.?vis|reflective', '🦺', 'Hi-vis vest'),
+    (r'\b(boots?|shoes?|footwear)\b', '🥾', 'Safety boots'),
+    (r'glove|gauntlet', '🧤', 'Gloves'),
+    (r'goggle|\beyes?\b|glasses|face ?shield|visor', '🥽', 'Eye protection'),
+    (r'mask|respirat|ffp', '😷', 'Dust mask'),
+    (
+      r'\b(ears?|ear ?(muffs?|plugs?|defenders?))\b|hearing',
+      '🎧',
+      'Hearing protection',
+    ),
+    (r'overall|coverall|apron|long.?sleeve|clothing', '👕', 'Work clothes'),
+  ])
+    (
+      words: RegExp(words, caseSensitive: false),
+      visual: (emoji: emoji, label: label),
+    ),
+];
+
 /// The single best hazard picture for any free text — an activity name
 /// ("Roofing"), a meeting point ("Working at Height") — or a hard hat when
 /// nothing matches. Shared with the Daily Safety Meeting screen.
@@ -38,6 +101,7 @@ String hazardEmojiFor(String text) {
   for (final entry in _hazardWords) {
     if (entry.words.any(lower.contains)) return entry.visual.emoji;
   }
+  if (lower.contains('paint')) return '🎨';
   if (lower.contains('ppe') || lower.contains('protective')) return '🦺';
   return '⛑️';
 }
@@ -75,8 +139,12 @@ const Map<String, List<PreStartVisual>> _standard = {
 
 const List<({List<String> words, PreStartVisual visual})> _hazardWords = [
   (
+    words: ['falling object', 'struck by', 'falling material'],
+    visual: (emoji: '🧱', label: 'Falling objects'),
+  ),
+  (
     words: ['height', 'fall', 'scaffold', 'roof', 'ladder', 'harness'],
-    visual: (emoji: '🪜', label: 'Working at height'),
+    visual: (emoji: '🏗️', label: 'Working at height'),
   ),
   (
     words: ['electric', 'power', 'wiring', 'isolation'],
@@ -106,6 +174,26 @@ const List<({List<String> words, PreStartVisual visual})> _hazardWords = [
   (
     words: ['traffic', 'vehicle', 'plant', 'machinery'],
     visual: (emoji: '🚧', label: 'Vehicles & plant'),
+  ),
+  (
+    words: ['fume', 'solvent', 'cement', 'silica'],
+    visual: (emoji: '😷', label: 'Dust & fumes'),
+  ),
+  (
+    words: ['sharp', 'blade', 'cuts', 'laceration'],
+    visual: (emoji: '🔪', label: 'Sharp edges'),
+  ),
+  (
+    words: ['slip', 'tripping', ' trip', 'housekeeping'],
+    visual: (emoji: '🧹', label: 'Slips & trips'),
+  ),
+  (
+    words: ['manual handling', 'heavy', 'back injur', 'strain'],
+    visual: (emoji: '📦', label: 'Heavy loads'),
+  ),
+  (
+    words: ['heat stress', 'sunburn', 'dehydrat', 'hot weather'],
+    visual: (emoji: '☀️', label: 'Sun & heat'),
   ),
 ];
 
@@ -145,6 +233,8 @@ class PreStartVisualStrip extends StatelessWidget {
                 Text(
                   localizedPreStartVisual(context.l10n, visual.label),
                   textAlign: TextAlign.center,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,

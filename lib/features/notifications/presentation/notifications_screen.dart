@@ -876,7 +876,7 @@ String? routeForNotification(AppNotification notification) {
     'correctiveAction' => AppRoutes.correctiveActions,
     'hazard' => AppRoutes.hazards,
     'incident' => AppRoutes.incidents,
-    'stopWork' => AppRoutes.incidents,
+    'stopWork' => AppRoutes.stopWork,
     'inspection' => AppRoutes.inspections,
     'riskAssessment' => AppRoutes.riskAssessments,
     'dailySafetyMeeting' => AppRoutes.dailySafetyMeetings,

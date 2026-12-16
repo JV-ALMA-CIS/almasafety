@@ -483,8 +483,8 @@ describe("Pre-Start Checks from the schedule", () => {
     const view = await myCheck("worker-2");
     const ids = view.questions.map((q) => q.id);
     expect(ids).toEqual(expect.arrayContaining(["std-ppe", "std-fit",
-      "ppe-e-roof", "ctl-e-roof"]));
-    expect(view.questions.find((q) => q.id === "ppe-e-roof").prompt)
+      "ctl-e-roof"]));
+    expect(view.questions.find((q) => q.id === "std-ppe").prompt)
       .toMatch(/SYNTHETIC Roof sheets: .*Harness/);
     expect(view.schedule).toEqual({
       entries: [expect.objectContaining({entryId: "e-roof",
@@ -503,14 +503,14 @@ describe("Pre-Start Checks from the schedule", () => {
         myOpenCorrectiveActions: 1}});
     expect(check.scheduleEntries[0]).toMatchObject({entryId: "e-roof",
       briefing: "required", stopWorkActive: true});
-    expect(check.answers.map((a) => a.questionId)).toContain("ppe-e-roof");
+    expect(check.answers.map((a) => a.questionId)).toContain("ctl-e-roof");
   });
 
   test("missing PPE answered 'cannot fix' is the worker's own STOP, " +
     "attached to their Foreman's meeting only", async () => {
     const view = await myCheck("worker-1");
     await call(preStart.submitPreStartCheck, "worker-1", {answers:
-      answerAll(view.questions, {"ppe-e-roof": {answer: "cannotFix",
+      answerAll(view.questions, {"std-ppe": {answer: "cannotFix",
         note: "SYNTHETIC harness damaged"}})});
     const viewX = await myCheck("worker-x");
     await call(preStart.submitPreStartCheck, "worker-x", {answers:

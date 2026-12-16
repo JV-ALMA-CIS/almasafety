@@ -22,6 +22,7 @@ import 'package:jva_safety/features/organizations/data/organization_repository.d
 import 'package:jva_safety/features/organizations/data/project_repository.dart';
 import 'package:jva_safety/features/safety_plans/data/safety_plan_repository.dart';
 import 'package:jva_safety/features/safety_plans/data/safety_plan_service.dart';
+import 'package:jva_safety/features/safety_plans/domain/ai_extraction_models.dart';
 import 'package:jva_safety/features/safety_plans/domain/safety_plan_models.dart';
 import 'package:jva_safety/features/safety_plans/presentation/plan_documents_panel.dart';
 import 'package:jva_safety/features/safety_plans/presentation/safety_plan_dialogs.dart';
@@ -36,6 +37,8 @@ import 'package:jva_safety/features/safety_plans/presentation/safety_plans_scree
 /// OFFERED and that server summaries are shown as given.
 
 const _org = 'org-alpha';
+const _planVersion =
+    'organizations/$_org/safety_plans/plan-1/versions/v-1';
 
 class _Session extends SessionController {
   _Session(this.role, {this.organizationId = _org});
@@ -84,6 +87,32 @@ PlanVersionSummary _summary({
   'publishBlockers': publishBlockers,
 });
 
+Map<Object?, Object?> _aiProposal(
+  String id,
+  String type,
+  Map<String, String> fields, {
+  String? parent,
+  bool unresolved = false,
+}) => {
+  'proposalId': id,
+  'runId': 'run-1',
+  'kind': 'item',
+  'type': type,
+  'fields': fields,
+  'sourceText': 'SYNTHETIC quote',
+  'citation': {
+    'documentRevisionId': 'r-1',
+    'documentTitle': 'SYNTHETIC doc',
+    'page': 8,
+  },
+  'flags': [
+    if (unresolved)
+      {'type': 'parentUnresolved', 'note': 'n', 'origin': 'validator'},
+  ],
+  'status': 'proposed',
+  'parentProposalId': parent,
+};
+
 class _FakeService extends SafetyPlanService {
   _FakeService({this.queue = const [], PlanVersionSummary? summary})
     : _summaryValue = summary ?? _summary();
@@ -91,6 +120,90 @@ class _FakeService extends SafetyPlanService {
   final List<PlanVersionSummary> queue;
   final PlanVersionSummary _summaryValue;
   final List<String> calls = [];
+
+  /// What Gemini proposed; null when the service cannot be reached.
+  List<Map<Object?, Object?>>? proposals;
+
+  void _decided(String id, String status) {
+    for (final p in proposals ?? const <Map<Object?, Object?>>[]) {
+      if (p['proposalId'] == id) p['status'] = status;
+    }
+  }
+
+  @override
+  Future<AiExtractionState> aiExtraction(
+    String org,
+    String plan,
+    String version,
+  ) async {
+    if (proposals == null) throw const NetworkException('offline');
+    return AiExtractionState.fromMap({
+      'gate': {'enabled': true},
+      'runs': const <Object?>[],
+      'proposals': proposals,
+    });
+  }
+
+  @override
+  Future<
+    ({
+      int adopted,
+      int skipped,
+      String? firstReason,
+      List<({String proposalId, String? reason})> skippedDetails,
+    })
+  >
+  adoptAllAiProposals(
+    String org,
+    String plan,
+    String version, {
+    String? type,
+  }) async {
+    calls.add('adoptAll');
+    _decided('p-wp', 'adopted');
+    return (
+      adopted: 1,
+      skipped: 0,
+      firstReason: null,
+      skippedDetails: const <({String proposalId, String? reason})>[],
+    );
+  }
+
+  @override
+  Future<void> adoptAiProposal({
+    required String organizationId,
+    required String planId,
+    required String versionId,
+    required String proposalId,
+    Map<String, String>? fields,
+    String? sourceText,
+    String? parentItemId,
+  }) async {
+    calls.add('adopt:$proposalId:$parentItemId');
+    _decided(proposalId, 'adopted');
+  }
+
+  @override
+  Future<void> rejectAiProposal({
+    required String organizationId,
+    required String planId,
+    required String versionId,
+    required String proposalId,
+    String? reason,
+  }) async {
+    calls.add('reject:$proposalId');
+    _decided(proposalId, 'rejected');
+  }
+
+  @override
+  Future<void> reviewItem({
+    required String organizationId,
+    required String planId,
+    required String versionId,
+    required String itemId,
+    required bool verified,
+    String? note,
+  }) async => calls.add('review:$itemId:$verified:$note');
 
   /// Organization ids the queue loads were scoped to, in call order.
   final List<String> queueOrganizations = [];
@@ -1176,34 +1289,124 @@ void main() {
       expect(state.position.pixels, greaterThan(0));
     });
 
-    testWidgets('in review, the Safety Officer verifies and completes; the '
-        'server blockers are shown as given', (tester) async {
+    testWidgets('in review, the Safety Officer gets three steps and no raw '
+        'server lines', (tester) async {
       final db = await _seed(versionStatus: 'inReview');
       await pump(tester, AppRole.safetyOfficer, db, _FakeService());
-      for (final label in [
-        'Verify',
-        'Dispute',
-        'Complete the review',
-        'Return to the Admin',
-        'Raise an issue',
-      ]) {
-        expect(find.text(label), findsWidgets, reason: label);
+      expect(find.byKey(const ValueKey('officer-guide')), findsOneWidget);
+      expect(find.text('Verified: 0 of 1'), findsOneWidget);
+      for (final label in ['Return to the Admin', 'Raise an issue']) {
+        expect(find.text(label), findsOneWidget, reason: label);
       }
       expect(find.text('Upload document'), findsNothing);
       expect(find.text('Correct'), findsNothing);
-      expect(find.text('Item i-2 is unverified.'), findsOneWidget);
+      expect(find.text('Item i-2 is unverified.'), findsNothing);
+      // Nothing can be sent while an item is unchecked.
+      expect(
+        tester
+            .widget<FilledButton>(find.byKey(const ValueKey('guide-send')))
+            .onPressed,
+        isNull,
+      );
+      // The full list is one tap away.
+      await tester.tap(find.byKey(const ValueKey('every-item')));
+      await tester.pumpAndSettle();
+      expect(find.text('Verify'), findsOneWidget);
+      expect(find.text('Dispute'), findsOneWidget);
     });
 
-    testWidgets('the Safety Officer is taken to blockers before completion', (
+    testWidgets('everything verified: one button sends it to the Site '
+        'Manager', (tester) async {
+      final db = await _seed(versionStatus: 'inReview');
+      await db.doc('$_planVersion/items/i-1').update({
+        'verificationStatus': 'verified',
+      });
+      final service = _FakeService(
+        summary: _summary(reviewBlockers: const []),
+      );
+      await pump(tester, AppRole.safetyOfficer, db, service);
+      await tester.tap(find.text('Confirm and send to the Site Manager'));
+      await tester.pumpAndSettle();
+      expect(service.calls, contains('completeReview'));
+    });
+
+    testWidgets('after sending, the Safety Officer sees where it went', (
+      tester,
+    ) async {
+      final db = await _seed(versionStatus: 'reviewed');
+      await pump(
+        tester,
+        AppRole.safetyOfficer,
+        db,
+        _FakeService(summary: _summary(status: 'reviewed')),
+      );
+      expect(find.text('Sent to the Site Manager'), findsOneWidget);
+      expect(find.byKey(const ValueKey('guide-send')), findsNothing);
+    });
+
+    testWidgets('a blocker the server reports stops sending and is named', (
       tester,
     ) async {
       final db = await _seed(versionStatus: 'inReview');
-      final service = _FakeService();
+      await db.doc('$_planVersion/items/i-1').update({
+        'verificationStatus': 'verified',
+      });
+      final service = _FakeService(
+        summary: _summary(
+          reviewBlockers: const ['No source document has been uploaded.'],
+        ),
+      );
       await pump(tester, AppRole.safetyOfficer, db, service);
-      await tester.tap(find.byKey(const ValueKey('complete-review-action')));
+      expect(
+        find.text('No source document has been uploaded.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('guide-send')));
       await tester.pumpAndSettle();
       expect(service.calls, isNot(contains('completeReview')));
-      expect(find.textContaining('Review blocked'), findsOneWidget);
+    });
+
+    testWidgets('checking one by one: correct, or say what is wrong', (
+      tester,
+    ) async {
+      final db = await _seed(versionStatus: 'inReview');
+      await db.doc('$_planVersion/items/i-2').set({
+        'type': 'workPackage',
+        'parentItemId': 'i-1',
+        'fields': {'name': 'SYNTHETIC roofing'},
+        'sourceText': 'SYNTHETIC roofing text',
+        'citations': [
+          {'documentRevisionId': 'r-1', 'page': 4},
+        ],
+        'status': 'active',
+        'verificationStatus': 'unverified',
+      });
+      final service = _FakeService();
+      await pump(tester, AppRole.safetyOfficer, db, service);
+      await tester.tap(find.byKey(const ValueKey('guide-check')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('checking-i-1')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('check-correct')));
+      await tester.pumpAndSettle();
+      expect(find.text('Under: SYNTHETIC site'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('check-wrong')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'SYNTHETIC wrong trade');
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.bySubtype<ButtonStyleButton>(),
+        ).last,
+      );
+      await tester.pumpAndSettle();
+      expect(service.calls, containsAllInOrder([
+        'review:i-1:true:null',
+        'review:i-2:false:SYNTHETIC wrong trade',
+      ]));
+      await tester.tap(find.byKey(const ValueKey('one-at-a-time-done')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('officer-guide')), findsOneWidget);
     });
 
     testWidgets('a draft with items tells the Admin the next step: submit to '
@@ -1223,7 +1426,7 @@ void main() {
       final service = _FakeService();
       await pump(tester, AppRole.safetyOfficer, db, service);
       expect(find.byKey(const ValueKey('next-submit')), findsNothing);
-      await tester.tap(find.text('Verify all remaining items'));
+      await tester.tap(find.byKey(const ValueKey('verify-all-items')));
       await tester.pumpAndSettle();
       FilledButton confirm() => tester.widget<FilledButton>(
         find.byKey(const ValueKey('confirm-verify-all')),
@@ -1235,47 +1438,90 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('confirm-verify-all')));
       await tester.pumpAndSettle();
       expect(service.calls, contains('verifyAll'));
+      expect(service.calls, isNot(contains('startReview')));
     });
 
-    testWidgets('a Safety Officer opening a draft is told it is still being '
-        'prepared and will reach them when submitted', (tester) async {
-      final db = await _seed(versionStatus: 'draft');
-      await pump(tester, AppRole.safetyOfficer, db, _FakeService());
-      expect(find.byKey(const ValueKey('officer-waiting')), findsOne);
-      expect(
-        find.byKey(const ValueKey('officer-start-review-hero')),
-        findsOneWidget,
-      );
-      expect(find.byKey(const ValueKey('officer-verify-not-yet')), findsOne);
-      expect(find.text('Verify'), findsNothing);
-    });
-
-    testWidgets('a Safety Officer can start verifying a draft the Admin '
-        'has not submitted', (tester) async {
+    testWidgets('a draft the Admin has not submitted: verifying opens the '
+        'review by itself', (tester) async {
       final db = await _seed(versionStatus: 'draft');
       final service = _FakeService();
       await pump(tester, AppRole.safetyOfficer, db, service);
-      final start = find.byKey(const ValueKey('officer-start-review'));
-      await tester.scrollUntilVisible(start, 200);
-      await tester.tap(start);
-      await tester.pumpAndSettle();
-      expect(service.calls, contains('startReview'));
-    });
-
-    testWidgets('in review, Verify all sits in the Transcribed items section '
-        'for the Safety Officer', (tester) async {
-      final db = await _seed(versionStatus: 'inReview');
-      final service = _FakeService();
-      await pump(tester, AppRole.safetyOfficer, db, service);
-      final button = find.byKey(const ValueKey('verify-all-items'));
-      await tester.scrollUntilVisible(button, 200);
-      await tester.tap(button);
+      await tester.tap(find.byKey(const ValueKey('verify-all-items')));
       await tester.pumpAndSettle();
       await tester.tap(find.textContaining('I checked every item'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('confirm-verify-all')));
       await tester.pumpAndSettle();
-      expect(service.calls, contains('verifyAll'));
+      expect(
+        service.calls,
+        containsAllInOrder(['startReview', 'verifyAll']),
+      );
+    });
+
+    testWidgets('a plan returned to the Admin says so', (tester) async {
+      final db = await _seed(versionStatus: 'draft');
+      await db.doc(_planVersion).update({'returnedReason': 'SYNTHETIC fix'});
+      await pump(tester, AppRole.safetyOfficer, db, _FakeService());
+      expect(find.byKey(const ValueKey('guide-with-admin')), findsOneWidget);
+      expect(find.byKey(const ValueKey('officer-guide')), findsNothing);
+    });
+
+    testWidgets('the Safety Officer adds the ready items, then places the '
+        'ones that need a parent', (tester) async {
+      final db = await _seed(versionStatus: 'inReview');
+      for (final (id, type, name, page) in [
+        ('i-wp', 'workPackage', 'SYNTHETIC package', 2),
+        ('i-near', 'activity', 'SYNTHETIC near activity', 9),
+        ('i-far', 'activity', 'SYNTHETIC far activity', 30),
+      ]) {
+        await db.doc('$_planVersion/items/$id').set({
+          'type': type,
+          'parentItemId': type == 'workPackage' ? 'i-1' : 'i-wp',
+          'fields': {'name': name},
+          'sourceText': name,
+          'citations': [
+            {'documentRevisionId': 'r-1', 'page': page},
+          ],
+          'status': 'active',
+          'verificationStatus': 'unverified',
+        });
+      }
+      final service = _FakeService()
+        ..proposals = [
+          _aiProposal('p-wp', 'workPackage', {'name': 'SYNTHETIC ready'}),
+          _aiProposal('p-aha', 'aha', {
+            'title': 'SYNTHETIC lost AHA',
+          }, unresolved: true),
+          _aiProposal('p-hazard', 'hazard', {
+            'description': 'SYNTHETIC follows its AHA',
+          }, parent: 'p-aha'),
+        ];
+      await pump(tester, AppRole.safetyOfficer, db, service);
+      await tester.tap(find.text('Add the ready items (1)'));
+      await tester.pumpAndSettle();
+      expect(service.calls, contains('adoptAll'));
+
+      // Only the AHA needs a choice; its hazard follows it.
+      await tester.tap(find.text('Choose where they belong (1)'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('placing-p-aha')), findsOneWidget);
+      final near = find.text('SYNTHETIC near activity');
+      expect(
+        tester.getTopLeft(near).dy,
+        lessThan(tester.getTopLeft(find.text('SYNTHETIC far activity')).dy),
+      );
+      FilledButton save() => tester.widget<FilledButton>(
+        find.byKey(const ValueKey('place-save')),
+      );
+      expect(save().onPressed, isNull);
+      await tester.tap(near);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('place-save')));
+      await tester.pumpAndSettle();
+      expect(service.calls, contains('adopt:p-aha:i-near'));
+      await tester.tap(find.byKey(const ValueKey('one-at-a-time-done')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('officer-guide')), findsOneWidget);
     });
 
     testWidgets('the Admin is never offered Verify all', (tester) async {
@@ -1380,8 +1626,9 @@ void main() {
     Future<void> pumpVersion(
       WidgetTester tester,
       AppRole role,
-      FakeFirebaseFirestore db,
-    ) async {
+      FakeFirebaseFirestore db, {
+      _FakeService? service,
+    }) async {
       TestLocale.use(const Locale('sw'), scale: 1.3);
       TestLocale.narrowPhone(tester, height: 4000);
       await tester.pumpWidget(
@@ -1391,7 +1638,7 @@ void main() {
             organizationId: _org,
             planId: 'plan-1',
             versionId: 'v-1',
-            service: _FakeService(),
+            service: service ?? _FakeService(),
             repository: SafetyPlanRepository(
               organizationId: _org,
               firestoreService: FirestoreService(firestore: db),
@@ -1518,10 +1765,14 @@ void main() {
       final db = await _seed(versionStatus: 'inReview');
       await pumpVersion(tester, AppRole.safetyOfficer, db);
       final sw = TestLocale.sw;
+      await tester.ensureVisible(find.byKey(const ValueKey('every-item')));
+      await tester.tap(find.byKey(const ValueKey('every-item')));
+      await tester.pumpAndSettle();
       for (final label in [
+        sw.ogTitle,
+        sw.ogSend,
         sw.pvVerify,
         sw.pvDispute,
-        sw.pvCompleteReview,
         sw.pvReturnToAdmin,
       ]) {
         expect(find.text(label), findsWidgets, reason: label);
@@ -1529,6 +1780,39 @@ void main() {
       expect(find.text(sw.pvSubmit), findsNothing);
       expect(find.text(sw.pvCorrect), findsNothing);
       expect(find.text(sw.planItemStatusUnverified), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('placing and checking items fit a small phone in Kiswahili', (
+      tester,
+    ) async {
+      final sw = TestLocale.sw;
+      final db = await _seed(versionStatus: 'inReview');
+      final service = _FakeService()
+        ..proposals = [
+          _aiProposal('p-aha', 'aha', {'title': 'SYNTHETIC lost AHA'},
+              unresolved: true),
+          _aiProposal('p-hazard', 'hazard', {
+            'description': 'SYNTHETIC follows its AHA',
+          }, parent: 'p-aha'),
+        ];
+      await pumpVersion(tester, AppRole.safetyOfficer, db, service: service);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text(sw.ogPlace(1)));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text(sw.ogLeaveOutWith(1)));
+      await tester.pumpAndSettle();
+      expect(
+        service.calls,
+        containsAllInOrder(['reject:p-hazard', 'reject:p-aha']),
+      );
+      expect(find.text(sw.ogFinished), findsOneWidget);
+      await tester.tap(find.text(sw.commonDone));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(sw.ogCheckOne));
+      await tester.pumpAndSettle();
+      expect(find.text(sw.ogCorrect), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

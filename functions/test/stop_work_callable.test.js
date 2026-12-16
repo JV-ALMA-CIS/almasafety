@@ -28,6 +28,8 @@ let recordStopWork;
 let linkStopWorkBlockingAction;
 let unlinkStopWorkBlockingAction;
 let authorizeStopWorkResumption;
+let recordStopWorkEmergency;
+let recordStopWorkHeadcount;
 let updateCorrectiveActionStatus;
 
 beforeAll(() => {
@@ -42,6 +44,8 @@ beforeAll(() => {
     linkStopWorkBlockingAction,
     unlinkStopWorkBlockingAction,
     authorizeStopWorkResumption,
+    recordStopWorkEmergency,
+    recordStopWorkHeadcount,
   } = require("../lib/stop_work_callable"));
   ({updateCorrectiveActionStatus} =
     require("../lib/corrective_action_callable"));
@@ -134,7 +138,24 @@ async function notificationsFor(id) {
   return snapshot.docs.map((d) => d.data());
 }
 
-function resume(uid, id, note = "Edge protection installed and checked") {
+const emergency = (uid, id, data = {}) => recordStopWorkEmergency.run(
+  callRequest(uid, {organizationId: JV, stopWorkId: id, danger: false,
+    ...data}));
+const headcount = (uid, id, expected, accounted) =>
+  recordStopWorkHeadcount.run(callRequest(uid, {organizationId: JV,
+    stopWorkId: id, expected, accounted}));
+
+/** Tries to resume a stop whose record of what happened is complete. */
+async function resume(uid, id,
+  note = "Edge protection installed and checked") {
+  const ref = db.doc(`organizations/${JV}/stop_work_events/${id}`);
+  if (!(await ref.get()).data().emergency) {
+    await ref.update({emergency: {danger: false}});
+  }
+  return authorize(uid, id, note);
+}
+
+function authorize(uid, id, note = "Checked and safe") {
   return authorizeStopWorkResumption.run(callRequest(uid, {
     organizationId: JV, stopWorkId: id, resumptionNote: note,
   }));
@@ -164,7 +185,7 @@ async function seedAction(id, fields) {
   });
 }
 
-describe("recordStopWork — Foreman and/or Safety Officer record stops", () => {
+describe("recordStopWork — anyone on site stops work", () => {
   test("a Foreman records a stop at their own assigned site", async () => {
     const {id} = await record("foreman-1");
     const data = await event(id);
@@ -186,7 +207,25 @@ describe("recordStopWork — Foreman and/or Safety Officer record stops", () => 
       await expect(record("foreman-2")).rejects.toThrow(/permission/);
     });
 
-  test.each(["worker-1", "sm-1", "admin-1", "suspended-fm", "pending-fm",
+  test("a Worker at their own site and the Site Manager record stops",
+    async () => {
+      expect((await event((await record("worker-1")).id)).recordedByRole)
+        .toBe("worker");
+      expect((await event((await record("sm-1", {siteId: "site-2"})).id))
+        .recordedByRole).toBe("siteManager");
+      await expect(record("worker-2")).rejects.toThrow(/permission/);
+    });
+
+  test("an occupant is recorded by name only", async () => {
+    const {id} = await record("worker-1", {reportedBy: {
+      name: "SYNTHETIC occupant", relationship: "occupant"}});
+    expect((await event(id)).reportedBy).toMatchObject({uid: null,
+      relationship: "occupant", name: "SYNTHETIC occupant"});
+    await expect(record("worker-1", {reportedBy: {uid: "worker-1",
+      relationship: "occupant"}})).rejects.toThrow(/name only/);
+  });
+
+  test.each(["admin-1", "suspended-fm", "pending-fm",
     "so-other", "nobody"])("%s cannot record a stop", async (uid) => {
     await expect(record(uid)).rejects.toThrow(/permission/);
     const all = await db.collection(`organizations/${JV}/stop_work_events`)
@@ -293,9 +332,9 @@ describe("reportedBy — who originally called the stop", () => {
     expect(JSON.stringify(audit)).not.toContain("Kamau");
   });
 
-  test("reportedBy grants nobody a way to record — a Worker still cannot",
+  test("reportedBy grants nobody a way to record at another site",
     async () => {
-      await expect(record("worker-1", {reportedBy: {uid: "worker-1",
+      await expect(record("worker-2", {reportedBy: {uid: "worker-1",
         relationship: "worker"}})).rejects.toThrow(/permission/);
     });
 });
@@ -354,6 +393,85 @@ describe("authorizeStopWorkResumption — Safety Officer only", () => {
   test("a resumption note is required", async () => {
     const {id} = await record("foreman-1");
     await expect(resume("so-1", id, "  ")).rejects.toThrow(/resumptionNote/);
+  });
+});
+
+describe("what happened, and everyone accounted for", () => {
+  const hurt = {danger: true, actions: ["evacuated", "ambulance"],
+    hurtCount: 2, hospitalCount: 1, hospital: "SYNTHETIC hospital"};
+
+  /** Gives foreman-1 published work at site-1 today. */
+  async function workToday() {
+    const model = require("../lib/schedule_model");
+    const today = model.todayInSiteZone();
+    const week = db.doc(`organizations/${JV}/work_schedules/` +
+      `site-1_${model.mondayOf(today)}`);
+    await week.set({organizationId: JV, siteId: "site-1", status: "issued",
+      weekStart: model.mondayOf(today)});
+    await week.collection("entries").doc("e-1").set({status: "scheduled",
+      days: [today], foremanUid: "foreman-1", crewUids: ["worker-1"]});
+  }
+
+  test("work cannot resume until what happened is recorded", async () => {
+    const {id} = await record("worker-1");
+    await expect(authorize("so-1", id)).rejects.toThrow(/what happened/);
+    await emergency("foreman-1", id);
+    await authorize("so-1", id);
+    expect((await event(id)).status).toBe("resumed");
+    await expect(emergency("so-1", id)).rejects.toThrow(/already resumed/);
+  });
+
+  test("the site's Foremen, Site Manager and Safety Officers record it; " +
+    "numbers only", async () => {
+    const {id} = await record("worker-1");
+    for (const uid of ["worker-1", "foreman-2", "admin-1", "so-other"]) {
+      await expect(emergency(uid, id, hurt)).rejects.toThrow(/permission/);
+      await expect(headcount(uid, id, 5, 5)).rejects.toThrow(/permission/);
+    }
+    await emergency("sm-1", id, hurt);
+    expect((await event(id)).emergency).toMatchObject({danger: true,
+      actions: ["evacuated", "ambulance"], hurtCount: 2, hospitalCount: 1,
+      hospital: "SYNTHETIC hospital", recordedBy: "sm-1",
+      recordedByName: "Name sm-1"});
+    expect(await auditFor(id)).toEqual(["stopWork.emergencyRecorded",
+      "stopWork.recorded"]);
+    for (const bad of [{hospitalCount: 3}, {hurtCount: -1},
+      {hurtCount: 1.5}, {actions: ["panic"]}, {danger: "yes"}]) {
+      await expect(emergency("sm-1", id, {...hurt, ...bad}))
+        .rejects.toThrow();
+    }
+    await expect(headcount("sm-1", id, 4, 5)).rejects.toThrow(/more than/);
+  });
+
+  test("after danger every Foreman at work that day counts their crew",
+    async () => {
+      await workToday();
+      const {id} = await record("worker-1");
+      await emergency("so-1", id, hurt);
+      await expect(authorize("so-1", id))
+        .rejects.toThrow(/Waiting for the headcount from: Name foreman-1/);
+      await headcount("foreman-1", id, 20, 19);
+      await expect(authorize("so-1", id)).rejects.toThrow(/19\/20/);
+      await headcount("foreman-1", id, 20, 20);
+      expect((await event(id)).headcounts["foreman-1"]).toMatchObject({
+        name: "Name foreman-1", wholeSite: false, expected: 20,
+        accounted: 20});
+      await authorize("so-1", id);
+    });
+
+  test("a whole-site count stands in for the Foremen's", async () => {
+    await workToday();
+    const {id} = await record("worker-1");
+    await emergency("so-1", id, hurt);
+    await headcount("sm-1", id, 40, 40);
+    await authorize("so-1", id);
+    expect((await event(id)).status).toBe("resumed");
+  });
+
+  test("with nobody scheduled, danger still needs one count", async () => {
+    const {id} = await record("worker-1");
+    await emergency("so-1", id, hurt);
+    await expect(authorize("so-1", id)).rejects.toThrow(/headcount/);
   });
 });
 

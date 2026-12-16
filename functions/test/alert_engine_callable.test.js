@@ -469,7 +469,7 @@ describe("Safety Officer sends an alert now", () => {
   });
 });
 
-describe("daily run: risk-triggered harness and occupant alerts", () => {
+describe("daily run: short safety reminders and occupant prompt", () => {
   const entry = (id, name, people, requirements) => ({
     organizationId: ORG, siteId: "site-1", activityName: name,
     status: "scheduled", kind: "normal", days: ["2026-12-15"],
@@ -496,24 +496,35 @@ describe("daily run: risk-triggered harness and occupant alerts", () => {
     }
   }
 
-  test("height work today: its crew gets a harness reminder and the " +
-    "Safety Officer digest prompts the occupant/visitor check", async () => {
+  test("one short reminder per person for today's work, and the Safety " +
+    "Officer digest prompts the occupant/visitor check", async () => {
     await seedToday({
-      "e-roof": entry("e-roof", "SYNTHETIC roofing",
-        ["foreman-1", "worker-1"], heightReq),
+      "e-roof": {...entry("e-roof", "SYNTHETIC roofing",
+        ["foreman-1", "worker-1"], heightReq), urgent: true},
       "e-paint": entry("e-paint", "SYNTHETIC painting",
         ["foreman-1", "worker-2"], groundReq),
+      "e-later": {...entry("e-later", "SYNTHETIC later work",
+        ["foreman-1", "worker-2"], groundReq), days: ["2026-12-16"]},
     });
     await engine.runDailyActivityReminders(NOW);
-    const w1 = await inbox("worker-1");
-    expect(w1.map((n) => n.title)).toContain(
-      "Harness reminder for today's height work");
-    const w2 = await inbox("worker-2");
-    expect(w2.map((n) => n.title)).not.toContain(
-      "Harness reminder for today's height work");
-    expect(w2).toHaveLength(1);
-    expect((await inbox("foreman-1")).map((n) => n.title)).toContain(
-      "Harness reminder for today's height work");
+    const [roofer, ...more] = await inbox("worker-1");
+    expect(more).toHaveLength(0);
+    expect(roofer.title).toBe("URGENT work today: SYNTHETIC roofing");
+    expect(roofer.message).toContain("Wear: Helmet, Harness");
+    expect(roofer.message).toContain("check your harness and clip on");
+    expect(roofer.message).toContain("hat and sunscreen");
+    expect(roofer.message).toContain("Read your crew briefing");
+    // The detail stays in the briefing.
+    expect(roofer.message).not.toContain("SYNTHETIC fall from height");
+    const [painter] = await inbox("worker-2");
+    expect(painter.title).toBe("Stay safe today: SYNTHETIC painting");
+    expect(painter.message).not.toContain("harness");
+    // The Foreman has both: still one reminder, each PPE item once.
+    const foreman = await inbox("foreman-1");
+    expect(foreman).toHaveLength(1);
+    expect(foreman[0].title).toBe("URGENT work today: 2 activities");
+    expect(foreman[0].message).toContain("SYNTHETIC roofing (urgent)");
+    expect(foreman[0].message).toContain("Wear: Helmet, Harness\n");
     const [digest] = await inbox("so-1");
     expect(digest.title).toMatch(/^Today on site: 2 activities$/);
     expect(digest.message).toContain("SYNTHETIC roofing");
@@ -521,11 +532,33 @@ describe("daily run: risk-triggered harness and occupant alerts", () => {
     expect(digest.message).toContain("check occupants, visitors");
     // A re-run of the same day sends nothing twice.
     await engine.runDailyActivityReminders(NOW);
-    expect(await inbox("worker-1")).toHaveLength(2);
+    expect(await inbox("worker-1")).toHaveLength(1);
     expect(await inbox("so-1")).toHaveLength(1);
   });
 
-  test("ground work only: no harness reminder and no occupant prompt",
+  test("the reminder uses the town's weather", async () => {
+    const weather = require("../lib/weather");
+    weather.setWeatherFetchForTesting(async () => ({forecastHours: [{
+      interval: {startTime: "2026-12-15T09:00:00Z"},
+      temperature: {degrees: 29}, cloudCover: 5, uvIndex: 11,
+      wind: {speed: {value: 7}}, thunderstormProbability: 0,
+      precipitation: {qpf: {quantity: 0}}}]}));
+    try {
+      await db.doc(`${O}/sites/site-1`).set(
+        {location: "SYNTHETIC Lane, Nairobi"}, {merge: true});
+      await seedToday({"e-paint": entry("e-paint", "SYNTHETIC painting",
+        ["foreman-1", "worker-2"], groundReq)});
+      await engine.runDailyActivityReminders(NOW);
+      const [n] = await inbox("worker-2");
+      expect(n.message).toContain(
+        "Today in Nairobi: sunny (weather: Google Maps)");
+      expect(n.message).not.toContain("If it rains");
+    } finally {
+      weather.setWeatherFetchForTesting(null);
+    }
+  });
+
+  test("ground work only: no harness tip and no occupant prompt",
     async () => {
       await seedToday({
         "e-paint": entry("e-paint", "SYNTHETIC painting",
@@ -536,8 +569,7 @@ describe("daily run: risk-triggered harness and occupant alerts", () => {
       expect(digest.message).toContain("SYNTHETIC painting");
       expect(digest.message).not.toContain("check occupants");
       expect(await inbox("worker-2")).toHaveLength(1);
-      expect((await inbox("worker-2"))[0].title)
-        .not.toBe("Harness reminder for today's height work");
+      expect((await inbox("worker-2"))[0].message).not.toContain("harness");
       expect(await inbox("worker-1")).toHaveLength(0);
     });
 });

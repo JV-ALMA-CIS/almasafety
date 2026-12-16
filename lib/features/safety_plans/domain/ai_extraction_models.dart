@@ -501,3 +501,103 @@ BulkBlockReason bulkBlockReason(
     current = parent;
   }
 }
+
+/// What is left to put into the plan, for the Safety Officer's guide.
+class PlacementPlan {
+  const PlacementPlan({
+    required this.ready,
+    required this.sites,
+    required this.toPlace,
+    required this.undecided,
+  });
+
+  /// Proposals "add the ready items" can adopt now.
+  final List<AiProposal> ready;
+
+  /// Disagreeing site proposals: a person picks the right one.
+  final List<AiProposal> sites;
+
+  /// Proposals a person must place, parents first. Items linked under one
+  /// of these are not listed: they follow when it is placed.
+  final List<AiProposal> toPlace;
+
+  /// Every undecided item that stays out of the plan if nothing is done.
+  final int undecided;
+
+  /// How many choices the person still has to make.
+  int get choices => toPlace.length + (sites.isEmpty ? 0 : 1);
+}
+
+PlacementPlan placementPlan(List<AiProposal> proposals, List<PlanItem> items) {
+  final counts = <String, int>{};
+  for (final i in items.where((i) => i.isActive)) {
+    counts[i.type.name] = (counts[i.type.name] ?? 0) + 1;
+  }
+  final activeSites = counts['site'] ?? 0;
+  final open = [
+    for (final p in proposals)
+      // Once the plan has its site, the other site proposals are duplicates.
+      if (p.isItem && p.isUndecided && (p.type != 'site' || activeSites == 0))
+        p,
+  ];
+  final openIds = {for (final p in open) p.proposalId};
+  bool isReady(AiProposal p) => bulkAdoptable(
+    p,
+    proposals,
+    activeSiteItemCount: activeSites,
+    activeItemCountByType: counts,
+  );
+  final ready = open.where(isReady).toList();
+  final sites = [
+    for (final p in open)
+      if (p.type == 'site' && !isReady(p)) p,
+  ];
+  // With a site already chosen by the bulk rule, the others are duplicates.
+  final siteSettled = ready.any((p) => p.type == 'site');
+  final toPlace = [
+    for (final p in open)
+      if (p.type != 'site' &&
+          !isReady(p) &&
+          !openIds.contains(p.parentProposalId) &&
+          // These go under the site on their own once there is one.
+          (p.isDeferred ||
+              activeSites > 0 ||
+              PlanItemType.fromId(p.type).parentTypeId != 'site'))
+        p,
+  ];
+  toPlace.sort((a, b) {
+    final type = PlanItemType.fromId(
+      a.type,
+    ).index.compareTo(PlanItemType.fromId(b.type).index);
+    return type != 0 ? type : a.order.compareTo(b.order);
+  });
+  return PlacementPlan(
+    ready: ready,
+    sites: siteSettled ? const [] : sites,
+    toPlace: toPlace,
+    undecided: siteSettled ? open.length - sites.length : open.length,
+  );
+}
+
+/// The undecided proposals linked under [proposal], at any depth.
+List<AiProposal> undecidedUnder(
+  AiProposal proposal,
+  List<AiProposal> proposals,
+) {
+  final out = <AiProposal>[];
+  final seen = {proposal.proposalId};
+  var level = {proposal.proposalId};
+  while (level.isNotEmpty) {
+    final next = [
+      for (final p in proposals)
+        if (p.isItem &&
+            p.isUndecided &&
+            level.contains(p.parentProposalId) &&
+            seen.add(p.proposalId))
+          p,
+    ];
+    out.addAll(next);
+    level = {for (final p in next) p.proposalId};
+  }
+  return out;
+}

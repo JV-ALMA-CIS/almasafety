@@ -98,6 +98,7 @@ export const ROUTES: Record<string, string> = {
   correctiveAction: "/corrective-actions",
   hazard: "/hazards",
   incident: "/incidents",
+  stopWork: "/stop-work",
   inspection: "/inspections",
   riskAssessment: "/risk-assessments",
   dailySafetyMeeting: "/daily-safety-meetings",

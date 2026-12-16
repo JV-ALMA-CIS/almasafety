@@ -32,23 +32,6 @@ void main() {
     expect(find.byIcon(Icons.shield_outlined), findsOneWidget);
   });
 
-  testWidgets('PPE display lists every stated item with a tick', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _wrap(
-        const PpeDisplay(
-          heading: 'Personal protective equipment',
-          items: ['SYNTHETIC helmet', 'SYNTHETIC hi-vis vest'],
-        ),
-      ),
-    );
-    expect(find.text('Personal protective equipment'), findsOneWidget);
-    expect(find.text('SYNTHETIC helmet'), findsOneWidget);
-    expect(find.text('SYNTHETIC hi-vis vest'), findsOneWidget);
-    expect(find.byIcon(Icons.check_circle), findsNWidgets(2));
-  });
-
   testWidgets('the STOP banner is prominent and carries the response', (
     tester,
   ) async {

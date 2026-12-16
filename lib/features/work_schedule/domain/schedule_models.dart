@@ -229,11 +229,15 @@ class CatalogueActivity {
     required this.name,
     required this.blockMessages,
     required this.requirements,
+    this.subActivities = const [],
   });
 
   final String activityItemId;
   final String name;
   final List<String> blockMessages;
+
+  /// Sub-activities used for this activity before, offered again.
+  final List<String> subActivities;
   final ActivityRequirements requirements;
 
   bool get blocked => blockMessages.isNotEmpty;
@@ -274,6 +278,7 @@ class ScheduleCatalogue {
               name: _s(a['name']) ?? '',
               blockMessages: _list(a['blockMessages']),
               requirements: ActivityRequirements.fromMap(a['requirements']),
+              subActivities: _list(a['subActivities']),
             ),
       ]..sort(compareCatalogueActivities),
     );
@@ -364,7 +369,12 @@ class ScheduleEntry {
     required this.requirements,
     this.trade,
     this.makeSafeReason,
+    this.isManual = false,
     this.manualReason,
+    this.manualControls,
+    this.manualCheckedBy,
+    this.urgent = false,
+    this.subActivities = const [],
     this.makeSafeReviewOutcome,
     this.cancellationReason,
     this.safetyReview,
@@ -376,11 +386,18 @@ class ScheduleEntry {
   final bool isMakeSafe;
 
   /// A Site-Manager-added activity that is not in the Safety Plan
-  /// (server kind `manual`, mandatory reason kept in [manualReason],
-  /// no baseline activity and no briefings).
+  /// (server kind `manual`, no baseline activity and no briefings). It is
+  /// not cleared until a Safety Officer records its [manualControls].
+  final bool isManual;
   final String? manualReason;
+  final String? manualControls;
+  final String? manualCheckedBy;
 
-  bool get isManual => manualReason != null;
+  /// The Site Manager marked it urgent; the crew is reminded.
+  final bool urgent;
+
+  /// Steps the Site Manager added, e.g. of scaffolding.
+  final List<String> subActivities;
   final List<String> days;
   final String foremanUid;
   final List<String> crewUids;
@@ -411,7 +428,12 @@ class ScheduleEntry {
     requirements: ActivityRequirements.fromMap(m['requirements']),
     trade: _s(m['trade']),
     makeSafeReason: _s(m['makeSafeReason']),
-    manualReason: m['kind'] == 'manual' ? _s(m['manualReason']) : null,
+    isManual: m['kind'] == 'manual',
+    manualReason: _s(m['manualReason']),
+    manualControls: _s(_map(m['manualCheck'])['controls']),
+    manualCheckedBy: _s(_map(m['manualCheck'])['byName']),
+    urgent: m['urgent'] == true,
+    subActivities: _list(m['subActivities']),
     makeSafeReviewOutcome: _s(_map(m['makeSafeReview'])['outcome']),
     cancellationReason: _s(m['cancellationReason']),
     safetyReview: EntrySafetyReviewSummary.fromMap(m['safetyReview']),
@@ -544,4 +566,123 @@ class CrewWorker {
   final String uid;
   final String name;
   final String? primaryForemanUid;
+}
+
+/// One piece of work to plan: a Safety Plan activity, or a [name] typed by
+/// the Site Manager when the plan does not list it.
+class PlannedWork {
+  const PlannedWork({
+    this.activityItemId,
+    this.name,
+    this.subActivities = const [],
+    this.foremanUids = const [],
+  });
+
+  final String? activityItemId;
+  final String? name;
+  final List<String> subActivities;
+  final List<String> foremanUids;
+
+  Map<String, Object?> toMap() => {
+    'activityItemId': ?activityItemId,
+    'name': ?name,
+    'subActivities': subActivities,
+    'foremanUids': foremanUids,
+  };
+}
+
+/// What the server did with planned work (`scheduleWork`).
+class PlannedWorkResult {
+  const PlannedWorkResult({
+    required this.created,
+    this.weeks = const [],
+    this.unpublished = const [],
+    this.skipped = const [],
+    this.leftOut = const [],
+  });
+
+  final int created;
+
+  /// The weeks (Mondays) the work is in, and those the crews cannot see yet.
+  final List<String> weeks;
+  final List<String> unpublished;
+  final List<({String activity, String? foreman, String reason})> skipped;
+
+  /// Workers left out until they finish project induction.
+  final List<String> leftOut;
+
+  static PlannedWorkResult fromMap(Map<Object?, Object?> m) =>
+      PlannedWorkResult(
+        created: (m['created'] as num?)?.toInt() ?? 0,
+        weeks: _list(m['weeks']),
+        unpublished: _list(m['unpublished']),
+        leftOut: _list(m['leftOut']),
+        skipped: [
+          for (final s in _maps(m['skipped']))
+            (
+              activity: _s(s['activity']) ?? '',
+              foreman: _s(s['foreman']),
+              reason: _s(s['reason']) ?? '',
+            ),
+        ],
+      );
+}
+
+/// One site's week at a glance (`getScheduleOverview`).
+class SiteWeekSummary {
+  const SiteWeekSummary({
+    required this.siteId,
+    required this.status,
+    required this.hasPlan,
+    required this.activities,
+    required this.needForeman,
+    required this.urgent,
+    this.work = const [],
+  });
+
+  final String siteId;
+
+  /// What the calendar shows.
+  final List<PlannedDayWork> work;
+
+  /// `issued`, `draft` or `notStarted`.
+  final String status;
+  final bool hasPlan;
+  final int activities;
+  final int needForeman;
+  final int urgent;
+
+  static SiteWeekSummary fromMap(Map<Object?, Object?> m) => SiteWeekSummary(
+    siteId: _s(m['siteId']) ?? '',
+    status: _s(m['status']) ?? 'notStarted',
+    hasPlan: m['hasPlan'] == true,
+    activities: (m['activities'] as num?)?.toInt() ?? 0,
+    needForeman: (m['needForeman'] as num?)?.toInt() ?? 0,
+    urgent: (m['urgent'] as num?)?.toInt() ?? 0,
+    work: [
+      for (final w in (m['work'] as List?) ?? const [])
+        if (w is Map)
+          PlannedDayWork(
+            name: _s(w['name']) ?? '',
+            days: _list(w['days']),
+            urgent: w['urgent'] == true,
+            needsForeman: w['needsForeman'] == true,
+          ),
+    ],
+  );
+}
+
+/// One activity as the week calendar shows it.
+class PlannedDayWork {
+  const PlannedDayWork({
+    required this.name,
+    required this.days,
+    this.urgent = false,
+    this.needsForeman = false,
+  });
+
+  final String name;
+  final List<String> days;
+  final bool urgent;
+  final bool needsForeman;
 }

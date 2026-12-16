@@ -21,6 +21,7 @@ class FirestorePaths {
   static const String dailySafetyMeetings = 'daily_safety_meetings';
   static const String hazards = 'hazards';
   static const String incidents = 'incidents';
+  static const String stopWorkEvents = 'stop_work_events';
   static const String inspections = 'inspections';
   static const String inspectionTemplates = 'inspection_templates';
   static const String safetyMeetings = 'safety_meetings';
@@ -265,6 +266,11 @@ class FirestorePaths {
   /// and reviewer roles — see `firestore.rules`.
   static String incidentsCollection(String organizationId) =>
       '${organization(organizationId)}/$incidents';
+
+  /// `organizations/{organizationId}/stop_work_events` — every stop of
+  /// work; written only by `stop_work_callable.ts`.
+  static String stopWorkCollection(String organizationId) =>
+      '${organization(organizationId)}/$stopWorkEvents';
 
   /// `organizations/{organizationId}/incidents/{id}`.
   static String incident(String organizationId, String id) =>

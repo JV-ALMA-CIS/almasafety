@@ -558,22 +558,6 @@ void main() {
       expect(labels, hasLength(3));
     });
 
-    test('illustration names, with an unknown id as the work area', () {
-      const ids = [
-        'ppe',
-        'fall_protection',
-        'edge_protection',
-        'tool_safety',
-        'manual_handling',
-      ];
-      expect(localizedBriefingVisual(en, 'fall_protection'), 'Fall protection');
-      expect(localizedBriefingVisual(en, 'something'), 'Work area');
-      final kiswahili = {
-        for (final id in [...ids, 'work_area']) localizedBriefingVisual(sw, id),
-      };
-      expect(kiswahili, hasLength(6));
-    });
-
     test('a raw load error is never shown in Kiswahili', () {
       const raw = DataException('Could not load daily briefings: boom');
       expect(localizedBriefingError(en, raw), raw.message);

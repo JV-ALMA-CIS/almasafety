@@ -67,8 +67,9 @@ void main() {
   });
 
   test('hazardEmojiFor matches activities and meeting points', () {
-    expect(hazardEmojiFor('Roofing'), '🪜');
+    expect(hazardEmojiFor('Roofing'), '🏗️');
     expect(hazardEmojiFor('Electrical installation'), '⚡');
-    expect(hazardEmojiFor('Painting'), '⛑️');
+    expect(hazardEmojiFor('Painting'), '🎨');
+    expect(hazardEmojiFor('Site meeting'), '⛑️');
   });
 }

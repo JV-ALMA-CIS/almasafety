@@ -133,6 +133,12 @@ function complete(uid = "foreman-a") {
   }));
 }
 
+/** The Safety Officer has published the meeting: it is now frozen. */
+async function publish() {
+  await db.doc(`organizations/${ORG_A}/daily_safety_meetings/meeting-1`)
+    .update({"review.state": "published"});
+}
+
 async function storedPoint(id = POINT_ID) {
   return (await db.doc(
     `organizations/${ORG_A}/daily_safety_meetings/meeting-1` +
@@ -228,7 +234,7 @@ describe("saveMeetingForemanPoint", () => {
     });
   });
 
-  test("can ADD a point after completion, but not edit one", async () => {
+  test("a completed meeting still takes points until published", async () => {
     await seedRoofingMeeting({...SCHEDULED, meetingPointIds: ["point-height"]});
     await save("foreman-a", {note: "Before completion"});
     await complete();
@@ -243,12 +249,13 @@ describe("saveMeetingForemanPoint", () => {
       title: "Remembered back at the office",
     });
 
-    await expect(save("foreman-a", {note: "Changed afterwards"}))
-      .rejects.toMatchObject({code: "failed-precondition"});
-    expect((await storedPoint()).note).toBe("Before completion");
+    await save("foreman-a", {note: "Changed afterwards"});
+    expect((await storedPoint()).note).toBe("Changed afterwards");
 
-    // The same point re-sent unchanged after completion is still fine.
-    await save("foreman-a", {note: "Before completion"});
+    await publish();
+    await expect(save("foreman-a", {note: "Changed once published"}))
+      .rejects.toMatchObject({code: "failed-precondition"});
+    expect((await storedPoint()).note).toBe("Changed afterwards");
 
     const added = (await auditActions())
       .filter((e) => e.action === "meeting.foremanPointAdded")
@@ -334,6 +341,7 @@ describe("saveMeetingForemanPoint", () => {
         pointId: POINT_ID,
         titleChanged: true,
         noteChanged: true,
+        subPointCount: 0,
         before: {activityId: null},
         after: {activityId: "act-roof"},
       });
@@ -366,7 +374,7 @@ describe("removeMeetingForemanPoint", () => {
       expect(removed).toHaveLength(1);
     });
 
-  test("refuses once the meeting is completed, and for another Foreman",
+  test("refuses once the meeting is published, and for another Foreman",
     async () => {
       await seedRoofingMeeting(SCHEDULED);
       await seedUser("foreman-b", ORG_A, "foreman", ["site-1"]);
@@ -375,6 +383,7 @@ describe("removeMeetingForemanPoint", () => {
       await expect(remove("foreman-b"))
         .rejects.toMatchObject({code: "permission-denied"});
       await complete();
+      await publish();
       await expect(remove("foreman-a"))
         .rejects.toMatchObject({code: "failed-precondition"});
       expect(await storedPoint()).toBeDefined();

@@ -12,12 +12,17 @@ class PreStartQuestion {
     required this.prompt,
     required this.kind,
     this.risk,
+    this.items,
   });
 
   final String id;
   final String prompt;
   final String kind;
   final String? risk;
+
+  /// What exactly is asked about today (PPE items, tools, controls); null
+  /// from a server that does not send it.
+  final List<String>? items;
 
   bool get isHighRisk => risk == 'high';
 
@@ -27,11 +32,13 @@ class PreStartQuestion {
     if (id is! String || prompt is! String) return null;
     final kind = map['kind'];
     final risk = map['risk'];
+    final items = map['items'];
     return PreStartQuestion(
       id: id,
       prompt: prompt,
       kind: kind is String ? kind : 'standard',
       risk: risk is String ? risk : null,
+      items: items is List ? items.whereType<String>().toList() : null,
     );
   }
 }

@@ -1476,12 +1476,15 @@ describe("R4/P5 acceptance — five roles, synthetic, end to end", () => {
       summary: "SYNTHETIC edges and harness covered"});
     await call(meetings.completeDailySafetyMeeting, "foreman-1", {id});
 
-    // 5. Site Manager: return; the Foreman corrects and resubmits; accept.
+    // 5. The Safety Officer publishes each submission; the Site Manager
+    // returns the first, the Foreman corrects it, and the second is accepted.
+    await call(reviewFns.publishDailySafetyMeeting, "so-1", {meetingId: id});
     await call(reviewFns.returnMeetingForCorrection, "sm-1", {meetingId: id,
       reason: "SYNTHETIC add the arrival time of worker-5"});
     await mark("worker-5", "late", {basisStatus: "late",
       note: "SYNTHETIC arrived 07:40"});
     await call(meetings.completeDailySafetyMeeting, "foreman-1", {id});
+    await call(reviewFns.publishDailySafetyMeeting, "so-1", {meetingId: id});
     await call(reviewFns.acceptMeetingReview, "sm-1", {meetingId: id});
     const m = (await db.doc(`${O}/daily_safety_meetings/${id}`).get())
       .data();

@@ -15,6 +15,10 @@ class _BriefingService implements DailyBriefingService {
   String? decision;
   bool acknowledged = false;
 
+  /// What the language check finds until the Safety Officer accepts it.
+  List<String> issues = const [];
+  final List<bool> issueConfirmations = [];
+
   @override
   Future<List<DailyBriefing>> list(
     String organizationId,
@@ -22,7 +26,7 @@ class _BriefingService implements DailyBriefingService {
   ) async => [briefing];
 
   @override
-  Future<void> review({
+  Future<({List<String> issues, int days})> review({
     required String organizationId,
     required String siteId,
     required String briefingId,
@@ -30,10 +34,14 @@ class _BriefingService implements DailyBriefingService {
     String? note,
     String? english,
     String? kiswahili,
+    bool confirmLanguageIssues = false,
   }) async {
     this.decision = decision;
     reviewedEnglish = english;
     reviewedKiswahili = kiswahili;
+    issueConfirmations.add(confirmLanguageIssues);
+    final found = confirmLanguageIssues ? const <String>[] : issues;
+    return (issues: found, days: found.isEmpty ? 3 : 0);
   }
 
   @override
@@ -62,9 +70,11 @@ class _ListService extends _BriefingService {
 DailyBriefing _briefing({
   String status = 'proposed',
   List<({String name, bool acknowledged})> recipients = const [],
+  String? languageCheck,
+  List<String> languageIssues = const [],
 }) => DailyBriefing(
   id: 'brief-1',
-  day: '2026-12-07',
+  day: '2099-12-07',
   activityName: 'SYNTHETIC roof work',
   status: status,
   english: 'Use the quoted roof control.',
@@ -76,7 +86,19 @@ DailyBriefing _briefing({
   acknowledgedCount: 0,
   recipientCount: 1,
   recipientStatus: recipients,
+  languageCheck: languageCheck,
+  languageIssues: languageIssues,
 );
+
+/// Taps through the briefing cards to the last one.
+Future<void> _toLastCard(WidgetTester tester, String lastLabel) async {
+  final next = find.byKey(const ValueKey('briefing-next'));
+  for (var i = 0; i < 12; i++) {
+    if (find.text(lastLabel).evaluate().isNotEmpty) return;
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+  }
+}
 
 void main() {
   void tallView(WidgetTester tester) {
@@ -105,7 +127,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('accurately represents'), findsOneWidget);
+    expect(find.textContaining('check the words match in both languages'), findsOneWidget);
     final editors = find.byType(TextFormField);
     expect(editors, findsNWidgets(2));
     await tester.enterText(editors.at(0), 'Reviewed English control.');
@@ -114,8 +136,65 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(service.decision, 'publish');
+    expect(find.textContaining('published for 3 days'), findsOneWidget);
     expect(service.reviewedEnglish, 'Reviewed English control.');
     expect(service.reviewedKiswahili, 'Udhibiti uliopitiwa.');
+  });
+
+  group('one-step publishing', () {
+    Future<void> open(
+      WidgetTester tester,
+      String role,
+      DailyBriefingService service,
+    ) async {
+      tallView(tester);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: DailyBriefingsPanel(
+                organizationId: 'org',
+                siteId: 'site',
+                role: role,
+                service: service,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('language issues are shown; going back publishes nothing', (
+      tester,
+    ) async {
+      final service = _BriefingService(_briefing())
+        ..issues = ['SYNTHETIC rail is missing'];
+      await open(tester, 'safetyOfficer', service);
+      await tester.tap(find.text('Publish briefing'));
+      await tester.pumpAndSettle();
+      expect(find.text('• SYNTHETIC rail is missing'), findsOneWidget);
+      await tester.tap(find.text('Go back and edit'));
+      await tester.pumpAndSettle();
+      expect(service.issueConfirmations, [false]);
+      expect(find.textContaining('published for 3 days'), findsNothing);
+
+      await tester.tap(find.text('Publish briefing'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Publish as written'));
+      await tester.pumpAndSettle();
+      expect(service.issueConfirmations, [false, false, true]);
+      expect(find.textContaining('published for 3 days'), findsOneWidget);
+    });
+
+    testWidgets('the Site Manager has nothing to approve: one step', (
+      tester,
+    ) async {
+      await open(tester, 'siteManager', _BriefingService(_briefing()));
+      expect(find.text('Publish briefing'), findsNothing);
+      expect(find.text('Return for revision'), findsNothing);
+      expect(find.byType(TextFormField), findsNothing);
+    });
   });
 
   testWidgets('worker acknowledgement is available only for published work', (
@@ -136,8 +215,13 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Acknowledge briefing'), findsOneWidget);
-    await tester.tap(find.text('Acknowledge briefing'));
+    const confirm = "I've read this. I'm ready to work safely";
+    expect(find.text(confirm), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('start-briefing-brief-1')));
+    await tester.pumpAndSettle();
+    await _toLastCard(tester, confirm);
+    expect(service.acknowledged, isFalse);
+    await tester.tap(find.text(confirm));
     await tester.pumpAndSettle();
     expect(service.acknowledged, isTrue);
   });
@@ -179,7 +263,7 @@ void main() {
     final service = _BriefingService(
       DailyBriefing(
         id: 'brief-2',
-        day: '2026-12-08',
+        day: '2099-12-08',
         activityName: 'SYNTHETIC roof work',
         status: 'published',
         english: 'Use the quoted roof control.',
@@ -213,13 +297,20 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text("Today's activity"), findsOneWidget);
-    expect(find.text('Safety controls'), findsOneWidget);
-    expect(find.text('Fall protection'), findsOneWidget);
+    await tester.tap(find.text('Start briefing'));
+    await tester.pumpAndSettle();
+    final next = find.byKey(const ValueKey('briefing-next'));
+    await tester.tap(next);
+    await tester.pumpAndSettle();
     expect(find.text('SYNTHETIC rail'), findsOneWidget);
-    expect(find.text('Personal protective equipment'), findsOneWidget);
+    expect(find.text('SYNTHETIC helmet and hi-vis'), findsNothing);
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(find.text('Wear this today'), findsOneWidget);
     expect(find.text('SYNTHETIC helmet and hi-vis'), findsOneWidget);
-    expect(find.text("Today's briefing"), findsOneWidget);
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(find.text('Use the quoted roof control.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -261,13 +352,7 @@ void main() {
       await panel(tester, 'safetyOfficer', service);
       expect(find.text(sw.brForReview), findsOneWidget);
       expect(find.text(sw.brPanelReviewBody), findsOneWidget);
-      expect(find.text(sw.briefingStatusProposed), findsOneWidget);
-      expect(find.text(sw.visualFallProtection), findsOneWidget);
-      expect(find.text('SYNTHETIC rail'), findsOneWidget);
-      expect(
-        find.text('SYNTHETIC roof work', findRichText: true),
-        findsNothing,
-      );
+      expect(find.textContaining(sw.briefingStatusProposed), findsOneWidget);
       expect(find.textContaining('SYNTHETIC roof work'), findsOneWidget);
 
       await tester.tap(find.text(sw.brReturnForRevision));
@@ -286,16 +371,16 @@ void main() {
       expect(find.text(sw.brReturned), findsOneWidget);
     });
 
-    testWidgets('a returned briefing offers the reviewed-revision publish', (
+    testWidgets('a returned briefing offers the reviewed-revision approval', (
       tester,
     ) async {
       final service = _BriefingService(_briefing(status: 'returned'));
       await panel(tester, 'safetyOfficer', service);
-      expect(find.text(sw.briefingStatusReturned), findsOneWidget);
-      await tester.tap(find.text(sw.brPublishRevision));
+      expect(find.textContaining(sw.briefingStatusReturned), findsOneWidget);
+      await tester.tap(find.text(sw.brApproveRevision));
       await tester.pumpAndSettle();
       expect(service.decision, 'publish');
-      expect(find.text(sw.brPublished), findsOneWidget);
+      expect(find.text(sw.brPublishedDays(3)), findsOneWidget);
     });
 
     testWidgets('a Worker sees Kiswahili first, can switch to English, and '
@@ -304,7 +389,11 @@ void main() {
       await panel(tester, 'worker', service);
       expect(find.text(sw.brPanelTitle), findsOneWidget);
       expect(find.text(sw.brPanelCrewBody), findsOneWidget);
-      expect(find.text(sw.briefingStatusPublished), findsOneWidget);
+
+      await tester.tap(find.text(sw.brStart));
+      await tester.pumpAndSettle();
+      await _toLastCard(tester, sw.brInFull);
+      expect(tester.takeException(), isNull);
       expect(find.text('Tumia udhibiti wa paa ulionukuliwa.'), findsOneWidget);
       expect(find.text('Use the quoted roof control.'), findsNothing);
 
@@ -313,6 +402,7 @@ void main() {
       expect(find.text('Use the quoted roof control.'), findsOneWidget);
       expect(find.text('Tumia udhibiti wa paa ulionukuliwa.'), findsNothing);
 
+      await _toLastCard(tester, sw.brAcknowledge);
       await tester.tap(find.text(sw.brAcknowledge));
       await tester.pumpAndSettle();
       expect(service.acknowledged, isTrue);
@@ -393,8 +483,71 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Start briefing'));
+    await tester.pumpAndSettle();
+    await _toLastCard(tester, 'The briefing in full');
     expect(find.text('Use the quoted roof control.'), findsOneWidget);
     expect(find.text('Tumia udhibiti wa paa ulionukuliwa.'), findsNothing);
-    expect(find.text('published'), findsOneWidget);
+  });
+
+  testWidgets('cards show each hazard with its controls and pictures; a '
+      'supervisor can look but not confirm', (tester) async {
+    tallView(tester);
+    final service = _BriefingService(
+      DailyBriefing(
+        id: 'brief-3',
+        day: '2099-12-08',
+        activityName: 'SYNTHETIC painting',
+        status: 'published',
+        english: 'SYNTHETIC English.',
+        kiswahili: 'SYNTHETIC Kiswahili.',
+        visualMappings: const [],
+        hazards: const [
+          (
+            hazard: 'Paint fumes in closed rooms',
+            controls: ['Open the windows'],
+          ),
+          (
+            hazard: 'Slips on wet paint',
+            controls: ['Clean spills at once'],
+          ),
+        ],
+        ppe: const ['Gloves'],
+        acknowledged: false,
+        acknowledgedCount: 0,
+        recipientCount: 1,
+        recipientStatus: const [],
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DailyBriefingsPanel(
+            organizationId: 'org',
+            siteId: 'site',
+            role: 'siteManager',
+            service: service,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Start briefing'), findsNothing);
+    await tester.tap(find.text('See it as the crew does'));
+    await tester.pumpAndSettle();
+    final next = find.byKey(const ValueKey('briefing-next'));
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(find.text('Paint fumes in closed rooms'), findsOneWidget);
+    expect(find.text('Open the windows'), findsOneWidget);
+    expect(find.text('Clean spills at once'), findsNothing);
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(find.text('Clean spills at once'), findsOneWidget);
+    await _toLastCard(tester, 'Done');
+    expect(find.textContaining("I'm ready to work"), findsNothing);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(service.acknowledged, isFalse);
   });
 }

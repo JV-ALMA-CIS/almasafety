@@ -593,9 +593,28 @@ describe("issuing and material changes", () => {
     expect(changes.after.days).toEqual([day(2)]);
     expect((await briefings()).map((b) => b.workerUid).sort())
       .toEqual(["foreman-1", "worker-1", "worker-2"]);
-    await expect(call(sch.scheduleActivity, "sm-1", {scheduleId,
-      activityItemId: "act-2", days: [day(3)], foremanUid: "foreman-1"}))
-      .rejects.toThrow(/give the reason/);
+    // Adding work is not a change to what was published: no reason asked.
+    await call(sch.scheduleActivity, "sm-1", {scheduleId,
+      activityItemId: "act-2", days: [day(3)], foremanUid: "foreman-1"});
+  });
+
+  test("marking published work urgent needs no reason; days already " +
+    "worked stay when it is changed", async () => {
+    const {scheduleId, add} = await schedule();
+    const {entryId} = await add("sm-1");
+    await call(sch.issueScheduleWeek, "sm-1", {scheduleId});
+    await call(sch.updateScheduledActivity, "sm-1", {scheduleId, entryId,
+      urgent: true});
+    expect((await entry(scheduleId, entryId)).urgent).toBe(true);
+    await expect(call(sch.updateScheduledActivity, "sm-1", {scheduleId,
+      entryId, urgent: false, days: [day(2)]})).rejects.toThrow(/reason/);
+    // As if the week were under way: last week's Monday is in the past.
+    const past = monday(-1);
+    await db.doc(`${O}/work_schedules/${scheduleId}/entries/${entryId}`)
+      .update({days: [past, day(0)]});
+    await call(sch.updateScheduledActivity, "sm-1", {scheduleId, entryId,
+      days: [day(3)], reason: "Rain"});
+    expect((await entry(scheduleId, entryId)).days).toEqual([past, day(3)]);
   });
 
   test("issuing is refused while an entry is blocked", async () => {
@@ -991,14 +1010,13 @@ describe("R3 completion", () => {
 });
 
 describe("manual activities and Foreman crew confirmation", () => {
-  test("a manual activity needs a reason, is flagged, and prepares " +
+  test("a manual activity needs no reason, is flagged, and prepares " +
     "no briefings", async () => {
     const {scheduleId} = await call(sch.createScheduleWeek, "sm-1",
       {siteId: "site-1", weekStart: NEXT});
-    await expect(call(sch.scheduleActivity, "sm-1", {scheduleId,
-      kind: "manual", activityName: "Make good boards", days: [day(0)],
-      foremanUid: "foreman-1", crewUids: ["worker-1"]}))
-      .rejects.toThrow(/reason/);
+    await call(sch.scheduleActivity, "sm-1", {scheduleId,
+      kind: "manual", activityName: "No reason given", days: [day(0)],
+      foremanUid: "foreman-1", crewUids: ["worker-1"]});
     const {entryId} = await call(sch.scheduleActivity, "sm-1", {scheduleId,
       kind: "manual", activityName: "Make good boards",
       reason: "Sub-activity missing from the extraction",

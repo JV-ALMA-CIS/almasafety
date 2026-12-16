@@ -74,7 +74,10 @@
 
 import {FieldValue, getFirestore} from "firebase-admin/firestore";
 import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
-import {requireOrganizationScopedReviewer} from "./corrective_action_callable";
+import {
+  requireForemanSiteScope,
+  requireOrganizationScopedReviewer,
+} from "./corrective_action_callable";
 import {requireSiteMatches} from "./daily_safety_meeting_callable";
 
 /**
@@ -175,47 +178,6 @@ async function requireOrganizationAlert(
     );
   }
   return {ref, data};
-}
-
-/**
- * The opaque permission-denied error every authorization failure in this
- * file returns — duplicated per-file per this codebase's convention.
- *
- * @return {HttpsError} the permission-denied error.
- */
-function denied(): HttpsError {
-  return new HttpsError(
-    "permission-denied",
-    "You do not have permission to do that."
-  );
-}
-
-/**
- * Refuses a FOREMAN acting on an alert at [siteId] unless that site is one
- * of their own membership sites. Every other authorized role passes
- * unchanged: a Site Manager is organization-wide and an Admin (who holds no
- * membership) is platform-wide.
- *
- * @param {string} uid the already-authorized caller.
- * @param {string} organizationId the organization the action targets.
- * @param {string} siteId the alert's site.
- * @return {Promise<void>} resolves when the caller may act at [siteId].
- */
-async function requireForemanSiteScope(
-  uid: string,
-  organizationId: string,
-  siteId: string
-): Promise<void> {
-  const membership = (
-    await getFirestore()
-      .doc(`users/${uid}/memberships/${organizationId}`)
-      .get()
-  ).data();
-  if (membership?.role !== "foreman") return;
-  const siteIds: unknown = membership.siteIds;
-  if (!Array.isArray(siteIds) || !siteIds.includes(siteId)) {
-    throw denied();
-  }
 }
 
 /**

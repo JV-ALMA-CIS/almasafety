@@ -207,6 +207,7 @@ void main() {
   }
 
   Future<void> seedInspection({
+    String id = 'i1',
     String status = 'inProgress',
     String inspector = 'manager-1',
   }) async {
@@ -219,7 +220,7 @@ void main() {
       'photoUrl': null,
       'hazardId': null,
     };
-    await firestore.doc('organizations/org/inspections/i1').set({
+    await firestore.doc('organizations/org/inspections/$id').set({
       'organizationId': 'org',
       'siteId': 'site-1',
       'siteName': 'Rosslyn Ridge',
@@ -456,11 +457,17 @@ void main() {
     });
 
     testWidgets('a Safety Officer sees submitted inspections and can start '
-        'their own free-form inspection — but cannot sign off', (
+        'their own free-form inspection, and signs off a Foreman\'s but not '
+        'their own', (
       tester,
     ) async {
       tall(tester);
       await seedInspection(status: 'submitted', inspector: 'foreman-1');
+      await seedInspection(
+        id: 'own',
+        status: 'submitted',
+        inspector: 'manager-1', // the signed-in person
+      );
       await firestore.doc('organizations/org/inspection_templates/t1').set({
         'organizationId': 'org',
         'name': 'Daily site inspection',
@@ -474,7 +481,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Awaiting sign-off'), findsWidgets);
-      expect(find.text('Review & sign off'), findsNothing);
+      expect(find.text('Review & sign off'), findsOneWidget);
       expect(find.text('Start inspection'), findsOneWidget);
       expect(find.text('Checklists'), findsNothing);
       expect(find.text('Install standard checklists'), findsNothing);

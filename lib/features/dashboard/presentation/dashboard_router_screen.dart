@@ -17,6 +17,7 @@ import '../../organizations/data/organization_repository.dart';
 import '../../organizations/data/project_repository.dart';
 import '../../organizations/data/site_repository.dart';
 import '../../safety_alerts/data/safety_alert_repository.dart';
+import '../../stop_work/data/stop_work_repository.dart';
 import 'system_administration_dashboard_screen.dart';
 import 'foreman_dashboard_screen.dart';
 import 'safety_officer_dashboard_screen.dart';
@@ -53,6 +54,7 @@ class DashboardRouterScreen extends StatelessWidget {
     this.projectRepository,
     this.organizationRepository,
     this.safetyAlertRepository,
+    this.stopWorkRepository,
   });
 
   /// Injected in tests, threaded through to [WorkerDashboardScreen],
@@ -72,6 +74,9 @@ class DashboardRouterScreen extends StatelessWidget {
 
   /// Injected in tests — the Safety Officer dashboard's alert count.
   final SafetyAlertRepository? safetyAlertRepository;
+
+  /// Injected in tests — the Safety Officer dashboard's Stop Work count.
+  final StopWorkRepository? stopWorkRepository;
 
   @override
   Widget build(BuildContext context) {
@@ -115,6 +120,7 @@ class DashboardRouterScreen extends StatelessWidget {
         incidentRepository: incidentRepository,
         correctiveActionRepository: correctiveActionRepository,
         safetyAlertRepository: safetyAlertRepository,
+        stopWorkRepository: stopWorkRepository,
         siteRepository: siteRepository,
       ),
       AppRole.siteManager => SiteManagerDashboardScreen(

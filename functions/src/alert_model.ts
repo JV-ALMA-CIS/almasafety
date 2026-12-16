@@ -61,6 +61,8 @@ const KINDS = {
   crewStop: {category: "B", grouped: false},
   // C — activity-specific reminders.
   activityReminder: {category: "C", grouped: true},
+  // Work the Site Manager marked urgent: its own notice, never folded in.
+  urgentWork: {category: "C", grouped: false},
   // D — training and acknowledgement alerts.
   briefingAssigned: {category: "D", grouped: true},
   videoRevised: {category: "D", grouped: true},

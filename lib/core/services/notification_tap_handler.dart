@@ -45,6 +45,7 @@ class NotificationTapHandler {
     AppRoutes.correctiveActions,
     AppRoutes.hazards,
     AppRoutes.incidents,
+    AppRoutes.stopWork,
     AppRoutes.inspections,
     AppRoutes.riskAssessments,
     AppRoutes.dailySafetyMeetings,

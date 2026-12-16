@@ -96,6 +96,10 @@ class AppRoutes {
   /// near-misses and incidents.
   static const String reportSafetyIssue = '/report-safety-issue';
 
+  /// Stops of work: the list, recording one (Foreman, Safety Officer) and
+  /// authorising work to resume (Safety Officer only).
+  static const String stopWork = '/stop-work';
+
   /// Daily site inspections and weekly HSE walk-downs.
   static const String inspections = '/inspections';
 

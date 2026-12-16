@@ -136,6 +136,41 @@ class _FakeService extends ScheduleService {
   }
 
   @override
+  Future<SiteCrews> siteCrews(String o, String s) async => const SiteCrews(
+    siteId: 'site-1',
+    projectId: 'p-1',
+    foremen: [
+      SchedulePerson(uid: 'user-1', name: 'User'),
+      SchedulePerson(uid: 'f-1', name: 'Faith Foreman'),
+    ],
+    workers: [
+      CrewWorker(uid: 'w-1', name: 'Wanjiru', primaryForemanUid: 'f-1'),
+      CrewWorker(uid: 'w-2', name: 'Wekesa', primaryForemanUid: 'user-1'),
+      CrewWorker(uid: 'w-3', name: 'Wairimu'),
+    ],
+  );
+
+  @override
+  Future<void> setForemanCrew({
+    required String organizationId,
+    required String siteId,
+    required String foremanUid,
+    required List<String> workerUids,
+  }) async {
+    calls.add('crew:$siteId:$foremanUid:${workerUids.join("+")}');
+  }
+
+  @override
+  Future<void> setManualControls({
+    required String organizationId,
+    required String scheduleId,
+    required String entryId,
+    required String controls,
+  }) async {
+    calls.add('controls:$scheduleId:$entryId:$controls');
+  }
+
+  @override
   Future<void> retrySwitchOver(String org, String siteId) async {
     calls.add('retry:$siteId');
   }
@@ -152,7 +187,6 @@ class _FakeService extends ScheduleService {
     required String activityItemId,
     required List<String> days,
     String? foremanUid,
-    required List<String> crewUids,
     String? ganttRunId,
     String? ganttProposalId,
     bool makeSafe = false,
@@ -212,7 +246,7 @@ const _planningActions = [
   'Assign Foreman',
   'Change Foreman',
   'Adjust crew',
-  'Add activity',
+  'Schedule work',
   'Crews',
   'Schedule an activity',
   'Schedule another activity',
@@ -384,6 +418,59 @@ void main() {
     await _pump(tester, AppRole.admin, service);
     expect(find.textContaining('not part of the system'), findsOneWidget);
     expect(find.text('SYNTHETIC formwork'), findsNothing);
+  });
+
+  testWidgets('a Foreman sets their own crew, without taking another '
+      "Foreman's worker", (tester) async {
+    final service = _FakeService(_view());
+    await _pump(tester, AppRole.foreman, service);
+    await tester.tap(find.byKey(const ValueKey('my-crew')));
+    await tester.pumpAndSettle();
+    expect(find.text('Wanjiru'), findsNothing);
+    await tester.tap(find.text('Wairimu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save crew (2)'));
+    await tester.pumpAndSettle();
+    expect(service.calls.single, 'crew:site-1:user-1:w-2+w-3');
+  });
+
+  testWidgets('work outside the Safety Plan shows its controls; only the '
+      'Safety Officer sets them', (tester) async {
+    Map<String, Object?> manual([Map<String, Object?>? check]) => _view(
+      entries: [
+        {
+          ..._entry(kind: 'manual'),
+          'urgent': true,
+          'subActivities': ['SYNTHETIC step'],
+          'manualCheck': check,
+        },
+      ],
+    );
+    await _pump(
+      tester,
+      AppRole.worker,
+      _FakeService(manual({'controls': 'SYNTHETIC gloves'})),
+    );
+    expect(find.text('Controls: SYNTHETIC gloves'), findsOneWidget);
+    expect(find.text('Sub-activities: SYNTHETIC step'), findsOneWidget);
+    expect(find.text('Urgent'), findsOneWidget);
+    expect(find.text('Not in the Safety Plan'), findsOneWidget);
+    expect(find.text('Change controls'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    final service = _FakeService(manual());
+    await _pump(tester, AppRole.safetyOfficer, service);
+    expect(
+      find.text('The Safety Officer has not set the controls yet'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Set controls'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'SYNTHETIC gloves');
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Save'));
+    await tester.pumpAndSettle();
+    expect(service.calls, ['controls:site-1_$_week:e-1:SYNTHETIC gloves']);
   });
 
   group('the schedule routes', () {
@@ -594,7 +681,7 @@ void main() {
         for (final action in [
           sw.wpPublishWeek,
           sw.wpAssignForeman,
-          sw.wpAddActivity,
+          sw.pwTitle,
           sw.wsScheduleOne,
           sw.wsIssueWeek,
           sw.wsChange,

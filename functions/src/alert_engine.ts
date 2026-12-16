@@ -45,6 +45,11 @@ import {eligibleRecipients} from "./notification_pipeline";
 import {foremenAt, managersOf, safetyOfficersOf} from
   "./notification_triggers";
 import {operationalScope, oversightScope} from "./permissions";
+import {
+  DayWeather,
+  UNKNOWN_WEATHER_LINES,
+  siteWeatherLines,
+} from "./weather";
 
 type Data = FirebaseFirestore.DocumentData;
 
@@ -353,7 +358,9 @@ export function activityReminderLine(entry: Data): string {
     ...(hazards.length ? [`Hazards: ${hazards.join("; ")}`] : []),
     ...(controls.length ? [`Controls: ${controls.join("; ")}`] : []),
   ];
-  const name = String(entry.activityName ?? "") || "Activity";
+  const subs = text(entry.subActivities);
+  const name = (String(entry.activityName ?? "") || "Activity") +
+    (subs.length ? ` (${subs.join(", ")})` : "");
   return parts.length ? `${name} — ${parts.join(" · ")}` : name;
 }
 
@@ -366,16 +373,11 @@ export function activityReminderLine(entry: Data): string {
  * @param {object} [only] limit to these people on this entry.
  * @param {string} only.entryId the entry.
  * @param {string[]} only.people the people added to it.
- * @param {object} [opts] extra behaviour.
- * @param {string} [opts.idSuffix] appended to notification ids (the
- * daily run uses the date, so each day is a new reminder).
- * @param {string[]} [opts.days] only entries covering one of these days.
  * @return {Promise<number>} reminders sent.
  */
 export async function sendActivityReminders(
   organizationId: string, scheduleId: string,
   only?: {entryId: string; people: string[]},
-  opts?: {idSuffix?: string; days?: string[]},
 ): Promise<number> {
   const db = getFirestore();
   const weekRef = db.doc(
@@ -391,11 +393,6 @@ export async function sendActivityReminders(
   for (const doc of entries) {
     const entry = doc.data();
     if (!entry || entry.status !== "scheduled") continue;
-    const onlyDays = opts?.days;
-    if (onlyDays && !(Array.isArray(entry.days) &&
-      entry.days.some((d: unknown) => onlyDays.includes(d as string)))) {
-      continue;
-    }
     const assigned = [entry.foremanUid, ...(entry.crewUids ?? [])]
       .filter((u): u is string => typeof u === "string" && u.length > 0);
     const people = only ?
@@ -403,19 +400,23 @@ export async function sendActivityReminders(
     if (people.length === 0) continue;
     const recipients = await eligibleRecipients(organizationId, people);
     const line = activityReminderLine(entry);
+    const urgent = entry.urgent === true;
+    const name = String(entry.activityName ?? "");
     for (const uid of recipients) {
       try {
         await createNotification({
           organizationId, recipientUid: uid, type: "riskAssessment",
-          title: `Safety reminder: ${String(entry.activityName ?? "")}`
-            .slice(0, 140),
-          message: line,
+          title: (urgent ? `URGENT work: ${name}` :
+            `Safety reminder: ${name}`).slice(0, 140),
+          message: urgent ? `${(entry.days ?? []).join(", ")}\n${line}` :
+            line,
           relatedEntityType: "workSchedule",
           relatedEntityId: scheduleId,
-          id: (`activity-reminder-${scheduleId}-${doc.id}-${uid}` +
-            `${opts?.idSuffix ?? ""}`)
+          id: (`${urgent ? "urgent-work" : "activity-reminder"}-` +
+            `${scheduleId}-${doc.id}-${uid}`)
             .replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 128),
-          alert: {kind: "activityReminder", siteId: site,
+          alert: urgent ? {kind: "urgentWork", siteId: site} : {
+            kind: "activityReminder", siteId: site,
             group: {
               key: `activityReminder:${scheduleId}`,
               item: {key: doc.id, label: line},
@@ -445,7 +446,8 @@ export const onWeekPublishedSendActivityReminders = onDocumentUpdated(
 
 /**
  * Someone was added to an activity of an already published week: remind
- * them (only them) of it.
+ * them (only them) of it. When the activity becomes urgent, tell everyone
+ * on it.
  */
 export const onPublishedEntryAssignmentChanged = onDocumentWritten(
   "organizations/{orgId}/work_schedules/{scheduleId}/entries/{entryId}",
@@ -457,7 +459,9 @@ export const onPublishedEntryAssignmentChanged = onDocumentWritten(
       [d?.foremanUid, ...(d?.crewUids ?? [])]
         .filter((u): u is string => typeof u === "string"));
     const was = people(before);
-    const added = [...people(after)].filter((u) => !was.has(u));
+    const nowUrgent = after.urgent === true && before?.urgent !== true;
+    const added = [...people(after)].filter((u) =>
+      nowUrgent || !was.has(u));
     if (added.length === 0) return;
     await sendActivityReminders(event.params.orgId, event.params.scheduleId,
       {entryId: event.params.entryId, people: added});
@@ -578,50 +582,120 @@ const OCCUPANCY_RISK =
   /renovation|refurb|demolition|scaffold|roof|fit.?out|alteration/i;
 
 /**
- * One person's harness reminder for today's height work.
+ * Short general reminders by kind of work. They only prompt: the plan's
+ * own hazards and controls are in the crew briefing.
+ */
+const WORK_TIPS: ReadonlyArray<[RegExp, string]> = [
+  [HEIGHT_RISK, "Height: check your harness and clip on before you climb."],
+  [/excavat|trench|digging/i,
+    "Digging: never enter a trench that is not supported."],
+  [/electric|wiring|cable/i,
+    "Electricity: treat every cable as live until it is isolated and tested."],
+  [/\bcrane|hoist|lifting/i, "Lifting: never stand under a load."],
+  [/weld|hot work|grinding/i,
+    "Hot work: keep a fire extinguisher next to you."],
+  [/paint|solvent|cement|chemical|dust|fumes/i,
+    "Dust and chemicals: wear the mask and gloves given for the job."],
+];
+
+/** The most PPE items and work tips one reminder lists. */
+const MAX_REMINDER_PPE = 8;
+const MAX_REMINDER_TIPS = 4;
+
+/**
+ * One person's short safety reminder for a day: what they are doing, what
+ * to wear (the plan's PPE, quoted), a tip per kind of work, and the weather.
+ *
+ * @param {Data[]} entries the person's activities that day.
+ * @param {string[]} weather the day's weather lines.
+ * @return {object} the title and message.
+ */
+export function dailyReminder(
+  entries: Data[], weather: readonly string[] = UNKNOWN_WEATHER_LINES,
+): {title: string; message: string} {
+  const name = (e: Data) => String(e.activityName ?? "") || "Activity";
+  const urgent = entries.some((e) => e.urgent === true);
+  const ppe = new Map<string, string>();
+  for (const e of entries) {
+    for (const item of Array.isArray(e.requirements?.ppe) ?
+      e.requirements.ppe : []) {
+      const label = String(typeof item === "string" ? item :
+        item?.description ?? "").trim();
+      if (label && !ppe.has(label.toLowerCase())) {
+        ppe.set(label.toLowerCase(), label);
+      }
+    }
+  }
+  const all = entries.map(activityReminderLine).join("\n");
+  const tips = WORK_TIPS.filter(([work]) => work.test(all))
+    .map(([, tip]) => tip).slice(0, MAX_REMINDER_TIPS);
+  const work = entries.map((e) =>
+    `${name(e)}${e.urgent === true ? " (urgent)" : ""}`);
+  return {
+    title: (`${urgent ? "URGENT work today" : "Stay safe today"}: ` +
+      (entries.length === 1 ? name(entries[0]) :
+        `${entries.length} activities`)).slice(0, 140),
+    message: [
+      ...(entries.length > 1 ? [`Today: ${work.join(", ")}`] : []),
+      ...(ppe.size > 0 ? [`Wear: ${[...ppe.values()]
+        .slice(0, MAX_REMINDER_PPE).join(", ")}`] : []),
+      ...tips,
+      ...weather,
+      "If anything is unsafe, stop and tell your Foreman.",
+      ...(entries.some((e) => e.kind !== "manual") ?
+        ["Read your crew briefing before you start."] : []),
+    ].join("\n").slice(0, 2000),
+  };
+}
+
+/**
+ * Sends each person on today's activities their one reminder.
  *
  * @param {string} organizationId the organization.
- * @param {string} siteId the site.
+ * @param {string | null} siteId the site.
  * @param {string} scheduleId the week's id.
  * @param {string} today yyyy-MM-dd.
- * @param {string[]} recipientUids the people on height-risk entries.
+ * @param {Data[]} entries today's activities.
+ * @param {string[]} weather the day's weather lines.
  */
-async function sendHarnessReminders(
-  organizationId: string, siteId: string, scheduleId: string, today: string,
-  recipientUids: string[],
+async function sendDailyReminders(
+  organizationId: string, siteId: string | null, scheduleId: string,
+  today: string, entries: Data[], weather: readonly string[],
 ): Promise<void> {
-  const recipients = await eligibleRecipients(organizationId, recipientUids);
-  for (const recipient of recipients) {
+  const byPerson = new Map<string, Data[]>();
+  for (const entry of entries) {
+    for (const uid of new Set([entry.foremanUid, ...(entry.crewUids ?? [])])) {
+      if (typeof uid !== "string" || !uid) continue;
+      byPerson.set(uid, [...(byPerson.get(uid) ?? []), entry]);
+    }
+  }
+  if (byPerson.size === 0) return;
+  for (const uid of await eligibleRecipients(organizationId,
+    [...byPerson.keys()])) {
     try {
       await createNotification({
-        organizationId, recipientUid: recipient, type: "safetyAlert",
-        title: "Harness reminder for today's height work",
-        message: "Today's work includes work at height. Before you " +
-          "start, check your harness and lanyard, clip on at a secure " +
-          "anchor point, and keep tied off while you move.",
+        organizationId, recipientUid: uid, type: "safetyAlert",
+        ...dailyReminder(byPerson.get(uid) ?? [], weather),
         relatedEntityType: "workSchedule",
         relatedEntityId: scheduleId,
-        id: `daily-harness-${scheduleId}-${today}-${recipient}`
+        id: `daily-safety-${scheduleId}-${today}-${uid}`
           .replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 128),
         alert: {kind: "activityReminder", siteId},
       });
     } catch (e) {
-      logger.error("Could not send the daily harness reminder", e);
+      logger.error("Could not send a daily safety reminder", e);
     }
   }
 }
 
 /**
  * Daily reminders for TODAY's scheduled activities: each assigned person
- * gets their activity reminders (PPE, hazards, controls from the
- * verified baseline); people on height-risk work additionally get a
- * harness reminder; and the organisation's Safety Officers get one
- * digest per site listing today's activities — with an
- * occupants/visitors/access-controls prompt only when today's work is
- * renovation-, demolition- or height-type work at the site. One
- * notification id per person/activity/day (and per person for the
- * harness and officer digests), so a re-run of the same day never
- * double-sends.
+ * gets ONE short safety reminder ([dailyReminder]; the crew briefing has the
+ * detail), and the organisation's Safety Officers get one digest per site
+ * listing today's activities — with an occupants/visitors/access-controls
+ * prompt only when today's work is renovation-, demolition- or height-type
+ * work. One notification id per person, week and day, so a re-run of the
+ * same day never double-sends.
  *
  * @param {Date} now the instant to take "today" (Africa/Nairobi) from.
  */
@@ -629,6 +703,7 @@ export async function runDailyActivityReminders(now: Date): Promise<void> {
   const db = getFirestore();
   const today = now.toLocaleDateString("en-CA",
     {timeZone: "Africa/Nairobi"});
+  const weather = new Map<string, Promise<DayWeather | null>>();
   const orgs = await db.collection("organizations").get();
   for (const orgDoc of orgs.docs) {
     const organizationId = orgDoc.id;
@@ -648,26 +723,14 @@ export async function runDailyActivityReminders(now: Date): Promise<void> {
           return Array.isArray(days) && days.includes(today);
         });
         if (todays.length === 0) continue;
-        await sendActivityReminders(organizationId, weekDoc.id, undefined,
-          {idSuffix: `-daily-${today}`, days: [today]});
+        const site = siteId ? (await db.doc(
+          `organizations/${organizationId}/sites/${siteId}`).get()).data() :
+          null;
+        await sendDailyReminders(organizationId, siteId, weekDoc.id, today,
+          todays.map((d) => d.data()),
+          await siteWeatherLines(site?.location, today, weather));
         const lines = todays.map((d) => activityReminderLine(d.data()));
         const todayText = lines.join("\n");
-        if (siteId) {
-          const heightPeople = todays.flatMap((d) => {
-            if (!HEIGHT_RISK.test(activityReminderLine(d.data()))) {
-              return [];
-            }
-            const data = d.data();
-            return [typeof data.foremanUid === "string" ?
-              data.foremanUid : null,
-            ...(Array.isArray(data.crewUids) ? data.crewUids : [])]
-              .filter((u): u is string => typeof u === "string");
-          });
-          if (heightPeople.length > 0) {
-            await sendHarnessReminders(organizationId, siteId, weekDoc.id,
-              today, heightPeople);
-          }
-        }
         if (siteId && officers.length > 0) {
           const message = [
             ...lines,
