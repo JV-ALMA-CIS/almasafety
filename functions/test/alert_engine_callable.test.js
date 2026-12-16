@@ -468,3 +468,76 @@ describe("Safety Officer sends an alert now", () => {
     }))).rejects.toThrow(/title/);
   });
 });
+
+describe("daily run: risk-triggered harness and occupant alerts", () => {
+  const entry = (id, name, people, requirements) => ({
+    organizationId: ORG, siteId: "site-1", activityName: name,
+    status: "scheduled", kind: "normal", days: ["2026-12-15"],
+    foremanUid: people[0], crewUids: people.slice(1), requirements,
+  });
+  const heightReq = {
+    ppe: ["Helmet", "Harness"],
+    hazards: [{description: "SYNTHETIC fall from height"}],
+    controls: [{description: "Harness"}],
+  };
+  const groundReq = {
+    ppe: ["Helmet"],
+    hazards: [{description: "SYNTHETIC paint fumes"}],
+    controls: [{description: "SYNTHETIC ventilation"}],
+  };
+  const NOW = new Date("2026-12-15T05:00:00Z"); // 08:00 in Nairobi.
+
+  async function seedToday(entries) {
+    const w = `${O}/work_schedules/site-1_2026-12-14`;
+    await db.doc(w).set({organizationId: ORG, siteId: "site-1",
+      weekStart: "2026-12-14", status: "issued"});
+    for (const [id, e] of Object.entries(entries)) {
+      await db.doc(`${w}/entries/${id}`).set(e);
+    }
+  }
+
+  test("height work today: its crew gets a harness reminder and the " +
+    "Safety Officer digest prompts the occupant/visitor check", async () => {
+    await seedToday({
+      "e-roof": entry("e-roof", "SYNTHETIC roofing",
+        ["foreman-1", "worker-1"], heightReq),
+      "e-paint": entry("e-paint", "SYNTHETIC painting",
+        ["foreman-1", "worker-2"], groundReq),
+    });
+    await engine.runDailyActivityReminders(NOW);
+    const w1 = await inbox("worker-1");
+    expect(w1.map((n) => n.title)).toContain(
+      "Harness reminder for today's height work");
+    const w2 = await inbox("worker-2");
+    expect(w2.map((n) => n.title)).not.toContain(
+      "Harness reminder for today's height work");
+    expect(w2).toHaveLength(1);
+    expect((await inbox("foreman-1")).map((n) => n.title)).toContain(
+      "Harness reminder for today's height work");
+    const [digest] = await inbox("so-1");
+    expect(digest.title).toMatch(/^Today on site: 2 activities$/);
+    expect(digest.message).toContain("SYNTHETIC roofing");
+    expect(digest.message).toContain("SYNTHETIC painting");
+    expect(digest.message).toContain("check occupants, visitors");
+    // A re-run of the same day sends nothing twice.
+    await engine.runDailyActivityReminders(NOW);
+    expect(await inbox("worker-1")).toHaveLength(2);
+    expect(await inbox("so-1")).toHaveLength(1);
+  });
+
+  test("ground work only: no harness reminder and no occupant prompt",
+    async () => {
+      await seedToday({
+        "e-paint": entry("e-paint", "SYNTHETIC painting",
+          ["foreman-1", "worker-2"], groundReq),
+      });
+      await engine.runDailyActivityReminders(NOW);
+      const [digest] = await inbox("so-1");
+      expect(digest.message).toContain("SYNTHETIC painting");
+      expect(digest.message).not.toContain("check occupants");
+      expect(await inbox("worker-2")).toHaveLength(1);
+      expect((await inbox("worker-2"))[0].title)
+        .not.toBe("Harness reminder for today's height work");
+      expect(await inbox("worker-1")).toHaveLength(0);
+    });
+});

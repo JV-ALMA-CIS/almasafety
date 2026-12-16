@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher_string.dart';
 
 import '../../../core/errors/app_exception.dart';
 import '../../../core/theme/app_colors.dart';
@@ -184,6 +185,21 @@ class _InductionRegisterPanelState extends State<InductionRegisterPanel> {
     }
   }
 
+  /// Opens one attached evidence document (the project's legal record:
+  /// Safety Plan, discussion record, signed forms) in the browser.
+  Future<void> _openEvidence(InductionEvidence evidence) async {
+    final l10n = context.l10n;
+    try {
+      final url = await widget.service.evidenceDownloadUrl(evidence.path);
+      if (!mounted) return;
+      if (!await launchUrlString(url)) {
+        _toast(l10n.indEvidenceOpenFailed);
+      }
+    } catch (e) {
+      if (mounted) _toast(localizedInductionError(l10n, e));
+    }
+  }
+
   /// Attaches evidence files (the project's Safety Plan, the record
   /// of what was discussed, signed acknowledgement/consent forms)
   /// to a session — the project's own record if an injury is
@@ -295,6 +311,7 @@ class _InductionRegisterPanelState extends State<InductionRegisterPanel> {
                 onAssisted: (p) => _assisted(s, p),
                 onClose: () => _close(s),
                 onAddEvidence: _busy ? null : () => _addEvidence(s),
+                onOpenEvidence: _openEvidence,
               ),
               const SizedBox(height: AppSpacing.sm),
             ],
@@ -305,6 +322,7 @@ class _InductionRegisterPanelState extends State<InductionRegisterPanel> {
                 InductionOpenSessionCard(
                   session: s,
                   onAddEvidence: _busy ? null : () => _addEvidence(s),
+                  onOpenEvidence: _openEvidence,
                 ),
                 const SizedBox(height: AppSpacing.sm),
               ],
@@ -410,6 +428,7 @@ class InductionOpenSessionCard extends StatelessWidget {
     this.onAssisted,
     this.onClose,
     this.onAddEvidence,
+    this.onOpenEvidence,
     this.selfUid,
   });
 
@@ -419,6 +438,9 @@ class InductionOpenSessionCard extends StatelessWidget {
 
   /// Attach evidence files to this session (conductors only).
   final VoidCallback? onAddEvidence;
+
+  /// Open one attached evidence document, when the host provides it.
+  final ValueChanged<InductionEvidence>? onOpenEvidence;
   final String? selfUid;
 
   @override
@@ -465,6 +487,16 @@ class InductionOpenSessionCard extends StatelessWidget {
             outlined: true,
             onPressed: onAddEvidence,
           ),
+        if (onOpenEvidence != null)
+          for (final e in session.evidence)
+            AccentButton(
+              key: ValueKey('induction-evidence-open-${e.path}'),
+              label: '${l10n.indEvidenceOpen}: ${e.fileName}',
+              icon: Icons.open_in_new,
+              color: AppColors.learning,
+              outlined: true,
+              onPressed: () => onOpenEvidence!(e),
+            ),
         if (onClose != null)
           AccentButton(
             key: ValueKey('induction-close-${session.sessionId}'),

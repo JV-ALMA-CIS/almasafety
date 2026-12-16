@@ -1,5 +1,6 @@
 import '../../../l10n/safety_labels.dart';
 import '../../../l10n/l10n.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/live_stream_builder.dart';
 import '../../../core/widgets/choice_list.dart';
@@ -17,7 +18,9 @@ import '../../../core/widgets/feature_header.dart';
 import '../../../core/widgets/organization_scope_selector.dart';
 import '../../authentication/presentation/auth_error_banner.dart';
 import '../../organizations/data/organization_repository.dart';
+import '../../organizations/data/project_repository.dart';
 import '../../organizations/data/site_repository.dart';
+import '../../organizations/domain/project.dart';
 import '../../organizations/domain/site.dart';
 import '../../organizations/presentation/site_select_list.dart';
 import '../data/safety_alert_repository.dart';
@@ -199,12 +202,28 @@ class _SafetyAlertsScreenState extends State<SafetyAlertsScreen> {
       }
     }
     if (!mounted) return;
+    // Project-first: name the projects these sites belong to so the
+    // dialog can filter by project before site (a reviewer serving
+    // several projects must not mix them up). Best-effort only.
+    var projects = const <Project>[];
+    if (Firebase.apps.isNotEmpty) {
+      try {
+        projects = await ProjectRepository(
+          firestoreService: FirestoreService(),
+          organizationId: organizationId,
+        ).watchAll().first;
+      } on Object {
+        projects = const <Project>[];
+      }
+    }
+    if (!mounted) return;
     final result = await Navigator.of(context, rootNavigator: true)
         .push<_SafetyAlertFormResult>(
           MaterialPageRoute(
             fullscreenDialog: true,
             builder: (_) => _SafetyAlertFormDialog(
               sites: sites,
+              projects: projects,
               initialSiteId: initialSiteId,
             ),
           ),
@@ -634,9 +653,17 @@ class _SafetyAlertFormResult {
 /// [_SafetyAlertsScreenState._openCreateDialog]) — the server re-checks the
 /// same role regardless.
 class _SafetyAlertFormDialog extends StatefulWidget {
-  const _SafetyAlertFormDialog({required this.sites, this.initialSiteId});
+  const _SafetyAlertFormDialog({
+    required this.sites,
+    this.projects = const <Project>[],
+    this.initialSiteId,
+  });
 
   final List<Site> sites;
+
+  /// The projects [sites] belong to (for the project filter); empty in
+  /// tests/unavailable, where no filter is shown.
+  final List<Project> projects;
 
   /// Pre-selected site, or null to make the Foreman choose.
   final String? initialSiteId;
@@ -653,6 +680,26 @@ class _SafetyAlertFormDialogState extends State<_SafetyAlertFormDialog> {
       : widget.sites.where((s) => s.id == widget.initialSiteId).firstOrNull;
   SafetyAlertSeverity _severity = SafetyAlertSeverity.medium;
   SafetyAlertCategory _category = SafetyAlertCategory.safety;
+
+  /// Projects that actually have sites in [widget.sites], by name.
+  List<Project> get _projectsWithSites {
+    final ids = widget.sites.map((s) => s.projectId).toSet();
+    return widget.projects.where((p) => ids.contains(p.id)).toList()
+      ..sort((a, b) => a.name.compareTo(b.name));
+  }
+
+  /// The project filter: the pre-selected site's project, the only
+  /// project when there is one, otherwise unset (all sites shown).
+  late String? _filterProjectId =
+      _site?.projectId ??
+      (_projectsWithSites.length == 1 ? _projectsWithSites.single.id : null);
+
+  List<Site> get _visibleSites {
+    final projectId = _filterProjectId;
+    return projectId == null
+        ? widget.sites
+        : widget.sites.where((s) => s.projectId == projectId).toList();
+  }
 
   @override
   void dispose() {
@@ -711,14 +758,38 @@ class _SafetyAlertFormDialogState extends State<_SafetyAlertFormDialog> {
             title: l10n.alWhere,
             icon: Icons.place,
             color: AppColors.projects,
-            child: SiteSelectList(
-              sites: widget.sites,
-              selectedSiteId: _site?.id,
-              onChanged: (id) => setState(() {
-                _site = id == null
-                    ? null
-                    : widget.sites.firstWhere((site) => site.id == id);
-              }),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_projectsWithSites.length > 1) ...[
+                  // Project-first: choose the project, then its site —
+                  // never mix sites from different projects.
+                  ChoiceList<String>(
+                    label: l10n.navProjects,
+                    items: [
+                      for (final project in _projectsWithSites)
+                        ChoiceItem(value: project.id, title: project.name),
+                    ],
+                    selected: _filterProjectId,
+                    onChanged: (value) => setState(() {
+                      _filterProjectId = value;
+                      if (_site != null && _site!.projectId != value) {
+                        _site = null;
+                      }
+                    }),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                ],
+                SiteSelectList(
+                  sites: _visibleSites,
+                  selectedSiteId: _site?.id,
+                  onChanged: (id) => setState(() {
+                    _site = id == null
+                        ? null
+                        : widget.sites.firstWhere((site) => site.id == id);
+                  }),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: AppSpacing.md),

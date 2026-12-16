@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jva_safety/core/services/firestore_service.dart';
 import 'package:jva_safety/features/organizations/data/organization_admin_service.dart';
+import 'package:jva_safety/features/organizations/data/project_repository.dart';
 import 'package:jva_safety/features/organizations/data/site_repository.dart';
 import 'package:jva_safety/features/organizations/domain/organization_record_status.dart';
 import 'package:jva_safety/features/organizations/domain/site.dart';
@@ -254,6 +255,65 @@ void main() {
       expect(find.text(sw.emergencyProjectSite), findsOneWidget);
       expect(find.text(sw.emergencyTitle('Rosslyn Ridge')), findsOneWidget);
       expect(find.text('${sw.emergencyAmbulance}: 999'), findsOneWidget);
+    });
+
+    testWidgets('project-first: the project is picked before its site, ' +
+        'and a single-site project needs no site choice', (tester) async {
+      kiswahili(tester);
+      final firestore = FakeFirebaseFirestore();
+      for (final (id, name) in [
+        ('p-a', 'Alpha Project'),
+        ('p-b', 'Beta Project'),
+      ]) {
+        await firestore.doc('organizations/org/projects/$id').set({
+          'organizationId': 'org',
+          'name': name,
+          'code': id.toUpperCase(),
+          'status': 'active',
+        });
+      }
+      for (final (id, projectId, name) in [
+        ('s-a', 'p-a', 'Alpha Site'),
+        ('s-b', 'p-b', 'Beta Site'),
+      ]) {
+        await firestore.doc('organizations/org/sites/$id').set({
+          'organizationId': 'org',
+          'projectId': projectId,
+          'name': name,
+          'code': id.toUpperCase(),
+          'status': 'active',
+          'emergency': _info.toJson(),
+        });
+      }
+      await tester.pumpWidget(
+        app(
+          SiteEmergencyContactsSection(
+            organizationId: 'org',
+            siteRepository: SiteRepository(
+              firestoreService: FirestoreService(firestore: firestore),
+              organizationId: 'org',
+            ),
+            projectRepository: ProjectRepository(
+              firestoreService: FirestoreService(firestore: firestore),
+              organizationId: 'org',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      // Both projects are offered first; no site's contacts yet.
+      expect(find.text('Alpha Project'), findsOneWidget);
+      expect(find.text('Beta Project'), findsOneWidget);
+      expect(find.text(sw.emergencyTitle('Beta Site')), findsNothing);
+      await tester.tap(find.text('Beta Project'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      // Beta's only site is selected for us: its contacts show, and
+      // Alpha's site is never offered.
+      expect(find.text(sw.emergencyTitle('Beta Site')), findsOneWidget);
+      expect(find.text(sw.emergencyTitle('Alpha Site')), findsNothing);
+      expect(find.text('Alpha Site'), findsNothing);
     });
 
     testWidgets('no active sites says so', (tester) async {

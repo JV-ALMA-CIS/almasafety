@@ -9869,6 +9869,13 @@ class AppLocalizationsSw extends AppLocalizations {
   }
 
   @override
+  String get indEvidenceOpen => 'Fungua hati';
+
+  @override
+  String get indEvidenceOpenFailed =>
+      'Hati haikuweza kufunguliwa kwenye kifaa hiki.';
+
+  @override
   String get indAcknowledgedHere => 'Amekubali';
 
   @override

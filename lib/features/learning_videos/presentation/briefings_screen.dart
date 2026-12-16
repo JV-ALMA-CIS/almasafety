@@ -1,4 +1,5 @@
 import '../../../l10n/l10n.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -8,11 +9,12 @@ import '../../../core/services/session_controller.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../../core/widgets/choice_list.dart';
 import '../../../core/widgets/feature_header.dart';
+import '../../../core/widgets/project_site_picker.dart';
 import '../../../routing/app_routes.dart';
 import '../../authentication/domain/app_role.dart';
 import '../../authentication/domain/membership.dart';
+import '../../organizations/data/project_repository.dart';
 import '../../organizations/data/site_repository.dart';
 import '../../organizations/domain/site.dart';
 import '../../work_schedule/data/safety_review_service.dart';
@@ -31,6 +33,7 @@ class BriefingsScreen extends StatefulWidget {
     this.service,
     this.dailyBriefingService,
     this.siteRepository,
+    this.projectRepository,
     this.reviewService,
     this.focusRequirementId,
     this.focusDailyBriefingId,
@@ -41,6 +44,7 @@ class BriefingsScreen extends StatefulWidget {
   final String? focusRequirementId;
   final String? focusDailyBriefingId;
   final SiteRepository? siteRepository;
+  final ProjectRepository? projectRepository;
   final SafetyReviewService? reviewService;
 
   @override
@@ -135,6 +139,7 @@ class _BriefingsScreenState extends State<BriefingsScreen> {
               organizationId,
               repository.watchAll(),
               role.name,
+              session.profile?.uid ?? '',
             ),
         ],
       ),
@@ -173,6 +178,7 @@ class _BriefingsScreenState extends State<BriefingsScreen> {
     String organizationId,
     Stream<List<Site>> sites,
     String role,
+    String uid,
   ) => [
     const SizedBox(height: AppSpacing.lg),
     Text(
@@ -187,21 +193,24 @@ class _BriefingsScreenState extends State<BriefingsScreen> {
       builder: (context, snapshot) {
         if (snapshot.hasError) return Text(context.l10n.brSitesFailed);
         final list = snapshot.data ?? const <Site>[];
-        if (_siteId == null && list.length == 1) {
-          final only = list.single.id;
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted || _siteId != null) return;
-            setState(() => _siteId = only);
-          });
-        }
-        return ChoiceList<String>(
-          label: context.l10n.commonSite,
-          items: [
-            for (final site in list)
-              ChoiceItem(value: site.id, title: site.name),
-          ],
-          selected: _siteId,
-          onChanged: (value) => setState(() => _siteId = value),
+        // Project-first: a Site Manager/Safety Officer serving several
+        // projects picks the project once; a single-site project
+        // selects its site automatically (the picker reports it).
+        return ProjectSitePicker(
+          organizationId: organizationId,
+          uid: uid,
+          sites: list,
+          selectedSiteId: _siteId,
+          siteLabel: context.l10n.commonSite,
+          projectRepository:
+              widget.projectRepository ??
+              (Firebase.apps.isEmpty
+                  ? null
+                  : ProjectRepository(
+                      firestoreService: FirestoreService(),
+                      organizationId: organizationId,
+                    )),
+          onSiteChanged: (value) => setState(() => _siteId = value),
         );
       },
     ),

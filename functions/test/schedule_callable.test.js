@@ -1037,3 +1037,47 @@ describe("manual activities and Foreman crew confirmation", () => {
     expect(await history(scheduleId)).toContain("crewConfirmed");
   });
 });
+
+describe("project induction blocks assignment until complete", () => {
+  // Enforcement started on p-1: foreman-1 and worker-2 are inducted on
+  // the current version; worker-1 has never been inducted.
+  async function enforceInduction() {
+    const {Timestamp} = require("firebase-admin/firestore");
+    await db.doc(`${O}/induction_programmes/p-1`).set({
+      currentVersionId: "iv-1", enforcementStartedAt: Timestamp.now(),
+      awaitingSignOffUids: []});
+    for (const uid of ["foreman-1", "worker-2"]) {
+      await db.doc(`${O}/induction_records/p-1__${uid}`).set({
+        status: "inducted", versionId: "iv-1",
+        inductedAt: Timestamp.now(), validUntil: null});
+    }
+  }
+
+  test("a non-inducted worker cannot be scheduled normally, but " +
+    "urgent make-safe work is exempt", async () => {
+    await enforceInduction();
+    const {add} = await schedule();
+    await expect(add("sm-1", {crewUids: ["worker-1"]}))
+      .rejects.toThrow(/induction/);
+    const ok = await add("sm-1", {crewUids: ["worker-2"]});
+    expect(ok.entryId).toBeTruthy();
+    const safe = await add("sm-1", {kind: "urgentMakeSafe",
+      activityItemId: "act-2",
+      reason: "Loose boards over the walkway", days: [day(2)],
+      crewUids: ["worker-1"]});
+    expect(safe.entryId).toBeTruthy();
+  });
+
+  test("the Foreman cannot confirm a non-inducted crew member, and " +
+    "the Site Manager cannot change an entry to one", async () => {
+    await enforceInduction();
+    const {scheduleId, add} = await schedule();
+    const {entryId} = await add("sm-1", {crewUids: ["worker-2"]});
+    await expect(call(sch.confirmScheduleCrew, "foreman-1", {scheduleId,
+      entryId, crewUids: ["worker-1"]})).rejects.toThrow(/induction/);
+    await expect(call(sch.updateScheduledActivity, "sm-1", {scheduleId,
+      entryId, crewUids: ["worker-1"]})).rejects.toThrow(/induction/);
+    const e = await entry(scheduleId, entryId);
+    expect(e.crewUids).toEqual(["worker-2"]);
+  });
+});

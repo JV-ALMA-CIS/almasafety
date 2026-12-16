@@ -2676,6 +2676,8 @@
   "indEvidenceOther": "Nyingine",
   "indPastSessions": "Vikao vilivyopita na ushahidi",
   "indEvidenceAdded": "Faili {count} limeambatishwa.",
+  "indEvidenceOpen": "Fungua hati",
+  "indEvidenceOpenFailed": "Hati haikuweza kufunguliwa kwenye kifaa hiki.",
   "indAcknowledgedHere": "Amekubali",
   "indForemanNoAck": "Fomeni anaweza kusaidia, lakini kila mtu anakubali mwenyewe.",
   "indAssistingTitle": "Vikao vya utangulizi unavyosaidia",

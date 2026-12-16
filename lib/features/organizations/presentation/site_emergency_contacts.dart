@@ -1,4 +1,5 @@
 import '../../../l10n/l10n.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/errors/app_exception.dart';
@@ -8,9 +9,10 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/widgets/feature_header.dart';
 import '../../../core/widgets/live_stream_builder.dart';
-import '../../../core/widgets/choice_list.dart';
+import '../../../core/widgets/project_site_picker.dart';
 import '../../authentication/presentation/auth_error_banner.dart';
 import '../data/organization_admin_service.dart';
+import '../data/project_repository.dart';
 import '../data/site_repository.dart';
 import '../domain/site.dart';
 import '../domain/site_emergency_info.dart';
@@ -249,10 +251,16 @@ class SiteEmergencyContactsSection extends StatefulWidget {
     super.key,
     required this.organizationId,
     this.siteRepository,
+    this.projectRepository,
+    this.uid = '',
   });
 
   final String organizationId;
   final SiteRepository? siteRepository;
+  final ProjectRepository? projectRepository;
+
+  /// The viewer's uid (remembers their project choice); '' when unknown.
+  final String uid;
 
   @override
   State<SiteEmergencyContactsSection> createState() =>
@@ -281,7 +289,7 @@ class _SiteEmergencyContactsSectionState
         ]..sort((a, b) => a.name.compareTo(b.name));
         final selected = sites.any((site) => site.id == _siteId)
             ? _siteId
-            : sites.firstOrNull?.id;
+            : null;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -297,19 +305,23 @@ class _SiteEmergencyContactsSectionState
             if (snapshot.hasData && sites.isEmpty)
               Text(context.l10n.emergencyNoSites),
             if (sites.isNotEmpty) ...[
-              ChoiceList<String>(
-                label: context.l10n.emergencyProjectSite,
-                items: [
-                  for (final site in sites)
-                    ChoiceItem(
-                      value: site.id,
-                      title: site.name,
-                      subtitle: site.code.isEmpty ? null : site.code,
-                      icon: Icons.location_city,
-                    ),
-                ],
-                selected: selected,
-                onChanged: (value) => setState(() => _siteId = value),
+              // Project-first: pick the project, then its site; a
+              // single-site project needs no site choice at all.
+              ProjectSitePicker(
+                organizationId: widget.organizationId,
+                uid: widget.uid,
+                sites: sites,
+                selectedSiteId: selected,
+                siteLabel: context.l10n.emergencyProjectSite,
+                projectRepository:
+                    widget.projectRepository ??
+                    (Firebase.apps.isEmpty
+                        ? null
+                        : ProjectRepository(
+                            firestoreService: FirestoreService(),
+                            organizationId: widget.organizationId,
+                          )),
+                onSiteChanged: (value) => setState(() => _siteId = value),
               ),
               if (selected != null) ...[
                 const SizedBox(height: AppSpacing.sm),

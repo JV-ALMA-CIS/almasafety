@@ -1,4 +1,5 @@
 import '../../../l10n/l10n.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/services/firestore_service.dart';
@@ -6,11 +7,11 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/widgets/accent_card.dart';
-import '../../../core/widgets/choice_list.dart';
 import '../../../core/widgets/dashboard_grid.dart';
 import '../../../core/widgets/dashboard_header.dart';
 import '../../../core/widgets/dashboard_section.dart';
 import '../../../core/widgets/kpi_card.dart';
+import '../../../core/widgets/project_site_picker.dart';
 import '../../../routing/app_routes.dart';
 import '../../authentication/domain/app_role.dart';
 import '../../authentication/domain/membership.dart';
@@ -21,6 +22,7 @@ import '../../hazards/data/hazard_repository.dart';
 import '../../hazards/domain/hazard.dart';
 import '../../incidents/data/incident_repository.dart';
 import '../../incidents/domain/incident.dart';
+import '../../organizations/data/project_repository.dart';
 import '../../organizations/data/site_repository.dart';
 import '../../organizations/domain/organization_record_status.dart';
 import '../../organizations/domain/site.dart';
@@ -66,11 +68,13 @@ class SafetyOfficerDashboardScreen extends StatefulWidget {
     required this.membershipStatus,
     this.organizationId,
     this.userName,
+    this.uid = '',
     this.hazardRepository,
     this.incidentRepository,
     this.correctiveActionRepository,
     this.safetyAlertRepository,
     this.siteRepository,
+    this.projectRepository,
     this.preStartCheckService,
     this.safetyPlanService,
     this.safetyReviewService,
@@ -83,12 +87,16 @@ class SafetyOfficerDashboardScreen extends StatefulWidget {
   final String? organizationId;
   final String? userName;
 
+  /// The officer's own uid (remembers her project choice); '' in tests.
+  final String uid;
+
   /// Injected in tests; production builds construct real ones.
   final HazardRepository? hazardRepository;
   final IncidentRepository? incidentRepository;
   final CorrectiveActionRepository? correctiveActionRepository;
   final SafetyAlertRepository? safetyAlertRepository;
   final SiteRepository? siteRepository;
+  final ProjectRepository? projectRepository;
   final PreStartCheckService? preStartCheckService;
   final SafetyPlanService? safetyPlanService;
   final SafetyReviewService? safetyReviewService;
@@ -322,18 +330,23 @@ class _SafetyOfficerDashboardScreenState
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    ChoiceList<String>(
-                      label: l10n.dashSite,
-                      items: [
-                        for (final site in sites)
-                          ChoiceItem(
-                            value: site.id,
-                            title: site.name,
-                            icon: Icons.location_city,
-                          ),
-                      ],
-                      selected: selected,
-                      onChanged: (value) =>
+                    // Project-first: the officer picks her project once;
+                    // a single-site project needs no site choice at all.
+                    ProjectSitePicker(
+                      organizationId: organizationId,
+                      uid: widget.uid,
+                      sites: sites,
+                      selectedSiteId: selected,
+                      siteLabel: l10n.dashSite,
+                      projectRepository:
+                          widget.projectRepository ??
+                          (Firebase.apps.isEmpty
+                              ? null
+                              : ProjectRepository(
+                                  firestoreService: _firestore,
+                                  organizationId: organizationId,
+                                )),
+                      onSiteChanged: (value) =>
                           setState(() => _preStartSiteId = value),
                     ),
                     if (selected != null) ...[

@@ -953,3 +953,33 @@ describe("missing and overdue meetings from the schedule", () => {
     }
   });
 });
+
+describe("project induction blocks recording a daily meeting", () => {
+  async function enforceInduction(inductForeman) {
+    const {Timestamp} = require("firebase-admin/firestore");
+    await db.doc(`${O}/induction_programmes/project-1`).set({
+      currentVersionId: "iv-1", enforcementStartedAt: Timestamp.now(),
+      awaitingSignOffUids: []});
+    if (inductForeman) {
+      await db.doc(`${O}/induction_records/project-1__foreman-1`).set({
+        status: "inducted", versionId: "iv-1",
+        inductedAt: Timestamp.now(), validUntil: null});
+    }
+  }
+
+  test("a Foreman who has not completed project induction cannot " +
+    "start today's meeting; the Safety Officer still can", async () => {
+    await enforceInduction(false);
+    await expect(start("foreman-1", [ref("e-roof")]))
+      .rejects.toThrow(/induction/);
+    const byOfficer = await start("so-1", [ref("e-roof")]);
+    expect(byOfficer.id).toBeTruthy();
+  });
+
+  test("once inducted on the current version he can record again",
+    async () => {
+      await enforceInduction(true);
+      const started = await start("foreman-1", [ref("e-roof")]);
+      expect(started.id).toBeTruthy();
+    });
+});

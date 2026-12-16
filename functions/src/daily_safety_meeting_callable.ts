@@ -275,6 +275,8 @@ import {
 import {changedFields, meetingAuditEntry} from "./meeting_audit";
 import {changeConcerns} from "./meeting_concern_count";
 import {siteTimeZone} from "./schedule_model";
+import {projectInductionStatus} from "./induction_status";
+import {INDUCTION_BLOCK_MESSAGES} from "./induction_model";
 import {
   readSubmissionParts,
   snapshotSubmission,
@@ -414,6 +416,10 @@ export interface ActiveRecorder {
  *   [siteId] in their own `siteIds` (a subcontractor crew member running
  *   their own crew's toolbox talk, never another crew's).
  *
+ * Foreman and subcontractor recorders must additionally be cleared by
+ * the site's project induction where that project has induction in
+ * enforcement; the company Safety Officer is exempt.
+ *
  * @param {CallableRequest} request the incoming callable request.
  * @param {string} organizationId the organization the action targets.
  * @param {string} siteId the site the action targets.
@@ -452,6 +458,26 @@ export async function requireActiveRecorder(
     role === "worker" && workerType === "subcontractor" && atSite;
   if (!isForeman && !isSafetyOfficer && !isSubcontractorWorker) {
     throw denied();
+  }
+
+  // Project induction blocks recording: a Foreman or subcontractor
+  // recorder who has not completed this project's induction (or owes
+  // its re-acknowledgement) cannot record its daily meetings. The
+  // company Safety Officer leads induction and is never blocked here;
+  // awaiting sign-off never blocks (B1).
+  if (!isSafetyOfficer) {
+    const site = (await getFirestore().doc(
+      `organizations/${organizationId}/sites/${siteId}`).get()).data();
+    const projectId = typeof site?.projectId === "string" &&
+      site.projectId ? site.projectId : null;
+    if (projectId) {
+      const {block} = await projectInductionStatus(organizationId,
+        projectId, uid, new Date());
+      if (block) {
+        throw new HttpsError("failed-precondition",
+          INDUCTION_BLOCK_MESSAGES[block]);
+      }
+    }
   }
 
   return {

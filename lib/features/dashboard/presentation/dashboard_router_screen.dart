@@ -110,6 +110,7 @@ class DashboardRouterScreen extends StatelessWidget {
         membershipStatus: sessionController.activeMembership!.status,
         organizationId: sessionController.activeOrganizationId,
         userName: sessionController.profile?.name,
+        uid: sessionController.profile?.uid ?? '',
         hazardRepository: hazardRepository,
         incidentRepository: incidentRepository,
         correctiveActionRepository: correctiveActionRepository,

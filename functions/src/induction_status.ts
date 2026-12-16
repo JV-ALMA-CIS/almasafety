@@ -113,3 +113,27 @@ export async function projectInductionStatuses(
     recordState(records[i].data()), u, now)));
   return out;
 }
+
+/**
+ * The people among [uids] who may NOT be assigned work on [projectId]
+ * because project induction blocks them (not inducted, re-acknowledgement
+ * due, or expired). Empty when the project has no induction programme in
+ * enforcement, when [projectId] is null, or when nobody is blocked.
+ * Awaiting sign-off never blocks (B1).
+ *
+ * @param {string} organizationId the organization.
+ * @param {string | null} projectId the project, or null.
+ * @param {string[]} uids the people.
+ * @param {Date} now the time.
+ * @return {Promise<string[]>} the blocked uids, in input order.
+ */
+export async function inductionBlockedUids(
+  organizationId: string, projectId: string | null, uids: string[],
+  now: Date,
+): Promise<string[]> {
+  if (!projectId || uids.length === 0) return [];
+  const statuses = await projectInductionStatuses(organizationId, projectId,
+    uids, now);
+  return uids.filter((u) =>
+    inductionBlock(statuses.get(u) ?? "notApplicable") !== null);
+}

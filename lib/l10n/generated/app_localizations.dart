@@ -16170,6 +16170,18 @@ abstract class AppLocalizations {
   /// **'{count} file(s) attached.'**
   String indEvidenceAdded(Object count);
 
+  /// Induction register: open an attached evidence document.
+  ///
+  /// In en, this message translates to:
+  /// **'Open document'**
+  String get indEvidenceOpen;
+
+  /// Induction register: evidence document could not be opened.
+  ///
+  /// In en, this message translates to:
+  /// **'The document could not be opened on this device.'**
+  String get indEvidenceOpenFailed;
+
   /// UPGRADE PHASE 3b: project induction.
   ///
   /// In en, this message translates to:

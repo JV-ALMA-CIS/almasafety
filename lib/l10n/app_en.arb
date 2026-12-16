@@ -13184,6 +13184,14 @@
   "@indEvidenceAdded": {
     "description": "Induction evidence attached confirmation."
   },
+  "indEvidenceOpen": "Open document",
+  "@indEvidenceOpen": {
+    "description": "Induction register: open an attached evidence document."
+  },
+  "indEvidenceOpenFailed": "The document could not be opened on this device.",
+  "@indEvidenceOpenFailed": {
+    "description": "Induction register: evidence document could not be opened."
+  },
   "indAcknowledgedHere": "Acknowledged",
   "@indAcknowledgedHere": {
     "description": "UPGRADE PHASE 3b: project induction."

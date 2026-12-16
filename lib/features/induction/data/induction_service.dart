@@ -297,6 +297,17 @@ class InductionService {
     );
   }
 
+  /// A short-lived download URL for a stored evidence [path], so the
+  /// legal-record documents (Safety Plan, signed forms) can be opened
+  /// from the register. Storage rules still gate the read.
+  Future<String> evidenceDownloadUrl(String path) async {
+    try {
+      return await FirebaseStorage.instance.ref(path).getDownloadURL();
+    } on Object catch (e) {
+      throw DataException('Failed to open the evidence file.', cause: e);
+    }
+  }
+
   /// Attaches already-uploaded [files] to a session (the project's
   /// Safety Plan, discussion record, signed acknowledgement/consent
   /// forms). The conductor (Safety Officer or Site Manager) only.

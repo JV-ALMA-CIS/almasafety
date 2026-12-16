@@ -562,71 +562,148 @@ async function siteCrewUids(
 }
 
 /**
- * Daily (05:00 Africa/Nairobi): reminders for TODAY's scheduled
- * activities — each assigned person gets their activity reminders
- * (PPE, hazards, controls from the verified baseline), and the
- * organisation's Safety Officers get one digest per site listing
- * today's activities with a prompt to check occupants, visitors and
- * access controls. One notification id per person/activity/day, so
- * a re-run of the same day never double-sends.
+ * Work at height in today's text (an activity name, or one of its
+ * verified PPE/hazard/control lines): scaffolding, roofing, ladders,
+ * facades and the like. This is risk-triggered alerting only — the
+ * wording never changes the underlying requirements reminders.
  */
-export const sendDailyActivityReminders = onSchedule(
-  {schedule: "0 5 * * *", timeZone: "Africa/Nairobi"},
-  async () => {
-    const db = getFirestore();
-    const today = new Date().toLocaleDateString("en-CA",
-      {timeZone: "Africa/Nairobi"});
-    const orgs = await db.collection("organizations").get();
-    for (const orgDoc of orgs.docs) {
-      const organizationId = orgDoc.id;
-      try {
-        const weeks = await db.collection(
-          `organizations/${organizationId}/work_schedules`)
-          .where("status", "==", "issued").get();
-        const officers = await safetyOfficersOf(organizationId);
-        for (const weekDoc of weeks.docs) {
-          const week = weekDoc.data();
-          const siteId = typeof week.siteId === "string" ?
-            week.siteId : null;
-          const entries = await weekDoc.ref.collection("entries")
-            .where("status", "==", "scheduled").get();
-          const todays = entries.docs.filter((d) => {
-            const days = d.data().days;
-            return Array.isArray(days) && days.includes(today);
+const HEIGHT_RISK = /scaffold|roof|height|ladder|facade|cladding|demolition/i;
+
+/**
+ * Work that puts other people on site at risk — renovation, demolition,
+ * roofing or scaffolding on an occupied or visited site — prompting
+ * the Safety Officer to check occupants and visitors.
+ */
+const OCCUPANCY_RISK =
+  /renovation|refurb|demolition|scaffold|roof|fit.?out|alteration/i;
+
+/**
+ * One person's harness reminder for today's height work.
+ *
+ * @param {string} organizationId the organization.
+ * @param {string} siteId the site.
+ * @param {string} scheduleId the week's id.
+ * @param {string} today yyyy-MM-dd.
+ * @param {string[]} recipientUids the people on height-risk entries.
+ */
+async function sendHarnessReminders(
+  organizationId: string, siteId: string, scheduleId: string, today: string,
+  recipientUids: string[],
+): Promise<void> {
+  const recipients = await eligibleRecipients(organizationId, recipientUids);
+  for (const recipient of recipients) {
+    try {
+      await createNotification({
+        organizationId, recipientUid: recipient, type: "safetyAlert",
+        title: "Harness reminder for today's height work",
+        message: "Today's work includes work at height. Before you " +
+          "start, check your harness and lanyard, clip on at a secure " +
+          "anchor point, and keep tied off while you move.",
+        relatedEntityType: "workSchedule",
+        relatedEntityId: scheduleId,
+        id: `daily-harness-${scheduleId}-${today}-${recipient}`
+          .replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 128),
+        alert: {kind: "activityReminder", siteId},
+      });
+    } catch (e) {
+      logger.error("Could not send the daily harness reminder", e);
+    }
+  }
+}
+
+/**
+ * Daily reminders for TODAY's scheduled activities: each assigned person
+ * gets their activity reminders (PPE, hazards, controls from the
+ * verified baseline); people on height-risk work additionally get a
+ * harness reminder; and the organisation's Safety Officers get one
+ * digest per site listing today's activities — with an
+ * occupants/visitors/access-controls prompt only when today's work is
+ * renovation-, demolition- or height-type work at the site. One
+ * notification id per person/activity/day (and per person for the
+ * harness and officer digests), so a re-run of the same day never
+ * double-sends.
+ *
+ * @param {Date} now the instant to take "today" (Africa/Nairobi) from.
+ */
+export async function runDailyActivityReminders(now: Date): Promise<void> {
+  const db = getFirestore();
+  const today = now.toLocaleDateString("en-CA",
+    {timeZone: "Africa/Nairobi"});
+  const orgs = await db.collection("organizations").get();
+  for (const orgDoc of orgs.docs) {
+    const organizationId = orgDoc.id;
+    try {
+      const weeks = await db.collection(
+        `organizations/${organizationId}/work_schedules`)
+        .where("status", "==", "issued").get();
+      const officers = await safetyOfficersOf(organizationId);
+      for (const weekDoc of weeks.docs) {
+        const week = weekDoc.data();
+        const siteId = typeof week.siteId === "string" ?
+          week.siteId : null;
+        const entries = await weekDoc.ref.collection("entries")
+          .where("status", "==", "scheduled").get();
+        const todays = entries.docs.filter((d) => {
+          const days = d.data().days;
+          return Array.isArray(days) && days.includes(today);
+        });
+        if (todays.length === 0) continue;
+        await sendActivityReminders(organizationId, weekDoc.id, undefined,
+          {idSuffix: `-daily-${today}`, days: [today]});
+        const lines = todays.map((d) => activityReminderLine(d.data()));
+        const todayText = lines.join("\n");
+        if (siteId) {
+          const heightPeople = todays.flatMap((d) => {
+            if (!HEIGHT_RISK.test(activityReminderLine(d.data()))) {
+              return [];
+            }
+            const data = d.data();
+            return [typeof data.foremanUid === "string" ?
+              data.foremanUid : null,
+            ...(Array.isArray(data.crewUids) ? data.crewUids : [])]
+              .filter((u): u is string => typeof u === "string");
           });
-          if (todays.length === 0) continue;
-          await sendActivityReminders(organizationId, weekDoc.id, undefined,
-            {idSuffix: `-daily-${today}`, days: [today]});
-          if (siteId && officers.length > 0) {
-            const lines = todays.map((d) =>
-              activityReminderLine(d.data()));
-            const message = [
-              ...lines,
-              "Reminder: check occupants, visitors, access controls " +
-              "and welfare facilities for today's work.",
-            ].join("\n");
-            for (const officer of officers) {
-              try {
-                await createNotification({
-                  organizationId, recipientUid: officer,
-                  type: "safetyAlert",
-                  title: `Today on site: ${todays.length} ` +
-                    (todays.length === 1 ? "activity" : "activities"),
-                  message: message.slice(0, 2000),
-                  relatedEntityType: "workSchedule",
-                  relatedEntityId: weekDoc.id,
-                  id: `daily-officer-${weekDoc.id}-${today}-${officer}`
-                    .replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 128),
-                  alert: {kind: "activityReminder", siteId},
-                });
-              } catch (e) {
-                logger.error("Could not send the daily officer reminder", e);
-              }
+          if (heightPeople.length > 0) {
+            await sendHarnessReminders(organizationId, siteId, weekDoc.id,
+              today, heightPeople);
+          }
+        }
+        if (siteId && officers.length > 0) {
+          const message = [
+            ...lines,
+            ...(OCCUPANCY_RISK.test(todayText) ?
+              ["Reminder: check occupants, visitors, access controls " +
+              "and welfare facilities for today's work."] : []),
+          ].join("\n");
+          for (const officer of officers) {
+            try {
+              await createNotification({
+                organizationId, recipientUid: officer,
+                type: "safetyAlert",
+                title: `Today on site: ${todays.length} ` +
+                  (todays.length === 1 ? "activity" : "activities"),
+                message: message.slice(0, 2000),
+                relatedEntityType: "workSchedule",
+                relatedEntityId: weekDoc.id,
+                id: `daily-officer-${weekDoc.id}-${today}-${officer}`
+                  .replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 128),
+                alert: {kind: "activityReminder", siteId},
+              });
+            } catch (e) {
+              logger.error("Could not send the daily officer reminder", e);
             }
           }
         }
-      } catch (e) {
-        logger.error("Daily activity reminders failed", e);
       }
+    } catch (e) {
+      logger.error("Daily activity reminders failed", e);
     }
+  }
+}
+
+/** The 05:00 Africa/Nairobi daily run — see [runDailyActivityReminders]. */
+export const sendDailyActivityReminders = onSchedule(
+  {schedule: "0 5 * * *", timeZone: "Africa/Nairobi"},
+  async () => {
+    await runDailyActivityReminders(new Date());
   });

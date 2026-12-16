@@ -71,7 +71,8 @@ import {
   prepareSafetyReviewRebase,
 } from "./safety_review_callable";
 import {currentSiteMonday} from "./safety_review_model";
-import {projectInductionStatuses} from "./induction_status";
+import {inductionBlockedUids, projectInductionStatuses} from
+  "./induction_status";
 import {
   ActiveStop,
   BLOCK_MESSAGES,
@@ -285,20 +286,27 @@ function refuseIfBlocked(blocks: readonly ScheduleBlock[]): void {
 }
 
 /**
- * Validates the Foreman and crew against the site, inside [tx].
+ * Validates the Foreman and crew against the site, inside [tx]. Once the
+ * site's project has project induction in enforcement, every assigned
+ * person must also be cleared by it: a person who has not completed
+ * induction (or owes its re-acknowledgement) cannot be scheduled until
+ * they do. Urgent make-safe work is the one exemption
+ * ([skipInduction]): it never authorises normal work.
  *
  * @param {Transaction} tx the transaction.
  * @param {string} organizationId the organization.
  * @param {string} siteId the site.
  * @param {string} foremanUid the Foreman.
  * @param {string[]} crewUids the crew.
+ * @param {boolean} [skipInduction] urgent make-safe entries only.
  */
 async function requirePeople(
   tx: Transaction,
   organizationId: string,
   siteId: string,
   foremanUid: string | null,
-  crewUids: readonly string[]
+  crewUids: readonly string[],
+  skipInduction = false,
 ): Promise<void> {
   const db = getFirestore();
   const check = async (uid: string, role: string, label: string) => {
@@ -316,6 +324,23 @@ async function requirePeople(
   };
   if (foremanUid) await check(foremanUid, "foreman", "The Foreman");
   for (const uid of crewUids) await check(uid, "worker", "Each crew member");
+  if (!skipInduction) {
+    const people = [...(foremanUid ? [foremanUid] : []), ...crewUids];
+    if (people.length > 0) {
+      const site = (await tx.get(db.doc(
+        `organizations/${organizationId}/sites/${siteId}`))).data();
+      const projectId = typeof site?.projectId === "string" &&
+        site.projectId ? site.projectId : null;
+      const blocked = await inductionBlockedUids(organizationId, projectId,
+        people, new Date());
+      if (blocked.length > 0) {
+        throw precondition(`${blocked.length} assigned ` +
+          `${blocked.length === 1 ? "person has" : "people have"}` +
+          " not completed this project's induction and cannot be " +
+          "scheduled until induction is complete.");
+      }
+    }
+  }
 }
 
 /**
@@ -1183,7 +1208,7 @@ export const scheduleActivity = onCall(async (request) => {
         "That activity is already scheduled this week; change it instead.");
     }
     await requirePeople(tx, organizationId, week.siteId, foremanUid,
-      crewUids);
+      crewUids, kind === "urgentMakeSafe");
     const entryRef = ref.collection("entries").doc();
     const assignedPeople = [...(foremanUid ? [foremanUid] : []), ...crewUids];
     let writeBriefings: (() => void) | undefined;

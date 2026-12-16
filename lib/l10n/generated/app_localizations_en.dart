@@ -9774,6 +9774,13 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get indEvidenceOpen => 'Open document';
+
+  @override
+  String get indEvidenceOpenFailed =>
+      'The document could not be opened on this device.';
+
+  @override
   String get indAcknowledgedHere => 'Acknowledged';
 
   @override
