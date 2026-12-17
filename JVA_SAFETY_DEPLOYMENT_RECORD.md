@@ -382,3 +382,13 @@ Functions were deployed together.
 | Checked | Latest ready revision equals latest created for these 17 services; each answers and refuses a call without a sign-in |
 | Hosting | https://jva-safety.web.app, released 10:32 UTC; live `main.dart.js` identical to the build (sha256 prefix `dc7e60a5d21f37e2`) |
 | Not changed | Firestore rules and indexes, Storage rules, IAM, production data |
+
+## 2026-12-17 — Induction confirmed with the worker's own PIN (commit `9c5c007`)
+
+| Step | Result |
+|---|---|
+| Verification | Flutter: 1,832 tests passed. Server: 1,268 passed |
+| Updated functions | `recordAssistedInductionAcknowledgement`, `recordAssistedLearning`, `recordAssistedBriefingAcknowledgement`, `startCrewSession` |
+| Checked | Latest ready revision equals latest created for these 4 services; each answers and refuses a call without a sign-in |
+| Hosting | https://jva-safety.web.app, released 11:10 UTC; live `main.dart.js` identical to the build (sha256 prefix `617f9eec1ef5829c`) |
+| Not changed | Firestore rules and indexes, Storage rules, IAM, production data |
