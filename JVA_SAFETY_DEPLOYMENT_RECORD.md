@@ -392,3 +392,15 @@ Functions were deployed together.
 | Checked | Latest ready revision equals latest created for these 4 services; each answers and refuses a call without a sign-in |
 | Hosting | https://jva-safety.web.app, released 11:10 UTC; live `main.dart.js` identical to the build (sha256 prefix `617f9eec1ef5829c`) |
 | Not changed | Firestore rules and indexes, Storage rules, IAM, production data |
+
+## 2026-12-17 — Pop-up repair, readable reminders, grouped notifications (commit `c31f4fb`)
+
+| Step | Result |
+|---|---|
+| Verification | Server: 1,272 tests passed. Flutter: full run 1,837 passed and 2 new tests failed on faults in the tests; corrected, then the notifications and core tests passed (195). The full run was not repeated |
+| Updated functions | 185, every function whose code reaches the changed notification, reminder, briefing or schedule code. No new or removed functions |
+| Checked | Latest ready revision equals latest created for all 250 us-central1 services; a sample of five refuses calls without a sign-in |
+| Hosting | https://jva-safety.web.app, released 12:37 UTC; live `main.dart.js` identical to the build (sha256 prefix `868ac6a41ee0e968`) |
+| Production data | Owner-approved: two unread test reminders of 2026-12-15 deleted from `organizations/demo/notifications` (one worker, one Foreman). Their event, delivery and history records remain |
+| Not changed | Firestore rules and indexes, Storage rules, IAM |
+| Not tested | A pop-up on a real phone |
