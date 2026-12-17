@@ -109,10 +109,6 @@ String localizedInductionError(AppLocalizations l10n, Object error) {
     return l10n.indErrSessionOutdated;
   }
   if (message.startsWith('On a shared device')) return l10n.indErrSharedSignIn;
-  if (message.startsWith('The worker must sign in') ||
-      message.startsWith("The worker's sign-in could not be confirmed")) {
-    return l10n.indErrWorkerSignIn;
-  }
   if (message.startsWith('That is the same Kiswahili')) {
     return l10n.indErrSameKiswahili;
   }
@@ -125,9 +121,6 @@ String localizedInductionError(AppLocalizations l10n, Object error) {
   }
   if (message.contains(' is missing') || message.contains('same sections')) {
     return l10n.indErrIncomplete;
-  }
-  if (message.startsWith('That is a different account')) {
-    return l10n.indWrongAccount;
   }
   return switch (error) {
     PermissionDeniedException() => l10n.errorPermissionDenied,

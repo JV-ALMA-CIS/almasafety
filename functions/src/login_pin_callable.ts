@@ -26,15 +26,15 @@ import {
 } from "crypto";
 import {getAuth} from "firebase-admin/auth";
 import {
-  DocumentReference, FieldValue, Timestamp, getFirestore,
+  DocumentReference, FieldValue, Timestamp, Transaction, getFirestore,
 } from "firebase-admin/firestore";
 import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
 
 /** How fresh the password sign-in must be to set a PIN or trust a device. */
 const FRESH_PASSWORD_SECONDS = 10 * 60;
-export const PIN_LOCK_AFTER = 5;
-export const PIN_PASSWORD_AFTER = 10;
-export const PIN_LOCK_MINUTES = 15;
+const PIN_LOCK_AFTER = 5;
+const PIN_PASSWORD_AFTER = 10;
+const PIN_LOCK_MINUTES = 15;
 const MAX_DEVICES = 10;
 
 /**
@@ -64,7 +64,7 @@ export function pinArg(value: unknown): string {
  * @param {string} salt its random salt.
  * @return {Buffer} the stored form.
  */
-export function hashPin(pin: string, salt: string): Buffer {
+function hashPin(pin: string, salt: string): Buffer {
   return scryptSync(pin, salt, 32);
 }
 
@@ -85,6 +85,60 @@ export function sameHash(storedHex: unknown, actual: Buffer): boolean {
   if (typeof storedHex !== "string") return false;
   const stored = Buffer.from(storedHex, "hex");
   return stored.length === actual.length && timingSafeEqual(stored, actual);
+}
+
+/**
+ * A person confirms with their own PIN on somebody else's device. Wrong
+ * PINs are counted per person, on all devices together: 5 lock it for 15
+ * minutes, 10 need a new PIN. The caller must already have checked that
+ * this device may ask for THIS person, so nobody can try PINs or lock out
+ * people they have nothing to do with.
+ *
+ * @param {string} workerUid the person.
+ * @param {unknown} value the PIN they entered.
+ * @param {Function} onRight writes to make with a right PIN.
+ * @return {Promise<void>} completes only when the PIN is right.
+ */
+export async function confirmWorkerPin(workerUid: string, value: unknown,
+  onRight?: (tx: Transaction) => void): Promise<void> {
+  const pin = pinArg(value);
+  const db = getFirestore();
+  const pinRef = db.doc(`login_pins/${workerUid}`);
+  // One transaction per try, so tries sent together are still counted.
+  const result = await db.runTransaction(async (tx) => {
+    const stored = (await tx.get(pinRef)).data();
+    const failed: number = stored?.crewFailedAttempts ?? 0;
+    if (!stored || failed >= PIN_PASSWORD_AFTER) return "noPin";
+    const lockedUntil = (stored.crewLockedUntil as Timestamp | null)
+      ?.toMillis();
+    if (lockedUntil && lockedUntil > Date.now()) return "locked";
+    if (!sameHash(stored.pinHash, hashPin(pin, stored.salt))) {
+      const now = failed + 1;
+      tx.update(pinRef, {
+        crewFailedAttempts: now,
+        crewLockedUntil: now === PIN_LOCK_AFTER ?
+          Timestamp.fromMillis(Date.now() + PIN_LOCK_MINUTES * 60 * 1000) :
+          null,
+      });
+      if (now >= PIN_PASSWORD_AFTER) return "noPin";
+      return now === PIN_LOCK_AFTER ? "locked" : "wrong";
+    }
+    tx.update(pinRef, {crewFailedAttempts: 0, crewLockedUntil: null});
+    onRight?.(tx);
+    return "ok";
+  });
+  if (result === "locked") {
+    throw new HttpsError("resource-exhausted",
+      "Too many wrong PINs. Wait 15 minutes.", {reason: "locked"});
+  }
+  if (result === "wrong") {
+    throw new HttpsError("permission-denied", "That PIN is not right.",
+      {reason: "wrong-pin"});
+  }
+  if (result === "noPin") {
+    throw new HttpsError("failed-precondition",
+      "This person must choose a new PIN first.", {reason: "no-pin"});
+  }
 }
 
 /**

@@ -75,6 +75,7 @@ import {
   operationalScope,
   validateVideoApprovalDecision,
 } from "./permissions";
+import {confirmWorkerPin} from "./login_pin_callable";
 import {requiredString} from "./safety_plan_model";
 import {BaselineItem} from "./schedule_model";
 import {
@@ -2017,20 +2018,25 @@ function requireSelfMethod(raw: unknown): "ownDevice" | "sharedDevice" {
 
 /**
  * FOREMAN-ASSISTED confirmation: the caller is an active Foreman, the
- * worker is someone else on one of the Foreman's sites, and
- * `workerIdToken` is THAT worker's ID token from a sign-in made in the last
- * 10 minutes (verified here, revocation checked).
+ * worker is someone else on one of the Foreman's sites, and the worker
+ * confirms with their own 4-digit PIN (`workerPin`), or, from an app made
+ * before PINs, with THEIR ID token from a sign-in made in the last 10
+ * minutes (`workerIdToken`; verified here, revocation checked).
  *
  * @param {CallableRequest} request the request.
  * @param {string} organizationId the organization.
- * @return {Promise<object>} the Foreman, the worker and the sign-in time.
+ * @return {Promise<object>} the Foreman, the worker, and when and how the
+ *     worker confirmed.
  */
 async function requireWorkerConfirmation(
   request: CallableRequest,
   organizationId: string
-): Promise<{foreman: Caller; worker: Caller; confirmedAt: Date}> {
+): Promise<{foreman: Caller; worker: Caller; confirmedAt: Date;
+  confirmedWith: "pin" | "password"}> {
   const workerUid = arg(request, "workerUid", 128);
-  const workerIdToken = arg(request, "workerIdToken", 8192);
+  const workerPin = (request.data ?? {}).workerPin;
+  const workerIdToken = workerPin === undefined ?
+    arg(request, "workerIdToken", 8192) : null;
   const foreman = await loadCaller(request, organizationId);
   if (!isActiveMembership(foreman.membership) ||
     foreman.membership?.role !== "foreman") {
@@ -2039,6 +2045,23 @@ async function requireWorkerConfirmation(
   if (workerUid === foreman.uid) {
     throw new HttpsError("invalid-argument",
       "Acknowledge your own learning on your own account.");
+  }
+  const db = getFirestore();
+  const [workerProfile, workerMembership] = await Promise.all([
+    db.doc(`users/${workerUid}`).get(),
+    db.doc(`users/${workerUid}/memberships/${organizationId}`).get(),
+  ]);
+  const worker: Caller = {uid: workerUid, profile: workerProfile.data(),
+    membership: workerMembership.data(), isAdmin: false};
+  if (workerProfile.data()?.accountStatus !== "active" || !isLearner(worker)) {
+    throw denied();
+  }
+  const workerSites: string[] = worker.membership?.siteIds ?? [];
+  const foremanSites: string[] = foreman.membership?.siteIds ?? [];
+  if (!workerSites.some((s) => foremanSites.includes(s))) throw denied();
+  if (workerIdToken === null) {
+    await confirmWorkerPin(workerUid, workerPin);
+    return {foreman, worker, confirmedAt: new Date(), confirmedWith: "pin"};
   }
   let decoded;
   try {
@@ -2054,20 +2077,7 @@ async function requireWorkerConfirmation(
     throw new HttpsError("unauthenticated",
       "The worker must sign in themselves, just now, to confirm.");
   }
-  const db = getFirestore();
-  const [workerProfile, workerMembership] = await Promise.all([
-    db.doc(`users/${workerUid}`).get(),
-    db.doc(`users/${workerUid}/memberships/${organizationId}`).get(),
-  ]);
-  const worker: Caller = {uid: workerUid, profile: workerProfile.data(),
-    membership: workerMembership.data(), isAdmin: false};
-  if (workerProfile.data()?.accountStatus !== "active" || !isLearner(worker)) {
-    throw denied();
-  }
-  const workerSites: string[] = worker.membership?.siteIds ?? [];
-  const foremanSites: string[] = foreman.membership?.siteIds ?? [];
-  if (!workerSites.some((s) => foremanSites.includes(s))) throw denied();
-  return {foreman, worker,
+  return {foreman, worker, confirmedWith: "password",
     confirmedAt: new Date((decoded.auth_time ?? 0) * 1000)};
 }
 
@@ -2088,6 +2098,7 @@ async function writeVideoAcknowledgement(p: {
   method: "ownDevice" | "sharedDevice" | "assisted";
   enteredBy: string;
   credentialConfirmedAt: Date | null;
+  confirmedWith?: "pin" | "password";
   capturedAt: Date | null;
   clientRequestId: string | null;
   assistedSegments?: number[][];
@@ -2147,6 +2158,7 @@ async function writeVideoAcknowledgement(p: {
       enteredBy: p.enteredBy,
       method: p.method,
       credentialConfirmedAt: p.credentialConfirmedAt,
+      confirmedWith: p.confirmedWith ?? null,
       subject: subjectRecord,
       coverage,
       statementVersion: ACK_STATEMENT_VERSION,
@@ -2209,8 +2221,8 @@ export const acknowledgeLearning = onCall(async (request) => {
 /**
  * FOREMAN-ASSISTED video acknowledgement, for a worker without a phone:
  * the Foreman (of a site the worker is assigned to) played the video and
- * the WORKER confirms on the Foreman's device by signing in with their OWN
- * credentials ([requireWorkerConfirmation]). The acknowledgement is the
+ * the WORKER confirms on the Foreman's device with their OWN PIN
+ * ([requireWorkerConfirmation]). The acknowledgement is the
  * worker's (`declaredBy`), entered by the Foreman (`enteredBy`). Online only.
  */
 export const recordAssistedLearning = onCall(async (request) => {
@@ -2221,13 +2233,14 @@ export const recordAssistedLearning = onCall(async (request) => {
   const question = optionalText(data.question, "question", 1000);
   const capturedAt = capturedMoment(data.capturedAt, "capturedAt",
     60 * 60 * 1000);
-  const {foreman, worker, confirmedAt} =
+  const {foreman, worker, confirmedAt, confirmedWith} =
     await requireWorkerConfirmation(request, organizationId);
   const {file} = await loadWatchable(organizationId, worker,
     subject.videoId, subject.versionId, subject.language);
   return writeVideoAcknowledgement({organizationId, worker, subject, answers,
     question, method: "assisted", enteredBy: foreman.uid,
-    credentialConfirmedAt: confirmedAt, capturedAt, clientRequestId: null,
+    credentialConfirmedAt: confirmedAt, confirmedWith, capturedAt,
+    clientRequestId: null,
     assistedSegments: mergeSegments(data.segments, file.durationSeconds)});
 });
 
@@ -2349,6 +2362,7 @@ async function writeBriefingAcknowledgement(p: {
   enteredBy: string;
   foremanSiteIds: string[] | null;
   credentialConfirmedAt: Date | null;
+  confirmedWith?: "pin" | "password";
   capturedAt: Date | null;
   clientRequestId: string | null;
 }): Promise<Record<string, unknown>> {
@@ -2381,6 +2395,7 @@ async function writeBriefingAcknowledgement(p: {
       enteredBy: p.enteredBy,
       method: p.method,
       credentialConfirmedAt: p.credentialConfirmedAt,
+      confirmedWith: p.confirmedWith ?? null,
       statementVersion: BRIEFING_ACK_STATEMENT_VERSION,
       statements: BRIEFING_ACK_STATEMENTS,
       answers: p.answers,
@@ -2446,7 +2461,7 @@ export const acknowledgeAlternativeBriefing = onCall(async (request) => {
 
 /**
  * FOREMAN-ASSISTED acknowledgement of an in-person briefing: the worker
- * confirms on the Foreman's device with their OWN fresh sign-in
+ * confirms on the Foreman's device with their OWN PIN
  * ([requireWorkerConfirmation]). Online only.
  */
 export const recordAssistedBriefingAcknowledgement = onCall(
@@ -2459,12 +2474,12 @@ export const recordAssistedBriefingAcknowledgement = onCall(
     const question = optionalText(data.question, "question", 1000);
     const capturedAt = capturedMoment(data.capturedAt, "capturedAt",
       60 * 60 * 1000);
-    const {foreman, worker, confirmedAt} =
+    const {foreman, worker, confirmedAt, confirmedWith} =
       await requireWorkerConfirmation(request, organizationId);
     return writeBriefingAcknowledgement({organizationId, briefingId, worker,
       answers, question, method: "assisted", enteredBy: foreman.uid,
       foremanSiteIds: foreman.membership?.siteIds ?? [],
-      credentialConfirmedAt: confirmedAt, capturedAt,
+      credentialConfirmedAt: confirmedAt, confirmedWith, capturedAt,
       clientRequestId: null});
   });
 

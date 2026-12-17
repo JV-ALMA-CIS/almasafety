@@ -5,6 +5,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 
 import '../../../core/errors/app_exception.dart';
+import '../../../core/services/pin_login_service.dart';
 import '../../organizations/data/organization_admin_service.dart';
 import '../domain/induction_models.dart';
 
@@ -39,7 +40,9 @@ class InductionService {
           .call<Map<Object?, Object?>>(data);
       return result.data;
     } on FirebaseFunctionsException catch (e) {
-      // A fresh sign-in is needed (shared device or assisted): keep the
+      final pinProblem = PinLoginService.confirmationProblem(e);
+      if (pinProblem != null) throw pinProblem;
+      // A fresh sign-in is needed (shared device): keep the
       // server's reason instead of a generic permission refusal.
       if (e.code == 'unauthenticated') {
         throw AuthException(
@@ -236,18 +239,18 @@ class InductionService {
     'answers': _allConfirmed,
   });
 
-  /// ASSISTED, on the conductor's device: [workerIdToken] is the worker's
-  /// own fresh sign-in on this device.
+  /// ASSISTED, on the conductor's device: [workerPin] is the
+  /// worker's own PIN.
   Future<void> acknowledgeAssisted({
     required String organizationId,
     required String sessionId,
     required String workerUid,
-    required String workerIdToken,
+    required String workerPin,
   }) => _call('recordAssistedInductionAcknowledgement', {
     'organizationId': organizationId,
     'sessionId': sessionId,
     'workerUid': workerUid,
-    'workerIdToken': workerIdToken,
+    'workerPin': workerPin,
     'answers': _allConfirmed,
   });
 

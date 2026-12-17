@@ -24,10 +24,7 @@ import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
 import {foremanCrew} from "./crew_callable";
 import {todaysMeetingDate} from "./field_day_context";
 import {scheduledEntriesOn} from "./field_operations";
-import {
-  PIN_LOCK_AFTER, PIN_LOCK_MINUTES, PIN_PASSWORD_AFTER, hashPin, hashSecret,
-  pinArg, sameHash,
-} from "./login_pin_callable";
+import {confirmWorkerPin, hashSecret, sameHash} from "./login_pin_callable";
 import {coversSite} from "./permissions";
 
 type Data = FirebaseFirestore.DocumentData;
@@ -162,7 +159,6 @@ export const startCrewSession = onCall(async (request) => {
   const organizationId = idValue(data.organizationId, "organizationId");
   const siteId = idValue(data.siteId, "siteId");
   const workerUid = idValue(data.workerUid, "workerUid");
-  const pin = pinArg(data.pin);
   const foreman = await requireForemanAt(request.auth?.uid, organizationId,
     siteId);
   const workerName = (await peopleOf(organizationId, siteId, foreman))
@@ -170,30 +166,10 @@ export const startCrewSession = onCall(async (request) => {
   if (workerName === undefined) throw denied();
 
   const db = getFirestore();
-  const pinRef = db.doc(`login_pins/${workerUid}`);
   const sessionRef = db.collection("crew_sessions").doc();
   const secret = randomBytes(32).toString("base64url");
   const expiresAt = Date.now() + CREW_SESSION_MINUTES * 60 * 1000;
-  // One transaction per try, so tries sent together are still counted.
-  const result = await db.runTransaction(async (tx) => {
-    const stored = (await tx.get(pinRef)).data();
-    const failed: number = stored?.crewFailedAttempts ?? 0;
-    if (!stored || failed >= PIN_PASSWORD_AFTER) return "noPin";
-    const lockedUntil = (stored.crewLockedUntil as Timestamp | null)
-      ?.toMillis();
-    if (lockedUntil && lockedUntil > Date.now()) return "locked";
-    if (!sameHash(stored.pinHash, hashPin(pin, stored.salt))) {
-      const now = failed + 1;
-      tx.update(pinRef, {
-        crewFailedAttempts: now,
-        crewLockedUntil: now === PIN_LOCK_AFTER ?
-          Timestamp.fromMillis(Date.now() + PIN_LOCK_MINUTES * 60 * 1000) :
-          null,
-      });
-      if (now >= PIN_PASSWORD_AFTER) return "noPin";
-      return now === PIN_LOCK_AFTER ? "locked" : "wrong";
-    }
-    tx.update(pinRef, {crewFailedAttempts: 0, crewLockedUntil: null});
+  await confirmWorkerPin(workerUid, data.pin, (tx) => {
     tx.create(sessionRef, {
       organizationId, siteId, workerUid, foremanUid: foreman.uid,
       secretHash: hashSecret(secret).toString("hex"),
@@ -206,20 +182,7 @@ export const startCrewSession = onCall(async (request) => {
       metadata: {foremanUid: foreman.uid, confirmedWith: "pin"},
       createdAt: FieldValue.serverTimestamp(),
     });
-    return "ok";
   });
-  if (result === "locked") {
-    throw new HttpsError("resource-exhausted",
-      "Too many wrong PINs. Wait 15 minutes.", {reason: "locked"});
-  }
-  if (result === "wrong") {
-    throw new HttpsError("permission-denied", "That PIN is not right.",
-      {reason: "wrong-pin"});
-  }
-  if (result === "noPin") {
-    throw new HttpsError("failed-precondition",
-      "This person must choose a new PIN first.", {reason: "no-pin"});
-  }
   return {id: sessionRef.id, secret, workerUid, name: workerName, expiresAt};
 });
 

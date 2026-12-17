@@ -7,6 +7,8 @@
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jva_safety/features/authentication/presentation/pin_widgets.dart';
+import 'package:jva_safety/core/services/pin_login_service.dart';
 import 'package:jva_safety/core/errors/app_exception.dart';
 import 'package:jva_safety/core/offline/outbox.dart';
 import 'package:jva_safety/features/authentication/domain/app_role.dart';
@@ -71,6 +73,8 @@ class _FakeInduction extends InductionService {
   InductionAckMethod? ackMethod;
   int registerCalls = 0;
   int assistedCalls = 0;
+  bool hasPin = true;
+  AppException? assistedFailure;
 
   /// Hooks letting a test change what the "server" returns next, as a
   /// reload after that action would see.
@@ -127,8 +131,13 @@ class _FakeInduction extends InductionService {
     required String organizationId,
     required String sessionId,
     required String workerUid,
-    required String workerIdToken,
+    required String workerPin,
   }) async {
+    if (workerPin == '5555') {
+      throw const PinLoginException(PinProblem.wrongPin);
+    }
+    if (assistedFailure case final failure?) throw failure;
+    if (!hasPin) throw const PinLoginException(PinProblem.passwordNeeded);
     calls.add('acknowledgeAssisted $sessionId $workerUid');
     onAcknowledgeAssisted?.call();
   }
@@ -165,18 +174,19 @@ class _FakeInduction extends InductionService {
   }
 }
 
-/// Stands in for the invitee signing in on the assisting device: returns
-/// [uid] (whoever the test says signed in) with a token.
+/// Stands in for the invitee choosing a PIN on the assisting device.
 class _FakeConfirmer extends WorkerCredentialConfirmer {
-  const _FakeConfirmer(this.uid);
+  const _FakeConfirmer([this.onChosen]);
 
-  final String uid;
+  final void Function(String workerUid, String pin)? onChosen;
 
   @override
-  Future<({String uid, String idToken})> confirm(
-    String email,
-    String password,
-  ) async => (uid: uid, idToken: 'token-$uid');
+  Future<void> choosePin({
+    required String workerUid,
+    required String email,
+    required String password,
+    required String pin,
+  }) async => onChosen?.call(workerUid, pin);
 }
 
 Widget _wrap(Widget child) => MaterialApp(
@@ -726,7 +736,7 @@ void main() {
         _FakeInduction service, {
         required bool isForeman,
         String currentUid = 'f-1',
-        WorkerCredentialConfirmer confirmer = const _FakeConfirmer('w-1'),
+        WorkerCredentialConfirmer confirmer = const _FakeConfirmer(),
       }) async {
         _tall(tester);
         await tester.pumpWidget(
@@ -768,16 +778,12 @@ void main() {
           await tester.tap(find.text(text));
           await tester.pump();
         }
-        await tester.enterText(
-          find.byKey(const ValueKey('assisted-email')),
-          'asha@example.com',
-        );
-        await tester.enterText(
-          find.byKey(const ValueKey('assisted-password')),
-          'synthetic-password',
-        );
-        await tester.pump();
         await tester.tap(find.byKey(const ValueKey('assisted-submit')));
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> enterPin(WidgetTester tester, String pin) async {
+        await tester.enterText(find.byType(PinEntryField), pin);
         await tester.pumpAndSettle();
       }
 
@@ -878,16 +884,11 @@ void main() {
         expect(service.assistedCalls, 0);
       });
 
-      testWidgets('assisted acknowledgement needs the invitee\'s own sign-in: '
-          'another account is refused in the dialog', (tester) async {
+      testWidgets('assisted acknowledgement needs the invitee\'s own PIN: '
+          'a wrong one is refused', (tester) async {
         final service = mineService();
         service.assisted = const [sessionS1];
-        await pumpMine(
-          tester,
-          service,
-          isForeman: true,
-          confirmer: const _FakeConfirmer('someone-else'),
-        );
+        await pumpMine(tester, service, isForeman: true);
         await tester.tap(find.byKey(const ValueKey('induction-ack-here-w-1')));
         await tester.pumpAndSettle();
         expect(find.text('SYNTHETIC Asha acknowledges'), findsOneWidget);
@@ -900,14 +901,68 @@ void main() {
           isNull,
         );
         await completeAssistedDialog(tester);
-        expect(
-          find.textContaining('That is a different account'),
-          findsOneWidget,
-        );
+        expect(find.text('SYNTHETIC Asha, enter your PIN'), findsOneWidget);
+        await enterPin(tester, '5555');
+        expect(find.text('That PIN is not right. Try again.'), findsOneWidget);
+        // Giving up leaves nothing recorded and the statements in place.
+        await tester.tap(find.text('Cancel').last);
+        await tester.pumpAndSettle();
+        expect(find.text('SYNTHETIC Asha acknowledges'), findsOneWidget);
         expect(
           service.calls.where((c) => c.startsWith('acknowledgeAssisted')),
           isEmpty,
         );
+      });
+
+      testWidgets('without a PIN yet, the invitee chooses one and goes on', (
+        tester,
+      ) async {
+        final service = mineService()..hasPin = false;
+        service.assisted = const [sessionS1];
+        final chosen = <String>[];
+        await pumpMine(
+          tester,
+          service,
+          isForeman: true,
+          confirmer: _FakeConfirmer((uid, pin) {
+            chosen.add('$uid:$pin');
+            service.hasPin = true;
+          }),
+        );
+        await tester.tap(find.byKey(const ValueKey('induction-ack-here-w-1')));
+        await tester.pumpAndSettle();
+        await completeAssistedDialog(tester);
+        await enterPin(tester, '1987');
+        expect(find.text('SYNTHETIC Asha, choose your PIN'), findsOneWidget);
+        final fields = find.descendant(
+          of: find.byType(Form),
+          matching: find.byType(TextFormField),
+        );
+        await tester.enterText(fields.at(0), 'asha@example.com');
+        await tester.enterText(fields.at(1), 'synthetic-password');
+        await tester.enterText(fields.at(2), '1987');
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+        expect(chosen, ['w-1:1987']);
+        await enterPin(tester, '1987');
+        expect(service.calls, contains('acknowledgeAssisted s-1 w-1'));
+      });
+
+      testWidgets('a closed session is explained, not blamed on the PIN', (
+        tester,
+      ) async {
+        final service = mineService()
+          ..assistedFailure = const DataException(
+            'This induction session has closed.',
+          );
+        service.assisted = const [sessionS1];
+        await pumpMine(tester, service, isForeman: true);
+        await tester.tap(find.byKey(const ValueKey('induction-ack-here-w-1')));
+        await tester.pumpAndSettle();
+        await completeAssistedDialog(tester);
+        await enterPin(tester, '1987');
+        expect(find.byType(PinEntryField), findsNothing);
+        expect(find.text('This induction session has closed.'), findsOneWidget);
       });
 
       testWidgets('a successful assisted acknowledgement reloads the '
@@ -940,6 +995,7 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('induction-ack-here-w-1')));
         await tester.pumpAndSettle();
         await completeAssistedDialog(tester);
+        await enterPin(tester, '1987');
         expect(service.calls, contains('acknowledgeAssisted s-1 w-1'));
         expect(service.assistedCalls, greaterThan(1));
         expect(find.text('SYNTHETIC Asha · Acknowledged'), findsOneWidget);

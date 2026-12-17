@@ -777,6 +777,45 @@ describe("inducting: each person acknowledges for themselves", () => {
     expect(await statusOf("worker-2")).toBe("awaitingSignOff");
   });
 
+  test("assisted with the person's own PIN, only for someone on the session",
+    async () => {
+      await publish();
+      const {sessionId} = await call(ind.startInductionSession, "so-1",
+        {projectId: "p-1", workerUids: ["worker-1"],
+          assistingForemanUid: "foreman-1"});
+      const acknowledge = (uid, workerUid, workerPin) =>
+        call(ind.recordAssistedInductionAcknowledgement, uid,
+          {sessionId, workerUid, workerPin, answers: ANSWERS});
+      const setPin = (uid, pin) => require("../lib/login_pin_callable")
+        .setLoginPin.run({auth: {uid, token: {
+          auth_time: Math.floor(Date.now() / 1000),
+          firebase: {sign_in_provider: "password"}}}, data: {pin},
+        rawRequest: {}});
+      await expect(acknowledge("foreman-1", "worker-1", "1987"))
+        .rejects.toMatchObject({details: {reason: "no-pin"}});
+      await setPin("worker-1", "1987");
+      await setPin("worker-2", "1990");
+      await expect(acknowledge("so-1", "worker-1", "1988"))
+        .rejects.toMatchObject({details: {reason: "wrong-pin"}});
+      // Nobody can try the PIN of someone who is not on the session, and
+      // no other device may ask for one.
+      await expect(acknowledge("foreman-1", "worker-2", "1988"))
+        .rejects.toThrow(/permission/);
+      await expect(acknowledge("worker-2", "worker-1", "1987"))
+        .rejects.toThrow(/permission/);
+      const tries = async (uid) => (await db.doc(`login_pins/${uid}`).get())
+        .data().crewFailedAttempts ?? 0;
+      expect(await tries("worker-2")).toBe(0);
+      expect(await tries("worker-1")).toBe(1);
+
+      await acknowledge("foreman-1", "worker-1", "1987");
+      expect((await db.doc(`${O}/induction_acknowledgements/` +
+        `${sessionId}__worker-1`).get()).data()).toMatchObject({
+        declaredBy: "worker-1", enteredBy: "foreman-1", method: "assisted",
+        confirmedWith: "pin"});
+      expect(await statusOf("worker-1")).toBe("inducted");
+    });
+
   test("a closed session never changes", async () => {
     await publish();
     const {sessionId} = await call(ind.startInductionSession, "so-1",

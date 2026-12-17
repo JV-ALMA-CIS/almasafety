@@ -7133,7 +7133,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get crewChoosePinBody =>
-      'Only once: sign in with your own email and password, so we know it is you. Your Foreman stays signed in.';
+      'Only once: sign in with your own email and password, so we know it is you. Nobody else is signed out.';
 
   @override
   String crewSignInFailed(String name) {
@@ -11183,12 +11183,8 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String indAssistedIntro(String name) {
-    return '$name reads each statement and signs in here with their own email and password. Nobody else may acknowledge for them.';
+    return '$name reads each statement, then confirms with their own PIN. Nobody else may acknowledge for them.';
   }
-
-  @override
-  String get indWrongAccount =>
-      'That is a different account. The person must sign in with their own account.';
 
   @override
   String get indMyCleared => 'You are cleared on this project.';
@@ -11325,10 +11321,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get indErrSharedSignIn =>
       'On a shared phone, sign out and sign in yourself, then acknowledge within 10 minutes.';
-
-  @override
-  String get indErrWorkerSignIn =>
-      'The person must sign in themselves, just now, to acknowledge.';
 
   @override
   String get indErrSameKiswahili =>

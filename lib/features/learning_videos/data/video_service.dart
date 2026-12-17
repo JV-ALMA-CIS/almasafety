@@ -8,6 +8,7 @@ import 'package:firebase_core/firebase_core.dart';
 import '../../../core/config/firebase_target.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/offline/outbox.dart';
+import '../../../core/services/pin_login_service.dart';
 import '../../organizations/data/organization_admin_service.dart';
 import '../../safety_plans/data/safety_plan_service.dart'
     show base64Chunks, sha256Hex;
@@ -50,7 +51,8 @@ class VideoService {
           .call<Map<Object?, Object?>>(data);
       return result.data;
     } on FirebaseFunctionsException catch (e) {
-      throw OrganizationAdminService.mapCallableError(e);
+      throw PinLoginService.confirmationProblem(e) ??
+          OrganizationAdminService.mapCallableError(e);
     }
   }
 
@@ -435,14 +437,14 @@ class VideoService {
     );
   }
 
-  /// Foreman-assisted: the worker confirmed with their own fresh sign-in
-  /// ([workerIdToken]). Online only. A video goes to
+  /// Foreman-assisted: the worker confirms with their own PIN
+  /// ([workerPin]). Online only. A video goes to
   /// `recordAssistedLearning`; an in-person briefing to its own
   /// `recordAssistedBriefingAcknowledgement`.
   Future<void> recordAssisted({
     required String organizationId,
     required String workerUid,
-    required String workerIdToken,
+    required String workerPin,
     required Map<String, Object?> subject,
     List<List<double>>? segments,
     String? question,
@@ -456,7 +458,7 @@ class VideoService {
       {
         'organizationId': organizationId,
         'workerUid': workerUid,
-        'workerIdToken': workerIdToken,
+        'workerPin': workerPin,
         if (briefing)
           'briefingId': subject['briefingId']
         else ...{
@@ -557,25 +559,12 @@ String isoWithOffset(DateTime local) {
       'T${two(t.hour)}:${two(t.minute)}:${two(t.second)}$sign$h:$m';
 }
 
-/// Lets a WORKER confirm, on a Foreman's device, that they themselves made
-/// the acknowledgement: they sign in with their own email and password in
-/// a separate, temporary Firebase instance (the Foreman stays signed in),
-/// and only the resulting short-lived ID token is sent — the server
-/// verifies it. Nothing is stored; the instance is deleted at once.
+/// Lets a WORKER prove who they are on a Foreman's device, to choose their
+/// PIN: they sign in with their own email and password in a separate,
+/// temporary Firebase instance (the Foreman stays signed in). Nothing is
+/// stored; the instance is deleted at once.
 class WorkerCredentialConfirmer {
   const WorkerCredentialConfirmer();
-
-  /// The worker's uid and a fresh ID token.
-  Future<({String uid, String idToken})> confirm(
-    String email,
-    String password,
-  ) => _asWorker(email, password, (app, user) async {
-    final token = await user.getIdToken(true);
-    if (token == null) {
-      throw const DataException('That sign-in could not be confirmed.');
-    }
-    return (uid: user.uid, idToken: token);
-  });
 
   /// Sets the 4-digit PIN of [workerUid], who signs in here themselves. This
   /// device does not become one they can sign in on.

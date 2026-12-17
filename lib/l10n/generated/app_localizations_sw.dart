@@ -7206,7 +7206,7 @@ class AppLocalizationsSw extends AppLocalizations {
 
   @override
   String get crewChoosePinBody =>
-      'Mara moja tu: ingia kwa barua pepe na nenosiri lako mwenyewe, ili tujue ni wewe. Fomeni wako anabaki ameingia.';
+      'Mara moja tu: ingia kwa barua pepe na nenosiri lako mwenyewe, ili tujue ni wewe. Hakuna mwingine anayeondolewa kwenye akaunti yake.';
 
   @override
   String crewSignInFailed(String name) {
@@ -11283,12 +11283,8 @@ class AppLocalizationsSw extends AppLocalizations {
 
   @override
   String indAssistedIntro(String name) {
-    return '$name anasoma kila kauli na kuingia hapa kwa barua pepe na nenosiri lake. Hakuna mwingine anayeweza kukubali kwa niaba yake.';
+    return '$name anasoma kila kauli, kisha anathibitisha kwa PIN yake mwenyewe. Hakuna mwingine anayeweza kukubali kwa niaba yake.';
   }
-
-  @override
-  String get indWrongAccount =>
-      'Hiyo ni akaunti tofauti. Mtu lazima aingie kwa akaunti yake mwenyewe.';
 
   @override
   String get indMyCleared => 'Umeruhusiwa kwenye mradi huu.';
@@ -11427,10 +11423,6 @@ class AppLocalizationsSw extends AppLocalizations {
   @override
   String get indErrSharedSignIn =>
       'Kwenye simu ya pamoja, toka na uingie mwenyewe, kisha ukubali ndani ya dakika 10.';
-
-  @override
-  String get indErrWorkerSignIn =>
-      'Mtu huyo lazima aingie mwenyewe, sasa hivi, ili akubali.';
 
   @override
   String get indErrSameKiswahili =>

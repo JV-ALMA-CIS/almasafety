@@ -229,6 +229,11 @@ const ack = (uid, videoId, versionId, extra = {}) =>
     versionId, language: "en"}, answers: ANSWERS, ...extra});
 
 /** A fresh ID token from the Auth emulator for [uid]. */
+/** The person chooses their PIN, straight after their password. */
+const setPin = (uid, pin) => require("../lib/login_pin_callable").setLoginPin
+  .run({auth: {uid, token: {auth_time: Math.floor(Date.now() / 1000),
+    firebase: {sign_in_provider: "password"}}}, data: {pin}, rawRequest: {}});
+
 async function signInToken(uid) {
   const email = `${uid}@synthetic.test`;
   try {
@@ -638,6 +643,39 @@ describe("Foreman-assisted recording — never on a worker's behalf", () => {
     expect(playback.methods).toEqual(["assisted"]);
     expect(playback.enteredBy).toEqual(["foreman-1"]);
     expect((await requirement("worker-1")).status).toBe("satisfied");
+    expect(saved.confirmedWith).toBe("password");
+  });
+
+  test("the worker confirms with their own PIN; nobody outside the " +
+    "Foreman's sites can have their PIN tried", async () => {
+    await scheduleAct1();
+    const {videoId, versionId} = await publishedVideo();
+    const base = {workerUid: "worker-1", answers: ANSWERS,
+      subject: {kind: "video", videoId, versionId, language: "en"},
+      segments: [[0, 100]]};
+    const record = (uid, workerPin) => call(vid.recordAssistedLearning, uid,
+      {...base, workerPin});
+    await expect(record("foreman-1", "1987")).rejects
+      .toMatchObject({details: {reason: "no-pin"}});
+    await setPin("worker-1", "1987");
+    await expect(record("foreman-1", "1988")).rejects
+      .toMatchObject({details: {reason: "wrong-pin"}});
+    for (const uid of ["foreman-x", "sm-1", "so-1", "admin-1", "worker-2"]) {
+      const refused = await record(uid, "1988").catch((e) => e);
+      expect(refused.code).toBe("permission-denied");
+      expect(refused.details).toBeUndefined();
+    }
+    const pin = db.doc("login_pins/worker-1");
+    expect((await pin.get()).data().crewFailedAttempts).toBe(1);
+    await expect(record("foreman-1", 1987)).rejects
+      .toMatchObject({code: "invalid-argument"});
+
+    const result = await record("foreman-1", "1987");
+    expect((await db.doc(`${O}/learning_acknowledgements/` +
+      result.acknowledgementId).get()).data()).toMatchObject({
+      declaredBy: "worker-1", enteredBy: "foreman-1", method: "assisted",
+      confirmedWith: "pin"});
+    expect((await pin.get()).data().crewFailedAttempts).toBe(0);
   });
 });
 
@@ -770,6 +808,24 @@ describe("alternative activity-specific briefings", () => {
         activityItemId: "act-2", days: [day(1)], foremanUid: "foreman-1",
         crewUids: ["worker-1"]});
       expect((await requirement("worker-1", "act-2")).status).toBe("required");
+    });
+
+  test("Foreman-assisted acknowledgement with the worker's own PIN",
+    async () => {
+      await scheduleAct1();
+      const {briefingId} = await brief("so-1", ["worker-1"]);
+      await setPin("worker-1", "1987");
+      const base = {briefingId, workerUid: "worker-1",
+        answers: BRIEFING_ANSWERS};
+      await expect(call(vid.recordAssistedBriefingAcknowledgement,
+        "foreman-1", {...base, workerPin: "1988"}))
+        .rejects.toMatchObject({details: {reason: "wrong-pin"}});
+      await call(vid.recordAssistedBriefingAcknowledgement, "foreman-1",
+        {...base, workerPin: "1987"});
+      expect((await db.doc(`${O}/alternative_briefings/${briefingId}/` +
+        "acknowledgements/worker-1").get()).data()).toMatchObject({
+        declaredBy: "worker-1", enteredBy: "foreman-1",
+        confirmedWith: "pin"});
     });
 
   test("Foreman-assisted acknowledgement uses the worker's own sign-in",

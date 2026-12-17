@@ -3,6 +3,8 @@ import 'package:jva_safety/core/errors/app_exception.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jva_safety/features/authentication/presentation/pin_widgets.dart';
+import 'package:jva_safety/core/services/pin_login_service.dart';
 import 'package:provider/provider.dart';
 import 'package:jva_safety/core/services/firestore_service.dart';
 import 'package:jva_safety/core/services/session_controller.dart';
@@ -176,12 +178,15 @@ class _FakeService extends VideoService {
   Future<void> recordAssisted({
     required String organizationId,
     required String workerUid,
-    required String workerIdToken,
+    required String workerPin,
     required Map<String, Object?> subject,
     List<List<double>>? segments,
     String? question,
   }) async {
-    calls.add('assisted:$workerUid:$workerIdToken');
+    if (workerPin == '5555') {
+      throw const PinLoginException(PinProblem.wrongPin);
+    }
+    calls.add('assisted:$workerUid:$workerPin');
   }
 
   @override
@@ -288,17 +293,6 @@ class _FakeDailyBriefingService extends DailyBriefingService {
     required String siteId,
     required String briefingId,
   }) async {}
-}
-
-class _FakeConfirmer extends WorkerCredentialConfirmer {
-  const _FakeConfirmer(this.uid);
-  final String uid;
-
-  @override
-  Future<({String uid, String idToken})> confirm(
-    String email,
-    String password,
-  ) async => (uid: uid, idToken: 'token-$uid');
 }
 
 Future<void> _pump(
@@ -744,10 +738,7 @@ void main() {
             ]),
           ),
         );
-        expect(
-          find.textContaining('Crew ready (0/1)'),
-          findsOneWidget,
-        );
+        expect(find.textContaining('Crew ready (0/1)'), findsOneWidget);
         expect(find.text('Wanjiru Worker'), findsOneWidget);
         expect(find.text('No video'), findsNothing);
         expect(find.text('Publish briefing'), findsNothing);
@@ -873,10 +864,7 @@ void main() {
       ) async {
         await open(tester, AppRole.safetyOfficer, [daily(status: 'proposed')]);
         expect(find.text(sw.brForReview), findsWidgets);
-        expect(
-          find.textContaining(sw.briefingStatusProposed),
-          findsOneWidget,
-        );
+        expect(find.textContaining(sw.briefingStatusProposed), findsOneWidget);
         expect(find.text(sw.brApprove), findsOneWidget);
         expect(find.text(sw.brReturnForRevision), findsOneWidget);
         expect(find.text(sw.brEnglishWording), findsOneWidget);
@@ -1004,56 +992,42 @@ void main() {
       expect(find.text('Kiswahili'), findsOneWidget);
     });
 
-    testWidgets('Foreman-assisted: the worker signs in themselves; another '
-        "account is refused", (tester) async {
-      final item = BriefingItem.fromMap(_briefing(worker: 'w-1', video: false));
-      Future<void> run(String confirmedUid, _FakeService service) async {
-        await _pump(
-          tester,
-          AppRole.foreman,
-          LearningPlayerScreen(
-            key: UniqueKey(),
-            organizationId: _org,
-            item: item,
-            alternativeBriefing: const PendingAlternativeBriefing(
-              briefingId: 'b-1',
-              deliveredBy: 'me',
-              content: {'name': 'SYNTHETIC', 'ahas': []},
-            ),
-            mode: LearnerMode.assisted,
-            workerUid: 'w-1',
-            workerName: 'Wanjiru Worker',
-            service: service,
-            confirmer: _FakeConfirmer(confirmedUid),
+    testWidgets('Foreman-assisted: the worker confirms with their own PIN', (
+      tester,
+    ) async {
+      final service = _FakeService();
+      await _pump(
+        tester,
+        AppRole.foreman,
+        LearningPlayerScreen(
+          organizationId: _org,
+          item: BriefingItem.fromMap(_briefing(worker: 'w-1', video: false)),
+          alternativeBriefing: const PendingAlternativeBriefing(
+            briefingId: 'b-1',
+            deliveredBy: 'me',
+            content: {'name': 'SYNTHETIC', 'ahas': []},
           ),
-        );
-        expect(find.text("Worker's password"), findsOneWidget);
-        expect(find.text('Which device is this?'), findsNothing);
-        for (final text in briefingAckStatements.values) {
-          await tester.tap(find.text(text));
-          await tester.pumpAndSettle();
-        }
-        await tester.enterText(
-          find.widgetWithText(TextField, "Worker's email"),
-          'w@example.com',
-        );
-        await tester.enterText(
-          find.widgetWithText(TextField, "Worker's password"),
-          'secret',
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(ElevatedButton, 'Acknowledge'));
+          mode: LearnerMode.assisted,
+          workerUid: 'w-1',
+          workerName: 'Wanjiru Worker',
+          service: service,
+        ),
+      );
+      expect(find.text('Which device is this?'), findsNothing);
+      expect(find.byType(TextField), findsOneWidget); // only the question
+      for (final text in briefingAckStatements.values) {
+        await tester.tap(find.text(text));
         await tester.pumpAndSettle();
       }
-
-      final wrong = _FakeService();
-      await run('someone-else', wrong);
-      expect(wrong.calls, isEmpty);
-      expect(find.textContaining('different account'), findsOneWidget);
-
-      final right = _FakeService();
-      await run('w-1', right);
-      expect(right.calls, ['assisted:w-1:token-w-1']);
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Acknowledge'));
+      await tester.pumpAndSettle();
+      expect(find.text('Wanjiru Worker, enter your PIN'), findsOneWidget);
+      await tester.enterText(find.byType(PinEntryField), '5555');
+      await tester.pumpAndSettle();
+      expect(service.calls, isEmpty);
+      await tester.enterText(find.byType(PinEntryField), '1987');
+      await tester.pumpAndSettle();
+      expect(service.calls, ['assisted:w-1:1987']);
     });
   });
 

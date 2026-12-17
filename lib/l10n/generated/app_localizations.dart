@@ -11925,7 +11925,7 @@ abstract class AppLocalizations {
   /// Workers without a phone, on their Foreman's device.
   ///
   /// In en, this message translates to:
-  /// **'Only once: sign in with your own email and password, so we know it is you. Your Foreman stays signed in.'**
+  /// **'Only once: sign in with your own email and password, so we know it is you. Nobody else is signed out.'**
   String get crewChoosePinBody;
 
   /// Workers without a phone, on their Foreman's device.
@@ -18459,14 +18459,8 @@ abstract class AppLocalizations {
   /// UPGRADE PHASE 3b: project induction.
   ///
   /// In en, this message translates to:
-  /// **'{name} reads each statement and signs in here with their own email and password. Nobody else may acknowledge for them.'**
+  /// **'{name} reads each statement, then confirms with their own PIN. Nobody else may acknowledge for them.'**
   String indAssistedIntro(String name);
-
-  /// UPGRADE PHASE 3b: project induction.
-  ///
-  /// In en, this message translates to:
-  /// **'That is a different account. The person must sign in with their own account.'**
-  String get indWrongAccount;
 
   /// UPGRADE PHASE 3b: project induction.
   ///
@@ -18689,12 +18683,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'On a shared phone, sign out and sign in yourself, then acknowledge within 10 minutes.'**
   String get indErrSharedSignIn;
-
-  /// UPGRADE PHASE 3b: project induction.
-  ///
-  /// In en, this message translates to:
-  /// **'The person must sign in themselves, just now, to acknowledge.'**
-  String get indErrWorkerSignIn;
 
   /// UPGRADE PHASE 3b: project induction.
   ///

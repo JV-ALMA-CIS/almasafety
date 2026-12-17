@@ -79,7 +79,12 @@ class _CrewTodayScreenState extends State<CrewTodayScreen> {
     CrewSession? session;
     while (session == null) {
       if (!hasPin) {
-        final pin = await chooseCrewPin(context, _service, member);
+        final pin = await chooseCrewPin(
+          context,
+          _service,
+          uid: member.uid,
+          name: member.name,
+        );
         if (pin == null || !mounted) return;
       }
       if (!mounted) return;

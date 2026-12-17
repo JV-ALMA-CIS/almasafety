@@ -2,7 +2,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 
-import '../../../core/errors/app_exception.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
@@ -10,6 +9,7 @@ import '../../../core/widgets/accent_card.dart';
 import '../../../core/widgets/choice_list.dart';
 import '../../../l10n/l10n.dart';
 import '../../authentication/domain/app_role.dart';
+import '../../crew_device/presentation/crew_pin_dialogs.dart';
 import '../../learning_videos/data/video_service.dart';
 import '../data/induction_service.dart';
 import '../domain/induction_models.dart';
@@ -612,8 +612,8 @@ class _EvidenceKindDialogState extends State<_EvidenceKindDialog> {
 }
 
 /// ASSISTED acknowledgement on the conductor's device: the person reads the
-/// statements, confirms each, and signs in HERE with their own email and
-/// password. The server checks that fresh sign-in is theirs.
+/// statements, confirms each, and enters their own PIN. The server checks
+/// that PIN is theirs.
 class AssistedInductionDialog extends StatefulWidget {
   const AssistedInductionDialog({
     super.key,
@@ -638,18 +638,12 @@ class AssistedInductionDialog extends StatefulWidget {
 }
 
 class _AssistedInductionDialogState extends State<AssistedInductionDialog> {
+  String get _name =>
+      widget.workerName.isEmpty ? widget.workerUid : widget.workerName;
+
   Set<String> _confirmed = {};
-  final _email = TextEditingController();
-  final _password = TextEditingController();
   bool _busy = false;
   String? _error;
-
-  @override
-  void dispose() {
-    _email.dispose();
-    _password.dispose();
-    super.dispose();
-  }
 
   Future<void> _submit() async {
     final l10n = context.l10n;
@@ -658,23 +652,19 @@ class _AssistedInductionDialogState extends State<AssistedInductionDialog> {
       _error = null;
     });
     try {
-      final confirmed = await widget.confirmer.confirm(
-        _email.text,
-        _password.text,
-      );
-      if (confirmed.uid != widget.workerUid) {
-        throw const DataException(
-          'That is a different account. The person must sign in with their '
-          'own account.',
-        );
-      }
-      await widget.service.acknowledgeAssisted(
-        organizationId: widget.organizationId,
-        sessionId: widget.sessionId,
+      final done = await confirmWithPin(
+        context,
         workerUid: widget.workerUid,
-        workerIdToken: confirmed.idToken,
+        name: _name,
+        confirmer: widget.confirmer,
+        action: (pin) => widget.service.acknowledgeAssisted(
+          organizationId: widget.organizationId,
+          sessionId: widget.sessionId,
+          workerUid: widget.workerUid,
+          workerPin: pin,
+        ),
       );
-      if (mounted) Navigator.pop(context, true);
+      if (done && mounted) Navigator.pop(context, true);
     } catch (e) {
       if (mounted) setState(() => _error = localizedInductionError(l10n, e));
     } finally {
@@ -685,22 +675,15 @@ class _AssistedInductionDialogState extends State<AssistedInductionDialog> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final name = widget.workerName.isEmpty
-        ? widget.workerUid
-        : widget.workerName;
-    final ready =
-        !_busy &&
-        _confirmed.length == inductionStatementKeys.length &&
-        _email.text.trim().isNotEmpty &&
-        _password.text.isNotEmpty;
+    final ready = !_busy && _confirmed.length == inductionStatementKeys.length;
     return AlertDialog(
-      title: Text(l10n.indAssistedTitle(name)),
+      title: Text(l10n.indAssistedTitle(_name)),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(l10n.indAssistedIntro(name), style: AppTextStyles.bodyMedium),
+            Text(l10n.indAssistedIntro(_name), style: AppTextStyles.bodyMedium),
             const SizedBox(height: AppSpacing.sm),
             MultiChoiceList<String>(
               items: [
@@ -709,20 +692,6 @@ class _AssistedInductionDialogState extends State<AssistedInductionDialog> {
               ],
               selected: _confirmed,
               onChanged: (v) => setState(() => _confirmed = v),
-            ),
-            TextField(
-              key: const ValueKey('assisted-email'),
-              controller: _email,
-              keyboardType: TextInputType.emailAddress,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(labelText: l10n.authEmail),
-            ),
-            TextField(
-              key: const ValueKey('assisted-password'),
-              controller: _password,
-              obscureText: true,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(labelText: l10n.authPassword),
             ),
             if (_error != null) ...[
               const SizedBox(height: AppSpacing.sm),

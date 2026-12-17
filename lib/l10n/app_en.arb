@@ -9697,7 +9697,7 @@
       }
     }
   },
-  "crewChoosePinBody": "Only once: sign in with your own email and password, so we know it is you. Your Foreman stays signed in.",
+  "crewChoosePinBody": "Only once: sign in with your own email and password, so we know it is you. Nobody else is signed out.",
   "@crewChoosePinBody": {
     "description": "Workers without a phone, on their Foreman's device."
   },
@@ -14999,7 +14999,7 @@
       }
     }
   },
-  "indAssistedIntro": "{name} reads each statement and signs in here with their own email and password. Nobody else may acknowledge for them.",
+  "indAssistedIntro": "{name} reads each statement, then confirms with their own PIN. Nobody else may acknowledge for them.",
   "@indAssistedIntro": {
     "description": "UPGRADE PHASE 3b: project induction.",
     "placeholders": {
@@ -15007,10 +15007,6 @@
         "type": "String"
       }
     }
-  },
-  "indWrongAccount": "That is a different account. The person must sign in with their own account.",
-  "@indWrongAccount": {
-    "description": "UPGRADE PHASE 3b: project induction."
   },
   "indMyCleared": "You are cleared on this project.",
   "@indMyCleared": {
@@ -15166,10 +15162,6 @@
   },
   "indErrSharedSignIn": "On a shared phone, sign out and sign in yourself, then acknowledge within 10 minutes.",
   "@indErrSharedSignIn": {
-    "description": "UPGRADE PHASE 3b: project induction."
-  },
-  "indErrWorkerSignIn": "The person must sign in themselves, just now, to acknowledge.",
-  "@indErrWorkerSignIn": {
     "description": "UPGRADE PHASE 3b: project induction."
   },
   "indErrSameKiswahili": "That is the same Kiswahili as the current text.",

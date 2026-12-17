@@ -176,6 +176,22 @@ class PinLoginService {
     }
   }
 
+  /// The PIN problem in a callable that takes somebody's PIN besides doing
+  /// its own work (`confirmWorkerPin`); null when it failed for another
+  /// reason.
+  static PinLoginException? confirmationProblem(
+    FirebaseFunctionsException error,
+  ) {
+    final details = error.details;
+    final problem = switch (details is Map ? details['reason'] : null) {
+      'wrong-pin' => PinProblem.wrongPin,
+      'locked' => PinProblem.locked,
+      'no-pin' => PinProblem.passwordNeeded,
+      _ => null,
+    };
+    return problem == null ? null : PinLoginException(problem, cause: error);
+  }
+
   static PinProblem problemFor(String code) => switch (code) {
     'permission-denied' => PinProblem.wrongPin,
     'resource-exhausted' => PinProblem.locked,

@@ -7,6 +7,7 @@ import '../../../core/theme/app_text_styles.dart';
 import '../../../l10n/l10n.dart';
 import '../../authentication/presentation/auth_error_banner.dart';
 import '../../authentication/presentation/pin_widgets.dart';
+import '../../learning_videos/data/video_service.dart';
 import '../data/crew_device_service.dart';
 
 /// Asks [member] for their PIN. Null when cancelled; a null session means
@@ -17,24 +18,63 @@ Future<({CrewSession? session})?> enterCrewPin(
   required String organizationId,
   required String siteId,
   required CrewMember member,
-}) => showDialog(
-  context: context,
-  builder: (_) => _EnterPinDialog(
-    member: member,
-    open: (pin) => service.open(
+}) async {
+  CrewSession? session;
+  final entered = await _enterPin(
+    context,
+    name: member.name,
+    submit: (pin) async => session = await service.open(
       organizationId: organizationId,
       siteId: siteId,
       workerUid: member.uid,
       pin: pin,
     ),
-  ),
+  );
+  return entered == null ? null : (session: session);
+}
+
+/// [name] confirms [action] with their own PIN, on a device somebody else
+/// is signed in on. Without a PIN yet, or with a forgotten one, they choose
+/// one first. True when done, false when cancelled. A failure that has
+/// nothing to do with the PIN is thrown.
+Future<bool> confirmWithPin(
+  BuildContext context, {
+  required String workerUid,
+  required String name,
+  required Future<void> Function(String pin) action,
+  WorkerCredentialConfirmer confirmer = const WorkerCredentialConfirmer(),
+}) async {
+  while (true) {
+    final entered = await _enterPin(context, name: name, submit: action);
+    if (entered == null) return false;
+    if (entered.failure case final failure?) throw failure;
+    if (entered.done) return true;
+    if (!context.mounted) return false;
+    final chosen = await chooseCrewPin(
+      context,
+      CrewDeviceService(confirmer: confirmer),
+      uid: workerUid,
+      name: name,
+    );
+    if (chosen != true || !context.mounted) return false;
+  }
+}
+
+/// Null when cancelled. Neither done nor a failure: a new PIN is needed.
+Future<({bool done, AppException? failure})?> _enterPin(
+  BuildContext context, {
+  required String name,
+  required Future<void> Function(String pin) submit,
+}) => showDialog(
+  context: context,
+  builder: (_) => _EnterPinDialog(name: name, submit: submit),
 );
 
 class _EnterPinDialog extends StatefulWidget {
-  const _EnterPinDialog({required this.member, required this.open});
+  const _EnterPinDialog({required this.name, required this.submit});
 
-  final CrewMember member;
-  final Future<CrewSession> Function(String pin) open;
+  final String name;
+  final Future<void> Function(String pin) submit;
 
   @override
   State<_EnterPinDialog> createState() => _EnterPinDialogState();
@@ -60,31 +100,36 @@ class _EnterPinDialogState extends State<_EnterPinDialog> {
       _error = null;
     });
     try {
-      final session = await widget.open(_pin.text);
-      if (mounted) Navigator.of(context).pop((session: session));
-    } on AppException catch (e) {
+      await widget.submit(_pin.text);
+      _close(done: true);
+    } on PinLoginException catch (e) {
       if (!mounted) return;
-      final problem = e is PinLoginException ? e.problem : null;
-      if (problem == PinProblem.passwordNeeded) {
-        Navigator.of(context).pop((session: null));
+      if (e.problem == PinProblem.passwordNeeded) {
+        _close();
         return;
       }
       _pin.clear();
       setState(() {
         _busy = false;
-        _error = problem == PinProblem.locked
+        _error = e.problem == PinProblem.locked
             ? context.l10n.crewPinLocked
             : localizedPinError(context.l10n, e);
       });
       _focus.requestFocus();
+    } on AppException catch (e) {
+      _close(failure: e);
     }
+  }
+
+  void _close({bool done = false, AppException? failure}) {
+    if (mounted) Navigator.of(context).pop((done: done, failure: failure));
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     return AlertDialog(
-      title: Text(l10n.pinEnterFor(widget.member.name)),
+      title: Text(l10n.pinEnterFor(widget.name)),
       scrollable: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -113,9 +158,7 @@ class _EnterPinDialogState extends State<_EnterPinDialog> {
         ),
         // Forgotten: a new one, with their own password.
         TextButton(
-          onPressed: _busy
-              ? null
-              : () => Navigator.of(context).pop((session: null)),
+          onPressed: _busy ? null : _close,
           child: Text(l10n.crewForgotPin),
         ),
       ],
@@ -123,22 +166,28 @@ class _EnterPinDialogState extends State<_EnterPinDialog> {
   }
 }
 
-/// [member] chooses their PIN, once, with their own email and password.
+/// [name] chooses their PIN, once, with their own email and password.
 /// True when saved, null when cancelled.
 Future<bool?> chooseCrewPin(
   BuildContext context,
-  CrewDeviceService service,
-  CrewMember member,
-) => showDialog<bool>(
+  CrewDeviceService service, {
+  required String uid,
+  required String name,
+}) => showDialog<bool>(
   context: context,
-  builder: (_) => _ChooseCrewPinDialog(service: service, member: member),
+  builder: (_) => _ChooseCrewPinDialog(service: service, uid: uid, name: name),
 );
 
 class _ChooseCrewPinDialog extends StatefulWidget {
-  const _ChooseCrewPinDialog({required this.service, required this.member});
+  const _ChooseCrewPinDialog({
+    required this.service,
+    required this.uid,
+    required this.name,
+  });
 
   final CrewDeviceService service;
-  final CrewMember member;
+  final String uid;
+  final String name;
 
   @override
   State<_ChooseCrewPinDialog> createState() => _ChooseCrewPinDialogState();
@@ -168,7 +217,7 @@ class _ChooseCrewPinDialogState extends State<_ChooseCrewPinDialog> {
     });
     try {
       await widget.service.choosePin(
-        workerUid: widget.member.uid,
+        workerUid: widget.uid,
         email: _email.text.trim(),
         password: _password.text,
         pin: _pin.text,
@@ -180,7 +229,7 @@ class _ChooseCrewPinDialogState extends State<_ChooseCrewPinDialog> {
         _busy = false;
         _error = e is NetworkException
             ? context.l10n.pinOffline
-            : context.l10n.crewSignInFailed(widget.member.name);
+            : context.l10n.crewSignInFailed(widget.name);
       });
     }
   }
@@ -189,7 +238,7 @@ class _ChooseCrewPinDialogState extends State<_ChooseCrewPinDialog> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     return AlertDialog(
-      title: Text(l10n.crewChoosePinTitle(widget.member.name)),
+      title: Text(l10n.crewChoosePinTitle(widget.name)),
       scrollable: true,
       content: Form(
         key: _formKey,

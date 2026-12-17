@@ -14,6 +14,7 @@ import '../../../core/widgets/choice_list.dart';
 import '../../../core/widgets/feature_header.dart';
 import '../../../core/widgets/safety_visual_cards.dart';
 import '../../../l10n/l10n.dart';
+import '../../crew_device/presentation/crew_pin_dialogs.dart';
 import '../data/video_service.dart';
 import '../domain/video_models.dart';
 import 'video_bytes_source.dart';
@@ -116,7 +117,7 @@ enum LearnerMode { self, assisted }
 ///  - [LearnerMode.self]: the signed-in Foreman/Worker, on their own phone
 ///    or a shared site device they signed in to;
 ///  - [LearnerMode.assisted]: on a Foreman's phone for [workerUid], who
-///    confirms by signing in with their OWN email and password here.
+///    confirms with their OWN 4-digit PIN here.
 /// Watching and acknowledging are separate from meeting attendance.
 class LearningPlayerScreen extends StatefulWidget {
   const LearningPlayerScreen({
@@ -161,8 +162,6 @@ class _LearningPlayerScreenState extends State<LearningPlayerScreen> {
   final Set<String> _confirmed = {};
   bool? _sharedDevice;
   final _question = TextEditingController();
-  final _email = TextEditingController();
-  final _password = TextEditingController();
   bool _busy = false;
 
   /// The worker's own declaration that they watched all of a YouTube video.
@@ -194,8 +193,6 @@ class _LearningPlayerScreenState extends State<LearningPlayerScreen> {
   @override
   void dispose() {
     _question.dispose();
-    _email.dispose();
-    _password.dispose();
     final release = _release;
     if (release != null) unawaited(release());
     super.dispose();
@@ -272,24 +269,21 @@ class _LearningPlayerScreenState extends State<LearningPlayerScreen> {
         : _question.text.trim();
     try {
       if (widget.mode == LearnerMode.assisted) {
-        final confirmed = await widget.confirmer.confirm(
-          _email.text,
-          _password.text,
-        );
-        if (confirmed.uid != widget.workerUid) {
-          throw const DataException(
-            'That is a different account. The worker must sign in with '
-            'their own account.',
-          );
-        }
-        await _service.recordAssisted(
-          organizationId: widget.organizationId,
+        final done = await confirmWithPin(
+          context,
           workerUid: widget.workerUid!,
-          workerIdToken: confirmed.idToken,
-          subject: _subject,
-          segments: _isBriefing ? null : _tracker.segments,
-          question: question,
+          name: widget.workerName ?? widget.workerUid!,
+          confirmer: widget.confirmer,
+          action: (pin) => _service.recordAssisted(
+            organizationId: widget.organizationId,
+            workerUid: widget.workerUid!,
+            workerPin: pin,
+            subject: _subject,
+            segments: _isBriefing ? null : _tracker.segments,
+            question: question,
+          ),
         );
+        if (!done) return;
       } else {
         var savedOffline = false;
         if (!_isBriefing && _link != null && _declaredExternal) {
@@ -344,7 +338,6 @@ class _LearningPlayerScreenState extends State<LearningPlayerScreen> {
     } on AppException catch (e) {
       if (mounted) _toast(e.message);
     } finally {
-      _password.clear();
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -428,9 +421,7 @@ class _LearningPlayerScreenState extends State<LearningPlayerScreen> {
     final ready =
         _watched &&
         _confirmed.length == _statements.length &&
-        (assisted
-            ? _email.text.trim().isNotEmpty && _password.text.isNotEmpty
-            : _sharedDevice != null);
+        (assisted || _sharedDevice != null);
     return Scaffold(
       appBar: AppBar(title: Text(widget.item.activityName)),
       body: ListView(
@@ -440,7 +431,7 @@ class _LearningPlayerScreenState extends State<LearningPlayerScreen> {
             title: _isBriefing ? 'In-person briefing' : 'Safety video',
             subtitle: assisted
                 ? 'For ${widget.workerName ?? 'the worker'} — they confirm '
-                      'with their own sign-in'
+                      'with their own PIN'
                 : widget.item.siteName,
             icon: _isBriefing ? Icons.record_voice_over : Icons.play_circle,
             color: AppColors.videos,
@@ -546,28 +537,7 @@ class _LearningPlayerScreenState extends State<LearningPlayerScreen> {
               ),
             ),
             const SizedBox(height: AppSpacing.md),
-            if (assisted) ...[
-              const Text(
-                'The worker signs in with their OWN email and password to '
-                'confirm this is their acknowledgement. Nothing is saved on '
-                'this phone.',
-                style: AppTextStyles.bodyMedium,
-              ),
-              TextField(
-                controller: _email,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(labelText: "Worker's email"),
-                onChanged: (_) => setState(() {}),
-              ),
-              TextField(
-                controller: _password,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: "Worker's password",
-                ),
-                onChanged: (_) => setState(() {}),
-              ),
-            ] else
+            if (!assisted)
               ChoiceList<bool>(
                 label: 'Which device is this?',
                 allowDeselect: false,

@@ -73,6 +73,7 @@ import {logger} from "firebase-functions";
 import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
 import {onSchedule} from "firebase-functions/v2/scheduler";
 import {createNotification} from "./notification_callable";
+import {confirmWorkerPin} from "./login_pin_callable";
 import {assertIndependentVerifier} from "./permissions";
 import {Caller, isManager, isOfficer, loadCaller} from "./video_callable";
 import {
@@ -1238,6 +1239,7 @@ async function recordAcknowledgement(p: {
   enteredBy: string;
   method: "ownDevice" | "sharedDevice" | "assisted";
   credentialConfirmedAt: Date | null;
+  confirmedWith?: "pin" | "password";
   answers: Record<string, boolean>;
 }): Promise<{acknowledgementId: string; alreadyRecorded: boolean}> {
   const db = getFirestore();
@@ -1289,6 +1291,7 @@ async function recordAcknowledgement(p: {
       versionId: session.versionId, versionNumber: session.versionNumber,
       workerUid: p.workerUid, declaredBy: p.workerUid, enteredBy: p.enteredBy,
       method: p.method, credentialConfirmedAt: p.credentialConfirmedAt,
+      confirmedWith: p.confirmedWith ?? null,
       statementVersion: INDUCTION_ACK_STATEMENT_VERSION,
       statements: INDUCTION_ACK_STATEMENTS, answers: p.answers,
       nameAtInduction: name, phoneAtInduction: phone,
@@ -1352,17 +1355,18 @@ export const acknowledgeInduction = onCall(async (request) => {
 
 /**
  * ASSISTED: on the conductor's or the session's assisting Foreman's
- * device, the WORKER signs in there with their own credentials and
- * acknowledges; `workerIdToken` is that fresh sign-in (verified here,
- * revocation checked, at most 10 minutes old). The acknowledgement is the
- * worker's (`declaredBy`); the device holder is only `enteredBy`.
+ * device, the invited person acknowledges with their own 4-digit PIN
+ * (`workerPin`). An app made before PINs sends their fresh sign-in instead
+ * (`workerIdToken`: verified here, revocation checked, at most 10 minutes
+ * old). The acknowledgement is theirs (`declaredBy`); the device holder is
+ * only `enteredBy`.
  */
 export const recordAssistedInductionAcknowledgement = onCall(
   async (request) => {
     const organizationId = idArg(request, "organizationId");
     const sessionId = idArg(request, "sessionId");
     const workerUid = idArg(request, "workerUid");
-    const token = (request.data ?? {}).workerIdToken;
+    const {workerIdToken: token, workerPin} = request.data ?? {};
     const caller = await loadCaller(request, organizationId);
     const session = (await sessionRef(organizationId, sessionId).get())
       .data();
@@ -1393,6 +1397,17 @@ export const recordAssistedInductionAcknowledgement = onCall(
       throw new HttpsError("invalid-argument",
         "Acknowledge your own induction on your own account.");
     }
+    const acknowledged = {organizationId, sessionId, workerUid,
+      enteredBy: caller.uid, method: "assisted" as const};
+    if (workerPin !== undefined) {
+      const answers = validateInductionAnswers((request.data ?? {}).answers);
+      // Only someone on this session can be asked for a PIN here.
+      if (!(session.invitees ?? []).includes(workerUid)) throw denied();
+      await confirmWorkerPin(workerUid, workerPin);
+      return {organizationId, sessionId, workerUid,
+        ...await recordAcknowledgement({...acknowledged, answers,
+          credentialConfirmedAt: new Date(), confirmedWith: "pin"})};
+    }
     if (typeof token !== "string" || token.length > 8192) {
       throw new HttpsError("invalid-argument", "workerIdToken is required.");
     }
@@ -1411,10 +1426,9 @@ export const recordAssistedInductionAcknowledgement = onCall(
     }
     const answers = validateInductionAnswers((request.data ?? {}).answers);
     return {organizationId, sessionId, workerUid,
-      ...await recordAcknowledgement({organizationId, sessionId, workerUid,
-        enteredBy: caller.uid, method: "assisted",
+      ...await recordAcknowledgement({...acknowledged, answers,
         credentialConfirmedAt: new Date((decoded.auth_time ?? 0) * 1000),
-        answers})};
+        confirmedWith: "password"})};
   });
 
 // ------------------------------------------------------------------ worker
