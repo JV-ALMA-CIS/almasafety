@@ -209,7 +209,7 @@ async function requirePlanAdmin(
  * @param {string} organizationId the organization.
  * @return {Promise<Caller>} the Safety Officer.
  */
-async function requirePlanSafetyOfficer(
+export async function requirePlanSafetyOfficer(
   request: CallableRequest,
   organizationId: string
 ): Promise<Caller> {
@@ -948,7 +948,8 @@ export const verifySafetyPlanItem = onCall(async (request) => {
  * authored or corrected ([itemAuthors] — an AI item the officer adopted
  * unchanged is verifiable by them); never one whose citation
  * points to a replaced document. Disputed items are left as they are.
- * What is skipped is reported. Each item is audited.
+ * What is skipped is reported. Each item is audited. Refused while an
+ * advisory note has no decision ([requireNotesDecided]).
  */
 export const verifyAllSafetyPlanItems = onCall({timeoutSeconds: 300},
   async (request) => {
@@ -961,6 +962,7 @@ export const verifyAllSafetyPlanItems = onCall({timeoutSeconds: 300},
     }
     const officer = await requirePlanSafetyOfficer(request, organizationId);
     const refs = planRefs(organizationId, planId);
+    await requireNotesDecided(refs.version(versionId));
     const db = getFirestore();
     const items = (await refs.version(versionId).collection("items")
       .where("status", "==", "active").get()).docs
@@ -1008,6 +1010,45 @@ export const verifyAllSafetyPlanItems = onCall({timeoutSeconds: 300},
   });
 
 // --------------------------------------------------------------- issues
+
+/**
+ * The version's ADVISORY NOTES the Safety Officer has not decided yet: AI
+ * findings of completed extraction runs, and open issues nobody raised
+ * (`blocking: false`). They never hold the Admin back, but the Safety
+ * Officer records a decision on each before verifying everything or
+ * completing the review (2026-12-17).
+ *
+ * @param {Ref} versionRef the plan version.
+ * @return {Promise<string[]>} the text of each note.
+ */
+export async function openAdvisoryNotes(versionRef: Ref): Promise<string[]> {
+  const [runs, findings, issues] = await Promise.all([
+    versionRef.collection("ai_extraction_runs")
+      .where("status", "==", "completed").get(),
+    versionRef.collection("ai_proposals").where("kind", "==", "finding")
+      .get(),
+    versionRef.collection("issues").where("status", "==", "open").get(),
+  ]);
+  const completed = new Set(runs.docs.map((d) => d.id));
+  return [
+    ...findings.docs.map((d) => d.data()).filter((p) =>
+      ["proposed", "deferred"].includes(p.status) && completed.has(p.runId)),
+    ...issues.docs.map((d) => d.data()).filter((i) => i.blocking === false),
+  ].map((n) => String(n.description ?? "").trim() || "Advisory note");
+}
+
+/**
+ * Refuses while an advisory note has no Safety Officer decision.
+ *
+ * @param {Ref} versionRef the plan version.
+ */
+async function requireNotesDecided(versionRef: Ref): Promise<void> {
+  const open = (await openAdvisoryNotes(versionRef)).length;
+  if (open > 0) {
+    throw precondition("Write your decision on the advisory notes first " +
+      `(${open} left).`);
+  }
+}
 
 /**
  * Creates an issue document in [tx].
@@ -1098,7 +1139,8 @@ export const raiseSafetyPlanIssue = onCall(async (request) => {
 });
 
 /**
- * Resolves an issue. Safety Officer only, draft only. A resolution never
+ * Resolves an issue. Safety Officer only, in review only. The app sends
+ * `decided` with the officer's own words and no source. A resolution never
  * adds content: `correctedFromSource` and `clarifiedFromSource` need
  * source citations; `deferredToAmendment` is for gaps only and leaves the
  * gap OUTSTANDING in the baseline; `notApplicable` needs reasons.
@@ -1295,6 +1337,7 @@ export const completeSafetyPlanReview = onCall(async (request) => {
   const refs = planRefs(organizationId, planId);
   const versionRef = refs.version(versionId);
 
+  await requireNotesDecided(versionRef);
   await getFirestore().runTransaction(async (tx) => {
     const version = await load(tx, versionRef, "plan version");
     requireStatus(version, ["inReview"], "complete the review of");
@@ -1366,7 +1409,7 @@ export const startSafetyPlanReview = onCall(async (request) => {
  * @param {boolean} allowUnresolvedAiProposals whether only adopted items
  * can enter the Safety Officer's review.
  */
-async function moveDraftToReview(organizationId: string, planId: string,
+export async function moveDraftToReview(organizationId: string, planId: string,
   versionId: string, actorUid: string, action: string,
   allowUnresolvedAiProposals = false): Promise<void> {
   const refs = planRefs(organizationId, planId);
@@ -1874,6 +1917,7 @@ async function versionSummary(
     d.data().blocking !== false);
   const advisoryIssues = issues.docs.filter((d) =>
     d.data().status === "open" && d.data().blocking === false);
+  const notes = await openAdvisoryNotes(versionRef);
   const summaries = await getFirestore().runTransaction(async (tx) =>
     loadSummaries(tx, versionRef));
   const reviewReadiness = reviewBlockers({
@@ -1881,6 +1925,10 @@ async function versionSummary(
     items: summaries.items,
     issues: summaries.issues,
   });
+  if (notes.length > 0) {
+    reviewReadiness.push(`Open advisory notes: ${notes.length} for the ` +
+      "Safety Officer to decide.");
+  }
 
   const publishBlockers: string[] = [];
   if (v.status !== "reviewed") {
@@ -1913,6 +1961,9 @@ async function versionSummary(
     },
     openIssues: openIssues.length,
     advisoryIssues: advisoryIssues.length,
+    advisoryNotes: notes.length,
+    // A taste of them for the Safety Officer's dashboard.
+    advisoryNoteTexts: notes.slice(0, 3).map((n) => n.slice(0, 200)),
     documents: (v.documentRevisionIds ?? []).length,
     awaitingImpactDetermination:
       v.kind === "amendment" && !v.impact?.determination,

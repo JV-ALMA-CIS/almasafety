@@ -141,13 +141,16 @@ export const ISSUE_TYPE_OF_CATEGORY: Readonly<
  *  - `clarifiedFromSource` — the source, read correctly, settles it;
  *  - `deferredToAmendment` — (gaps) needs an externally approved
  *    amendment; carried into the baseline as an OUTSTANDING gap;
- *  - `notApplicable` — not a real issue for this site, with reasons.
+ *  - `notApplicable` — not a real issue for this site, with reasons;
+ *  - `decided` — the Safety Officer's decision in their own words (what the
+ *    app records since 2026-12-17; the others stay readable).
  */
 export const ISSUE_RESOLUTIONS = [
   "correctedFromSource",
   "clarifiedFromSource",
   "deferredToAmendment",
   "notApplicable",
+  "decided",
 ] as const;
 export type IssueResolution = (typeof ISSUE_RESOLUTIONS)[number];
 

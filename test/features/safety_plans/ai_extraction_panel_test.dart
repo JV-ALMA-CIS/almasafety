@@ -1,3 +1,4 @@
+import 'package:cloud_functions/cloud_functions.dart';
 // P6 — the Admin's review of Gemini proposals. SYNTHETIC data only; the
 // service is a local fake (nothing reaches any server or provider).
 import 'package:flutter/material.dart';
@@ -19,6 +20,9 @@ class _FakeService extends SafetyPlanService {
 
   /// What the next adopt-all returns (partial success by default: none).
   int adoptAllSkipped = 0;
+
+  /// The server hands over only when the draft has its site.
+  bool siteMissing = false;
   List<({String proposalId, String? reason})> adoptAllSkippedDetails = const [];
 
   @override
@@ -44,6 +48,7 @@ class _FakeService extends SafetyPlanService {
       int skipped,
       String? firstReason,
       List<({String proposalId, String? reason})> skippedDetails,
+      bool submitted,
     })
   >
   adoptAllAiProposals(
@@ -51,8 +56,10 @@ class _FakeService extends SafetyPlanService {
     String plan,
     String version, {
     String? type,
+    bool submit = false,
   }) async {
     calls.add(type == null ? 'adoptAll' : 'adoptAll:$type');
+    if (submit && !siteMissing) calls.add('submit');
     if (adoptAllSkipped == 0) {
       // Simulate the server: adopted proposals leave the undecided set,
       // so the panel's reload sees exactly what submission requires.
@@ -71,6 +78,7 @@ class _FakeService extends SafetyPlanService {
           ? null
           : adoptAllSkippedDetails.first.reason,
       skippedDetails: adoptAllSkippedDetails,
+      submitted: submit && !siteMissing,
     );
   }
 
@@ -368,11 +376,55 @@ void main() {
     await tester.pumpAndSettle();
     // The primary action adopts eligible proposals and immediately hands
     // the package to the Safety Officer; unresolved items remain separate.
-    expect(service.calls, containsAllInOrder(['adoptAll', 'submit']));
+    expect(service.calls, ['adoptAll', 'submit']);
     expect(
       find.textContaining('sent the package to the Safety Officer'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('Adopt All sends the package even with notes and unplaced '
+      'items, and says they went with it', (tester) async {
+    final service = await _pump(
+      tester,
+      _state(
+        proposals: [
+          _proposal('p-wp', 'workPackage', {'name': 'SYNTHETIC Roof works'}),
+          {
+            'proposalId': 'p-f',
+            'runId': 'run-1',
+            'kind': 'finding',
+            'description': 'SYNTHETIC note',
+            'citation': {'documentRevisionId': 'r-1', 'page': 4},
+            'status': 'proposed',
+          },
+        ],
+      ),
+      items: const [_site],
+    );
+    service.adoptAllSkipped = 1;
+    await tester.tap(find.byKey(const ValueKey('adopt-all')));
+    await tester.pumpAndSettle();
+    expect(service.calls, ['adoptAll', 'submit']);
+    expect(find.textContaining('1 item(s) went with it'), findsOneWidget);
+    expect(find.textContaining('1 advisory note(s) went'), findsOneWidget);
+  });
+
+  test('a long job that did not answer in time is not a network error', () {
+    final late = FirebaseFunctionsException(
+      message: 'x',
+      code: 'deadline-exceeded',
+    );
+    expect(
+      SafetyPlanService.mapError(late, longJob: true),
+      isA<StillWorkingException>(),
+    );
+    expect(
+      SafetyPlanService.mapError(late, longJob: false),
+      isA<NetworkException>(),
+    );
+    // Longer than the nine minutes the server itself may take.
+    expect(SafetyPlanService.longJob, greaterThan(const Duration(minutes: 9)));
   });
 
   testWidgets('Safety Officer triage: run is disabled and Adopt All does '
@@ -399,10 +451,10 @@ void main() {
   });
 
   testWidgets('AI findings are advisory notes: never bulk-adopted, never '
-      'counted as blocking, raised or dismissed only by a person', (
+      'holding the Admin back, decided by the Safety Officer', (
     tester,
   ) async {
-    final service = await _pump(
+    await _pump(
       tester,
       _state(
         proposals: [
@@ -428,16 +480,17 @@ void main() {
     // Only findings remain: nothing to adopt in bulk and nothing blocking.
     expect(find.byKey(const ValueKey('adopt-all')), findsNothing);
     expect(find.textContaining('to decide'), findsNothing);
-    expect(find.textContaining('never block'), findsWidgets);
+    expect(find.textContaining('do not hold you back'), findsOneWidget);
     await tester.tap(find.byKey(const PageStorageKey('finding-proposals')));
     await tester.pumpAndSettle();
     expect(find.textContaining('Documents differ'), findsOneWidget);
-    expect(find.text('Raise as issue'), findsOneWidget);
-    expect(find.text('Dismiss'), findsOneWidget);
-    expect(find.text('Defer'), findsNothing);
-    await tester.tap(find.text('Raise as issue'));
-    await tester.pumpAndSettle();
-    expect(service.adopted.single['proposalId'], 'p-f');
+    expect(
+      find.text('The Safety Officer writes the decision on this note.'),
+      findsOneWidget,
+    );
+    for (final gone in ['Adopt', 'Reject', 'Defer']) {
+      expect(find.text(gone), findsNothing, reason: gone);
+    }
   });
 
   testWidgets('after an upload, extraction starts by itself — once, in the '
@@ -859,8 +912,8 @@ void main() {
     expect(find.text('AI classification'), findsOneWidget);
   });
 
-  testWidgets('Adopt All with skipped proposals reports partial success '
-      'and does NOT submit for review', (tester) async {
+  testWidgets('Adopt All without a site reports partial success and does '
+      'NOT send the package', (tester) async {
     final service = await _pump(
       tester,
       _state(
@@ -896,8 +949,7 @@ void main() {
       ),
       items: const [_site],
     );
-    // Only the work package is bulk-adoptable (the site item exists);
-    // the server skips the conflicting sites and the orphan control.
+    service.siteMissing = true;
     service.adoptAllSkipped = 2;
     service.adoptAllSkippedDetails = [
       (proposalId: 'p-site-a', reason: 'Several site proposals disagree.'),

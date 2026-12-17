@@ -66,7 +66,6 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
   /// Bumped to start an extraction (after an upload or the intake).
   late int _extractRequests = widget.autoExtract ? 1 : 0;
   final ScrollController _scrollController = ScrollController();
-  final GlobalKey _issuesKey = GlobalKey();
 
   late final SafetyPlanService _service = widget.service ?? SafetyPlanService();
   late final SafetyPlanRepository _repository =
@@ -427,32 +426,35 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
         ],
         if (isOfficer && open) ...[
           const SizedBox(height: AppSpacing.md),
-          OfficerReviewGuide(
-            target: (
-              organizationId: _org,
-              planId: _plan,
-              versionId: _version,
-              service: _service,
-              repository: _repository,
-              openDocument: (revisionId) {
-                for (final r in revisions) {
-                  if (r.revisionId == revisionId) _download(viewer, r);
-                }
-              },
+          StreamBuilder<List<PlanIssue>>(
+            stream: _repository.watchIssues(_plan, _version),
+            builder: (context, issues) => OfficerReviewGuide(
+              target: (
+                organizationId: _org,
+                planId: _plan,
+                versionId: _version,
+                service: _service,
+                repository: _repository,
+                openDocument: (revisionId) {
+                  for (final r in revisions) {
+                    if (r.revisionId == revisionId) _download(viewer, r);
+                  }
+                },
+              ),
+              version: version,
+              items: items,
+              issues: issues.data ?? const [],
+              summary: _summary,
+              busy: _busy,
+              refresh: _loads,
+              onItemsAdded: () => setState(() => _reload(viewer)),
+              onStartReview: () => _startReview(viewer),
+              onVerifyAll: () =>
+                  _verifyAll(viewer, start: status == PlanVersionStatus.draft),
+              onSend: (leftOut) => _sendToSiteManager(viewer, leftOut),
+              onReturn: () => _returnToAdmin(viewer),
+              onDetermineImpact: () => _determineImpact(viewer),
             ),
-            version: version,
-            items: items,
-            summary: _summary,
-            busy: _busy,
-            refresh: _loads,
-            onItemsAdded: () => setState(() => _reload(viewer)),
-            onStartReview: () => _startReview(viewer),
-            onVerifyAll: () =>
-                _verifyAll(viewer, start: status == PlanVersionStatus.draft),
-            onSend: (leftOut) => _sendToSiteManager(viewer, leftOut),
-            onReturn: () => _returnToAdmin(viewer),
-            onDetermineImpact: () => _determineImpact(viewer),
-            onSeeFindings: _showFindings,
           ),
         ],
         if (isAdmin) ...[
@@ -548,15 +550,12 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
           const SizedBox(height: AppSpacing.sm),
           LinearProgressIndicator(value: _uploadProgress),
         ],
-        if (viewer != SafetyPlanViewer.siteManager &&
+        // The Safety Officer decides these at the top, in the guide.
+        if (isAdmin &&
             (status == PlanVersionStatus.inReview ||
                 status == PlanVersionStatus.draft)) ...[
           const SizedBox(height: AppSpacing.md),
-          Text(
-            l10n.pvFindings,
-            key: _issuesKey,
-            style: AppTextStyles.titleLarge,
-          ),
+          Text(l10n.pvFindings, style: AppTextStyles.titleLarge),
           const SizedBox(height: AppSpacing.sm),
           StreamBuilder<List<PlanIssue>>(
             stream: _repository.watchIssues(_plan, _version),
@@ -591,15 +590,6 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
                             AccentBadge(
                               label: l10n.pvSourceReview,
                               color: AppColors.primaryBright,
-                            ),
-                        ],
-                        actions: [
-                          if (officerReviews)
-                            FilledButton.tonalIcon(
-                              onPressed: () =>
-                                  _resolveIssue(viewer, issue, revisions),
-                              icon: const Icon(Icons.fact_check_outlined),
-                              label: Text(l10n.pvRecordDecision),
                             ),
                         ],
                       ),
@@ -1025,16 +1015,6 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
     return started;
   }
 
-  Future<void> _showFindings() async {
-    final target = _issuesKey.currentContext;
-    if (target == null) return;
-    await Scrollable.ensureVisible(
-      target,
-      duration: const Duration(milliseconds: 250),
-      alignment: 0.08,
-    );
-  }
-
   /// Completes the review; with items left out, only after saying so.
   Future<void> _sendToSiteManager(SafetyPlanViewer viewer, int leftOut) async {
     if (leftOut > 0) {
@@ -1073,7 +1053,6 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
         message = summary.openIssues > 0
             ? l10n.pvBlockedIssues(summary.openIssues)
             : l10n.pvBlocked(summary.reviewBlockers.first);
-        if (summary.openIssues > 0) await _showFindings();
         return;
       }
       await _service.completeReview(_org, _plan, _version);
@@ -1193,32 +1172,6 @@ class _SafetyPlanVersionScreenState extends State<SafetyPlanVersionScreen> {
         type: result.type,
         description: result.description,
         itemIds: result.itemIds,
-      ),
-    );
-  }
-
-  Future<void> _resolveIssue(
-    SafetyPlanViewer viewer,
-    PlanIssue issue,
-    List<PlanDocumentRevision> revisions,
-  ) async {
-    final result = await showResolveIssue(
-      context,
-      issue: issue,
-      revisions: revisions,
-    );
-    if (result == null || !mounted) return;
-    await _run(
-      viewer,
-      context.l10n.pvIssueResolved,
-      () => _service.resolveIssue(
-        organizationId: _org,
-        planId: _plan,
-        versionId: _version,
-        issueId: issue.id,
-        resolution: result.resolution,
-        note: result.note,
-        citations: [?result.citation],
       ),
     );
   }

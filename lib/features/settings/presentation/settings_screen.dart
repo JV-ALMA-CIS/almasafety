@@ -22,6 +22,7 @@ import '../../../core/services/language_controller.dart';
 import '../../../l10n/l10n.dart';
 import '../../authentication/domain/app_role.dart';
 import '../../authentication/domain/user_profile.dart';
+import '../../authentication/presentation/pin_widgets.dart';
 import '../../organizations/data/site_repository.dart';
 import '../../organizations/domain/site.dart';
 
@@ -100,7 +101,9 @@ class SettingsScreen extends StatelessWidget {
             if (role != null)
               ListTile(
                 leading: const Icon(Icons.badge_outlined),
-                title: Text(localizedRole(l10n, role)),
+                title: Text(
+                  localizedRole(l10n, role, membership?.officerTitle),
+                ),
                 subtitle: Text(
                   [
                     if (membership?.workerType != null)
@@ -125,6 +128,13 @@ class SettingsScreen extends StatelessWidget {
             _ChangePasswordTile(
               email: email,
               authService: authService ?? context.read<AuthService>(),
+            ),
+            ListTile(
+              leading: const Icon(Icons.pin_outlined),
+              title: Text(l10n.pinSettingsTitle),
+              subtitle: Text(l10n.pinSettingsBody),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => choosePin(context),
             ),
           ],
         ),

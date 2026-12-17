@@ -349,3 +349,13 @@ Functions were deployed together.
 | Functions | The three that use the changed code: `startScheduledMeeting`, `getMyFieldDay`, `sendDailyActivityReminders`, from a clean copy of the commit. Checked: latest ready revision equals latest created; the reminder job runs at `0 7,19 * * *` |
 | Hosting | https://jva-safety.web.app; live `main.dart.js` identical to the build (sha256 prefix `4f6e25909edf9d49`) |
 | Not changed | Firestore rules and indexes, Storage rules, production data |
+
+## 2026-12-17 — Emergency button, storm watch, editing a sent meeting summary (commit `f62a2ba`)
+
+| Step | Result |
+|---|---|
+| Verification | Flutter: 1,783 tests passed. Server: 1,210 passed. Storage rules: 56 passed |
+| Functions | `recordStopWork`, `authorizeStopWorkResumption`, `getMeetingOversight` and the new `watchForStorms` (runs at `0 6-17 * * *`), from a clean copy of the commit. Latest ready revision equals latest created |
+| Hosting | https://jva-safety.web.app; live `main.dart.js` identical to the build (sha256 prefix `af05446ff35a2b57`) |
+| Storage rules | Nothing deployed. Checked: the live rules are identical to `storage.rules` and were published on 2026-12-15, so the D2 M1a rules are already live. Earlier notes in this repository that say otherwise are out of date |
+| Not changed | Firestore rules and indexes, production data |

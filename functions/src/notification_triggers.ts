@@ -37,6 +37,7 @@ import {NotificationType, createNotification} from "./notification_callable";
 import {AlertSpec} from "./alert_model";
 import {eligibleRecipients, withActiveAccounts} from
   "./notification_pipeline";
+import {openAdvisoryNotes} from "./safety_plan_callable";
 import {notifyManagersPackageReady} from
   "./safety_plan_handover_notifications";
 
@@ -765,11 +766,18 @@ export const onSafetyPlanVersionTransition = onDocumentUpdated(
     const related = {relatedEntityType: "safetyPlan", relatedEntityId: planId,
       route};
     if (after.status === "inReview") {
+      const version = event.data?.after.ref;
+      const notes = version ? (await openAdvisoryNotes(version)).length : 0;
       await notify(await safetyOfficersOf(orgId), after.submittedForReviewBy, {
         organizationId: orgId, type: "system",
-        title: "Action required: verify safety extracts",
-        message: `Safety Plan and AHA extracts for ${site} are ready for ` +
-          "independent verification.", ...related, idPrefix: prefix,
+        title: notes > 0 ? `Action required: ${notes} advisory ` +
+          `${notes === 1 ? "note" : "notes"} to decide` :
+          "Action required: verify safety extracts",
+        message: notes > 0 ?
+          `The Safety Plan and AHA for ${site} are ready. Write your ` +
+            "decision on each advisory note first, then verify." :
+          `Safety Plan and AHA extracts for ${site} are ready for ` +
+            "independent verification.", ...related, idPrefix: prefix,
         urgent: true,
       });
     } else if (after.status === "reviewed") {

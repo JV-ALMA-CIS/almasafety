@@ -3,6 +3,7 @@ import 'package:firebase_core/firebase_core.dart';
 import '../../../core/errors/app_exception.dart';
 import '../domain/account_status.dart';
 import '../domain/app_role.dart';
+import '../domain/officer_title.dart';
 import '../domain/organization_user.dart';
 import '../domain/pending_account.dart';
 import '../domain/worker_type.dart';
@@ -100,12 +101,14 @@ class AccountApprovalService {
     WorkerType? workerType,
     String? organizationId,
     List<String>? siteIds,
+    OfficerTitle? officerTitle,
   }) => _call<Object?>('approvePendingAccount', {
     'uid': uid,
     'role': role.id,
     if (workerType != null) 'workerType': workerType.id,
     'organizationId': ?organizationId,
     if (siteIds != null && siteIds.isNotEmpty) 'siteIds': siteIds,
+    'officerTitle': ?officerTitle?.name,
   });
 
   /// Rejects [uid]. The profile is retained; rejection is a status, not a
@@ -222,6 +225,18 @@ class AccountApprovalService {
           count('skippedIneligibleSafetyOfficers'),
     );
   }
+
+  /// Admin only: shows a Safety Officer as the SSHO or the Site Engineer.
+  /// Their permissions are the same.
+  Future<void> setOfficerTitle(
+    String uid, {
+    required String organizationId,
+    required OfficerTitle officerTitle,
+  }) => _call<Object?>('setOfficerTitle', {
+    'uid': uid,
+    'organizationId': organizationId,
+    'officerTitle': officerTitle.name,
+  });
 
   /// Changes the role on [uid]'s existing membership in [organizationId] —
   /// Admin only, and only into or out of [AppRole.safetyOfficer]

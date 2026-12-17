@@ -442,6 +442,13 @@ describe("supplementary briefings (a meeting record, never R4 evidence)",
         {meetingId: id, pointId: "topic00000003", title: "SYNTHETIC"});
       await call(field.setScheduledMeetingAhaCoverage, "foreman-1",
         {meetingId: id, ahaItemIds: ["aha-roof"]});
+      // A recording may be in the crew's own language: it needs a summary.
+      await db.doc(`${O}/daily_safety_meetings/${id}/evidence/a-1`)
+        .set({fileType: "audio/mp4"});
+      await expect(call(meetings.completeDailySafetyMeeting, "foreman-1",
+        {id})).rejects.toThrow(/short summary/);
+      await call(meetings.setMeetingSummary, "foreman-1",
+        {meetingId: id, summary: "SYNTHETIC what was said"});
       await call(meetings.completeDailySafetyMeeting, "foreman-1", {id});
       expect(await brief(id)).toMatchObject({alreadyRecorded: false});
       expect((await meetingDoc(id)).supplementaryBriefings[0]

@@ -1,6 +1,7 @@
 import 'account_status.dart';
 import 'app_role.dart';
 import 'membership.dart';
+import 'officer_title.dart';
 import 'worker_type.dart';
 
 /// One already-reviewed user, as returned by the `listOrganizationUsers`
@@ -18,6 +19,7 @@ class OrganizationUser {
     this.phone,
     this.role,
     this.workerType,
+    this.officerTitle,
     this.trade,
     this.organizationId,
     this.membershipStatus,
@@ -32,6 +34,9 @@ class OrganizationUser {
   final AccountStatus accountStatus;
   final AppRole? role;
   final WorkerType? workerType;
+
+  /// A Safety Officer's title (SSHO or Site Engineer); display only.
+  final OfficerTitle? officerTitle;
 
   /// The worker's trade/profession (e.g. "Painter", "Electrician") — a job
   /// discipline, NEVER an authorization role. Already returned by
@@ -98,6 +103,7 @@ class OrganizationUser {
           AccountStatus.pending,
       role: AppRole.tryFromId(data['role'] as String?),
       workerType: WorkerType.tryFromId(data['workerType'] as String?),
+      officerTitle: OfficerTitle.tryFromId(data['officerTitle']),
       trade: (rawTrade is String && rawTrade.isNotEmpty) ? rawTrade : null,
       organizationId:
           (rawOrganizationId is String && rawOrganizationId.isNotEmpty)

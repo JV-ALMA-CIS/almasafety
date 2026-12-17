@@ -132,6 +132,7 @@ import {HttpsError, CallableRequest, onCall} from "firebase-functions/v2/https";
 import {
   AccountStatus,
   AppRole,
+  OfficerTitle,
   SAFETY_OFFICER_ROLE,
   WorkerTypeValue,
   addMembership,
@@ -140,6 +141,7 @@ import {
   denyAccount,
   grantableRoles,
   isAppRole,
+  isOfficerTitle,
   isWorkerType,
   reinstateAccount,
 } from "./account_approval";
@@ -497,6 +499,62 @@ function targetWorkerType(request: CallableRequest): WorkerTypeValue | null {
 }
 
 /**
+ * Reads the optional `officerTitle` argument; it applies only to a Safety
+ * Officer.
+ *
+ * @param {CallableRequest} request the incoming callable request.
+ * @param {unknown} role the role being granted.
+ * @return {OfficerTitle | null} the title, or null.
+ */
+function targetOfficerTitle(request: CallableRequest, role: unknown):
+  OfficerTitle | null {
+  const title = (request.data ?? {}).officerTitle;
+  if (title === undefined || title === null) return null;
+  if (role !== SAFETY_OFFICER_ROLE || !isOfficerTitle(title)) {
+    throw new HttpsError("invalid-argument", "officerTitle is not valid.");
+  }
+  return title;
+}
+
+/**
+ * Admin only: sets whether a Safety Officer is shown as the SSHO or the
+ * Site Engineer. It changes no permission.
+ */
+export const setOfficerTitle = onCall(async (request) => {
+  const actorUid = request.auth?.uid;
+  if (!actorUid) throw denied();
+  const db = getFirestore();
+  const actor = (await db.doc(`users/${actorUid}`).get()).data();
+  if (actor?.accountStatus !== "active" || actor.platformRole !== "admin") {
+    throw denied();
+  }
+  const uid = targetUid(request);
+  const organizationId = requireRequestOrganizationId(request);
+  const officerTitle = targetOfficerTitle(request, SAFETY_OFFICER_ROLE);
+  if (!officerTitle) {
+    throw new HttpsError("invalid-argument", "officerTitle is required.");
+  }
+  const ref = db.doc(`users/${uid}/memberships/${organizationId}`);
+  await db.runTransaction(async (transaction) => {
+    const membership = (await transaction.get(ref)).data();
+    if (membership?.role !== SAFETY_OFFICER_ROLE) {
+      throw new HttpsError("failed-precondition",
+        "Only a Safety Officer has this title.");
+    }
+    transaction.update(ref, {officerTitle,
+      updatedAt: FieldValue.serverTimestamp()});
+    transaction.set(db.collection("audit_logs").doc(), {
+      organizationId, actorUid, action: "membership.officerTitleSet",
+      targetCollection: "users", targetDocId: uid,
+      metadata: {organizationId, officerTitle,
+        previousTitle: membership.officerTitle ?? null},
+      createdAt: FieldValue.serverTimestamp(),
+    });
+  });
+  return {uid, organizationId, officerTitle};
+});
+
+/**
  * Reads and validates the optional `siteIds` argument, used when granting a
  * `worker` (or, incidentally, harmlessly ignored for other roles). Defaults
  * to an empty array.
@@ -827,6 +885,7 @@ export const approvePendingAccount = onCall(async (request) => {
     workerType,
     siteIds,
     approvedBy: approver.uid,
+    officerTitle: targetOfficerTitle(request, role),
   });
 
   return {uid, accountStatus: "active", role, organizationId};
@@ -939,6 +998,7 @@ interface OrganizationUserRow {
   organizationId: string;
   role: string | null;
   workerType: string | null;
+  officerTitle: string | null;
   trade: string | null;
   siteIds: string[];
   membershipStatus: string;
@@ -1060,6 +1120,8 @@ async function organizationUserRows(
       workerType: typeof membership.workerType === "string" ?
         membership.workerType :
         null,
+      officerTitle: isOfficerTitle(membership.officerTitle) ?
+        membership.officerTitle : null,
       trade: typeof membership.trade === "string" ? membership.trade : null,
       siteIds: Array.isArray(membership.siteIds) ?
         membership.siteIds.filter((id: unknown) => typeof id === "string") :
@@ -1561,6 +1623,8 @@ export const changeMembershipRole = onCall(async (request) => {
     transaction.update(membershipRef, {
       role: newRole,
       siteIds: newSiteIds,
+      // A title belongs to the Safety Officer role; the Admin sets it.
+      officerTitle: null,
       roleChangedAt: FieldValue.serverTimestamp(),
       roleChangedBy: actorUid,
       updatedAt: FieldValue.serverTimestamp(),

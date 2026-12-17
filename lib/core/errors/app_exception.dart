@@ -47,3 +47,10 @@ class SavedOfflineException extends AppException {
 class ServerUpdateRequiredException extends AppException {
   const ServerUpdateRequiredException(super.message, {super.cause});
 }
+
+/// A long job (reading documents, adopting hundreds of items) did not answer
+/// in time. The server may well have finished it, so this is never shown as a
+/// network problem.
+class StillWorkingException extends AppException {
+  const StillWorkingException(super.message, {super.cause});
+}

@@ -420,6 +420,8 @@ class PlanVersionSummary {
     required this.publishBlockers,
     this.planTitle,
     this.returnedReason,
+    this.advisoryNotes = 0,
+    this.advisoryNoteTexts = const [],
   });
 
   final String planId;
@@ -433,6 +435,10 @@ class PlanVersionSummary {
   final int disputedItems;
   final int outdatedItems;
   final int openIssues;
+
+  /// Advisory notes without a Safety Officer decision, and the first few.
+  final int advisoryNotes;
+  final List<String> advisoryNoteTexts;
   final int documents;
   final bool awaitingImpactDetermination;
   final bool approvalEvidenceRecorded;
@@ -455,6 +461,8 @@ class PlanVersionSummary {
       disputedItems: count(items['disputed']),
       outdatedItems: count(items['citationOutdated']),
       openIssues: count(map['openIssues']),
+      advisoryNotes: count(map['advisoryNotes']),
+      advisoryNoteTexts: _strings(map['advisoryNoteTexts']),
       documents: count(map['documents']),
       awaitingImpactDetermination: map['awaitingImpactDetermination'] == true,
       approvalEvidenceRecorded: map['approvalEvidenceRecorded'] == true,

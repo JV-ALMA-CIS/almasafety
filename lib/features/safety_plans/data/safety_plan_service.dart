@@ -49,19 +49,43 @@ class SafetyPlanService {
     return functions;
   }
 
+  /// Reading the documents and adopting hundreds of items take minutes. The
+  /// callable's own default gives up after about one, while the server is
+  /// still working; these wait a little longer than the server may take.
+  static const longJob = Duration(minutes: 10);
+
   Future<Map<Object?, Object?>> _call(
     String name,
-    Map<String, Object?> data,
-  ) async {
+    Map<String, Object?> data, {
+    Duration? timeout,
+  }) async {
     try {
       final result = await _require()
-          .httpsCallable(name)
+          .httpsCallable(
+            name,
+            options: timeout == null
+                ? null
+                : HttpsCallableOptions(timeout: timeout),
+          )
           .call<Map<Object?, Object?>>(data);
       return result.data;
     } on FirebaseFunctionsException catch (e) {
-      throw OrganizationAdminService.mapCallableError(e);
+      throw mapError(e, longJob: timeout != null);
     }
   }
+
+  /// [OrganizationAdminService.mapCallableError], except that a long job that
+  /// did not answer in time is still working, not a network error.
+  static AppException mapError(
+    FirebaseFunctionsException e, {
+    required bool longJob,
+  }) => longJob && e.code == 'deadline-exceeded'
+      ? StillWorkingException(
+          'This is taking longer than usual and is still being worked on. '
+          'Wait a few minutes, then open this page again.',
+          cause: e,
+        )
+      : OrganizationAdminService.mapCallableError(e);
 
   /// Creates a plan. [projectId] is optional: without it the project is
   /// established from the documents on first publication.
@@ -310,6 +334,19 @@ class SafetyPlanService {
     'citations': [for (final c in citations) c.toJson()],
   });
 
+  /// The Safety Officer's decision on one advisory note, in their own words.
+  Future<void> decideNote({
+    required String organizationId,
+    required String planId,
+    required String versionId,
+    required String proposalId,
+    required String decision,
+  }) => _call('decideSafetyPlanAdvisoryNote', {
+    ..._version(organizationId, planId, versionId),
+    'proposalId': proposalId,
+    'decision': decision,
+  });
+
   Future<void> submitForReview(String org, String plan, String version) =>
       _call('submitSafetyPlanForReview', _version(org, plan, version));
 
@@ -339,7 +376,7 @@ class SafetyPlanService {
     final m = await _call('verifyAllSafetyPlanItems', {
       ..._version(org, plan, version),
       'confirmChecked': true,
-    });
+    }, timeout: longJob);
     final skipped = (m['skipped'] as List?) ?? const [];
     return (
       verified: (m['verified'] as num?)?.toInt() ?? 0,
@@ -461,7 +498,7 @@ class SafetyPlanService {
           16,
           (_) => Random.secure().nextInt(16),
         ).map((n) => n.toRadixString(16)).join(),
-      });
+      }, timeout: longJob);
     } on DataException catch (error) {
       final cause = error.cause;
       if (cause is FirebaseFunctionsException &&
@@ -506,7 +543,10 @@ class SafetyPlanService {
     }
     try {
       final result = await _regional(region)
-          .httpsCallable('runSafetyPlanAiExtraction')
+          .httpsCallable(
+            'runSafetyPlanAiExtraction',
+            options: HttpsCallableOptions(timeout: longJob),
+          )
           .call<Map<Object?, Object?>>({
             ..._version(org, plan, version),
             'requestId': requestId ?? newRequestId(),
@@ -527,7 +567,7 @@ class SafetyPlanService {
           cause: e,
         );
       }
-      throw OrganizationAdminService.mapCallableError(e);
+      throw mapError(e, longJob: true);
     }
   }
 
@@ -590,12 +630,15 @@ class SafetyPlanService {
   /// one by one). Returns how many were adopted and skipped, the first
   /// skip reason, and every skipped proposal id + reason (the server
   /// caps the list) so the panel can report partial success honestly.
+  /// With [submit] the server also hands the package to the Safety Officer
+  /// in the same call, when the site is in the draft.
   Future<
     ({
       int adopted,
       int skipped,
       String? firstReason,
       List<({String proposalId, String? reason})> skippedDetails,
+      bool submitted,
     })
   >
   adoptAllAiProposals(
@@ -603,11 +646,13 @@ class SafetyPlanService {
     String plan,
     String version, {
     String? type,
+    bool submit = false,
   }) async {
     final m = await _call('adoptAllSafetyPlanAiProposals', {
       ..._version(org, plan, version),
       'type': ?type,
-    });
+      if (submit) 'submit': true,
+    }, timeout: longJob);
     final skipped = (m['skipped'] as List?) ?? const [];
     return (
       adopted: (m['adopted'] as num?)?.toInt() ?? 0,
@@ -623,6 +668,7 @@ class SafetyPlanService {
               reason: s['reason'] as String?,
             ),
       ],
+      submitted: m['submitted'] == true,
     );
   }
 

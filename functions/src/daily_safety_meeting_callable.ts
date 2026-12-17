@@ -15,9 +15,10 @@
  * This is a RECORD-KEEPING tool, not a meeting-conduct tool. The physical
  * toolbox talk happens off-platform; the foreman comes back afterward and
  * records what was covered — which activities, which meeting points, any
- * concerns raised, and that the meeting happened. There is deliberately no
- * audio, transcription, translation or language requirement anywhere in this
- * file or the data it writes: `concerns` is a caller-supplied list of plain
+ * concerns raised, and that the meeting happened. A crew may meet in its own
+ * language and attach a recording; nothing here transcribes or translates it,
+ * so a meeting with a recording needs a written summary before it is sent
+ * (2026-12-17): `concerns` is a caller-supplied list of plain
  * strings, stored and returned verbatim, never processed.
  *
  * WHAT AUTHORIZES A CALLER
@@ -163,8 +164,8 @@
  * pre-allocate-id / upload / then-call-the-callable sequencing, which
  * mirrors `HazardService.reportHazard` exactly. This callable only writes
  * the Firestore METADATA row (`storagePath`, `downloadUrl`, `evidenceType`,
- * `fileType`, an optional `description`, `uploadedBy`, `createdAt`) — it
- * never touches Storage itself.
+ * `fileType`, an optional `description`, `uploadedBy`, `createdAt`), after
+ * checking that the file really is in Storage (D2).
  *
  * **DELIBERATE EXCEPTION to the "everything freezes at completion" rule
  * that governs `activityIds`/`meetingPointIds`/`concerns`/point notes:
@@ -265,7 +266,9 @@
  */
 
 import {FieldValue, Timestamp, getFirestore} from "firebase-admin/firestore";
+import {getStorage} from "firebase-admin/storage";
 import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
+import {isOfficerTitle} from "./account_approval";
 import {createNotification} from "./notification_callable";
 import {
   PRE_START_OUTCOMES,
@@ -479,9 +482,11 @@ export async function requireActiveRecorder(
     uid,
     role,
     workerType,
-    designation: workerType === "subcontractor" ?
+    designation: workerType === "subcontractor" && !isSafetyOfficer ?
       "subcontractorSafetyOfficer" :
-      role,
+      isSafetyOfficer && isOfficerTitle(membership.officerTitle) ?
+        membership.officerTitle :
+        role,
   };
 }
 
@@ -980,6 +985,20 @@ export const completeDailySafetyMeeting = onCall(async (request) => {
       "Cover the risk assessment (AHA) with the crew, and tick it, for: " +
         needingAha.join(", ") + "."
     );
+  }
+
+  // Not everyone speaks the crew's language: a recording alone is not a
+  // record the office can read.
+  if (!String(meeting.summary ?? "").trim()) {
+    const files = await getFirestore().collection(
+      `organizations/${organizationId}/daily_safety_meetings/${id}/evidence`
+    ).get();
+    if (files.docs.some((d) =>
+      String(d.data().fileType ?? "").startsWith("audio/"))) {
+      throw new HttpsError("failed-precondition",
+        "This meeting has a recording. Write a short summary too, so " +
+          "everyone can read what was said.");
+    }
   }
 
   // D7: no learning gate on completing a meeting.
@@ -2061,6 +2080,45 @@ function optionalString(
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+/** PDF, pictures, and sound recordings of the meeting. */
+const EVIDENCE_FILE_TYPES = new Set([
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "audio/mpeg",
+  "audio/mp4",
+  "audio/aac",
+  "audio/wav",
+  "audio/ogg",
+  "audio/webm",
+  "audio/3gpp",
+  "audio/amr",
+]);
+
+/** The Storage rules' own limit for one file. */
+const MAX_EVIDENCE_BYTES = 25 * 1024 * 1024;
+
+/**
+ * Refuses evidence whose file was never uploaded, is empty or too large:
+ * a record must not point at nothing (D2).
+ *
+ * @param {string} storagePath where the client says it uploaded the file.
+ * @return {Promise<number>} the file's size in bytes.
+ */
+async function requireUploadedFile(storagePath: string): Promise<number> {
+  const metadata = await getStorage().bucket().file(storagePath)
+    .getMetadata().then(([m]) => m).catch(() => null);
+  const sizeBytes = Number(metadata?.size ?? 0);
+  if (!sizeBytes) {
+    throw new HttpsError("failed-precondition",
+      "The file did not finish uploading. Please try again.");
+  }
+  if (sizeBytes > MAX_EVIDENCE_BYTES) {
+    throw new HttpsError("failed-precondition", "That file is too large.");
+  }
+  return sizeBytes;
+}
+
 /**
  * Records one piece of evidence's METADATA for a meeting, at
  * `daily_safety_meetings/{id}/evidence/{evidenceId}`. The caller must have
@@ -2107,6 +2165,12 @@ export const addMeetingEvidence = onCall(async (request) => {
     );
   }
 
+  if (!EVIDENCE_FILE_TYPES.has(fileType)) {
+    throw new HttpsError("invalid-argument",
+      "Attachments must be PDF, picture or sound files.");
+  }
+  const sizeBytes = await requireUploadedFile(storagePath);
+
   const ref = getFirestore().doc(
     `organizations/${organizationId}/daily_safety_meetings/${meetingId}` +
       `/evidence/${evidenceId}`
@@ -2121,6 +2185,7 @@ export const addMeetingEvidence = onCall(async (request) => {
       storagePath,
       downloadUrl,
       fileType,
+      sizeBytes,
       ...(description !== undefined ? {description} : {}),
       uploadedBy: uploaderId,
       createdAt: FieldValue.serverTimestamp(),

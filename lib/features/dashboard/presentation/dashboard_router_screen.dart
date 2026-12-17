@@ -9,6 +9,7 @@ import '../../../core/theme/app_text_styles.dart';
 import '../../analytics/data/analytics_repository.dart';
 import '../../authentication/data/account_approval_service.dart';
 import '../../authentication/domain/app_role.dart';
+import '../../authentication/presentation/pin_widgets.dart';
 import '../../corrective_actions/data/corrective_action_repository.dart';
 import '../../daily_safety_meetings/data/daily_safety_meeting_repository.dart';
 import '../../daily_safety_meetings/data/meeting_attendance_repository.dart';
@@ -85,9 +86,15 @@ class DashboardRouterScreen extends StatelessWidget {
     final isPlatformAdministrator = profile?.isPlatformAdministrator ?? false;
 
     if (isPlatformAdministrator) {
-      return NotificationPrompt(child: _admin(profile?.name, profile?.uid));
+      return NotificationPrompt(
+        next: const PinPrompt(),
+        child: _admin(profile?.name, profile?.uid),
+      );
     }
-    return NotificationPrompt(child: _forRole(sessionController));
+    return NotificationPrompt(
+      next: const PinPrompt(),
+      child: _forRole(sessionController),
+    );
   }
 
   /// R1: the system-only Admin sees system administration only — no
@@ -114,6 +121,7 @@ class DashboardRouterScreen extends StatelessWidget {
       AppRole.safetyOfficer => SafetyOfficerDashboardScreen(
         membershipStatus: sessionController.activeMembership!.status,
         organizationId: sessionController.activeOrganizationId,
+        officerTitle: sessionController.activeMembership!.officerTitle,
         userName: sessionController.profile?.name,
         uid: sessionController.profile?.uid ?? '',
         hazardRepository: hazardRepository,

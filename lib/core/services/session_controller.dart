@@ -12,6 +12,7 @@ import '../../features/authentication/domain/user_profile.dart';
 import '../errors/app_exception.dart';
 import 'auth_service.dart';
 import 'firestore_service.dart';
+import 'pin_login_service.dart';
 
 /// The session's high-level state, driving router redirects and top-level
 /// loading/error UI.
@@ -80,7 +81,9 @@ class SessionController extends ChangeNotifier {
     UserProfileRepository? userProfileRepository,
     MembershipRepository? membershipRepository,
     Future<SharedPreferences>? sharedPreferences,
+    PinLoginService? pinLogin,
   }) : _authService = authService ?? AuthService(),
+       pinLogin = pinLogin ?? PinLoginService(),
        _userProfileRepository =
            userProfileRepository ??
            UserProfileRepository(firestoreService: FirestoreService()),
@@ -97,6 +100,17 @@ class SessionController extends ChangeNotifier {
   }
 
   final AuthService _authService;
+
+  /// Signing in with a 4-digit PIN on this device.
+  final PinLoginService pinLogin;
+
+  /// Set by a password sign-in: once the profile (the person's name) has
+  /// loaded, this device starts to accept their PIN, if they have one.
+  bool _trustDeviceForPin = false;
+
+  /// Finished once this device knows whether the person just signed in has
+  /// a PIN — so nobody is asked to choose one they already have.
+  Future<void> pinChecked = Future.value();
   final UserProfileRepository _userProfileRepository;
   final MembershipRepository _membershipRepository;
 
@@ -344,6 +358,8 @@ class SessionController extends ChangeNotifier {
     _status = AuthStatus.authenticating;
     _lastError = null;
     _safeNotify();
+    // Before the sign-in: the profile may load before it returns.
+    _trustDeviceForPin = true;
     try {
       await _authService.signInWithEmailAndPassword(
         email: email,
@@ -351,9 +367,39 @@ class SessionController extends ChangeNotifier {
       );
       // The auth-state listener drives the remaining transitions.
     } on AppException catch (e) {
+      _trustDeviceForPin = false;
       _fail(e);
       rethrow;
     }
+  }
+
+  /// Signs [account] in with their 4-digit PIN, on a device where they have
+  /// signed in with their password before. Throws [PinLoginException] when
+  /// the PIN is not accepted.
+  Future<void> signInWithPin(PinAccount account, String pin) async {
+    _status = AuthStatus.authenticating;
+    _lastError = null;
+    _safeNotify();
+    try {
+      await _authService.signInWithToken(
+        await pinLogin.signInToken(account, pin),
+      );
+    } on AppException catch (e) {
+      _fail(e);
+      rethrow;
+    }
+  }
+
+  /// Chooses the signed-in person's own PIN. The server wants their
+  /// password to be fresh: pass [password] when it says so
+  /// ([PinProblem.passwordNeeded]).
+  Future<void> setPin(String pin, {String? password}) async {
+    final profile = _profile;
+    if (profile == null) {
+      throw const AuthException('Something went wrong. Please try again.');
+    }
+    if (password != null) await _authService.confirmPassword(password);
+    await pinLogin.setPin(uid: profile.uid, name: profile.name, pin: pin);
   }
 
   /// Self-registration: creates the Firebase Auth account, then its `pending`
@@ -373,6 +419,7 @@ class SessionController extends ChangeNotifier {
     required String email,
     required String phone,
     required String password,
+    String? pin,
   }) async {
     _status = AuthStatus.authenticating;
     _lastError = null;
@@ -417,6 +464,15 @@ class SessionController extends ChangeNotifier {
     }
     // The auth-state listener picks up the new user and loads the profile,
     // landing the session on AuthStatus.pending.
+
+    if (pin != null) {
+      try {
+        await pinLogin.setPin(uid: uid, name: name, pin: pin);
+      } on Object {
+        // The account exists and works with the password; the dashboard
+        // offers to choose a PIN again.
+      }
+    }
   }
 
   Future<void> signOut() async {
@@ -487,6 +543,13 @@ class SessionController extends ChangeNotifier {
   void _onProfileChanged(UserProfile? profile) {
     if (_disposed) return;
     _profile = profile;
+    if (_trustDeviceForPin && profile != null) {
+      _trustDeviceForPin = false;
+      // Best effort: without it they sign in with their password next time.
+      pinChecked = pinLogin
+          .trustThisDevice(uid: profile.uid, name: profile.name)
+          .catchError((Object _) {});
+    }
     _lastError = null;
     _status = deriveStatus(profile);
     _updateMembershipSubscription(profile);

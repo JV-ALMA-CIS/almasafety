@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'app_role.dart';
+import 'officer_title.dart';
 import 'worker_type.dart';
 
 /// The two values of a membership's own per-organization status field.
@@ -43,6 +44,7 @@ class Membership {
     required this.role,
     required this.status,
     this.workerType,
+    this.officerTitle,
     this.trade,
     this.siteIds = const [],
     this.approvedAt,
@@ -54,6 +56,9 @@ class Membership {
   final String organizationId;
   final AppRole role;
   final WorkerType? workerType;
+
+  /// A Safety Officer's title (SSHO or Site Engineer); display only.
+  final OfficerTitle? officerTitle;
   final String? trade;
   final List<String> siteIds;
 
@@ -97,6 +102,7 @@ class Membership {
       role: role,
       status: status,
       workerType: WorkerType.tryFromId(data['workerType'] as String?),
+      officerTitle: OfficerTitle.tryFromId(data['officerTitle']),
       trade: data['trade'] as String?,
       siteIds: () {
         final rawSiteIds = data['siteIds'];

@@ -261,6 +261,25 @@ export function isWorkerType(value: unknown): value is WorkerTypeValue {
 }
 
 /**
+ * The titles a company Safety Officer may carry (user, 2026-12-17): the
+ * SSHO and the Site Engineer do the same work with the same permissions.
+ * The title is for display and for records; nothing is ever authorized by it.
+ */
+export const OFFICER_TITLES = ["ssho", "siteEngineer"] as const;
+
+export type OfficerTitle = (typeof OFFICER_TITLES)[number];
+
+/**
+ * Validates an untrusted officer title.
+ *
+ * @param {unknown} value the candidate value.
+ * @return {boolean} true when it is a known title.
+ */
+export function isOfficerTitle(value: unknown): value is OfficerTitle {
+  return (OFFICER_TITLES as readonly unknown[]).includes(value);
+}
+
+/**
  * Writes an append-only record of a privileged account change.
  *
  * @param {object} entry the audit entry to record.
@@ -313,6 +332,8 @@ async function writeAuditLog(entry: {
  * @param {string | null} params.supervisorUid the assigned supervisor, or
  * null.
  * @param {string} params.approvedBy uid of the approving authority.
+ * @param {OfficerTitle | null} params.officerTitle a Safety Officer's
+ * title, or null.
  * @return {Promise<void>} resolves once the account is active.
  */
 export async function approveAccount(params: {
@@ -324,10 +345,11 @@ export async function approveAccount(params: {
   siteIds?: string[];
   supervisorUid?: string | null;
   approvedBy: string;
+  officerTitle?: OfficerTitle | null;
 }): Promise<void> {
   const {
     uid, organizationId, role, workerType, approvedBy,
-    trade = null, siteIds = [], supervisorUid = null,
+    trade = null, siteIds = [], supervisorUid = null, officerTitle = null,
   } = params;
   // organizationId is required for every grant EXCEPT admin approving
   // siteManager: an Admin in the office approving a colleague they know by
@@ -388,6 +410,7 @@ export async function approveAccount(params: {
       workerType: workerType ?? null,
       trade: trade ?? null,
       siteIds: siteIds ?? [],
+      ...(role === SAFETY_OFFICER_ROLE ? {officerTitle} : {}),
       supervisorUid: supervisorUid ?? null,
       status: "active",
       approvedAt: FieldValue.serverTimestamp(),
@@ -410,7 +433,8 @@ export async function approveAccount(params: {
     actorUid: approvedBy,
     action: "account.approved",
     targetDocId: uid,
-    metadata: {organizationId: organizationId ?? null, role, workerType},
+    metadata: {organizationId: organizationId ?? null, role, workerType,
+      ...(officerTitle ? {officerTitle} : {})},
   });
 }
 

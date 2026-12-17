@@ -34,25 +34,31 @@ import '../../helpers/test_locale.dart';
 
 const _org = 'org-alpha';
 
-PlanVersionSummary _version(String id, int number, int unverified) =>
-    PlanVersionSummary(
-      planId: 'plan-$id',
-      versionId: 'v-$id',
-      versionNumber: number,
-      planTitle: 'SYNTHETIC plan $id',
-      status: PlanVersionStatus.inReview,
-      isAmendment: false,
-      activeItems: 10,
-      unverifiedItems: unverified,
-      disputedItems: 0,
-      outdatedItems: 0,
-      openIssues: 0,
-      documents: 1,
-      awaitingImpactDetermination: false,
-      approvalEvidenceRecorded: false,
-      reviewBlockers: const [],
-      publishBlockers: const [],
-    );
+PlanVersionSummary _version(
+  String id,
+  int number,
+  int unverified, {
+  List<String> notes = const [],
+}) => PlanVersionSummary(
+  advisoryNotes: notes.length,
+  advisoryNoteTexts: notes,
+  planId: 'plan-$id',
+  versionId: 'v-$id',
+  versionNumber: number,
+  planTitle: 'SYNTHETIC plan $id',
+  status: PlanVersionStatus.inReview,
+  isAmendment: false,
+  activeItems: 10,
+  unverifiedItems: unverified,
+  disputedItems: 0,
+  outdatedItems: 0,
+  openIssues: 0,
+  documents: 1,
+  awaitingImpactDetermination: false,
+  approvalEvidenceRecorded: false,
+  reviewBlockers: const [],
+  publishBlockers: const [],
+);
 
 ReviewQueueItem _weekly(String id) => ReviewQueueItem.fromMap({
   'scheduleId': 'site-1_2026-11-30',
@@ -191,6 +197,23 @@ double _top(WidgetTester tester, Key key) =>
     tester.getTopLeft(find.byKey(key)).dy;
 
 void main() {
+  testWidgets('advisory notes come first on the plan review card', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      waiting: [
+        _version('a', 1, 4, notes: ['SYNTHETIC two wardens or four?']),
+      ],
+    );
+    expect(find.text('SYNTHETIC two wardens or four?'), findsOneWidget);
+    expect(
+      find.textContaining('1 advisory note(s) need your decision first'),
+      findsOneWidget,
+    );
+    expect(find.text('Decide the notes'), findsOneWidget);
+  });
+
   testWidgets('her work is in priority order: Safety Plan Reviews, Crew '
       'Briefings, Reviews, This Week on Site, then the oversight', (
     tester,

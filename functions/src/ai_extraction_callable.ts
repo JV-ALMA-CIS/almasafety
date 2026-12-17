@@ -26,7 +26,8 @@
  * version cannot be submitted for review while any ITEM proposal is
  * undecided — proposed or deferred. Findings are advisory (extraction
  * uncertainty, source inconsistency, source-stated incompleteness) and
- * never block adoption, submission or review unless a person raises one.
+ * never block adoption or submission; the Safety Officer records a decision
+ * on each (`decideSafetyPlanAdvisoryNote`) before verifying everything.
  *
  * TRANSMISSION: only through `ai_extraction_provider.ts`, behind its gate
  * (G6/G7 not cleared ⇒ nothing is sent).
@@ -67,8 +68,10 @@ import {
   addPlanItemInTx,
   createIssue,
   load,
+  moveDraftToReview,
   planAudit,
   planRefs,
+  requirePlanSafetyOfficer,
   requireStatus,
 } from "./safety_plan_callable";
 import {
@@ -313,6 +316,8 @@ export const getSafetyPlanAiExtraction = onCall(async (request) => {
           adoptedIssueId: p.adoptedIssueId ?? null,
           rejectReason: p.rejectReason ?? null,
           deferReason: p.deferReason ?? null,
+          decision: p.decision ?? null,
+          decidedByName: p.decidedByName ?? null,
           decidedBy: p.decidedBy ?? null,
           editedBeforeAdoption: p.editedBeforeAdoption === true,
         };
@@ -831,6 +836,11 @@ const ADOPT_ORDER = ["site", "emergencyInfo", "workPackage", "activity",
  * several proposed sites disagree (any genuine flag), NO site is adopted
  * in bulk — the Admin adopts the correct site individually first, so
  * proposal order alone never chooses a project identity.
+ *
+ * `submit: true` (an Admin adopting everything) also hands the package to
+ * the Safety Officer here, so a slow connection cannot lose that step: as
+ * soon as the site is in the draft. What was skipped and the advisory notes
+ * go with it; the Safety Officer places and decides them.
  */
 export const adoptAllSafetyPlanAiProposals = onCall(
   {timeoutSeconds: 540},
@@ -915,8 +925,20 @@ export const adoptAllSafetyPlanAiProposals = onCall(
           reason: e instanceof HttpsError ? e.message : "Could not adopt."});
       }
     }
+    let submitted = false;
+    const byAdmin = !statuses.includes("inReview");
+    if ((request.data ?? {}).submit === true && byAdmin && !itemType) {
+      const site = await refs.version.collection("items")
+        .where("type", "==", "site").where("status", "==", "active")
+        .limit(1).get();
+      if (!site.empty) {
+        await moveDraftToReview(organizationId, planId, versionId, uid,
+          "safetyPlan.submittedForReview", true);
+        submitted = true;
+      }
+    }
     return {adopted, skipped: skipped.slice(0, 50),
-      skippedCount: skipped.length};
+      skippedCount: skipped.length, submitted};
   });
 
 /** REJECTS one proposal (optional reason). Admin/Safety Officer, draft only. */
@@ -940,6 +962,38 @@ export const rejectSafetyPlanAiProposal = onCall(async (request) => {
       action: "safetyPlan.aiProposalRejected", metadata: {proposalId}});
   });
   return {proposalId, status: "rejected"};
+});
+
+/**
+ * The Safety Officer's DECISION on one advisory note, in their own words.
+ * Nothing in the plan changes; who decided and when is kept with the note.
+ * Safety Officer only, draft or in review.
+ */
+export const decideSafetyPlanAdvisoryNote = onCall(async (request) => {
+  const organizationId = arg(request, "organizationId");
+  const planId = arg(request, "planId");
+  const versionId = arg(request, "versionId");
+  const proposalId = arg(request, "proposalId", 128);
+  const decision = arg(request, "decision", 2000);
+  const officer = await requirePlanSafetyOfficer(request, organizationId);
+  const refs = aiRefs(organizationId, planId, versionId);
+  const proposalRef = refs.proposals.doc(proposalId);
+  await getFirestore().runTransaction(async (tx) => {
+    const version = await load(tx, refs.version, "plan version");
+    requireStatus(version, ["draft", "inReview"], "decide notes on");
+    const note = await undecidedProposal(tx, proposalRef, refs.runs);
+    if (note.kind !== "finding") {
+      throw new HttpsError("failed-precondition",
+        "That is a plan item, not an advisory note.");
+    }
+    tx.update(proposalRef, {status: "decided", decision,
+      decidedBy: officer.uid, decidedByName: officer.name,
+      decidedAt: FieldValue.serverTimestamp()});
+    planAudit(tx, {organizationId, planId, versionId, actorUid: officer.uid,
+      action: "safetyPlan.advisoryNoteDecided",
+      metadata: {proposalId, decision}});
+  });
+  return {proposalId, status: "decided"};
 });
 
 /**

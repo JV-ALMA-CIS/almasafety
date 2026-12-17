@@ -31,12 +31,17 @@ class NotificationPrompt extends StatefulWidget {
   const NotificationPrompt({
     super.key,
     required this.child,
+    this.next,
     this.service,
     this.isIosBrowser,
     this.isDesktop,
   });
 
   final Widget child;
+
+  /// Another floating card, shown only while this one has nothing to ask —
+  /// never two at once.
+  final Widget? next;
 
   /// Injected in tests.
   final PushNotificationService? service;
@@ -143,6 +148,13 @@ class _NotificationPromptState extends State<NotificationPrompt> {
     return Stack(
       children: [
         Positioned.fill(child: widget.child),
+        if (widget.next != null && _permission != null && !visible)
+          Positioned(
+            top: AppSpacing.sm,
+            left: AppSpacing.sm,
+            right: AppSpacing.sm,
+            child: widget.next!,
+          ),
         Positioned(
           top: AppSpacing.sm,
           left: AppSpacing.sm,

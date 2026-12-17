@@ -56,6 +56,9 @@ class MeetingEvidence {
   /// thumbnail), rather than a document that needs an external viewer.
   bool get isImage => fileType.startsWith('image/');
 
+  /// A sound recording of the meeting.
+  bool get isAudio => fileType.startsWith('audio/');
+
   /// Parses a meeting evidence document. Throws [DataException] on a
   /// missing or malformed document — see [MeetingConcern.fromFirestore] for
   /// why.

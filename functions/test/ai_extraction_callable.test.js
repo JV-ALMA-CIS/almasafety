@@ -1716,6 +1716,33 @@ describe("the whole operational structure from the Safety Plan and AHA " +
     await expect(call(plan.verifyAllSafetyPlanItems, "admin-1",
       {planId: v.planId, versionId: v.versionId, confirmChecked: true}))
       .rejects.toThrow();
+    // Every advisory note needs the Safety Officer's decision first.
+    const notes = state.proposals.filter((q) => q.kind === "finding");
+    expect(notes.length).toBeGreaterThan(0);
+    const summary = () => call(plan.getSafetyPlanVersionSummary, "so-1",
+      {planId: v.planId, versionId: v.versionId});
+    expect((await summary()).advisoryNotes).toBe(notes.length);
+    expect((await summary()).advisoryNoteTexts[0])
+      .toBe(notes[0].description);
+    await expect(call(plan.verifyAllSafetyPlanItems, "so-1",
+      {planId: v.planId, versionId: v.versionId, confirmChecked: true}))
+      .rejects.toThrow(/advisory notes first/);
+    const decide = (uid, proposalId, decision) => call(
+      ai.decideSafetyPlanAdvisoryNote, uid, {planId: v.planId,
+        versionId: v.versionId, proposalId, decision});
+    await expect(decide("admin-1", notes[0].proposalId, "x"))
+      .rejects.toThrow(/permission/);
+    await expect(decide("so-1", notes[0].proposalId, " ")).rejects.toThrow();
+    await expect(decide("so-1", state.proposals
+      .find((q) => q.kind === "item").proposalId, "x")).rejects.toThrow();
+    for (const note of notes) {
+      await decide("so-1", note.proposalId, "SYNTHETIC two wardens.");
+    }
+    expect((await summary()).advisoryNotes).toBe(0);
+    expect((await view(v, "so-1")).proposals.find((q) =>
+      q.proposalId === notes[0].proposalId)).toMatchObject({
+      status: "decided", decision: "SYNTHETIC two wardens.",
+      decidedBy: "so-1"});
     const done = await call(plan.verifyAllSafetyPlanItems, "so-1",
       {planId: v.planId, versionId: v.versionId, confirmChecked: true});
     expect(done).toMatchObject({verified: items.length, skippedCount: 0});
@@ -1726,6 +1753,21 @@ describe("the whole operational structure from the Safety Plan and AHA " +
     const reviewed = (await db.collection("audit_logs")
       .where("action", "==", "safetyPlan.itemReviewed").get()).size;
     expect(reviewed).toBe(items.length);
+  });
+
+  test("Adopt all with submit hands over to the Safety Officer in the same " +
+    "call, notes and all; without a site nothing is sent", async () => {
+    const v = await draftWithAha();
+    const all = (extra) => call(ai.adoptAllSafetyPlanAiProposals, "admin-1",
+      {planId: v.planId, versionId: v.versionId, submit: true, ...extra});
+    expect((await all()).submitted).toBe(false);
+    provider.setAiProviderForTesting(mockProvider(splitByDocument(
+      STRUCTURE)));
+    await run(v);
+    expect((await all({type: "aha"})).submitted).toBe(false);
+    expect((await all()).submitted).toBe(true);
+    expect((await db.doc(vpath(v)).get()).data()).toMatchObject(
+      {status: "inReview", submittedForReviewBy: "admin-1"});
   });
 
   test("AHA bulk adoption adopts only its linked parent chain before the " +

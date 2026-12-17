@@ -10,6 +10,7 @@ import 'package:jva_safety/core/services/session_controller.dart';
 import 'package:jva_safety/features/authentication/data/account_approval_service.dart';
 import 'package:jva_safety/features/authentication/domain/account_status.dart';
 import 'package:jva_safety/features/authentication/domain/app_role.dart';
+import 'package:jva_safety/features/authentication/domain/officer_title.dart';
 import 'package:jva_safety/features/authentication/domain/membership.dart';
 import 'package:jva_safety/features/authentication/domain/organization_user.dart';
 import 'package:jva_safety/features/authentication/domain/user_profile.dart';
@@ -110,6 +111,15 @@ class _FakeApprovalService extends AccountApprovalService {
     if (error != null) throw error;
     roleChanges.add((uid: uid, organizationId: organizationId, role: role));
   }
+
+  final List<(String, OfficerTitle)> titles = [];
+
+  @override
+  Future<void> setOfficerTitle(
+    String uid, {
+    required String organizationId,
+    required OfficerTitle officerTitle,
+  }) async => titles.add((uid, officerTitle));
 
   final List<String> bulkAddedOrganizationIds = [];
 
@@ -817,6 +827,30 @@ void main() {
       expect(find.text('Suspend account'), findsNWidgets(2));
       expect(find.text('Suspend assignment'), findsNWidgets(2));
       expect(find.text('Change role'), findsNWidgets(2));
+    });
+
+    testWidgets('an Admin names a Safety Officer SSHO or Site Engineer; only '
+        'that row offers it', (tester) async {
+      final service = _FakeApprovalService(
+        usersByStatus: {AccountStatus.active: rows()},
+      );
+      await tester.pumpWidget(
+        wrap(
+          service,
+          statuses: const [AccountStatus.active],
+          reviewerRole: AppRole.admin,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Set title'));
+      await tester.tap(find.text('Set title'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Safety Officer (SSHO)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(service.titles, [('so', OfficerTitle.ssho)]);
+      expect(find.text('Safety Officer (SSHO)'), findsOneWidget);
     });
 
     testWidgets('Admin: Change role on a worker offers only Safety Officer and '

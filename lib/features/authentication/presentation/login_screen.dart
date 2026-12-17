@@ -6,11 +6,15 @@ import 'package:provider/provider.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/services/session_controller.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/app_text_styles.dart';
 import '../../../routing/app_routes.dart';
+import '../../../core/services/pin_login_service.dart';
 import 'auth_error_banner.dart';
+import 'pin_widgets.dart';
 import '../../../core/widgets/auth_scaffold.dart';
 
-/// Email/password sign-in.
+/// Sign-in, two ways: the person's name and 4-digit PIN on a device they
+/// have signed in on before, or email and password.
 ///
 /// Users may self-register (see [RegisterScreen]), but registering grants no
 /// access: a new account is `pending` until an authorized organizational user
@@ -35,6 +39,35 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _isSubmitting = false;
   bool _obscurePassword = true;
   String? _errorMessage;
+
+  /// Who can use their PIN on this device.
+  List<PinAccount> _pinAccounts = const [];
+  bool _usePassword = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPinAccounts();
+  }
+
+  Future<void> _loadPinAccounts() async {
+    final accounts = await context
+        .read<SessionController>()
+        .pinLogin
+        .accounts();
+    if (mounted) setState(() => _pinAccounts = accounts);
+  }
+
+  /// This device no longer accepts their PIN: the password brings it back.
+  Future<void> _passwordNeeded(PinAccount account) async {
+    await context.read<SessionController>().pinLogin.forget(account.uid);
+    if (!mounted) return;
+    setState(() {
+      _usePassword = true;
+      _errorMessage = context.l10n.pinPasswordNeeded;
+    });
+    await _loadPinAccounts();
+  }
 
   @override
   void dispose() {
@@ -70,6 +103,19 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_pinAccounts.isNotEmpty && !_usePassword) {
+      return AuthScaffold(
+        subtitle: context.l10n.authSignInSubtitle,
+        child: PinSignIn(
+          // A new page when someone is taken off the device.
+          key: ValueKey(_pinAccounts.length),
+          accounts: _pinAccounts,
+          onUsePassword: () => setState(() => _usePassword = true),
+          onPasswordNeeded: _passwordNeeded,
+          onForgotten: _loadPinAccounts,
+        ),
+      );
+    }
     return AuthScaffold(
       subtitle: context.l10n.authSignInSubtitle,
       child: Form(
@@ -156,6 +202,24 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ),
             const SizedBox(height: AppSpacing.md),
+            if (_pinAccounts.isNotEmpty)
+              OutlinedButton.icon(
+                onPressed: _isSubmitting
+                    ? null
+                    : () => setState(() {
+                        _usePassword = false;
+                        _errorMessage = null;
+                      }),
+                icon: const Icon(Icons.pin_outlined),
+                label: Text(context.l10n.pinUsePin),
+              )
+            else
+              Text(
+                context.l10n.pinFirstTimeHint,
+                style: AppTextStyles.bodyMedium,
+                textAlign: TextAlign.center,
+              ),
+            const SizedBox(height: AppSpacing.sm),
             TextButton(
               onPressed: _isSubmitting
                   ? null

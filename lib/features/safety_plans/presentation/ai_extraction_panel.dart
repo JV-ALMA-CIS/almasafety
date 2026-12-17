@@ -136,7 +136,7 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
         widget.versionId,
         region: state.runRegion,
       ),
-    );
+    ).whenComplete(_readGanttToo);
     // Show "running" straight away.
     _kick?.cancel();
     _kick = Timer(const Duration(seconds: 2), () {
@@ -146,6 +146,41 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
         });
       }
     });
+  }
+
+  /// After an upload the Gantt is read as well, before the package can be
+  /// handed over — unless its activities are already there.
+  Future<void> _readGanttToo() async {
+    if (!mounted || !widget.autoStart || !widget.hasGanttDocument) return;
+    try {
+      final gantt = await (_ganttState ??= _loadGantt());
+      if (((gantt['activities'] as List?) ?? const []).isNotEmpty) return;
+    } on AppException {
+      return;
+    }
+    if (mounted && !_ganttBusy) await _runGantt();
+  }
+
+  Future<Map<Object?, Object?>> _loadGantt() => widget.service.ganttExtraction(
+    organizationId: widget.organizationId,
+    planId: widget.planId,
+    versionId: widget.versionId,
+  );
+
+  Future<void> _runGantt() async {
+    setState(() => _ganttBusy = true);
+    try {
+      await widget.service.runGanttExtraction(
+        organizationId: widget.organizationId,
+        planId: widget.planId,
+        versionId: widget.versionId,
+      );
+      if (mounted) _ganttState = _loadGantt();
+    } on AppException catch (e) {
+      if (mounted) _snack(localizedError(context.l10n, e));
+    } finally {
+      if (mounted) setState(() => _ganttBusy = false);
+    }
   }
 
   Future<void> _act(
@@ -180,6 +215,9 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
         widget.planId,
         widget.versionId,
         type: type,
+        // The server hands the package over in the same call, so a slow
+        // connection cannot lose that step.
+        submit: widget.canSubmit && !isSection,
       );
       final skippedNote = r.skipped == 0
           ? ''
@@ -194,11 +232,14 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
                   '$skippedNote';
         return;
       }
-      // Submission is attempted only when the reload proves nothing
-      // undecided remains — never on the strength of the adopted count
-      // alone. While proposals remain (skipped, parentless, duplicate
-      // sites), the server would rightly refuse submission, so say
-      // plainly what still needs a decision instead of failing loudly.
+      if (!widget.canSubmit) {
+        // A Safety Officer triaged: there is nothing to hand over. They
+        // verify from the version screen.
+        message = r.skipped == 0
+            ? l10n.axAdopted
+            : '${l10n.axAdopted}$skippedNote';
+        return;
+      }
       final fresh = await widget.service.aiExtraction(
         widget.organizationId,
         widget.planId,
@@ -207,21 +248,17 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
       final remaining = fresh.proposals
           .where((p) => p.isItem && p.isUndecided)
           .toList();
-      if (r.skipped == 0 && remaining.isEmpty) {
-        if (!widget.canSubmit) {
-          // A Safety Officer triaged: no Admin handoff to attempt.
-          // They start verification from the version screen.
-          message = l10n.axAdopted;
-          return;
-        }
-        await widget.service.submitForReview(
-          widget.organizationId,
-          widget.planId,
-          widget.versionId,
+      if (r.submitted) {
+        // What could not be placed and the advisory notes go with it: both
+        // are the Safety Officer's to decide.
+        message = l10n.axAdoptedSent(
+          r.adopted,
+          '${remaining.isEmpty ? '' : l10n.onLeftGo(remaining.length)}'
+          '${fresh.openFindings == 0 ? '' : l10n.onNotesGo(fresh.openFindings)}',
         );
-        message = l10n.axAdoptedSent(r.adopted, '');
         return;
       }
+      // Not handed over: there is no site yet. Say what needs a decision.
       final sites = remaining.where((p) => p.type == 'site').length;
       message =
           '${l10n.axAdoptedPartial(r.adopted, remaining.length, sites, remaining.length - sites)}$skippedNote';
@@ -255,6 +292,12 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _header(state),
+            if (_busy) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Text(context.l10n.onWorking),
+              const SizedBox(height: AppSpacing.xs),
+              const LinearProgressIndicator(),
+            ],
             if (widget.editable) ...[
               const SizedBox(height: AppSpacing.sm),
               _documentSummary(state),
@@ -278,11 +321,7 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
   }
 
   Widget _ganttPanel() {
-    _ganttState ??= widget.service.ganttExtraction(
-      organizationId: widget.organizationId,
-      planId: widget.planId,
-      versionId: widget.versionId,
-    );
+    _ganttState ??= _loadGantt();
     return FutureBuilder<Map<Object?, Object?>>(
       future: _ganttState,
       builder: (context, snapshot) {
@@ -335,28 +374,7 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
               FilledButton.icon(
                 onPressed: _ganttBusy || _busy
                     ? null
-                    : () async {
-                        setState(() => _ganttBusy = true);
-                        try {
-                          await widget.service.runGanttExtraction(
-                            organizationId: widget.organizationId,
-                            planId: widget.planId,
-                            versionId: widget.versionId,
-                          );
-                          if (mounted) {
-                            _ganttState = widget.service.ganttExtraction(
-                              organizationId: widget.organizationId,
-                              planId: widget.planId,
-                              versionId: widget.versionId,
-                            );
-                            setState(() {});
-                          }
-                        } on AppException catch (e) {
-                          if (mounted) _snack(localizedError(l10n, e));
-                        } finally {
-                          if (mounted) setState(() => _ganttBusy = false);
-                        }
-                      },
+                    : _runGantt,
                 icon: _ganttBusy
                     ? const SizedBox.square(
                         dimension: 16,
@@ -518,7 +536,7 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
         if (widget.editable && eligibleToAdopt > 0)
           FilledButton.icon(
             key: const ValueKey('adopt-all'),
-            onPressed: _busy || state.running ? null : _adoptAll,
+            onPressed: _busy || _ganttBusy || state.running ? null : _adoptAll,
             icon: const Icon(Icons.done_all),
             label: Text(l10n.axAdoptAllEligible(eligibleToAdopt)),
           )
@@ -906,12 +924,7 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
 
   String _typeLabel(AppLocalizations l10n, AiProposal p) => p.isItem
       ? localizedPlanItemType(l10n, PlanItemType.fromId(p.type))
-      : switch (p.category ?? p.issueType) {
-          'extractionUncertainty' || 'ambiguity' => l10n.axUnclear,
-          'sourceInconsistency' || 'conflict' => l10n.axDiffer,
-          'sourceStatedIncomplete' || 'gap' => l10n.axPending,
-          _ => l10n.axNote,
-        };
+      : localizedNoteKind(l10n, p.category ?? p.issueType);
 
   Widget _proposalCard(AiExtractionState state, AiProposal p) {
     // Only genuine flags mark a card for attention; a proposal whose
@@ -931,7 +944,7 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
             1;
     final l10n = context.l10n;
     return AccentCard(
-      color: p.status == 'adopted'
+      color: p.status == 'adopted' || p.status == 'decided'
           ? AppColors.success
           : p.status == 'rejected'
           ? AppColors.textSecondary
@@ -949,6 +962,7 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
           label: switch (p.status) {
             'adopted' when !p.isItem => l10n.axRaisedIssue,
             'rejected' when !p.isItem => l10n.axDismissed,
+            'decided' => l10n.onDecidedBadge,
             _ when !p.isItem => l10n.axAdvisory,
             'adopted' => l10n.axAdoptedUnverified,
             'rejected' => l10n.axRejectedBadge,
@@ -994,6 +1008,18 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
             icon: Icons.info_outline,
             text: l10n.axSiteAlreadyAdopted,
           ),
+        if (p.decision != null) ...[
+          AccentDetail(
+            icon: Icons.edit_note,
+            text: l10n.onDecided(p.decision!),
+          ),
+          if (p.decidedByName != null)
+            AccentDetail(
+              icon: Icons.person_outline,
+              text: l10n.onDecidedBy(p.decidedByName!),
+            ),
+        ] else if (!p.isItem && p.isUndecided && widget.canSubmit)
+          AccentDetail(icon: Icons.person_outline, text: l10n.onForOfficer),
         if (p.rejectReason != null)
           AccentDetail(
             icon: Icons.close,
@@ -1006,25 +1032,26 @@ class _AiExtractionPanelState extends State<AiExtractionPanel> {
           ),
       ],
       actions: [
-        if (widget.editable && p.isUndecided) ...[
+        // A note is decided by the Safety Officer, in their guide.
+        if (widget.editable && p.isUndecided && p.isItem) ...[
           // A duplicate site proposal is never independently adoptable
           // once the version's site exists — it is rejected instead.
           // The server enforces the same rule.
           if (p.type != 'site' || !siteAlreadyActive)
             TextButton(
               onPressed: _busy ? null : () => _adopt(state, p, edit: false),
-              child: Text(p.isItem ? l10n.axAdopt : l10n.axRaiseIssue),
+              child: Text(l10n.axAdopt),
             ),
-          if (p.isItem && (p.type != 'site' || !siteAlreadyActive))
+          if (p.type != 'site' || !siteAlreadyActive)
             TextButton(
               onPressed: _busy ? null : () => _adopt(state, p, edit: true),
               child: Text(l10n.axCorrectAdopt),
             ),
           TextButton(
             onPressed: _busy ? null : () => _reject(p),
-            child: Text(p.isItem ? l10n.axReject : l10n.axDismiss),
+            child: Text(l10n.axReject),
           ),
-          if (!p.isDeferred && p.isItem)
+          if (!p.isDeferred)
             TextButton(
               onPressed: _busy ? null : () => _defer(p),
               child: Text(context.l10n.axDefer),

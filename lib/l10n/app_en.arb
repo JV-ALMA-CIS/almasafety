@@ -204,6 +204,38 @@
   "@roleSafetyOfficer": {
     "description": "App shell / navigation text."
   },
+  "officerSsho": "Safety Officer (SSHO)",
+  "@officerSsho": {
+    "description": "Titles of the Safety Officer role (same permissions)."
+  },
+  "officerSiteEngineer": "Safety Officer (Site Engineer)",
+  "@officerSiteEngineer": {
+    "description": "Titles of the Safety Officer role (same permissions)."
+  },
+  "officerTitleLabel": "Title (both do the same Safety Officer work)",
+  "@officerTitleLabel": {
+    "description": "Titles of the Safety Officer role (same permissions)."
+  },
+  "officerTitleSet": "Set title",
+  "@officerTitleSet": {
+    "description": "Titles of the Safety Officer role (same permissions)."
+  },
+  "officerTitleSaved": "{name} is now shown as {title}.",
+  "@officerTitleSaved": {
+    "description": "Titles of the Safety Officer role (same permissions).",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "officerTitleRequired": "Choose SSHO or Site Engineer.",
+  "@officerTitleRequired": {
+    "description": "Titles of the Safety Officer role (same permissions)."
+  },
   "actionCancel": "Cancel",
   "@actionCancel": {
     "description": "App shell / navigation text."
@@ -316,7 +348,7 @@
   "@signOutConfirmTitle": {
     "description": "App shell / navigation text."
   },
-  "signOutConfirmBody": "You will need your email and password to sign in again. Entries saved on this phone and not yet sent stay on this phone.",
+  "signOutConfirmBody": "To sign in again you will need your PIN, or your email and password. Entries saved on this phone and not yet sent stay on this phone.",
   "@signOutConfirmBody": {
     "description": "App shell / navigation text."
   },
@@ -4157,6 +4189,103 @@
   "@ovEditSummary": {
     "description": "Daily meeting oversight: the Safety Officer edits the summary."
   },
+  "ovFiles": "Attachments and audio",
+  "@ovFiles": {
+    "description": "Files of a sent daily meeting."
+  },
+  "ovFilesNone": "No files yet.",
+  "@ovFilesNone": {
+    "description": "Files of a sent daily meeting."
+  },
+  "ovFilesAdd": "Add document or photo",
+  "@ovFilesAdd": {
+    "description": "Files of a sent daily meeting."
+  },
+  "ovFilesAddAudio": "Add audio",
+  "@ovFilesAddAudio": {
+    "description": "Files of a sent daily meeting."
+  },
+  "ovFilesAudioHint": "Record on your phone first, then choose the recording here.",
+  "@ovFilesAudioHint": {
+    "description": "Files of a sent daily meeting."
+  },
+  "ovFilesUploading": "Adding the file…",
+  "@ovFilesUploading": {
+    "description": "Files of a sent daily meeting."
+  },
+  "ovFilesAdded": "File added.",
+  "@ovFilesAdded": {
+    "description": "Files of a sent daily meeting."
+  },
+  "ovFilesRemoved": "File removed.",
+  "@ovFilesRemoved": {
+    "description": "Files of a sent daily meeting."
+  },
+  "ovFilesAudioTooLarge": "That recording is larger than 20 MB.",
+  "@ovFilesAudioTooLarge": {
+    "description": "Files of a sent daily meeting."
+  },
+  "ovFilesLoadFailed": "The files could not be loaded.",
+  "@ovFilesLoadFailed": {
+    "description": "Files of a sent daily meeting."
+  },
+  "ovFilesWrongType": "That kind of file cannot be added here.",
+  "@ovFilesWrongType": {
+    "description": "Files of a sent daily meeting."
+  },
+  "mrTitle": "Record the meeting",
+  "@mrTitle": {
+    "description": "Recording a daily meeting in the app (2026-12-17)."
+  },
+  "mrHint": "Any language is fine. Keep the phone near the speaker.",
+  "@mrHint": {
+    "description": "Recording a daily meeting in the app (2026-12-17)."
+  },
+  "mrRecording": "Recording… keep this page open.",
+  "@mrRecording": {
+    "description": "Recording a daily meeting in the app (2026-12-17)."
+  },
+  "mrStart": "Start recording",
+  "@mrStart": {
+    "description": "Recording a daily meeting in the app (2026-12-17)."
+  },
+  "mrStop": "Stop and add",
+  "@mrStop": {
+    "description": "Recording a daily meeting in the app (2026-12-17)."
+  },
+  "mrNoMicrophone": "The microphone cannot be used. Allow it for this app in the phone or browser settings, or add an audio file instead.",
+  "@mrNoMicrophone": {
+    "description": "Recording a daily meeting in the app (2026-12-17)."
+  },
+  "mrFailed": "Nothing was recorded. Please try again.",
+  "@mrFailed": {
+    "description": "Recording a daily meeting in the app (2026-12-17)."
+  },
+  "mrTakePhoto": "Take a photo of your notes",
+  "@mrTakePhoto": {
+    "description": "Recording a daily meeting in the app (2026-12-17)."
+  },
+  "mrAudioFile": "Add an audio file",
+  "@mrAudioFile": {
+    "description": "Recording a daily meeting in the app (2026-12-17)."
+  },
+  "mrEvidenceBody": "Notes on paper? Take a photo. Meeting held in another language? Record it or add the audio, and write a summary too so everyone can read it.",
+  "@mrEvidenceBody": {
+    "description": "Recording a daily meeting in the app (2026-12-17)."
+  },
+  "mrSummaryNeeded": "This meeting has audio. Write a short summary before you finish.",
+  "@mrSummaryNeeded": {
+    "description": "Recording a daily meeting in the app (2026-12-17)."
+  },
+  "mrSendAgain": "Not sent yet — try again: {name}",
+  "@mrSendAgain": {
+    "description": "Recording a daily meeting in the app (2026-12-17).",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "ovSummaryLabel": "Summary of the meeting",
   "@ovSummaryLabel": {
     "description": "Daily meeting oversight: the Safety Officer edits the summary."
@@ -5744,58 +5873,6 @@
   "@pdRaise": {
     "description": "Phase 3c: Safety Plans and schedules."
   },
-  "pdResolveTitle": "Resolve the issue",
-  "@pdResolveTitle": {
-    "description": "Phase 3c: Safety Plans and schedules."
-  },
-  "pdResolution": "Resolution",
-  "@pdResolution": {
-    "description": "Phase 3c: Safety Plans and schedules."
-  },
-  "pdClarified": "Clarified from the source",
-  "@pdClarified": {
-    "description": "Phase 3c: Safety Plans and schedules."
-  },
-  "pdCorrected": "Corrected from the source",
-  "@pdCorrected": {
-    "description": "Phase 3c: Safety Plans and schedules."
-  },
-  "pdDeferred": "Awaiting a future amendment (stays outstanding)",
-  "@pdDeferred": {
-    "description": "Phase 3c: Safety Plans and schedules."
-  },
-  "pdNotApplicable": "Not applicable to this site",
-  "@pdNotApplicable": {
-    "description": "Phase 3c: Safety Plans and schedules."
-  },
-  "pdReasons": "Reasons",
-  "@pdReasons": {
-    "description": "Phase 3c: Safety Plans and schedules."
-  },
-  "pdSourceRequired": "Source document (required)",
-  "@pdSourceRequired": {
-    "description": "Phase 3c: Safety Plans and schedules."
-  },
-  "pdSourceOptional": "Source document (optional)",
-  "@pdSourceOptional": {
-    "description": "Phase 3c: Safety Plans and schedules."
-  },
-  "pdPageRequired": "Source page (required)",
-  "@pdPageRequired": {
-    "description": "Phase 3c: Safety Plans and schedules."
-  },
-  "pdPage": "Page",
-  "@pdPage": {
-    "description": "Phase 3c: Safety Plans and schedules."
-  },
-  "pdPageExample": "For example, page 2 of the Safety Plan.",
-  "@pdPageExample": {
-    "description": "Phase 3c: Safety Plans and schedules."
-  },
-  "pdResolve": "Resolve",
-  "@pdResolve": {
-    "description": "Phase 3c: Safety Plans and schedules."
-  },
   "pdImpactTitle": "Amendment impact",
   "@pdImpactTitle": {
     "description": "Phase 3c: Safety Plans and schedules."
@@ -6033,7 +6110,7 @@
   "@pvNextSubmitTitle": {
     "description": "Phase 3c: Safety Plans and schedules."
   },
-  "pvNextSubmitBody": "When every proposal is decided, submit this version. Only then does it appear in the Safety Officer's review queue, where each item is verified or disputed.",
+  "pvNextSubmitBody": "Send this version to the Safety Officer. Anything not placed yet and the advisory notes go with it; the Safety Officer decides those, then verifies each item.",
   "@pvNextSubmitBody": {
     "description": "Phase 3c: Safety Plans and schedules."
   },
@@ -6257,7 +6334,7 @@
   "@pvReviewCompleted": {
     "description": "Phase 3c: Safety Plans and schedules."
   },
-  "pvBlockedIssues": "{count, plural, other{Not sent yet. First decide the {count} open finding(s) below.}}",
+  "pvBlockedIssues": "{count, plural, other{Not sent yet. First decide the {count} open finding(s) at the top.}}",
   "@pvBlockedIssues": {
     "description": "Phase 3c: Safety Plans and schedules.",
     "placeholders": {
@@ -6412,25 +6489,131 @@
   "@ogStep2None": {
     "description": "The Safety Officer's three-step plan review guide."
   },
-  "ogStep3": "Send it to the Site Manager",
-  "@ogStep3": {
-    "description": "The Safety Officer's three-step plan review guide."
-  },
-  "ogStep3Wait": "Finish step 2 first.",
-  "@ogStep3Wait": {
-    "description": "The Safety Officer's three-step plan review guide."
-  },
-  "ogFindings": "Findings that need your decision first: {n}",
-  "@ogFindings": {
-    "description": "The Safety Officer's three-step plan review guide.",
+  "onTitle": "Advisory notes: decide these first ({n})",
+  "@onTitle": {
+    "description": "Safety Officer decisions on advisory notes, and long jobs (2026-12-17).",
     "placeholders": {
       "n": {
         "type": "int"
       }
     }
   },
-  "ogSeeFindings": "See the findings",
-  "@ogSeeFindings": {
+  "onBody": "These were noticed while the documents were read. Write your decision on each one, then verify the items.",
+  "@onBody": {
+    "description": "Safety Officer decisions on advisory notes, and long jobs (2026-12-17)."
+  },
+  "onDecide": "Decide the notes",
+  "@onDecide": {
+    "description": "Safety Officer decisions on advisory notes, and long jobs (2026-12-17)."
+  },
+  "onAllDone": "Every advisory note has a decision.",
+  "@onAllDone": {
+    "description": "Safety Officer decisions on advisory notes, and long jobs (2026-12-17)."
+  },
+  "onVerifyWait": "Decide the advisory notes above first ({n} left).",
+  "@onVerifyWait": {
+    "description": "Safety Officer decisions on advisory notes, and long jobs (2026-12-17).",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "onPageTitle": "Your decision",
+  "@onPageTitle": {
+    "description": "Safety Officer decisions on advisory notes, and long jobs (2026-12-17)."
+  },
+  "onWriteLabel": "Write your decision",
+  "@onWriteLabel": {
+    "description": "Safety Officer decisions on advisory notes, and long jobs (2026-12-17)."
+  },
+  "onWriteHint": "What you decided, and why. Your name and the time are saved with it.",
+  "@onWriteHint": {
+    "description": "Safety Officer decisions on advisory notes, and long jobs (2026-12-17)."
+  },
+  "onSave": "Save my decision",
+  "@onSave": {
+    "description": "Safety Officer decisions on advisory notes, and long jobs (2026-12-17)."
+  },
+  "onLater": "Decide later",
+  "@onLater": {
+    "description": "Safety Officer decisions on advisory notes, and long jobs (2026-12-17)."
+  },
+  "onStopWork": "Keep this work stopped until the plan is corrected",
+  "@onStopWork": {
+    "description": "Safety Officer decisions on advisory notes, and long jobs (2026-12-17)."
+  },
+  "onDecided": "Decision: {text}",
+  "@onDecided": {
+    "description": "Safety Officer decisions on advisory notes, and long jobs (2026-12-17).",
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "onDecidedBy": "Decided by {name}",
+  "@onDecidedBy": {
+    "description": "Safety Officer decisions on advisory notes, and long jobs (2026-12-17).",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "onDecidedBadge": "decided",
+  "@onDecidedBadge": {
+    "description": "Safety Officer decisions on advisory notes, and long jobs (2026-12-17)."
+  },
+  "onForOfficer": "The Safety Officer writes the decision on this note.",
+  "@onForOfficer": {
+    "description": "Safety Officer decisions on advisory notes, and long jobs (2026-12-17)."
+  },
+  "onWorking": "Working on it. A large plan can take a few minutes — keep this page open.",
+  "@onWorking": {
+    "description": "Safety Officer decisions on advisory notes, and long jobs (2026-12-17)."
+  },
+  "onNotesGo": " {n} advisory note(s) went with it for their decision.",
+  "@onNotesGo": {
+    "description": "Safety Officer decisions on advisory notes, and long jobs (2026-12-17).",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "onLeftGo": " {n} item(s) went with it for the Safety Officer to place.",
+  "@onLeftGo": {
+    "description": "Safety Officer decisions on advisory notes, and long jobs (2026-12-17).",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "onDashNotes": "{n} advisory note(s) need your decision first",
+  "@onDashNotes": {
+    "description": "Safety Officer decisions on advisory notes, and long jobs (2026-12-17).",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "errorStillWorking": "This is taking longer than usual and is still being worked on. Wait a few minutes, then open this page again.",
+  "@errorStillWorking": {
+    "description": "Safety Officer decisions on advisory notes, and long jobs (2026-12-17)."
+  },
+  "planResolutionDecided": "decided",
+  "@planResolutionDecided": {
+    "description": "Safety Officer decisions on advisory notes, and long jobs (2026-12-17)."
+  },
+  "ogStep3": "Send it to the Site Manager",
+  "@ogStep3": {
+    "description": "The Safety Officer's three-step plan review guide."
+  },
+  "ogStep3Wait": "Finish step 2 first.",
+  "@ogStep3Wait": {
     "description": "The Safety Officer's three-step plan review guide."
   },
   "ogImpactFirst": "This plan changes one that is already published. First say what it affects.",
@@ -6906,7 +7089,7 @@
   "@axOnlyAdopted": {
     "description": "Phase 3c: Safety Plans and schedules."
   },
-  "axAdvisoryNotes": "{count, plural, other{{count} advisory note(s) from the AI: unclear readings, differences between the documents, or items the documents themselves mark as pending. They never block adoption or review. Raise one as a review issue only if you decide it matters.}}",
+  "axAdvisoryNotes": "{count, plural, other{{count} advisory note(s) from the AI: unclear readings, differences between the documents, or items the documents themselves mark as pending. They do not hold you back: the Safety Officer decides each one before verifying.}}",
   "@axAdvisoryNotes": {
     "description": "Phase 3c: Safety Plans and schedules.",
     "placeholders": {
@@ -7113,7 +7296,7 @@
   "@axZeroProposals": {
     "description": "Phase 3c: Safety Plans and schedules."
   },
-  "axNotesCount": "{count} notes · advisory, never blocking",
+  "axNotesCount": "{count} notes · the Safety Officer decides them",
   "@axNotesCount": {
     "description": "Phase 3c: Safety Plans and schedules.",
     "placeholders": {
@@ -7216,20 +7399,12 @@
   "@axAdopt": {
     "description": "Phase 3c: Safety Plans and schedules."
   },
-  "axRaiseIssue": "Raise as issue",
-  "@axRaiseIssue": {
-    "description": "Phase 3c: Safety Plans and schedules."
-  },
   "axCorrectAdopt": "Correct & adopt",
   "@axCorrectAdopt": {
     "description": "Phase 3c: Safety Plans and schedules."
   },
   "axReject": "Reject",
   "@axReject": {
-    "description": "Phase 3c: Safety Plans and schedules."
-  },
-  "axDismiss": "Dismiss",
-  "@axDismiss": {
     "description": "Phase 3c: Safety Plans and schedules."
   },
   "axDefer": "Defer",
@@ -9341,6 +9516,125 @@
   "authHaveAccount": "Already have an account? Sign in",
   "@authHaveAccount": {
     "description": "Phase 3c: sign-in, registration, account approval and settings."
+  },
+  "pinLabel": "4-digit PIN",
+  "@pinLabel": {
+    "description": "Signing in with a 4-digit PIN."
+  },
+  "pinNewLabel": "Choose a 4-digit PIN",
+  "@pinNewLabel": {
+    "description": "Signing in with a 4-digit PIN."
+  },
+  "pinNewHelp": "For quick sign-in on this device. Pick one you will remember, and tell nobody.",
+  "@pinNewHelp": {
+    "description": "Signing in with a 4-digit PIN."
+  },
+  "pinFourDigits": "Enter 4 digits.",
+  "@pinFourDigits": {
+    "description": "Signing in with a 4-digit PIN."
+  },
+  "pinTooEasy": "That PIN is too easy to guess. Choose another.",
+  "@pinTooEasy": {
+    "description": "Signing in with a 4-digit PIN."
+  },
+  "pinShow": "Show PIN",
+  "@pinShow": {
+    "description": "Signing in with a 4-digit PIN."
+  },
+  "pinHide": "Hide PIN",
+  "@pinHide": {
+    "description": "Signing in with a 4-digit PIN."
+  },
+  "pinWhoAreYou": "Tap your name",
+  "@pinWhoAreYou": {
+    "description": "Signing in with a 4-digit PIN."
+  },
+  "pinEnterFor": "{name}, enter your PIN",
+  "@pinEnterFor": {
+    "description": "Signing in with a 4-digit PIN.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "pinNotYou": "Not you? Back to names",
+  "@pinNotYou": {
+    "description": "Signing in with a 4-digit PIN."
+  },
+  "pinUsePassword": "Use email and password",
+  "@pinUsePassword": {
+    "description": "Signing in with a 4-digit PIN."
+  },
+  "pinUsePin": "Use my PIN",
+  "@pinUsePin": {
+    "description": "Signing in with a 4-digit PIN."
+  },
+  "pinFirstTimeHint": "Sign in once here with your email and password. Next time you can use your 4-digit PIN.",
+  "@pinFirstTimeHint": {
+    "description": "Signing in with a 4-digit PIN."
+  },
+  "pinWrong": "That PIN is not right. Try again.",
+  "@pinWrong": {
+    "description": "Signing in with a 4-digit PIN."
+  },
+  "pinLocked": "Too many wrong PINs. Wait 15 minutes, or use your email and password.",
+  "@pinLocked": {
+    "description": "Signing in with a 4-digit PIN."
+  },
+  "pinPasswordNeeded": "Use your email and password this time. After that, your PIN works here again.",
+  "@pinPasswordNeeded": {
+    "description": "Signing in with a 4-digit PIN."
+  },
+  "pinOffline": "No connection. Check your signal and try again.",
+  "@pinOffline": {
+    "description": "Signing in with a 4-digit PIN."
+  },
+  "pinRemoveName": "Remove {name} from this device",
+  "@pinRemoveName": {
+    "description": "Signing in with a 4-digit PIN.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "pinRemoveBody": "Next time, {name} signs in here with email and password.",
+  "@pinRemoveBody": {
+    "description": "Signing in with a 4-digit PIN.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "pinRemove": "Remove",
+  "@pinRemove": {
+    "description": "Signing in with a 4-digit PIN."
+  },
+  "pinPromptTitle": "Sign in with a 4-digit PIN next time",
+  "@pinPromptTitle": {
+    "description": "Signing in with a 4-digit PIN."
+  },
+  "pinChoose": "Choose my PIN",
+  "@pinChoose": {
+    "description": "Signing in with a 4-digit PIN."
+  },
+  "pinSettingsTitle": "My 4-digit PIN",
+  "@pinSettingsTitle": {
+    "description": "Signing in with a 4-digit PIN."
+  },
+  "pinSettingsBody": "Choose or change it. Forgot it? Just choose a new one.",
+  "@pinSettingsBody": {
+    "description": "Signing in with a 4-digit PIN."
+  },
+  "pinConfirmPassword": "Enter your password once, so we know it is you.",
+  "@pinConfirmPassword": {
+    "description": "Signing in with a 4-digit PIN."
+  },
+  "pinSaved": "Your PIN is ready. Use it next time you sign in on this device.",
+  "@pinSaved": {
+    "description": "Signing in with a 4-digit PIN."
   },
   "authSignOut": "Sign out",
   "@authSignOut": {

@@ -63,6 +63,7 @@ export {
   addOrganizationMembership,
   addAllActiveUsersToOrganization,
   changeMembershipRole,
+  setOfficerTitle,
 } from "./approval_callable";
 
 export {
@@ -241,6 +242,7 @@ export {
   runSafetyPlanAiExtraction,
   adoptSafetyPlanAiProposal,
   adoptAllSafetyPlanAiProposals,
+  decideSafetyPlanAdvisoryNote,
   rejectSafetyPlanAiProposal,
   deferSafetyPlanAiProposal,
 } from "./ai_extraction_callable";
@@ -404,3 +406,10 @@ export {
   respondToLearningContentIssue,
   closeSafetyFinding,
 } from "./safety_review_callable";
+
+// Sign in with a 4-digit PIN on a trusted device.
+export {
+  setLoginPin,
+  trustPinDevice,
+  signInWithPin,
+} from "./login_pin_callable";

@@ -617,6 +617,9 @@ notifications and the camera, and Analytics and Reports):
 | Assign Foreman / primary Foreman | Mpangie Fomeni / Fomeni mkuu | Uses "Fomeni" as elsewhere; "mkuu" means "main" |
 | Crew / Crews | Kikundi / Vikundi | Confirm the site word for a Foreman's crew |
 | This Week on Site | Wiki Hii Kazini | "At work"; confirm it reads as "on site" |
+| Safety Officer (SSHO) / (Site Engineer) | see `officerSsho`, `officerSiteEngineer` | Confirm with the two officers |
+| Advisory notes / Your decision | Madokezo ya ushauri / Uamuzi wako | New 2026-12-17; confirm |
+| Record the meeting | Rekodi mkutano | New 2026-12-17; confirm |
 | Reviews (inbox) | Ukaguzi | Same word as "Inspection"; see the "Inspection" row |
 | Plan Reviews | Ukaguzi wa Mipango | See above |
 

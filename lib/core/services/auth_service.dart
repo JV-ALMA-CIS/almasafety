@@ -61,6 +61,33 @@ class AuthService {
     }
   }
 
+  /// Signs in with a token from `signInWithPin` (see `PinLoginService`).
+  Future<void> signInWithToken(String token) async {
+    final auth = _requireAuth('Sign-in');
+    try {
+      await auth.signInWithCustomToken(token);
+    } on FirebaseAuthException catch (e) {
+      throw mapAuthError(e);
+    }
+  }
+
+  /// Confirms the signed-in person's own password again.
+  Future<void> confirmPassword(String password) async {
+    final user = _requireAuth('Sign-in').currentUser;
+    final email = user?.email;
+    if (user == null || email == null) {
+      throw const AuthException('Something went wrong. Please try again.');
+    }
+    try {
+      await user.reauthenticateWithCredential(
+        EmailAuthProvider.credential(email: email, password: password),
+      );
+      await user.getIdToken(true);
+    } on FirebaseAuthException catch (e) {
+      throw mapAuthError(e);
+    }
+  }
+
   /// Creates a Firebase Auth account.
   ///
   /// This grants nothing on its own: the account has no profile, no

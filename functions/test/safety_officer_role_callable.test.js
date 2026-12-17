@@ -26,6 +26,8 @@ let reinstateMembership;
 let suspendActiveAccount;
 let reinstateSuspendedAccount;
 let changeMembershipRole;
+let setOfficerTitle;
+let listOrganizationUsers;
 let assignWorkerToSite;
 let accountApproval;
 
@@ -46,6 +48,8 @@ beforeAll(() => {
     suspendActiveAccount,
     reinstateSuspendedAccount,
     changeMembershipRole,
+    setOfficerTitle,
+    listOrganizationUsers,
   } = require("../lib/approval_callable"));
   ({assignWorkerToSite} = require("../lib/site_assignment_callable"));
   accountApproval = require("../lib/account_approval");
@@ -281,6 +285,70 @@ describe("granting safetyOfficer (approvePendingAccount)", () => {
       }));
       expect(result.organizationId).toBeNull();
     });
+});
+
+// ---------------------------------------------------------------------------
+describe("Safety Officer titles (SSHO / Site Engineer)", () => {
+  test("the Admin picks the title when approving; it is a name only",
+    async () => {
+      await seedJvStaff();
+      await seedPending("so-1");
+      await approvePendingAccount.run(call("admin-1", {
+        uid: "so-1", role: "safetyOfficer", organizationId: JV,
+        workerType: "jva_employee", officerTitle: "siteEngineer",
+      }));
+      const m = await membership("so-1", JV);
+      expect(m).toMatchObject({role: "safetyOfficer",
+        officerTitle: "siteEngineer"});
+    });
+
+  test.each([
+    ["foreman", "ssho"], ["safetyOfficer", "boss"],
+  ])("a %s cannot be approved with the title %s", async (role, title) => {
+    await seedJvStaff();
+    await seedPending("so-1");
+    await expect(approvePendingAccount.run(call(
+      role === "foreman" ? "sm-1" : "admin-1", {
+        uid: "so-1", role, organizationId: JV, siteIds: ["site-rosslyn"],
+        workerType: "jva_employee", officerTitle: title,
+      }))).rejects.toMatchObject({code: "invalid-argument"});
+    expect(await membership("so-1", JV)).toBeUndefined();
+  });
+
+  test("the Admin changes the title later, audited; it shows in the list",
+    async () => {
+      await seedJvStaff();
+      await seedProfile("so-1");
+      await seedMembership("so-1", JV, "safetyOfficer");
+      await setOfficerTitle.run(call("admin-1",
+        {uid: "so-1", organizationId: JV, officerTitle: "ssho"}));
+      expect((await membership("so-1", JV)).officerTitle).toBe("ssho");
+      const audit = await auditEntries("membership.officerTitleSet");
+      expect(audit).toHaveLength(1);
+      expect(audit[0].metadata.officerTitle).toBe("ssho");
+      const list = await listOrganizationUsers.run(call("admin-1",
+        {organizationId: JV, status: "active"}));
+      const row = list.users.find((user) => user.uid === "so-1");
+      expect(row.officerTitle).toBe("ssho");
+    });
+
+  test.each([["sm-1"], ["so-1"], ["fm-1"], [null]])(
+    "%s cannot set a title", async (uid) => {
+      await seedJvStaff();
+      await seedProfile("so-1");
+      await seedMembership("so-1", JV, "safetyOfficer");
+      await expect(setOfficerTitle.run(call(uid,
+        {uid: "so-1", organizationId: JV, officerTitle: "ssho"})))
+        .rejects.toBeDefined();
+      expect((await membership("so-1", JV)).officerTitle).toBeUndefined();
+    });
+
+  test("only a Safety Officer can have one", async () => {
+    await seedJvStaff();
+    await expect(setOfficerTitle.run(call("admin-1",
+      {uid: "fm-1", organizationId: JV, officerTitle: "ssho"})))
+      .rejects.toMatchObject({code: "failed-precondition"});
+  });
 });
 
 // ---------------------------------------------------------------------------

@@ -15,6 +15,7 @@ import '../../../core/widgets/project_site_picker.dart';
 import '../../../routing/app_routes.dart';
 import '../../authentication/domain/app_role.dart';
 import '../../authentication/domain/membership.dart';
+import '../../authentication/domain/officer_title.dart';
 import '../../corrective_actions/data/corrective_action_repository.dart';
 import '../../corrective_actions/domain/corrective_action.dart';
 import '../../corrective_actions/domain/corrective_action_status.dart';
@@ -72,6 +73,7 @@ class SafetyOfficerDashboardScreen extends StatefulWidget {
     super.key,
     required this.membershipStatus,
     this.organizationId,
+    this.officerTitle,
     this.userName,
     this.uid = '',
     this.hazardRepository,
@@ -91,6 +93,7 @@ class SafetyOfficerDashboardScreen extends StatefulWidget {
 
   /// The Safety Officer's own organization (their active membership).
   final String? organizationId;
+  final OfficerTitle? officerTitle;
   final String? userName;
 
   /// The officer's own uid (remembers her project choice); '' in tests.
@@ -196,6 +199,7 @@ class _SafetyOfficerDashboardScreenState
         DashboardHeader(
           title: l10n.navDashboard,
           role: AppRole.safetyOfficer,
+          officerTitle: widget.officerTitle,
           userName: widget.userName,
           subtitle: l10n.dashSoSubtitle,
           icon: Icons.health_and_safety,
@@ -480,10 +484,12 @@ class _PlanReviewsCard extends StatelessWidget {
       builder: (context, snapshot) {
         final waiting = snapshot.data;
         final count = waiting?.length;
+        final plans = waiting ?? const <PlanVersionSummary>[];
+        final notes = plans.fold(0, (n, s) => n + s.advisoryNotes);
         return AccentCard(
           key: const ValueKey('so-plan-reviews'),
-          color: AppColors.riskAssessments,
-          icon: Icons.menu_book,
+          color: notes > 0 ? AppColors.warning : AppColors.riskAssessments,
+          icon: notes > 0 ? Icons.report_problem_outlined : Icons.menu_book,
           title: l10n.navSafetyPlanReviews,
           badges: [
             AccentBadge(
@@ -501,9 +507,14 @@ class _PlanReviewsCard extends StatelessWidget {
               ? l10n.dashSoPlanReviewsError
               : count == 0
               ? l10n.dashSoPlanReviewsNone
+              : notes > 0
+              ? '${l10n.onDashNotes(notes)}. ${l10n.onBody}'
               : l10n.dashSoPlanReviewsBody,
           details: [
-            for (final s in (waiting ?? const <PlanVersionSummary>[]).take(3))
+            // What needs deciding comes before what needs checking.
+            for (final text in plans.expand((s) => s.advisoryNoteTexts).take(3))
+              AccentDetail(icon: Icons.edit_note, text: text),
+            for (final s in plans.take(3))
               AccentDetail(
                 icon: Icons.description_outlined,
                 text: l10n.dashSoPlanReviewItem(
@@ -517,8 +528,10 @@ class _PlanReviewsCard extends StatelessWidget {
             if (waiting != null && waiting.length == 1)
               FilledButton.icon(
                 onPressed: () => _open(context, waiting.single),
-                icon: const Icon(Icons.fact_check),
-                label: Text(l10n.dashSoPlanReviewOpen),
+                icon: Icon(notes > 0 ? Icons.edit_note : Icons.fact_check),
+                label: Text(
+                  notes > 0 ? l10n.onDecide : l10n.dashSoPlanReviewOpen,
+                ),
               )
             else
               FilledButton.icon(

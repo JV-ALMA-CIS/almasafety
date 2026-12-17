@@ -11,6 +11,7 @@ import 'package:jva_safety/core/services/session_controller.dart';
 import 'package:jva_safety/features/authentication/data/account_approval_service.dart';
 import 'package:jva_safety/features/authentication/domain/account_status.dart';
 import 'package:jva_safety/features/authentication/domain/app_role.dart';
+import 'package:jva_safety/features/authentication/domain/officer_title.dart';
 import 'package:jva_safety/features/authentication/domain/membership.dart';
 import 'package:jva_safety/features/authentication/domain/pending_account.dart';
 import 'package:jva_safety/features/authentication/domain/user_profile.dart';
@@ -67,6 +68,8 @@ class _FakeApprovalService extends AccountApprovalService {
     return accounts;
   }
 
+  OfficerTitle? approvedTitle;
+
   @override
   Future<void> approve(
     String uid, {
@@ -74,7 +77,9 @@ class _FakeApprovalService extends AccountApprovalService {
     WorkerType? workerType,
     String? organizationId,
     List<String>? siteIds,
+    OfficerTitle? officerTitle,
   }) async {
+    approvedTitle = officerTitle;
     final error = decisionError;
     if (error != null) throw error;
     approvedCalls.add((
@@ -814,10 +819,21 @@ void main() {
       await tester.ensureVisible(find.text('JV ALMA CIS').last);
       await tester.tap(find.text('JV ALMA CIS').last);
       await tester.pumpAndSettle();
+
+      // No title chosen yet: still refused.
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Approve').last);
+      await tester.pumpAndSettle();
+      expect(service.approvedCalls, isEmpty);
+
+      final title = find.text('Safety Officer (Site Engineer)');
+      await tester.ensureVisible(title);
+      await tester.tap(title);
+      await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ElevatedButton, 'Approve').last);
       await tester.pumpAndSettle();
 
       expect(service.approvedCalls, hasLength(1));
+      expect(service.approvedTitle, OfficerTitle.siteEngineer);
       final call = service.approvedCalls.single;
       expect(call.role, AppRole.safetyOfficer);
       expect(call.organizationId, 'org-jv');

@@ -81,7 +81,9 @@ void main() {
   ) async {
     await tester.pumpWidget(wrap(const LoginScreen()));
 
-    await tester.tap(find.widgetWithText(TextButton, 'Create account'));
+    final create = find.widgetWithText(TextButton, 'Create account');
+    await tester.ensureVisible(create);
+    await tester.tap(create);
     await tester.pumpAndSettle();
 
     expect(find.text('registration screen'), findsOneWidget);

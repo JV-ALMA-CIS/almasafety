@@ -23,6 +23,7 @@
 
 const {initializeApp, getApps, deleteApp} = require("firebase-admin/app");
 const {getFirestore} = require("firebase-admin/firestore");
+const {getStorage} = require("firebase-admin/storage");
 
 const PROJECT_ID = "jva-safety-rules-test";
 const ORG_A = "org-alpha";
@@ -47,7 +48,8 @@ beforeAll(() => {
     process.env.FIRESTORE_EMULATOR_HOST = "127.0.0.1:8080";
   }
 
-  app = getApps()[0] ?? initializeApp({projectId: PROJECT_ID});
+  app = getApps()[0] ?? initializeApp({projectId: PROJECT_ID,
+    storageBucket: `${PROJECT_ID}.appspot.com`});
   db = getFirestore(app);
 
   ({
@@ -850,6 +852,62 @@ function evidencePath(orgId, meetingId, evidenceId) {
   return `organizations/${orgId}/daily_safety_meetings/${meetingId}` +
     `/evidence/${evidenceId}`;
 }
+
+/** Puts the file where the client uploads it before calling. */
+async function uploadEvidence(path, size = 10) {
+  await getStorage().bucket().file(path).save(Buffer.alloc(size, 1),
+    {contentType: "image/jpeg"});
+}
+
+beforeEach(() => uploadEvidence(
+  evidencePath(ORG_A, "meeting-1", "evidence-1")));
+
+describe("addMeetingEvidence by the Safety Officer (D2)", () => {
+  const audio = (overrides = {}) => ({
+    organizationId: ORG_A, meetingId: "meeting-1", evidenceId: "evidence-1",
+    storagePath: evidencePath(ORG_A, "meeting-1", "evidence-1"),
+    downloadUrl: "https://example.com/a.m4a", fileType: "audio/mp4",
+    evidenceType: "document", ...overrides,
+  });
+
+  async function seedSent(role = "safetyOfficer") {
+    await seedMeeting(ORG_A, "meeting-1",
+      {status: "completed", review: {state: "submitted"}});
+    await db.doc("users/so-1").set(profile("so-1"));
+    await db.doc(`users/so-1/memberships/${ORG_A}`).set(
+      {organizationId: ORG_A, role, siteIds: [], status: "active"});
+  }
+
+  test("adds audio to the Foreman's sent meeting, and can take it off again",
+    async () => {
+      await seedSent();
+      await addMeetingEvidence.run(callRequest("so-1", audio()));
+      expect(await getEvidence(ORG_A, "meeting-1", "evidence-1"))
+        .toMatchObject({fileType: "audio/mp4", uploadedBy: "so-1",
+          sizeBytes: 10});
+      await removeMeetingEvidence.run(callRequest("so-1", audio()));
+      expect(await getEvidence(ORG_A, "meeting-1", "evidence-1")).toBeNull();
+    });
+
+  test("the Site Manager and others cannot", async () => {
+    await seedSent("siteManager");
+    await expect(addMeetingEvidence.run(callRequest("so-1", audio())))
+      .rejects.toMatchObject({code: "permission-denied"});
+  });
+
+  test("a file that was never uploaded, or of another kind, is refused",
+    async () => {
+      await seedSent();
+      await expect(addMeetingEvidence.run(callRequest("so-1", audio({
+        evidenceId: "evidence-2",
+        storagePath: evidencePath(ORG_A, "meeting-1", "evidence-2"),
+      })))).rejects.toMatchObject({code: "failed-precondition"});
+      await expect(addMeetingEvidence.run(callRequest("so-1",
+        audio({fileType: "text/html"}))))
+        .rejects.toMatchObject({code: "invalid-argument"});
+      expect(await getEvidence(ORG_A, "meeting-1", "evidence-2")).toBeNull();
+    });
+});
 
 describe("addMeetingEvidence", () => {
   test("the meeting's own foreman can add evidence to an in-progress " +

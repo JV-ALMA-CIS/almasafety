@@ -151,6 +151,7 @@ class _FakeMeeting extends DailySafetyMeetingService {
   final savedPoints = <(String, String, List<String>)>[];
   final removedPoints = <String>[];
   final removedEvidence = <String>[];
+  bool uploadFails = false;
   final uploadedEvidence = <String>[];
 
   @override
@@ -188,6 +189,7 @@ class _FakeMeeting extends DailySafetyMeetingService {
     required MeetingEvidenceType evidenceType,
     String? description,
   }) async {
+    if (uploadFails) throw const NetworkException('SYNTHETIC no signal');
     uploadedEvidence.add(fileName);
     return 'ev-1';
   }
@@ -1013,6 +1015,35 @@ void main() {
       expect(concerns.added, [('Ngazi imevunjika', null)]);
       expect(concerns.categories, ['equipment']);
       expect(find.text(sw.fdConcernAdded), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a recording made in another language: kept when there is no '
+        'signal, sent again, then the summary is asked for', (tester) async {
+      final meeting = _FakeMeeting()..uploadFails = true;
+      await _pumpSw(
+        tester,
+        ScheduledMeetingWorkspace(
+          organizationId: 'org',
+          meetingId: 'sched-site-1-2030-01-07-f-1',
+          site: FieldDay.fromMap(_dayMap()).sites.single,
+          services: services(_FakeFieldDay(_dayMap()), meeting: meeting),
+          record: (_) async => (
+            name: 'meeting.m4a',
+            bytes: Uint8List(3),
+            contentType: 'audio/mp4',
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('evidence-record')));
+      await tester.pumpAndSettle();
+      expect(meeting.uploadedEvidence, isEmpty);
+      meeting.uploadFails = false;
+      await tester.tap(find.byKey(const ValueKey('evidence-send-again')));
+      await tester.pumpAndSettle();
+      expect(meeting.uploadedEvidence, ['meeting.m4a']);
+      expect(find.byKey(const ValueKey('evidence-send-again')), findsNothing);
+      expect(find.text(sw.fdSummaryTitle), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

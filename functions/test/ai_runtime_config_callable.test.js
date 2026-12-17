@@ -103,7 +103,7 @@ describe("the deploy switch (Gemini absent unless deliberately enabled)",
 const functions = () => Object.entries(index)
   .filter(([, v]) => v && v.__endpoint);
 
-describe("only AI extraction callables get the dedicated configuration",
+describe("only the named callables run with their own configuration",
   () => {
     test("proposal extractors reuse the same dedicated identity and " +
       "pinned region", () => {
@@ -141,8 +141,17 @@ describe("only AI extraction callables get the dedicated configuration",
         v.__endpoint.region !== undefined);
         expect(custom.map(([k]) => k).sort()).toEqual([
           "runProjectGanttExtraction", "runSafetyPlanAiExtraction",
+          // Signs Firebase sign-in tokens; see the next test.
+          "signInWithPin",
         ]);
       });
+
+    test("PIN sign-in alone runs as the Firebase Admin account, in the " +
+      "usual region", () => {
+      const e = index.signInWithPin.__endpoint;
+      expect(e.serviceAccountEmail).toBe("firebase-adminsdk-fbsvc@");
+      expect(e.region).toBeUndefined();
+    });
 
     test("no global option sets an identity or a region", () => {
       const {getGlobalOptions} = require("firebase-functions/v2/options");

@@ -151,6 +151,7 @@ class _FakeService extends SafetyPlanService {
       int skipped,
       String? firstReason,
       List<({String proposalId, String? reason})> skippedDetails,
+      bool submitted,
     })
   >
   adoptAllAiProposals(
@@ -158,6 +159,7 @@ class _FakeService extends SafetyPlanService {
     String plan,
     String version, {
     String? type,
+    bool submit = false,
   }) async {
     calls.add('adoptAll');
     _decided('p-wp', 'adopted');
@@ -166,6 +168,7 @@ class _FakeService extends SafetyPlanService {
       skipped: 0,
       firstReason: null,
       skippedDetails: const <({String proposalId, String? reason})>[],
+      submitted: false,
     );
   }
 
@@ -194,6 +197,29 @@ class _FakeService extends SafetyPlanService {
     calls.add('reject:$proposalId');
     _decided(proposalId, 'rejected');
   }
+
+  @override
+  Future<void> decideNote({
+    required String organizationId,
+    required String planId,
+    required String versionId,
+    required String proposalId,
+    required String decision,
+  }) async {
+    calls.add('decide:$proposalId:$decision');
+    _decided(proposalId, 'decided');
+  }
+
+  @override
+  Future<void> resolveIssue({
+    required String organizationId,
+    required String planId,
+    required String versionId,
+    required String issueId,
+    required String resolution,
+    required String note,
+    List<PlanCitation> citations = const [],
+  }) async => calls.add('resolve:$issueId:$resolution:$note');
 
   @override
   Future<void> reviewItem({
@@ -1439,6 +1465,112 @@ void main() {
       await tester.pumpAndSettle();
       expect(service.calls, contains('verifyAll'));
       expect(service.calls, isNot(contains('startReview')));
+    });
+
+    testWidgets('advisory notes are at the top; each gets a written decision '
+        'before Verify all', (tester) async {
+      final db = await _seed(versionStatus: 'inReview');
+      // A finding a person raised, about work it names.
+      await db.doc('$_planVersion/issues/q-1').set({
+        'type': 'gap',
+        'description': 'SYNTHETIC no rescue plan',
+        'status': 'open',
+        'origin': 'manual',
+        'itemIds': ['i-1'],
+      });
+      final service = _FakeService()
+        ..proposals = [
+          {
+            'proposalId': 'p-note',
+            'runId': 'run-1',
+            'kind': 'finding',
+            'category': 'sourceInconsistency',
+            'description': 'SYNTHETIC two wardens or four?',
+            'sourceText': 'SYNTHETIC quote',
+            'citation': {
+              'documentRevisionId': 'r-1',
+              'documentTitle': 'SYNTHETIC doc',
+              'page': 8,
+            },
+            'status': 'proposed',
+          },
+        ];
+      await pump(tester, AppRole.safetyOfficer, db, service);
+      FilledButton verifyAll() => tester.widget<FilledButton>(
+        find.byKey(const ValueKey('verify-all-items')),
+      );
+      expect(
+        tester.getTopLeft(find.byKey(const ValueKey('guide-notes'))).dy,
+        lessThan(
+          tester.getTopLeft(find.byKey(const ValueKey('verify-all-items'))).dy,
+        ),
+      );
+      expect(
+        find.text('Advisory notes: decide these first (2)'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('two wardens or four'), findsOneWidget);
+      expect(verifyAll().onPressed, isNull);
+
+      await tester.tap(find.byKey(const ValueKey('guide-decide-notes')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('deciding-p-note')), findsOneWidget);
+      // One blank box: nothing to classify, no source to choose.
+      expect(find.byType(TextField), findsOneWidget);
+      expect(find.textContaining('Clarified'), findsNothing);
+      FilledButton save() => tester.widget<FilledButton>(
+        find.byKey(const ValueKey('decision-save')),
+      );
+      expect(save().onPressed, isNull);
+      await tester.enterText(find.byType(TextField), 'Four wardens.');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('decision-save')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('deciding-q-1')), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        isEmpty,
+      );
+      await tester.enterText(find.byType(TextField), 'Use the AHA plan.');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('decision-save')));
+      await tester.pumpAndSettle();
+      expect(service.calls, containsAllInOrder([
+        'decide:p-note:Four wardens.',
+        'resolve:q-1:decided:Use the AHA plan.',
+      ]));
+      await db.doc('$_planVersion/issues/q-1').update({'status': 'resolved'});
+      await tester.tap(find.byKey(const ValueKey('one-at-a-time-done')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('guide-notes')), findsNothing);
+      expect(verifyAll().onPressed, isNotNull);
+    });
+
+    testWidgets('a gap can keep its work stopped until the plan is corrected',
+        (tester) async {
+      final db = await _seed(versionStatus: 'inReview');
+      await db.doc('$_planVersion/issues/q-1').set({
+        'type': 'gap',
+        'description': 'SYNTHETIC no rescue plan',
+        'status': 'open',
+        'itemIds': ['i-1'],
+      });
+      final service = _FakeService()..proposals = [];
+      await pump(tester, AppRole.safetyOfficer, db, service);
+      await tester.tap(find.byKey(const ValueKey('guide-decide-notes')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Wait for it.');
+      await tester.tap(
+        find.text('Keep this work stopped until the plan is corrected'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('decision-save')));
+      await tester.pumpAndSettle();
+      expect(
+        service.calls,
+        contains('resolve:q-1:deferredToAmendment:Wait for it.'),
+      );
     });
 
     testWidgets('a draft the Admin has not submitted: verifying opens the '

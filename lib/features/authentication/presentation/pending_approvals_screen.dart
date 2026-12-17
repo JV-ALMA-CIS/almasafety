@@ -22,9 +22,11 @@ import '../../organizations/presentation/site_select_list.dart';
 import '../data/account_approval_service.dart';
 import '../domain/app_role.dart';
 import '../domain/membership.dart';
+import '../domain/officer_title.dart';
 import '../domain/pending_account.dart';
 import '../domain/worker_type.dart';
 import 'auth_error_banner.dart';
+import 'officer_title_choice.dart';
 
 /// The approval inbox: accounts awaiting review, with approve/reject actions.
 ///
@@ -180,10 +182,11 @@ class _PendingApprovalsScreenState extends State<PendingApprovalsScreen> {
         workerType: selection.workerType,
         organizationId: selection.organizationId,
         siteIds: selection.siteIds,
+        officerTitle: selection.officerTitle,
       ),
       successMessage: context.l10n.paApproved(
         account.name,
-        localizedRole(context.l10n, selection.role),
+        localizedRole(context.l10n, selection.role, selection.officerTitle),
       ),
     );
   }
@@ -468,8 +471,11 @@ class _RoleAssignmentSelection {
     this.workerType,
     this.organizationId,
     this.siteIds = const [],
+    this.officerTitle,
   });
 
+  /// SSHO or Site Engineer; only for a Safety Officer.
+  final OfficerTitle? officerTitle;
   final AppRole role;
   final WorkerType? workerType;
   final String? organizationId;
@@ -577,6 +583,7 @@ class _RoleAssignmentDialog extends StatefulWidget {
 class _RoleAssignmentDialogState extends State<_RoleAssignmentDialog> {
   late AppRole _role = _grantableRoles.first;
   WorkerType? _workerType;
+  OfficerTitle? _officerTitle;
 
   /// The organization an Admin has picked from [_organizations] — its
   /// Firestore document id is what actually gets sent to
@@ -918,6 +925,13 @@ class _RoleAssignmentDialogState extends State<_RoleAssignmentDialog> {
                   if (value != null) _onRoleChanged(value);
                 },
               ),
+              if (_role == AppRole.safetyOfficer) ...[
+                const SizedBox(height: AppSpacing.sm),
+                OfficerTitleChoice(
+                  selected: _officerTitle,
+                  onChanged: (value) => setState(() => _officerTitle = value),
+                ),
+              ],
               if (_needsSiteField) ...[
                 const SizedBox(height: AppSpacing.sm),
                 _SitePicker(
@@ -970,6 +984,9 @@ class _RoleAssignmentDialogState extends State<_RoleAssignmentDialog> {
               _RoleAssignmentSelection(
                 role: _role,
                 workerType: _workerType,
+                officerTitle: _role == AppRole.safetyOfficer
+                    ? _officerTitle
+                    : null,
                 organizationId: _isAdminReviewer
                     ? _selectedOrganization?.id
                     : _selectedMembershipOrganizationId,

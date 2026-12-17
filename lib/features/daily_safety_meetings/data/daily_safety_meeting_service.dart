@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_storage/firebase_storage.dart' show SettableMetadata;
 import '../../../core/constants/firestore_paths.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/offline/outbox.dart';
@@ -237,12 +238,13 @@ class DailySafetyMeetingService {
     required String evidenceId,
     required String fileName,
     required Uint8List bytes,
+    required String contentType,
   }) async {
     try {
       final ref = _storageService
           .orgRef(organizationId)
           .child('daily_safety_meetings/$meetingId/$evidenceId/$fileName');
-      await ref.putData(bytes);
+      await ref.putData(bytes, SettableMetadata(contentType: contentType));
       return await ref.getDownloadURL();
     } on Object catch (e) {
       throw DataException('Failed to upload the evidence file.', cause: e);
@@ -279,6 +281,7 @@ class DailySafetyMeetingService {
       evidenceId: evidenceId,
       fileName: fileName,
       bytes: bytes,
+      contentType: fileType,
     );
 
     await _call<Object?>('addMeetingEvidence', {

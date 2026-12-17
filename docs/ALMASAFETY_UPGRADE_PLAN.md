@@ -399,3 +399,24 @@ Implemented locally. Not committed or deployed.
 - In-person briefing remains an alternative.
 
 3c-video (AI-generated activity videos) is separate and deferred for January: provider, cost and Storage decisions (D-9/D2) remain deferred, and January uses the approved text-first, visual-first briefing experience with existing illustrations and icons.
+
+## Decisions of 2026-12-17
+
+**D2 file storage — approved by the owner.** Attachments and audio on daily meetings may be built on the existing project storage. The stricter M1a Storage rules are live since 2026-12-15. Milestones that need a staging project, new Google identities, IAM changes, or moving or deleting stored files still need their own approval.
+
+**Advisory notes before verifying.** The Admin uploads the Safety Plan, AHA and Gantt; AI reads them; the Admin clicks Adopt all. That call also hands the package to the Safety Officer as soon as the site is in the draft, taking unplaced items and advisory notes with it. Both officers (SSHO and Site Engineer) are notified with the number of notes. The notes are at the top of the Safety Officer's review and on their dashboard. Verify all and sending to the Site Manager are refused by the server until each note has a decision. This replaces the earlier rule that AI findings never block the review.
+
+**One blank box for a decision.** "Clarified / Corrected / Not applicable" and the required source document are gone. The officer writes the decision in their own words; name and time are kept (`decided`). Older resolutions stay readable. One choice remains, only for a gap that names the work it affects: keep that work stopped until the plan is corrected.
+
+**"Network error" on Extract and Adopt all.** Not a network fault: the server took 105 s and 91 s and finished, but the app gave up after about a minute. The app now waits up to 10 minutes and says it is still working.
+
+**Daily meeting files.** After a Foreman sends a daily meeting, the company Safety Officer can add documents, photos and audio (and remove them until publishing). The Site Manager opens them. The server refuses a file that was never uploaded. The Foreman can also record the meeting inside the app (any language, at most 60 minutes), choose an audio file, or photograph notes written on paper. A meeting with audio cannot be sent without a written summary. A recording that could not be uploaded is kept on the open page to send again.
+
+**Two Safety Officer titles.** SSHO and Site Engineer are both the Safety Officer role with the same permissions. The Admin chooses the title when approving, or later under users. It is shown in the app and kept on meeting records.
+
+**PIN sign-in.** Two ways to sign in: email and password, or a 4-digit PIN. People stay signed in until they sign out.
+- A PIN works only on a device where that person has signed in once with email and password, because four digits alone can be guessed.
+- Five wrong PINs lock it on that device for 15 minutes; ten need the password again. Changing the password also needs the password once more on each device.
+- A year of birth is allowed. Repeated digits and runs such as 1234 are refused.
+- Nobody can see or set another person's PIN. The server keeps only a scrambled form.
+- Not built yet: workers confirming with their PIN on the Foreman's device.

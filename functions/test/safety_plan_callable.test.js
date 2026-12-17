@@ -626,6 +626,14 @@ describe("gaps, ambiguities and conflicts", () => {
         .rejects.toThrow(/Only a gap/);
       await resolve("so-1");
       await expect(resolve("so-1")).rejects.toThrow(/already resolved/);
+      // In the officer's own words, with no source document (2026-12-17).
+      const {issueId: second} = await raise("so-1", "conflict");
+      await call(plan.resolveSafetyPlanIssue, "so-1", {planId, versionId,
+        issueId: second, resolution: "decided", note: "SYNTHETIC decision"});
+      expect((await db.doc(`${O}/safety_plans/${planId}/versions/` +
+        `${versionId}/issues/${second}`).get()).data()).toMatchObject({
+        status: "resolved", resolution: "decided",
+        resolutionNote: "SYNTHETIC decision", resolvedBy: "so-1"});
     });
 
   test("AI may only raise cited issues and flag impacts — never items or " +
@@ -644,11 +652,12 @@ describe("gaps, ambiguities and conflicts", () => {
     expect(issue.origin).toBe("ai");
     expect(issue.raisedBy).toBeNull();
     expect(issue.status).toBe("open");
-    // No person decided it matters: advisory, never a review blocker.
+    // No person raised it: advisory, for the Safety Officer to decide.
     expect(issue.blocking).toBe(false);
     const summary = await call(plan.getSafetyPlanVersionSummary, "admin-1",
       {planId, versionId});
     expect(summary.advisoryIssues).toBe(1);
+    expect(summary.advisoryNotes).toBe(1);
     expect(summary.openIssues).toBe(0);
     expect(summary.reviewBlockers.join(" ")).not.toMatch(/finding/);
     await expect(plan.recordAiSafetyPlanFindings({organizationId: ORG,

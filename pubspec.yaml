@@ -98,6 +98,11 @@ dependencies:
     sdk: flutter
   intl: any
 
+  # The Foreman records a daily meeting in the app (2026-12-17), with the
+  # screen kept on so the phone does not stop the microphone.
+  record: ^7.2.0
+  wakelock_plus: ^1.5.2
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

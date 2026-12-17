@@ -11,8 +11,9 @@ import '../domain/ai_extraction_models.dart';
 import '../domain/safety_plan_models.dart';
 import 'officer_item_screens.dart';
 
-/// The Safety Officer's whole plan review as three numbered steps: put every
-/// item in its place, check them, send it to the Site Manager. It opens the
+/// The Safety Officer's whole plan review: the advisory notes first, then
+/// three numbered steps — put every item in its place, check them, send it to
+/// the Site Manager. It opens the
 /// review by itself when the first item is checked.
 ///
 /// It holds no rules: every step calls the same callables as before and the
@@ -23,6 +24,7 @@ class OfficerReviewGuide extends StatefulWidget {
     required this.target,
     required this.version,
     required this.items,
+    required this.issues,
     required this.summary,
     required this.busy,
     required this.refresh,
@@ -32,12 +34,14 @@ class OfficerReviewGuide extends StatefulWidget {
     required this.onSend,
     required this.onReturn,
     required this.onDetermineImpact,
-    required this.onSeeFindings,
   });
 
   final OfficerReviewTarget target;
   final PlanVersion version;
   final List<PlanItem> items;
+
+  /// Findings people raised; the open ones need a decision too.
+  final List<PlanIssue> issues;
   final Future<PlanVersionSummary>? summary;
   final bool busy;
 
@@ -53,7 +57,6 @@ class OfficerReviewGuide extends StatefulWidget {
   final void Function(int leftOut) onSend;
   final VoidCallback onReturn;
   final VoidCallback onDetermineImpact;
-  final VoidCallback onSeeFindings;
 
   @override
   State<OfficerReviewGuide> createState() => _OfficerReviewGuideState();
@@ -112,6 +115,26 @@ class _OfficerReviewGuideState extends State<OfficerReviewGuide> {
     final changed = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => PlaceItemsScreen(target: widget.target),
+      ),
+    );
+    if (changed != true || !mounted) return;
+    setState(() {
+      _proposals = _load();
+    });
+    widget.onItemsAdded();
+  }
+
+  Future<void> _decideNotes(List<PlanNote> notes) async {
+    // A raised finding can be decided only once the review is open.
+    if (widget.version.status == PlanVersionStatus.draft &&
+        notes.any((n) => n.isIssue) &&
+        !await widget.onStartReview()) {
+      return;
+    }
+    if (!mounted) return;
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => DecideNotesScreen(target: widget.target, queue: notes),
       ),
     );
     if (changed != true || !mounted) return;
@@ -215,7 +238,16 @@ class _OfficerReviewGuideState extends State<OfficerReviewGuide> {
 
     final placed = plan != null && plan.undecided == 0;
     final checked = active.isNotEmpty && toCheck.isEmpty && wrong.isEmpty;
-    final findings = summary?.openIssues ?? 0;
+    final notes = [
+      for (final p in proposals.data?.proposals ?? const <AiProposal>[])
+        if (!p.isItem && p.isUndecided) PlanNote.advisory(p),
+      for (final i in widget.issues)
+        if (i.isOpen) PlanNote.issue(i),
+    ];
+    // What the server counts, when the notes themselves could not be read.
+    final notesLeft = proposals.data == null
+        ? notes.length + (summary?.advisoryNotes ?? 0)
+        : notes.length;
     // "Item … is unverified" lines are step 2 itself, already counted there.
     final other = [
       for (final b in summary?.reviewBlockers ?? const <String>[])
@@ -227,6 +259,37 @@ class _OfficerReviewGuideState extends State<OfficerReviewGuide> {
       children: [
         Text(l10n.ogTitle, style: AppTextStyles.titleLarge),
         const SizedBox(height: AppSpacing.sm),
+        if (_busy) ...[
+          Text(l10n.onWorking, style: AppTextStyles.bodyMedium),
+          const SizedBox(height: AppSpacing.xs),
+          const LinearProgressIndicator(),
+          const SizedBox(height: AppSpacing.sm),
+        ],
+        if (notes.isNotEmpty) ...[
+          AccentCard(
+            key: const ValueKey('guide-notes'),
+            color: AppColors.warning,
+            icon: Icons.report_problem_outlined,
+            title: l10n.onTitle(notes.length),
+            body: l10n.onBody,
+            details: [
+              for (final n in notes)
+                AccentDetail(
+                  icon: Icons.edit_note,
+                  text: '${localizedNoteKind(l10n, n.kind)}: ${n.text}',
+                ),
+            ],
+            actions: [
+              FilledButton.icon(
+                key: const ValueKey('guide-decide-notes'),
+                onPressed: _busy ? null : () => _decideNotes(notes),
+                icon: const Icon(Icons.edit_note),
+                label: Text(l10n.onDecide),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+        ],
         _step(
           number: 1,
           title: l10n.ogStep1,
@@ -280,6 +343,8 @@ class _OfficerReviewGuideState extends State<OfficerReviewGuide> {
             else
               l10n.ogStep2Counts(verified, active.length),
             if (wrong.isNotEmpty) l10n.ogWrong(wrong.length),
+            if (toCheck.isNotEmpty && notesLeft > 0)
+              l10n.onVerifyWait(notesLeft),
           ],
           buttons: [
             if (toCheck.isNotEmpty) ...[
@@ -287,7 +352,7 @@ class _OfficerReviewGuideState extends State<OfficerReviewGuide> {
                 key: const ValueKey('verify-all-items'),
                 label: l10n.pvVerifyAllN(toCheck.length),
                 icon: Icons.done_all,
-                onPressed: widget.onVerifyAll,
+                onPressed: notesLeft > 0 ? null : widget.onVerifyAll,
               ),
               _button(
                 key: const ValueKey('guide-check'),
@@ -321,19 +386,11 @@ class _OfficerReviewGuideState extends State<OfficerReviewGuide> {
           done: false,
           lines: [
             if (!checked) l10n.ogStep3Wait,
-            if (findings > 0) l10n.ogFindings(findings),
+            if (checked && notesLeft > 0) l10n.onVerifyWait(notesLeft),
             if (awaitingImpact) l10n.ogImpactFirst,
             if (checked) ...other,
           ],
           buttons: [
-            if (findings > 0)
-              _button(
-                key: const ValueKey('guide-findings'),
-                label: l10n.ogSeeFindings,
-                icon: Icons.report_problem_outlined,
-                main: false,
-                onPressed: widget.onSeeFindings,
-              ),
             if (awaitingImpact && version.status == PlanVersionStatus.inReview)
               impactButton,
             _button(
@@ -342,7 +399,7 @@ class _OfficerReviewGuideState extends State<OfficerReviewGuide> {
               icon: Icons.send,
               onPressed:
                   checked &&
-                      findings == 0 &&
+                      notesLeft == 0 &&
                       other.isEmpty &&
                       !awaitingImpact &&
                       version.status == PlanVersionStatus.inReview

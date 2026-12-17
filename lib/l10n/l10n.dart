@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import '../features/authentication/domain/app_role.dart';
+import '../features/authentication/domain/officer_title.dart';
 import 'generated/app_localizations.dart';
 
 export 'generated/app_localizations.dart';
@@ -51,12 +52,22 @@ extension AppLocalizationsContext on BuildContext {
 
 /// The role's name in the active language — [AppRole.label] stays the
 /// English name used in records and tests.
-String localizedRole(AppLocalizations l10n, AppRole role) => switch (role) {
+///
+/// A Safety Officer is named with their [title] when the Admin has set one.
+String localizedRole(
+  AppLocalizations l10n,
+  AppRole role, [
+  OfficerTitle? title,
+]) => switch (role) {
   AppRole.admin => l10n.roleAdmin,
   AppRole.siteManager => l10n.roleSiteManager,
   AppRole.foreman => l10n.roleForeman,
   AppRole.worker => l10n.roleWorker,
-  AppRole.safetyOfficer => l10n.roleSafetyOfficer,
+  AppRole.safetyOfficer => switch (title) {
+    OfficerTitle.ssho => l10n.officerSsho,
+    OfficerTitle.siteEngineer => l10n.officerSiteEngineer,
+    null => l10n.roleSafetyOfficer,
+  },
 };
 
 /// A navigation label (menu entry, section title, phone tab or page title)

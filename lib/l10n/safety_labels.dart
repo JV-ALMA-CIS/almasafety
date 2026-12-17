@@ -235,6 +235,7 @@ String localizedRelativeTime(
 String localizedError(AppLocalizations l10n, AppException error) {
   if (l10n.localeName.startsWith('en')) return error.message;
   return switch (error) {
+    StillWorkingException() => l10n.errorStillWorking,
     PermissionDeniedException() => l10n.errorPermissionDenied,
     NetworkException() => l10n.errorNetwork,
     AuthException() => l10n.errorSignIn,
@@ -266,6 +267,8 @@ String localizedRecorderDesignation(
   String? designation,
 ) => switch (designation) {
   'safetyOfficer' => l10n.roleSafetyOfficer,
+  'ssho' => l10n.officerSsho,
+  'siteEngineer' => l10n.officerSiteEngineer,
   'subcontractorSafetyOfficer' => l10n.mtgSubcontractorSafetyOfficer,
   'foreman' => l10n.roleForeman,
   'siteManager' => l10n.roleSiteManager,
@@ -488,7 +491,18 @@ String localizedPlanIssueResolution(AppLocalizations l10n, String resolution) =>
       'correctedFromSource' => l10n.planResolutionCorrected,
       'deferredToAmendment' => l10n.planResolutionDeferred,
       'notApplicable' => l10n.planResolutionNotApplicable,
+      'decided' => l10n.planResolutionDecided,
       _ => resolution,
+    };
+
+/// What an advisory note is about: a finding's category, or the type of an
+/// issue (also what findings read before 2026-12-08 carry).
+String localizedNoteKind(AppLocalizations l10n, String? kind) =>
+    switch (kind) {
+      'extractionUncertainty' || 'ambiguity' => l10n.axUnclear,
+      'sourceInconsistency' || 'conflict' => l10n.axDiffer,
+      'sourceStatedIncomplete' || 'gap' => l10n.axPending,
+      _ => l10n.axNote,
     };
 
 /// [AiProposalFlag.label] in the reader's language.

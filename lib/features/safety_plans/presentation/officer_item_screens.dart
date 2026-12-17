@@ -622,3 +622,206 @@ class _CheckItemsScreenState extends State<CheckItemsScreen> {
     ];
   }
 }
+
+/// One note waiting for the Safety Officer's decision: an AI advisory note
+/// nobody has decided, or a finding a person raised.
+class PlanNote {
+  PlanNote.advisory(AiProposal p)
+    : id = p.proposalId,
+      text = p.description ?? p.title,
+      kind = p.category ?? p.issueType,
+      quote = p.sourceText,
+      citation = p.citation,
+      isIssue = false,
+      canStopWork = false;
+
+  PlanNote.issue(PlanIssue i)
+    : id = i.id,
+      text = i.description,
+      kind = i.type,
+      quote = null,
+      citation = null,
+      isIssue = true,
+      // Only a gap that names the work it affects can keep it stopped.
+      canStopWork = i.type == 'gap' && i.itemIds.isNotEmpty;
+
+  final String id;
+  final String text;
+  final String? kind;
+  final String? quote;
+  final AiCitation? citation;
+  final bool isIssue;
+  final bool canStopWork;
+}
+
+/// Writes a decision on [queue], one note at a time: the note, where it
+/// comes from, and a blank box. Nothing to classify and no source to pick.
+///
+/// Pops `true` when anything was decided.
+class DecideNotesScreen extends StatefulWidget {
+  const DecideNotesScreen({
+    super.key,
+    required this.target,
+    required this.queue,
+  });
+
+  final OfficerReviewTarget target;
+  final List<PlanNote> queue;
+
+  @override
+  State<DecideNotesScreen> createState() => _DecideNotesScreenState();
+}
+
+class _DecideNotesScreenState extends State<DecideNotesScreen> {
+  final _text = TextEditingController();
+  int _index = 0;
+  bool _stopWork = false;
+  bool _busy = false;
+  bool _changed = false;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _next() {
+    _text.clear();
+    _stopWork = false;
+    _index++;
+  }
+
+  Future<void> _save(PlanNote note) async {
+    final t = widget.target;
+    final decision = _text.text.trim();
+    setState(() => _busy = true);
+    try {
+      if (note.isIssue) {
+        await t.service.resolveIssue(
+          organizationId: t.organizationId,
+          planId: t.planId,
+          versionId: t.versionId,
+          issueId: note.id,
+          resolution: _stopWork ? 'deferredToAmendment' : 'decided',
+          note: decision,
+        );
+      } else {
+        await t.service.decideNote(
+          organizationId: t.organizationId,
+          planId: t.planId,
+          versionId: t.versionId,
+          proposalId: note.id,
+          decision: decision,
+        );
+      }
+      _changed = true;
+      _next();
+    } on AppException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(localizedError(context.l10n, e))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final done = _index >= widget.queue.length;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) Navigator.of(context).pop(_changed);
+      },
+      child: _OneAtATime(
+        title: context.l10n.onPageTitle,
+        left: done ? null : widget.queue.length - _index,
+        children: done
+            ? [_finished(context, _changed)]
+            : _decide(widget.queue[_index]),
+      ),
+    );
+  }
+
+  List<Widget> _decide(PlanNote note) {
+    final l10n = context.l10n;
+    final citation = note.citation;
+    return [
+      AccentCard(
+        key: ValueKey('deciding-${note.id}'),
+        color: AppColors.warning,
+        icon: Icons.report_problem_outlined,
+        title: localizedNoteKind(l10n, note.kind),
+        body: note.text,
+        details: [
+          if (note.quote != null)
+            AccentDetail(icon: Icons.format_quote, text: note.quote!),
+          if (citation != null)
+            AccentDetail(
+              icon: Icons.bookmark_border,
+              text: localizedAiCitation(l10n, citation),
+            ),
+        ],
+        actions: [
+          if (citation != null && citation.documentRevisionId.isNotEmpty)
+            TextButton.icon(
+              onPressed: _busy
+                  ? null
+                  : () =>
+                        widget.target.openDocument(citation.documentRevisionId),
+              icon: const Icon(Icons.picture_as_pdf),
+              label: Text(l10n.ogOpenDoc),
+            ),
+        ],
+      ),
+      const SizedBox(height: AppSpacing.md),
+      TextField(
+        key: const ValueKey('decision-text'),
+        controller: _text,
+        enabled: !_busy,
+        minLines: 5,
+        maxLines: 10,
+        maxLength: 2000,
+        textCapitalization: TextCapitalization.sentences,
+        decoration: InputDecoration(
+          labelText: l10n.onWriteLabel,
+          alignLabelWithHint: true,
+          helperText: l10n.onWriteHint,
+          helperMaxLines: 3,
+          border: const OutlineInputBorder(),
+        ),
+        onChanged: (_) => setState(() {}),
+      ),
+      if (note.canStopWork)
+        ChoiceList<bool>(
+          items: [
+            ChoiceItem(
+              value: true,
+              title: l10n.onStopWork,
+              icon: Icons.front_hand,
+              color: AppColors.stop,
+            ),
+          ],
+          selected: _stopWork ? true : null,
+          enabled: !_busy,
+          onChanged: (v) => setState(() => _stopWork = v ?? false),
+        ),
+      const SizedBox(height: AppSpacing.sm),
+      _bigButton(
+        key: const ValueKey('decision-save'),
+        label: l10n.onSave,
+        icon: Icons.check,
+        onPressed: _busy || _text.text.trim().isEmpty
+            ? null
+            : () => _save(note),
+      ),
+      _otherButton(
+        label: l10n.onLater,
+        icon: Icons.skip_next,
+        onPressed: _busy ? null : () => setState(_next),
+      ),
+    ];
+  }
+}

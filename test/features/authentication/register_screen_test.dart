@@ -67,6 +67,10 @@ void main() {
       find.widgetWithText(TextFormField, 'Confirm password'),
       'password123',
     );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Choose a 4-digit PIN'),
+      '1987',
+    );
   }
 
   group('registration form fields', () {
@@ -145,6 +149,23 @@ void main() {
       expect(find.text('Enter your email address.'), findsOneWidget);
       expect(find.text('Enter your phone number.'), findsOneWidget);
       expect(find.text('Choose a password.'), findsOneWidget);
+    });
+
+    testWidgets('needs a 4-digit PIN that is not obvious', (tester) async {
+      useTallViewport(tester);
+      await tester.pumpWidget(wrap(const RegisterScreen()));
+      final pin = find.widgetWithText(TextFormField, 'Choose a 4-digit PIN');
+      for (final (typed, message) in [
+        ('12', 'Enter 4 digits.'),
+        ('1234', 'That PIN is too easy to guess. Choose another.'),
+        ('0000', 'That PIN is too easy to guess. Choose another.'),
+      ]) {
+        await fillValidForm(tester);
+        await tester.enterText(pin, typed);
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Create account'));
+        await tester.pump();
+        expect(find.text(message), findsOneWidget, reason: typed);
+      }
     });
 
     testWidgets('rejects a malformed email', (tester) async {
@@ -290,6 +311,7 @@ void main() {
 
       await tester.enterText(field(sw.authPassword), 'password123');
       await tester.enterText(field(sw.authConfirmPassword), 'password123');
+      await tester.enterText(field(sw.pinNewLabel), '1987');
       await tester.tap(submit);
       await tester.pumpAndSettle();
       expect(find.text(sw.authServiceUnavailable), findsOneWidget);

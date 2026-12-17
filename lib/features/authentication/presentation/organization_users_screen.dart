@@ -20,8 +20,10 @@ import '../domain/app_role.dart';
 import '../domain/membership.dart';
 import '../domain/worker_type.dart';
 import '../../../core/widgets/choice_list.dart';
+import '../domain/officer_title.dart';
 import '../domain/organization_user.dart';
 import 'auth_error_banner.dart';
+import 'officer_title_choice.dart';
 import '../../../core/widgets/feature_header.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../../core/widgets/dashboard_header.dart';
@@ -327,6 +329,33 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
     );
   }
 
+  /// Admin only: the Safety Officer's title, SSHO or Site Engineer.
+  Future<void> _setOfficerTitle(OrganizationUser user) async {
+    final l10n = context.l10n;
+    final organizationId = user.organizationId;
+    if (organizationId == null) return;
+    final title = await askOfficerTitle(
+      context,
+      userName: user.name,
+      current: user.officerTitle,
+    );
+    if (title == null || title == user.officerTitle || !mounted) return;
+    await _decide(
+      user,
+      action: () => _service.setOfficerTitle(
+        user.uid,
+        organizationId: organizationId,
+        officerTitle: title,
+      ),
+      successMessage: l10n.officerTitleSaved(
+        user.name,
+        localizedRole(l10n, AppRole.safetyOfficer, title),
+      ),
+      removeFromList: false,
+      newOfficerTitle: title,
+    );
+  }
+
   /// The roles [callerRole] may grant through `addOrganizationMembership`.
   /// Mirrors `grantableRoles` server-side exactly: an Admin grants
   /// Site Manager/Safety Officer, a Site Manager grants Foreman, a Foreman
@@ -492,6 +521,7 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
     MembershipStatus? newMembershipStatus,
     AppRole? newRole,
     List<String>? newSiteIds,
+    OfficerTitle? newOfficerTitle,
   }) async {
     if (_busyUids.contains(user.uid)) return;
     setState(() {
@@ -518,6 +548,7 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
               .toList(growable: false);
         } else if (newMembershipStatus != null ||
             newRole != null ||
+            newOfficerTitle != null ||
             newSiteIds != null) {
           // A membership-level decision does not remove the row from an
           // account-status-scoped list (the account itself is untouched) —
@@ -534,6 +565,10 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
                   phone: candidate.phone,
                   role: newRole ?? candidate.role,
                   workerType: candidate.workerType,
+                  // The server clears the title when the role changes.
+                  officerTitle: newRole != null
+                      ? null
+                      : newOfficerTitle ?? candidate.officerTitle,
                   trade: candidate.trade,
                   organizationId: candidate.organizationId,
                   membershipStatus:
@@ -728,6 +763,10 @@ class _OrganizationUsersScreenState extends State<OrganizationUsersScreen> {
               role != null &&
               roleChangeTargets(role).isNotEmpty
           ? () => _changeRole(user)
+          : null,
+      onSetOfficerTitle:
+          isAdmin && organizationId != null && role == AppRole.safetyOfficer
+          ? () => _setOfficerTitle(user)
           : null,
       onAssignSites: canAssignSites
           ? () => _assignSites(user, isAdmin: isAdmin)
@@ -1164,6 +1203,7 @@ class _OrganizationUserCard extends StatelessWidget {
     required this.onSuspendMembership,
     required this.onReinstateMembership,
     this.onChangeRole,
+    this.onSetOfficerTitle,
     this.onAssignSites,
     this.onAddToOrganization,
   });
@@ -1175,6 +1215,7 @@ class _OrganizationUserCard extends StatelessWidget {
   final VoidCallback? onSuspendMembership;
   final VoidCallback? onReinstateMembership;
   final VoidCallback? onChangeRole;
+  final VoidCallback? onSetOfficerTitle;
   final VoidCallback? onAssignSites;
   final VoidCallback? onAddToOrganization;
 
@@ -1186,6 +1227,7 @@ class _OrganizationUserCard extends StatelessWidget {
         onSuspendMembership != null ||
         onReinstateMembership != null ||
         onChangeRole != null ||
+        onSetOfficerTitle != null ||
         onAssignSites != null ||
         onAddToOrganization != null;
 
@@ -1268,6 +1310,7 @@ class _OrganizationUserCard extends StatelessWidget {
                 value: localizedRole(
                   context.l10n,
                   user.role!,
+                  user.officerTitle,
                 ), // OrganizationUser.role: display DTO field, not the Firestore `platformRole` field.
               ),
             if (user.workerType != null)
@@ -1320,6 +1363,15 @@ class _OrganizationUserCard extends StatelessWidget {
                     label: context.l10n.ouChangeRole,
                     outlined: true,
                     color: AppColors.compliance,
+                  ),
+                if (onSetOfficerTitle != null)
+                  _ActionButton(
+                    onPressed: isBusy ? null : onSetOfficerTitle,
+                    isBusy: isBusy,
+                    icon: Icons.badge_outlined,
+                    label: context.l10n.officerTitleSet,
+                    outlined: true,
+                    color: AppColors.projects,
                   ),
                 if (onAssignSites != null)
                   _ActionButton(

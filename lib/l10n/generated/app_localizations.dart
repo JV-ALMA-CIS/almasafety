@@ -404,6 +404,42 @@ abstract class AppLocalizations {
   /// **'Safety Officer'**
   String get roleSafetyOfficer;
 
+  /// Titles of the Safety Officer role (same permissions).
+  ///
+  /// In en, this message translates to:
+  /// **'Safety Officer (SSHO)'**
+  String get officerSsho;
+
+  /// Titles of the Safety Officer role (same permissions).
+  ///
+  /// In en, this message translates to:
+  /// **'Safety Officer (Site Engineer)'**
+  String get officerSiteEngineer;
+
+  /// Titles of the Safety Officer role (same permissions).
+  ///
+  /// In en, this message translates to:
+  /// **'Title (both do the same Safety Officer work)'**
+  String get officerTitleLabel;
+
+  /// Titles of the Safety Officer role (same permissions).
+  ///
+  /// In en, this message translates to:
+  /// **'Set title'**
+  String get officerTitleSet;
+
+  /// Titles of the Safety Officer role (same permissions).
+  ///
+  /// In en, this message translates to:
+  /// **'{name} is now shown as {title}.'**
+  String officerTitleSaved(String name, String title);
+
+  /// Titles of the Safety Officer role (same permissions).
+  ///
+  /// In en, this message translates to:
+  /// **'Choose SSHO or Site Engineer.'**
+  String get officerTitleRequired;
+
   /// App shell / navigation text.
   ///
   /// In en, this message translates to:
@@ -575,7 +611,7 @@ abstract class AppLocalizations {
   /// App shell / navigation text.
   ///
   /// In en, this message translates to:
-  /// **'You will need your email and password to sign in again. Entries saved on this phone and not yet sent stay on this phone.'**
+  /// **'To sign in again you will need your PIN, or your email and password. Entries saved on this phone and not yet sent stay on this phone.'**
   String get signOutConfirmBody;
 
   /// App text.
@@ -5396,6 +5432,144 @@ abstract class AppLocalizations {
   /// **'Edit summary'**
   String get ovEditSummary;
 
+  /// Files of a sent daily meeting.
+  ///
+  /// In en, this message translates to:
+  /// **'Attachments and audio'**
+  String get ovFiles;
+
+  /// Files of a sent daily meeting.
+  ///
+  /// In en, this message translates to:
+  /// **'No files yet.'**
+  String get ovFilesNone;
+
+  /// Files of a sent daily meeting.
+  ///
+  /// In en, this message translates to:
+  /// **'Add document or photo'**
+  String get ovFilesAdd;
+
+  /// Files of a sent daily meeting.
+  ///
+  /// In en, this message translates to:
+  /// **'Add audio'**
+  String get ovFilesAddAudio;
+
+  /// Files of a sent daily meeting.
+  ///
+  /// In en, this message translates to:
+  /// **'Record on your phone first, then choose the recording here.'**
+  String get ovFilesAudioHint;
+
+  /// Files of a sent daily meeting.
+  ///
+  /// In en, this message translates to:
+  /// **'Adding the file…'**
+  String get ovFilesUploading;
+
+  /// Files of a sent daily meeting.
+  ///
+  /// In en, this message translates to:
+  /// **'File added.'**
+  String get ovFilesAdded;
+
+  /// Files of a sent daily meeting.
+  ///
+  /// In en, this message translates to:
+  /// **'File removed.'**
+  String get ovFilesRemoved;
+
+  /// Files of a sent daily meeting.
+  ///
+  /// In en, this message translates to:
+  /// **'That recording is larger than 20 MB.'**
+  String get ovFilesAudioTooLarge;
+
+  /// Files of a sent daily meeting.
+  ///
+  /// In en, this message translates to:
+  /// **'The files could not be loaded.'**
+  String get ovFilesLoadFailed;
+
+  /// Files of a sent daily meeting.
+  ///
+  /// In en, this message translates to:
+  /// **'That kind of file cannot be added here.'**
+  String get ovFilesWrongType;
+
+  /// Recording a daily meeting in the app (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'Record the meeting'**
+  String get mrTitle;
+
+  /// Recording a daily meeting in the app (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'Any language is fine. Keep the phone near the speaker.'**
+  String get mrHint;
+
+  /// Recording a daily meeting in the app (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'Recording… keep this page open.'**
+  String get mrRecording;
+
+  /// Recording a daily meeting in the app (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'Start recording'**
+  String get mrStart;
+
+  /// Recording a daily meeting in the app (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'Stop and add'**
+  String get mrStop;
+
+  /// Recording a daily meeting in the app (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'The microphone cannot be used. Allow it for this app in the phone or browser settings, or add an audio file instead.'**
+  String get mrNoMicrophone;
+
+  /// Recording a daily meeting in the app (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing was recorded. Please try again.'**
+  String get mrFailed;
+
+  /// Recording a daily meeting in the app (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'Take a photo of your notes'**
+  String get mrTakePhoto;
+
+  /// Recording a daily meeting in the app (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'Add an audio file'**
+  String get mrAudioFile;
+
+  /// Recording a daily meeting in the app (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'Notes on paper? Take a photo. Meeting held in another language? Record it or add the audio, and write a summary too so everyone can read it.'**
+  String get mrEvidenceBody;
+
+  /// Recording a daily meeting in the app (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'This meeting has audio. Write a short summary before you finish.'**
+  String get mrSummaryNeeded;
+
+  /// Recording a daily meeting in the app (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'Not sent yet — try again: {name}'**
+  String mrSendAgain(String name);
+
   /// Daily meeting oversight: the Safety Officer edits the summary.
   ///
   /// In en, this message translates to:
@@ -7391,84 +7565,6 @@ abstract class AppLocalizations {
   /// Phase 3c: Safety Plans and schedules.
   ///
   /// In en, this message translates to:
-  /// **'Resolve the issue'**
-  String get pdResolveTitle;
-
-  /// Phase 3c: Safety Plans and schedules.
-  ///
-  /// In en, this message translates to:
-  /// **'Resolution'**
-  String get pdResolution;
-
-  /// Phase 3c: Safety Plans and schedules.
-  ///
-  /// In en, this message translates to:
-  /// **'Clarified from the source'**
-  String get pdClarified;
-
-  /// Phase 3c: Safety Plans and schedules.
-  ///
-  /// In en, this message translates to:
-  /// **'Corrected from the source'**
-  String get pdCorrected;
-
-  /// Phase 3c: Safety Plans and schedules.
-  ///
-  /// In en, this message translates to:
-  /// **'Awaiting a future amendment (stays outstanding)'**
-  String get pdDeferred;
-
-  /// Phase 3c: Safety Plans and schedules.
-  ///
-  /// In en, this message translates to:
-  /// **'Not applicable to this site'**
-  String get pdNotApplicable;
-
-  /// Phase 3c: Safety Plans and schedules.
-  ///
-  /// In en, this message translates to:
-  /// **'Reasons'**
-  String get pdReasons;
-
-  /// Phase 3c: Safety Plans and schedules.
-  ///
-  /// In en, this message translates to:
-  /// **'Source document (required)'**
-  String get pdSourceRequired;
-
-  /// Phase 3c: Safety Plans and schedules.
-  ///
-  /// In en, this message translates to:
-  /// **'Source document (optional)'**
-  String get pdSourceOptional;
-
-  /// Phase 3c: Safety Plans and schedules.
-  ///
-  /// In en, this message translates to:
-  /// **'Source page (required)'**
-  String get pdPageRequired;
-
-  /// Phase 3c: Safety Plans and schedules.
-  ///
-  /// In en, this message translates to:
-  /// **'Page'**
-  String get pdPage;
-
-  /// Phase 3c: Safety Plans and schedules.
-  ///
-  /// In en, this message translates to:
-  /// **'For example, page 2 of the Safety Plan.'**
-  String get pdPageExample;
-
-  /// Phase 3c: Safety Plans and schedules.
-  ///
-  /// In en, this message translates to:
-  /// **'Resolve'**
-  String get pdResolve;
-
-  /// Phase 3c: Safety Plans and schedules.
-  ///
-  /// In en, this message translates to:
   /// **'Amendment impact'**
   String get pdImpactTitle;
 
@@ -7786,7 +7882,7 @@ abstract class AppLocalizations {
   /// Phase 3c: Safety Plans and schedules.
   ///
   /// In en, this message translates to:
-  /// **'When every proposal is decided, submit this version. Only then does it appear in the Safety Officer\'s review queue, where each item is verified or disputed.'**
+  /// **'Send this version to the Safety Officer. Anything not placed yet and the advisory notes go with it; the Safety Officer decides those, then verifies each item.'**
   String get pvNextSubmitBody;
 
   /// Phase 3c: Safety Plans and schedules.
@@ -8044,7 +8140,7 @@ abstract class AppLocalizations {
   /// Phase 3c: Safety Plans and schedules.
   ///
   /// In en, this message translates to:
-  /// **'{count, plural, other{Not sent yet. First decide the {count} open finding(s) below.}}'**
+  /// **'{count, plural, other{Not sent yet. First decide the {count} open finding(s) at the top.}}'**
   String pvBlockedIssues(int count);
 
   /// Phase 3c: Safety Plans and schedules.
@@ -8185,6 +8281,132 @@ abstract class AppLocalizations {
   /// **'Add the items first (step 1).'**
   String get ogStep2None;
 
+  /// Safety Officer decisions on advisory notes, and long jobs (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'Advisory notes: decide these first ({n})'**
+  String onTitle(int n);
+
+  /// Safety Officer decisions on advisory notes, and long jobs (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'These were noticed while the documents were read. Write your decision on each one, then verify the items.'**
+  String get onBody;
+
+  /// Safety Officer decisions on advisory notes, and long jobs (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'Decide the notes'**
+  String get onDecide;
+
+  /// Safety Officer decisions on advisory notes, and long jobs (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'Every advisory note has a decision.'**
+  String get onAllDone;
+
+  /// Safety Officer decisions on advisory notes, and long jobs (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'Decide the advisory notes above first ({n} left).'**
+  String onVerifyWait(int n);
+
+  /// Safety Officer decisions on advisory notes, and long jobs (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'Your decision'**
+  String get onPageTitle;
+
+  /// Safety Officer decisions on advisory notes, and long jobs (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'Write your decision'**
+  String get onWriteLabel;
+
+  /// Safety Officer decisions on advisory notes, and long jobs (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'What you decided, and why. Your name and the time are saved with it.'**
+  String get onWriteHint;
+
+  /// Safety Officer decisions on advisory notes, and long jobs (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'Save my decision'**
+  String get onSave;
+
+  /// Safety Officer decisions on advisory notes, and long jobs (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'Decide later'**
+  String get onLater;
+
+  /// Safety Officer decisions on advisory notes, and long jobs (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'Keep this work stopped until the plan is corrected'**
+  String get onStopWork;
+
+  /// Safety Officer decisions on advisory notes, and long jobs (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'Decision: {text}'**
+  String onDecided(String text);
+
+  /// Safety Officer decisions on advisory notes, and long jobs (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'Decided by {name}'**
+  String onDecidedBy(String name);
+
+  /// Safety Officer decisions on advisory notes, and long jobs (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'decided'**
+  String get onDecidedBadge;
+
+  /// Safety Officer decisions on advisory notes, and long jobs (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'The Safety Officer writes the decision on this note.'**
+  String get onForOfficer;
+
+  /// Safety Officer decisions on advisory notes, and long jobs (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'Working on it. A large plan can take a few minutes — keep this page open.'**
+  String get onWorking;
+
+  /// Safety Officer decisions on advisory notes, and long jobs (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **' {n} advisory note(s) went with it for their decision.'**
+  String onNotesGo(int n);
+
+  /// Safety Officer decisions on advisory notes, and long jobs (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **' {n} item(s) went with it for the Safety Officer to place.'**
+  String onLeftGo(int n);
+
+  /// Safety Officer decisions on advisory notes, and long jobs (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'{n} advisory note(s) need your decision first'**
+  String onDashNotes(int n);
+
+  /// Safety Officer decisions on advisory notes, and long jobs (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'This is taking longer than usual and is still being worked on. Wait a few minutes, then open this page again.'**
+  String get errorStillWorking;
+
+  /// Safety Officer decisions on advisory notes, and long jobs (2026-12-17).
+  ///
+  /// In en, this message translates to:
+  /// **'decided'**
+  String get planResolutionDecided;
+
   /// The Safety Officer's three-step plan review guide.
   ///
   /// In en, this message translates to:
@@ -8196,18 +8418,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Finish step 2 first.'**
   String get ogStep3Wait;
-
-  /// The Safety Officer's three-step plan review guide.
-  ///
-  /// In en, this message translates to:
-  /// **'Findings that need your decision first: {n}'**
-  String ogFindings(int n);
-
-  /// The Safety Officer's three-step plan review guide.
-  ///
-  /// In en, this message translates to:
-  /// **'See the findings'**
-  String get ogSeeFindings;
 
   /// The Safety Officer's three-step plan review guide.
   ///
@@ -8746,7 +8956,7 @@ abstract class AppLocalizations {
   /// Phase 3c: Safety Plans and schedules.
   ///
   /// In en, this message translates to:
-  /// **'{count, plural, other{{count} advisory note(s) from the AI: unclear readings, differences between the documents, or items the documents themselves mark as pending. They never block adoption or review. Raise one as a review issue only if you decide it matters.}}'**
+  /// **'{count, plural, other{{count} advisory note(s) from the AI: unclear readings, differences between the documents, or items the documents themselves mark as pending. They do not hold you back: the Safety Officer decides each one before verifying.}}'**
   String axAdvisoryNotes(int count);
 
   /// Phase 3c: Safety Plans and schedules.
@@ -8938,7 +9148,7 @@ abstract class AppLocalizations {
   /// Phase 3c: Safety Plans and schedules.
   ///
   /// In en, this message translates to:
-  /// **'{count} notes · advisory, never blocking'**
+  /// **'{count} notes · the Safety Officer decides them'**
   String axNotesCount(int count);
 
   /// Phase 3c: Safety Plans and schedules.
@@ -9046,12 +9256,6 @@ abstract class AppLocalizations {
   /// Phase 3c: Safety Plans and schedules.
   ///
   /// In en, this message translates to:
-  /// **'Raise as issue'**
-  String get axRaiseIssue;
-
-  /// Phase 3c: Safety Plans and schedules.
-  ///
-  /// In en, this message translates to:
   /// **'Correct & adopt'**
   String get axCorrectAdopt;
 
@@ -9060,12 +9264,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Reject'**
   String get axReject;
-
-  /// Phase 3c: Safety Plans and schedules.
-  ///
-  /// In en, this message translates to:
-  /// **'Dismiss'**
-  String get axDismiss;
 
   /// Phase 3c: Safety Plans and schedules.
   ///
@@ -11495,6 +11693,162 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Already have an account? Sign in'**
   String get authHaveAccount;
+
+  /// Signing in with a 4-digit PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'4-digit PIN'**
+  String get pinLabel;
+
+  /// Signing in with a 4-digit PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a 4-digit PIN'**
+  String get pinNewLabel;
+
+  /// Signing in with a 4-digit PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'For quick sign-in on this device. Pick one you will remember, and tell nobody.'**
+  String get pinNewHelp;
+
+  /// Signing in with a 4-digit PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter 4 digits.'**
+  String get pinFourDigits;
+
+  /// Signing in with a 4-digit PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'That PIN is too easy to guess. Choose another.'**
+  String get pinTooEasy;
+
+  /// Signing in with a 4-digit PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'Show PIN'**
+  String get pinShow;
+
+  /// Signing in with a 4-digit PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide PIN'**
+  String get pinHide;
+
+  /// Signing in with a 4-digit PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap your name'**
+  String get pinWhoAreYou;
+
+  /// Signing in with a 4-digit PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'{name}, enter your PIN'**
+  String pinEnterFor(String name);
+
+  /// Signing in with a 4-digit PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'Not you? Back to names'**
+  String get pinNotYou;
+
+  /// Signing in with a 4-digit PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'Use email and password'**
+  String get pinUsePassword;
+
+  /// Signing in with a 4-digit PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'Use my PIN'**
+  String get pinUsePin;
+
+  /// Signing in with a 4-digit PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in once here with your email and password. Next time you can use your 4-digit PIN.'**
+  String get pinFirstTimeHint;
+
+  /// Signing in with a 4-digit PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'That PIN is not right. Try again.'**
+  String get pinWrong;
+
+  /// Signing in with a 4-digit PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many wrong PINs. Wait 15 minutes, or use your email and password.'**
+  String get pinLocked;
+
+  /// Signing in with a 4-digit PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'Use your email and password this time. After that, your PIN works here again.'**
+  String get pinPasswordNeeded;
+
+  /// Signing in with a 4-digit PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'No connection. Check your signal and try again.'**
+  String get pinOffline;
+
+  /// Signing in with a 4-digit PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {name} from this device'**
+  String pinRemoveName(String name);
+
+  /// Signing in with a 4-digit PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'Next time, {name} signs in here with email and password.'**
+  String pinRemoveBody(String name);
+
+  /// Signing in with a 4-digit PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get pinRemove;
+
+  /// Signing in with a 4-digit PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in with a 4-digit PIN next time'**
+  String get pinPromptTitle;
+
+  /// Signing in with a 4-digit PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose my PIN'**
+  String get pinChoose;
+
+  /// Signing in with a 4-digit PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'My 4-digit PIN'**
+  String get pinSettingsTitle;
+
+  /// Signing in with a 4-digit PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose or change it. Forgot it? Just choose a new one.'**
+  String get pinSettingsBody;
+
+  /// Signing in with a 4-digit PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter your password once, so we know it is you.'**
+  String get pinConfirmPassword;
+
+  /// Signing in with a 4-digit PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'Your PIN is ready. Use it next time you sign in on this device.'**
+  String get pinSaved;
 
   /// Phase 3c: sign-in, registration, account approval and settings.
   ///

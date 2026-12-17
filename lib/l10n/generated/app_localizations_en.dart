@@ -162,6 +162,27 @@ class AppLocalizationsEn extends AppLocalizations {
   String get roleSafetyOfficer => 'Safety Officer';
 
   @override
+  String get officerSsho => 'Safety Officer (SSHO)';
+
+  @override
+  String get officerSiteEngineer => 'Safety Officer (Site Engineer)';
+
+  @override
+  String get officerTitleLabel =>
+      'Title (both do the same Safety Officer work)';
+
+  @override
+  String get officerTitleSet => 'Set title';
+
+  @override
+  String officerTitleSaved(String name, String title) {
+    return '$name is now shown as $title.';
+  }
+
+  @override
+  String get officerTitleRequired => 'Choose SSHO or Site Engineer.';
+
+  @override
   String get actionCancel => 'Cancel';
 
   @override
@@ -250,7 +271,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get signOutConfirmBody =>
-      'You will need your email and password to sign in again. Entries saved on this phone and not yet sent stay on this phone.';
+      'To sign in again you will need your PIN, or your email and password. Entries saved on this phone and not yet sent stay on this phone.';
 
   @override
   String get settingsLanguageSaving => 'Saving your language…';
@@ -3191,6 +3212,81 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ovEditSummary => 'Edit summary';
 
   @override
+  String get ovFiles => 'Attachments and audio';
+
+  @override
+  String get ovFilesNone => 'No files yet.';
+
+  @override
+  String get ovFilesAdd => 'Add document or photo';
+
+  @override
+  String get ovFilesAddAudio => 'Add audio';
+
+  @override
+  String get ovFilesAudioHint =>
+      'Record on your phone first, then choose the recording here.';
+
+  @override
+  String get ovFilesUploading => 'Adding the file…';
+
+  @override
+  String get ovFilesAdded => 'File added.';
+
+  @override
+  String get ovFilesRemoved => 'File removed.';
+
+  @override
+  String get ovFilesAudioTooLarge => 'That recording is larger than 20 MB.';
+
+  @override
+  String get ovFilesLoadFailed => 'The files could not be loaded.';
+
+  @override
+  String get ovFilesWrongType => 'That kind of file cannot be added here.';
+
+  @override
+  String get mrTitle => 'Record the meeting';
+
+  @override
+  String get mrHint => 'Any language is fine. Keep the phone near the speaker.';
+
+  @override
+  String get mrRecording => 'Recording… keep this page open.';
+
+  @override
+  String get mrStart => 'Start recording';
+
+  @override
+  String get mrStop => 'Stop and add';
+
+  @override
+  String get mrNoMicrophone =>
+      'The microphone cannot be used. Allow it for this app in the phone or browser settings, or add an audio file instead.';
+
+  @override
+  String get mrFailed => 'Nothing was recorded. Please try again.';
+
+  @override
+  String get mrTakePhoto => 'Take a photo of your notes';
+
+  @override
+  String get mrAudioFile => 'Add an audio file';
+
+  @override
+  String get mrEvidenceBody =>
+      'Notes on paper? Take a photo. Meeting held in another language? Record it or add the audio, and write a summary too so everyone can read it.';
+
+  @override
+  String get mrSummaryNeeded =>
+      'This meeting has audio. Write a short summary before you finish.';
+
+  @override
+  String mrSendAgain(String name) {
+    return 'Not sent yet — try again: $name';
+  }
+
+  @override
   String get ovSummaryLabel => 'Summary of the meeting';
 
   @override
@@ -4356,45 +4452,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pdRaise => 'Raise';
 
   @override
-  String get pdResolveTitle => 'Resolve the issue';
-
-  @override
-  String get pdResolution => 'Resolution';
-
-  @override
-  String get pdClarified => 'Clarified from the source';
-
-  @override
-  String get pdCorrected => 'Corrected from the source';
-
-  @override
-  String get pdDeferred => 'Awaiting a future amendment (stays outstanding)';
-
-  @override
-  String get pdNotApplicable => 'Not applicable to this site';
-
-  @override
-  String get pdReasons => 'Reasons';
-
-  @override
-  String get pdSourceRequired => 'Source document (required)';
-
-  @override
-  String get pdSourceOptional => 'Source document (optional)';
-
-  @override
-  String get pdPageRequired => 'Source page (required)';
-
-  @override
-  String get pdPage => 'Page';
-
-  @override
-  String get pdPageExample => 'For example, page 2 of the Safety Plan.';
-
-  @override
-  String get pdResolve => 'Resolve';
-
-  @override
   String get pdImpactTitle => 'Amendment impact';
 
   @override
@@ -4584,7 +4641,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pvNextSubmitBody =>
-      'When every proposal is decided, submit this version. Only then does it appear in the Safety Officer\'s review queue, where each item is verified or disputed.';
+      'Send this version to the Safety Officer. Anything not placed yet and the advisory notes go with it; the Safety Officer decides those, then verifies each item.';
 
   @override
   String get pvSubmitted => 'Submitted. The Safety Officer can now review it.';
@@ -4743,7 +4800,8 @@ class AppLocalizationsEn extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'Not sent yet. First decide the $count open finding(s) below.',
+      other:
+          'Not sent yet. First decide the $count open finding(s) at the top.',
     );
     return '$_temp0';
   }
@@ -4837,18 +4895,92 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ogStep2None => 'Add the items first (step 1).';
 
   @override
+  String onTitle(int n) {
+    return 'Advisory notes: decide these first ($n)';
+  }
+
+  @override
+  String get onBody =>
+      'These were noticed while the documents were read. Write your decision on each one, then verify the items.';
+
+  @override
+  String get onDecide => 'Decide the notes';
+
+  @override
+  String get onAllDone => 'Every advisory note has a decision.';
+
+  @override
+  String onVerifyWait(int n) {
+    return 'Decide the advisory notes above first ($n left).';
+  }
+
+  @override
+  String get onPageTitle => 'Your decision';
+
+  @override
+  String get onWriteLabel => 'Write your decision';
+
+  @override
+  String get onWriteHint =>
+      'What you decided, and why. Your name and the time are saved with it.';
+
+  @override
+  String get onSave => 'Save my decision';
+
+  @override
+  String get onLater => 'Decide later';
+
+  @override
+  String get onStopWork => 'Keep this work stopped until the plan is corrected';
+
+  @override
+  String onDecided(String text) {
+    return 'Decision: $text';
+  }
+
+  @override
+  String onDecidedBy(String name) {
+    return 'Decided by $name';
+  }
+
+  @override
+  String get onDecidedBadge => 'decided';
+
+  @override
+  String get onForOfficer =>
+      'The Safety Officer writes the decision on this note.';
+
+  @override
+  String get onWorking =>
+      'Working on it. A large plan can take a few minutes — keep this page open.';
+
+  @override
+  String onNotesGo(int n) {
+    return ' $n advisory note(s) went with it for their decision.';
+  }
+
+  @override
+  String onLeftGo(int n) {
+    return ' $n item(s) went with it for the Safety Officer to place.';
+  }
+
+  @override
+  String onDashNotes(int n) {
+    return '$n advisory note(s) need your decision first';
+  }
+
+  @override
+  String get errorStillWorking =>
+      'This is taking longer than usual and is still being worked on. Wait a few minutes, then open this page again.';
+
+  @override
+  String get planResolutionDecided => 'decided';
+
+  @override
   String get ogStep3 => 'Send it to the Site Manager';
 
   @override
   String get ogStep3Wait => 'Finish step 2 first.';
-
-  @override
-  String ogFindings(int n) {
-    return 'Findings that need your decision first: $n';
-  }
-
-  @override
-  String get ogSeeFindings => 'See the findings';
 
   @override
   String get ogImpactFirst =>
@@ -5176,7 +5308,7 @@ class AppLocalizationsEn extends AppLocalizations {
       count,
       locale: localeName,
       other:
-          '$count advisory note(s) from the AI: unclear readings, differences between the documents, or items the documents themselves mark as pending. They never block adoption or review. Raise one as a review issue only if you decide it matters.',
+          '$count advisory note(s) from the AI: unclear readings, differences between the documents, or items the documents themselves mark as pending. They do not hold you back: the Safety Officer decides each one before verifying.',
     );
     return '$_temp0';
   }
@@ -5317,7 +5449,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String axNotesCount(int count) {
-    return '$count notes · advisory, never blocking';
+    return '$count notes · the Safety Officer decides them';
   }
 
   @override
@@ -5380,16 +5512,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get axAdopt => 'Adopt';
 
   @override
-  String get axRaiseIssue => 'Raise as issue';
-
-  @override
   String get axCorrectAdopt => 'Correct & adopt';
 
   @override
   String get axReject => 'Reject';
-
-  @override
-  String get axDismiss => 'Dismiss';
 
   @override
   String get axDefer => 'Defer';
@@ -6869,6 +6995,97 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get authHaveAccount => 'Already have an account? Sign in';
+
+  @override
+  String get pinLabel => '4-digit PIN';
+
+  @override
+  String get pinNewLabel => 'Choose a 4-digit PIN';
+
+  @override
+  String get pinNewHelp =>
+      'For quick sign-in on this device. Pick one you will remember, and tell nobody.';
+
+  @override
+  String get pinFourDigits => 'Enter 4 digits.';
+
+  @override
+  String get pinTooEasy => 'That PIN is too easy to guess. Choose another.';
+
+  @override
+  String get pinShow => 'Show PIN';
+
+  @override
+  String get pinHide => 'Hide PIN';
+
+  @override
+  String get pinWhoAreYou => 'Tap your name';
+
+  @override
+  String pinEnterFor(String name) {
+    return '$name, enter your PIN';
+  }
+
+  @override
+  String get pinNotYou => 'Not you? Back to names';
+
+  @override
+  String get pinUsePassword => 'Use email and password';
+
+  @override
+  String get pinUsePin => 'Use my PIN';
+
+  @override
+  String get pinFirstTimeHint =>
+      'Sign in once here with your email and password. Next time you can use your 4-digit PIN.';
+
+  @override
+  String get pinWrong => 'That PIN is not right. Try again.';
+
+  @override
+  String get pinLocked =>
+      'Too many wrong PINs. Wait 15 minutes, or use your email and password.';
+
+  @override
+  String get pinPasswordNeeded =>
+      'Use your email and password this time. After that, your PIN works here again.';
+
+  @override
+  String get pinOffline => 'No connection. Check your signal and try again.';
+
+  @override
+  String pinRemoveName(String name) {
+    return 'Remove $name from this device';
+  }
+
+  @override
+  String pinRemoveBody(String name) {
+    return 'Next time, $name signs in here with email and password.';
+  }
+
+  @override
+  String get pinRemove => 'Remove';
+
+  @override
+  String get pinPromptTitle => 'Sign in with a 4-digit PIN next time';
+
+  @override
+  String get pinChoose => 'Choose my PIN';
+
+  @override
+  String get pinSettingsTitle => 'My 4-digit PIN';
+
+  @override
+  String get pinSettingsBody =>
+      'Choose or change it. Forgot it? Just choose a new one.';
+
+  @override
+  String get pinConfirmPassword =>
+      'Enter your password once, so we know it is you.';
+
+  @override
+  String get pinSaved =>
+      'Your PIN is ready. Use it next time you sign in on this device.';
 
   @override
   String get authSignOut => 'Sign out';

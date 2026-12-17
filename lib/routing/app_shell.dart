@@ -9,6 +9,7 @@ import '../core/theme/app_colors.dart';
 import '../core/widgets/dashboard_header.dart';
 import '../core/widgets/responsive_scaffold.dart';
 import '../features/authentication/domain/app_role.dart';
+import '../features/authentication/domain/officer_title.dart';
 import '../features/notifications/data/notification_repository.dart';
 import '../features/notifications/domain/app_notification.dart';
 import '../features/organizations/domain/organization.dart';
@@ -140,6 +141,7 @@ class AppShell extends StatelessWidget {
         role: isPlatformAdministrator
             ? AppRole.admin
             : membershipRole ?? profile?.platformRole,
+        officerTitle: sessionController.activeMembership?.officerTitle,
       ),
       sections: sections,
       currentRoute: location,
@@ -989,10 +991,11 @@ class AppShell extends StatelessWidget {
 /// role badge the dashboard banner shows — so it is always clear whose
 /// view of the app this is.
 class _SidebarHeader extends StatelessWidget {
-  const _SidebarHeader({this.userName, this.role});
+  const _SidebarHeader({this.userName, this.role, this.officerTitle});
 
   final String? userName;
   final AppRole? role;
+  final OfficerTitle? officerTitle;
 
   @override
   Widget build(BuildContext context) {
@@ -1062,7 +1065,7 @@ class _SidebarHeader extends StatelessWidget {
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
-                      localizedRole(context.l10n, role!),
+                      localizedRole(context.l10n, role!, officerTitle),
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
                         fontWeight: FontWeight.w700,
                         color: AppColors.onColor(

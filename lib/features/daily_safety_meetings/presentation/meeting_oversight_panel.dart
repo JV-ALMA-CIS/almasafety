@@ -10,11 +10,13 @@ import '../../../core/widgets/accent_card.dart';
 import '../../../core/widgets/choice_list.dart';
 import '../../safety_plans/presentation/safety_plan_dialogs.dart';
 import '../data/meeting_review_service.dart';
+import 'meeting_files.dart';
 
 /// R4/P5 (Area D) — expected Daily Safety Meetings from the schedule:
 /// missing, overdue, returned, awaiting Safety Officer publication, and
 /// awaiting Site Manager acceptance. A Safety Officer publishes a
 /// submitted meeting (after reviewing and, if needed, correcting it);
+/// the Safety Officer may also add documents, photos and audio;
 /// a Site Manager may return a published meeting for correction (with
 /// a reason) or accept it. Every rule is the server's.
 class MeetingOversightPanel extends StatefulWidget {
@@ -24,6 +26,7 @@ class MeetingOversightPanel extends StatefulWidget {
     required this.canReview,
     this.canPublish = false,
     this.service,
+    this.filesDialog,
   });
 
   final String organizationId;
@@ -34,6 +37,9 @@ class MeetingOversightPanel extends StatefulWidget {
   /// Safety Officer: may publish a submitted meeting.
   final bool canPublish;
   final MeetingReviewService? service;
+
+  /// Injected in tests: the files of one meeting.
+  final Widget Function(OversightRow row)? filesDialog;
 
   @override
   State<MeetingOversightPanel> createState() => _MeetingOversightPanelState();
@@ -193,6 +199,25 @@ class _MeetingOversightPanelState extends State<MeetingOversightPanel> {
         AccentDetail(icon: Icons.notes, text: r.summary ?? l10n.ovNoSummary),
     ],
     actions: [
+      if (const {'submitted', 'published', 'accepted'}.contains(r.state))
+        OutlinedButton.icon(
+          onPressed: _busy
+              ? null
+              : () => showDialog<void>(
+                  context: context,
+                  builder: (_) =>
+                      widget.filesDialog?.call(r) ??
+                      MeetingFilesDialog(
+                        organizationId: widget.organizationId,
+                        meetingId: r.meetingId,
+                        title: l10n.ovFiles,
+                        canAdd: widget.canPublish,
+                        canRemove: widget.canPublish && r.state == 'submitted',
+                      ),
+                ),
+          icon: const Icon(Icons.attach_file),
+          label: Text(l10n.ovFiles),
+        ),
       if (widget.canPublish && r.state == 'submitted') ...[
         OutlinedButton.icon(
           onPressed: _busy

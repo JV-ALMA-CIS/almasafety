@@ -10,9 +10,10 @@ import '../../../core/theme/app_text_styles.dart';
 import '../../../routing/app_routes.dart';
 import 'auth_error_banner.dart';
 import '../../../core/widgets/auth_scaffold.dart';
+import 'pin_widgets.dart';
 
-/// Self-registration: Name, Email, Phone, Password — and nothing else that
-/// could confer authority.
+/// Self-registration: Name, Email, Phone, Password and a 4-digit PIN for
+/// signing in next time — and nothing that could confer authority.
 ///
 /// The form offers no role, trade, organization, site or activity selection.
 /// A worker's actual role, trade and site assignment are decided by a foreman
@@ -35,6 +36,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
+  final _pinController = TextEditingController();
 
   bool _isSubmitting = false;
   bool _obscurePassword = true;
@@ -50,6 +52,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     _phoneController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
+    _pinController.dispose();
     super.dispose();
   }
 
@@ -69,6 +72,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         email: _emailController.text.trim(),
         phone: _phoneController.text.trim(),
         password: _passwordController.text,
+        pin: _pinController.text,
       );
     } on AppException catch (e) {
       // Message is already user-safe; raw Firebase details stay in
@@ -187,19 +191,24 @@ class _RegisterScreenState extends State<RegisterScreen> {
             TextFormField(
               controller: _confirmPasswordController,
               obscureText: _obscurePassword,
-              textInputAction: TextInputAction.done,
+              textInputAction: TextInputAction.next,
               enabled: !_isSubmitting,
               decoration: InputDecoration(
                 labelText: context.l10n.authConfirmPassword,
                 prefixIcon: Icon(Icons.lock_outline),
               ),
-              onFieldSubmitted: (_) => _submit(),
               validator: (value) {
                 if (value != _passwordController.text) {
                   return context.l10n.authPasswordsDiffer;
                 }
                 return null;
               },
+            ),
+            const SizedBox(height: AppSpacing.md),
+            NewPinField(
+              controller: _pinController,
+              enabled: !_isSubmitting,
+              onSubmitted: _submit,
             ),
             if (_errorMessage != null) ...[
               const SizedBox(height: AppSpacing.md),

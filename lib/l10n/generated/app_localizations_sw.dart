@@ -162,6 +162,27 @@ class AppLocalizationsSw extends AppLocalizations {
   String get roleSafetyOfficer => 'Afisa wa usalama';
 
   @override
+  String get officerSsho => 'Afisa Usalama (SSHO)';
+
+  @override
+  String get officerSiteEngineer => 'Afisa Usalama (Mhandisi wa Eneo)';
+
+  @override
+  String get officerTitleLabel =>
+      'Cheo (wote wanafanya kazi sawa ya Afisa Usalama)';
+
+  @override
+  String get officerTitleSet => 'Weka cheo';
+
+  @override
+  String officerTitleSaved(String name, String title) {
+    return '$name sasa anaonyeshwa kama $title.';
+  }
+
+  @override
+  String get officerTitleRequired => 'Chagua SSHO au Mhandisi wa Eneo.';
+
+  @override
   String get actionCancel => 'Ghairi';
 
   @override
@@ -250,7 +271,7 @@ class AppLocalizationsSw extends AppLocalizations {
 
   @override
   String get signOutConfirmBody =>
-      'Utahitaji barua pepe na nenosiri lako kuingia tena. Taarifa zilizohifadhiwa kwenye simu hii ambazo bado hazijatumwa zinabaki kwenye simu hii.';
+      'Utahitaji PIN yako, au barua pepe na nenosiri, kuingia tena. Taarifa zilizohifadhiwa kwenye simu hii ambazo bado hazijatumwa zinabaki kwenye simu hii.';
 
   @override
   String get settingsLanguageSaving => 'Inahifadhi lugha yako…';
@@ -3219,6 +3240,82 @@ class AppLocalizationsSw extends AppLocalizations {
   String get ovEditSummary => 'Hariri muhtasari';
 
   @override
+  String get ovFiles => 'Viambatisho na sauti';
+
+  @override
+  String get ovFilesNone => 'Hakuna faili bado.';
+
+  @override
+  String get ovFilesAdd => 'Ongeza hati au picha';
+
+  @override
+  String get ovFilesAddAudio => 'Ongeza sauti';
+
+  @override
+  String get ovFilesAudioHint =>
+      'Rekodi kwenye simu yako kwanza, kisha chagua rekodi hiyo hapa.';
+
+  @override
+  String get ovFilesUploading => 'Inaongeza faili…';
+
+  @override
+  String get ovFilesAdded => 'Faili imeongezwa.';
+
+  @override
+  String get ovFilesRemoved => 'Faili imeondolewa.';
+
+  @override
+  String get ovFilesAudioTooLarge => 'Rekodi hiyo ni kubwa zaidi ya MB 20.';
+
+  @override
+  String get ovFilesLoadFailed => 'Faili hazikuweza kupakiwa.';
+
+  @override
+  String get ovFilesWrongType => 'Aina hiyo ya faili haiwezi kuongezwa hapa.';
+
+  @override
+  String get mrTitle => 'Rekodi mkutano';
+
+  @override
+  String get mrHint =>
+      'Lugha yoyote ni sawa. Weka simu karibu na anayezungumza.';
+
+  @override
+  String get mrRecording => 'Inarekodi… acha ukurasa huu wazi.';
+
+  @override
+  String get mrStart => 'Anza kurekodi';
+
+  @override
+  String get mrStop => 'Simamisha na uongeze';
+
+  @override
+  String get mrNoMicrophone =>
+      'Maikrofoni haiwezi kutumika. Iruhusu kwa programu hii kwenye mipangilio ya simu au kivinjari, au ongeza faili ya sauti badala yake.';
+
+  @override
+  String get mrFailed => 'Hakuna kilichorekodiwa. Tafadhali jaribu tena.';
+
+  @override
+  String get mrTakePhoto => 'Piga picha ya maandishi yako';
+
+  @override
+  String get mrAudioFile => 'Ongeza faili ya sauti';
+
+  @override
+  String get mrEvidenceBody =>
+      'Una maandishi kwenye karatasi? Piga picha. Mkutano ulikuwa kwa lugha nyingine? Urekodi au uongeze sauti, na uandike muhtasari pia ili kila mtu aweze kuusoma.';
+
+  @override
+  String get mrSummaryNeeded =>
+      'Mkutano huu una sauti. Andika muhtasari mfupi kabla ya kumaliza.';
+
+  @override
+  String mrSendAgain(String name) {
+    return 'Bado haijatumwa — jaribu tena: $name';
+  }
+
+  @override
   String get ovSummaryLabel => 'Muhtasari wa mkutano';
 
   @override
@@ -4397,45 +4494,6 @@ class AppLocalizationsSw extends AppLocalizations {
   String get pdRaise => 'Ibua';
 
   @override
-  String get pdResolveTitle => 'Tatua suala';
-
-  @override
-  String get pdResolution => 'Utatuzi';
-
-  @override
-  String get pdClarified => 'Limefafanuliwa kutoka kwenye chanzo';
-
-  @override
-  String get pdCorrected => 'Limesahihishwa kutoka kwenye chanzo';
-
-  @override
-  String get pdDeferred => 'Linasubiri mabadiliko yajayo (linabaki wazi)';
-
-  @override
-  String get pdNotApplicable => 'Halihusu eneo hili';
-
-  @override
-  String get pdReasons => 'Sababu';
-
-  @override
-  String get pdSourceRequired => 'Hati chanzo (lazima)';
-
-  @override
-  String get pdSourceOptional => 'Hati chanzo (si lazima)';
-
-  @override
-  String get pdPageRequired => 'Ukurasa wa chanzo (lazima)';
-
-  @override
-  String get pdPage => 'Ukurasa';
-
-  @override
-  String get pdPageExample => 'Kwa mfano, ukurasa wa 2 wa mpango wa usalama.';
-
-  @override
-  String get pdResolve => 'Tatua';
-
-  @override
   String get pdImpactTitle => 'Athari ya mabadiliko';
 
   @override
@@ -4627,7 +4685,7 @@ class AppLocalizationsSw extends AppLocalizations {
 
   @override
   String get pvNextSubmitBody =>
-      'Kila pendekezo likishaamuliwa, wasilisha toleo hili. Hapo tu ndipo litaonekana kwenye foleni ya ukaguzi ya Afisa wa usalama, ambapo kila kipengele kinathibitishwa au kupingwa.';
+      'Tuma toleo hili kwa Afisa wa usalama. Chochote ambacho hakijawekwa mahali pake na madokezo ya ushauri huenda pamoja nalo; Afisa wa usalama huyaamua, kisha huthibitisha kila kipengele.';
 
   @override
   String get pvSubmitted =>
@@ -4791,7 +4849,7 @@ class AppLocalizationsSw extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'Bado haujatumwa. Kwanza amua hoja $count zilizo wazi hapa chini.',
+      other: 'Bado haujatumwa. Kwanza amua hoja $count zilizo wazi hapo juu.',
     );
     return '$_temp0';
   }
@@ -4885,18 +4943,93 @@ class AppLocalizationsSw extends AppLocalizations {
   String get ogStep2None => 'Ongeza vipengele kwanza (hatua ya 1).';
 
   @override
+  String onTitle(int n) {
+    return 'Madokezo ya ushauri: amua haya kwanza ($n)';
+  }
+
+  @override
+  String get onBody =>
+      'Haya yaligunduliwa wakati hati zilipokuwa zinasomwa. Andika uamuzi wako kwa kila moja, kisha thibitisha vipengele.';
+
+  @override
+  String get onDecide => 'Amua madokezo';
+
+  @override
+  String get onAllDone => 'Kila dokezo la ushauri lina uamuzi.';
+
+  @override
+  String onVerifyWait(int n) {
+    return 'Amua kwanza madokezo ya ushauri hapo juu (yamebaki $n).';
+  }
+
+  @override
+  String get onPageTitle => 'Uamuzi wako';
+
+  @override
+  String get onWriteLabel => 'Andika uamuzi wako';
+
+  @override
+  String get onWriteHint =>
+      'Ulichoamua, na sababu. Jina lako na muda huhifadhiwa pamoja nacho.';
+
+  @override
+  String get onSave => 'Hifadhi uamuzi wangu';
+
+  @override
+  String get onLater => 'Amua baadaye';
+
+  @override
+  String get onStopWork =>
+      'Kazi hii ibaki imesimamishwa hadi mpango urekebishwe';
+
+  @override
+  String onDecided(String text) {
+    return 'Uamuzi: $text';
+  }
+
+  @override
+  String onDecidedBy(String name) {
+    return 'Imeamuliwa na $name';
+  }
+
+  @override
+  String get onDecidedBadge => 'imeamuliwa';
+
+  @override
+  String get onForOfficer =>
+      'Afisa wa usalama ndiye anayeandika uamuzi wa dokezo hili.';
+
+  @override
+  String get onWorking =>
+      'Inaendelea. Mpango mkubwa unaweza kuchukua dakika chache — acha ukurasa huu wazi.';
+
+  @override
+  String onNotesGo(int n) {
+    return ' Madokezo $n ya ushauri yametumwa pamoja nacho ili wayaamue.';
+  }
+
+  @override
+  String onLeftGo(int n) {
+    return ' Vipengele $n vimetumwa pamoja nacho ili Afisa wa usalama aviweke mahali pake.';
+  }
+
+  @override
+  String onDashNotes(int n) {
+    return 'Madokezo $n ya ushauri yanahitaji uamuzi wako kwanza';
+  }
+
+  @override
+  String get errorStillWorking =>
+      'Hii inachukua muda zaidi ya kawaida na bado inaendelea. Subiri dakika chache, kisha ufungue ukurasa huu tena.';
+
+  @override
+  String get planResolutionDecided => 'imeamuliwa';
+
+  @override
   String get ogStep3 => 'Mtumie Meneja wa eneo';
 
   @override
   String get ogStep3Wait => 'Maliza hatua ya 2 kwanza.';
-
-  @override
-  String ogFindings(int n) {
-    return 'Hoja zinazohitaji uamuzi wako kwanza: $n';
-  }
-
-  @override
-  String get ogSeeFindings => 'Angalia hoja';
 
   @override
   String get ogImpactFirst =>
@@ -5226,9 +5359,9 @@ class AppLocalizationsSw extends AppLocalizations {
       count,
       locale: localeName,
       other:
-          'Madokezo $count ya ushauri kutoka kwa AI: usomaji usio wazi, tofauti kati ya hati, au vipengele ambavyo hati zenyewe zinavitaja kuwa bado vinasubiri. Hayazuii kukubali wala ukaguzi. Liibue moja kama suala la ukaguzi tu ukiamua lina umuhimu.',
+          'Madokezo $count ya ushauri kutoka kwa AI: usomaji usio wazi, tofauti kati ya hati, au vipengele ambavyo hati zenyewe zinavitaja kuwa bado vinasubiri. Hayakuzuii: Afisa wa usalama huamua kila moja kabla ya kuthibitisha.',
       one:
-          'Dokezo 1 la ushauri kutoka kwa AI: usomaji usio wazi, tofauti kati ya hati, au vipengele ambavyo hati zenyewe zinavitaja kuwa bado vinasubiri. Hayazuii kukubali wala ukaguzi. Liibue kama suala la ukaguzi tu ukiamua lina umuhimu.',
+          'Dokezo 1 la ushauri kutoka kwa AI: usomaji usio wazi, tofauti kati ya hati, au vipengele ambavyo hati zenyewe zinavitaja kuwa bado vinasubiri. Halikuzuii: Afisa wa usalama huliamua kabla ya kuthibitisha.',
     );
     return '$_temp0';
   }
@@ -5371,7 +5504,7 @@ class AppLocalizationsSw extends AppLocalizations {
 
   @override
   String axNotesCount(int count) {
-    return 'Madokezo $count · ya ushauri, hayazuii kamwe';
+    return 'Madokezo $count · Afisa wa usalama huyaamua';
   }
 
   @override
@@ -5434,16 +5567,10 @@ class AppLocalizationsSw extends AppLocalizations {
   String get axAdopt => 'Kubali';
 
   @override
-  String get axRaiseIssue => 'Ibua kama suala';
-
-  @override
   String get axCorrectAdopt => 'Sahihisha na ukubali';
 
   @override
   String get axReject => 'Kataa';
-
-  @override
-  String get axDismiss => 'Puuza';
 
   @override
   String get axDefer => 'Ahirisha';
@@ -6940,6 +7067,98 @@ class AppLocalizationsSw extends AppLocalizations {
 
   @override
   String get authHaveAccount => 'Una akaunti tayari? Ingia';
+
+  @override
+  String get pinLabel => 'PIN ya tarakimu 4';
+
+  @override
+  String get pinNewLabel => 'Chagua PIN ya tarakimu 4';
+
+  @override
+  String get pinNewHelp =>
+      'Kwa kuingia haraka kwenye kifaa hiki. Chagua utakayoikumbuka, na usimwambie mtu.';
+
+  @override
+  String get pinFourDigits => 'Weka tarakimu 4.';
+
+  @override
+  String get pinTooEasy => 'PIN hiyo ni rahisi kukisia. Chagua nyingine.';
+
+  @override
+  String get pinShow => 'Onyesha PIN';
+
+  @override
+  String get pinHide => 'Ficha PIN';
+
+  @override
+  String get pinWhoAreYou => 'Gusa jina lako';
+
+  @override
+  String pinEnterFor(String name) {
+    return '$name, weka PIN yako';
+  }
+
+  @override
+  String get pinNotYou => 'Si wewe? Rudi kwenye majina';
+
+  @override
+  String get pinUsePassword => 'Tumia barua pepe na nenosiri';
+
+  @override
+  String get pinUsePin => 'Tumia PIN yangu';
+
+  @override
+  String get pinFirstTimeHint =>
+      'Ingia hapa mara moja kwa barua pepe na nenosiri. Wakati ujao unaweza kutumia PIN yako ya tarakimu 4.';
+
+  @override
+  String get pinWrong => 'PIN hiyo si sahihi. Jaribu tena.';
+
+  @override
+  String get pinLocked =>
+      'PIN zisizo sahihi ni nyingi mno. Subiri dakika 15, au tumia barua pepe na nenosiri.';
+
+  @override
+  String get pinPasswordNeeded =>
+      'Tumia barua pepe na nenosiri mara hii. Baada ya hapo PIN yako itafanya kazi hapa tena.';
+
+  @override
+  String get pinOffline =>
+      'Hakuna mtandao. Angalia mawimbi yako kisha ujaribu tena.';
+
+  @override
+  String pinRemoveName(String name) {
+    return 'Ondoa $name kwenye kifaa hiki';
+  }
+
+  @override
+  String pinRemoveBody(String name) {
+    return 'Wakati ujao, $name ataingia hapa kwa barua pepe na nenosiri.';
+  }
+
+  @override
+  String get pinRemove => 'Ondoa';
+
+  @override
+  String get pinPromptTitle => 'Wakati ujao ingia kwa PIN ya tarakimu 4';
+
+  @override
+  String get pinChoose => 'Chagua PIN yangu';
+
+  @override
+  String get pinSettingsTitle => 'PIN yangu ya tarakimu 4';
+
+  @override
+  String get pinSettingsBody =>
+      'Ichague au uibadilishe. Umeisahau? Chagua mpya tu.';
+
+  @override
+  String get pinConfirmPassword =>
+      'Weka nenosiri lako mara moja, ili tujue ni wewe.';
+
+  @override
+  String get pinSaved =>
+      'PIN yako iko tayari. Itumie wakati ujao unapoingia kwenye kifaa hiki.';
 
   @override
   String get authSignOut => 'Toka';

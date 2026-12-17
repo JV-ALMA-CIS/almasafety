@@ -203,6 +203,8 @@ class AiProposal {
     this.adoptedItemId,
     this.rejectReason,
     this.deferReason,
+    this.decision,
+    this.decidedByName,
     this.order = 0,
   });
 
@@ -210,7 +212,8 @@ class AiProposal {
   final String runId;
   final String kind;
 
-  /// `proposed`, `deferred`, `adopted` or `rejected`.
+  /// `proposed`, `deferred`, `adopted`, `rejected`, or `decided` (a finding
+  /// the Safety Officer wrote a decision on).
   final String status;
   final AiCitation citation;
   final List<AiProposalFlag> flags;
@@ -224,7 +227,8 @@ class AiProposal {
 
   /// What a finding is about: `extractionUncertainty`,
   /// `sourceInconsistency` or `sourceStatedIncomplete` (null on findings
-  /// extracted before 2026-12-08). Findings are advisory and never block.
+  /// extracted before 2026-12-08). Findings never hold the Admin back; the
+  /// Safety Officer decides each before verifying everything.
   final String? category;
   final Map<String, String> fields;
   final String? description;
@@ -235,6 +239,10 @@ class AiProposal {
 
   /// Why the Admin deferred it (still undecided).
   final String? deferReason;
+
+  /// The Safety Officer's decision on a finding, and who wrote it.
+  final String? decision;
+  final String? decidedByName;
 
   /// The proposal's position in its run (parents first); used only to
   /// pick the earliest of several *unflagged* site proposals, exactly as
@@ -289,6 +297,8 @@ class AiProposal {
       adoptedItemId: _s(m['adoptedItemId']),
       rejectReason: _s(m['rejectReason']),
       deferReason: _s(m['deferReason']),
+      decision: _s(m['decision']),
+      decidedByName: _s(m['decidedByName']),
       order: _i(m['order']),
     );
   }

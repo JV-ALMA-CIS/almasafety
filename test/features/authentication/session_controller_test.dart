@@ -86,6 +86,12 @@ class FakeAuthService implements AuthService {
   @override
   Future<void> sendPasswordResetEmail(String email) async {}
 
+  @override
+  Future<void> signInWithToken(String token) async {}
+
+  @override
+  Future<void> confirmPassword(String password) async {}
+
   Future<void> dispose() => _controller.close();
 }
 

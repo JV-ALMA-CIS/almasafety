@@ -76,6 +76,32 @@ beforeEach(async () => {
   await seedMember("wanjiru", "worker", ["site-1"]);
 });
 
+test("the hand-over tells the Safety Officer how many advisory notes wait",
+  async () => {
+    await seedMember("ssho", "safetyOfficer");
+    await seedMember("site-engineer", "safetyOfficer");
+    const ref = db.doc(`organizations/${ORG}/safety_plans/plan-n/versions/v-n`);
+    await ref.parent.parent.set({siteId: "site-1"});
+    await ref.collection("ai_extraction_runs").doc("r-1")
+      .set({status: "completed"});
+    for (const [id, status] of [["n-1", "proposed"], ["n-2", "proposed"],
+      ["n-3", "decided"]]) {
+      await ref.collection("ai_proposals").doc(id).set({kind: "finding",
+        runId: "r-1", status, description: `SYNTHETIC ${id}`});
+    }
+    await ref.set({status: "draft"});
+    const before = await ref.get();
+    await ref.update({status: "inReview", submittedForReviewBy: "admin-1"});
+    await fns.onSafetyPlanVersionTransition.run({id: "notes-event",
+      data: {before, after: await ref.get()},
+      params: {orgId: ORG, planId: "plan-n", versionId: "v-n"}});
+    for (const uid of ["ssho", "site-engineer"]) {
+      const [n] = await inbox(uid);
+      expect(n.title).toBe("Action required: 2 advisory notes to decide");
+      expect(n.message).toMatch(/decision on each advisory note first/);
+    }
+  });
+
 test("Safety Plan transitions notify the next role once", async () => {
   await seedMember("safety-officer", "safetyOfficer");
   const planRef = db.doc(`organizations/${ORG}/safety_plans/plan-1`);

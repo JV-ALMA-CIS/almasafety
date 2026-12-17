@@ -1,9 +1,7 @@
 import '../../pre_start_checks/presentation/pre_start_outcome_style.dart';
 import '../../../l10n/safety_labels.dart';
 import '../../../l10n/l10n.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher_string.dart';
 
 import '../../../core/errors/app_exception.dart';
 import '../../../core/services/firestore_service.dart';
@@ -31,6 +29,8 @@ import '../domain/meeting_evidence.dart';
 import '../domain/meeting_evidence_type.dart';
 import '../domain/meeting_foreman_point.dart';
 import '../../../core/widgets/async_error_view.dart';
+import 'meeting_files.dart';
+import 'meeting_recorder.dart';
 
 // P5 — the Foreman's field day from the weekly schedule. Every status shown
 // is RECORD-ONLY (briefings, Pre-Start outcomes, Stop Work, open hazards):
@@ -410,10 +410,14 @@ class ScheduledMeetingWorkspace extends StatefulWidget {
     required this.site,
     this.services,
     this.startedOffline = false,
+    this.record = recordMeeting,
   });
 
   final String organizationId;
   final String meetingId;
+
+  /// Injected in tests, which have no microphone.
+  final Future<MeetingFile?> Function(BuildContext context) record;
 
   /// The start is still waiting on this phone (no signal): the workspace
   /// shows the meeting from today's schedule until it syncs.
@@ -443,6 +447,13 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
     widget.organizationId,
     widget.meetingId,
   );
+
+  /// A file that did not reach the server: kept, because a recording cannot
+  /// be made again.
+  MeetingFile? _unsent;
+  bool _sending = false;
+  bool _hasAudio = false;
+
   late final Stream<List<MeetingEvidence>> _evidence = _data.evidence(
     widget.organizationId,
     widget.meetingId,
@@ -608,22 +619,7 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
     actions: [
       if (open)
         TextButton(
-          onPressed: () async {
-            final text = await showDialog<String>(
-              context: context,
-              builder: (_) => _SummaryDialog(initial: m.summary ?? ''),
-            );
-            if (text == null || !mounted) return;
-            await _attempt(
-              context,
-              context.l10n.fdSummarySaved,
-              () => _s.meeting.setMeetingSummary(
-                organizationId: _org,
-                meetingId: _id,
-                summary: text,
-              ),
-            );
-          },
+          onPressed: () => _editSummary(m),
           child: Text(
             m.summary == null
                 ? context.l10n.fdAddSummary
@@ -632,6 +628,23 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
         ),
     ],
   );
+
+  Future<void> _editSummary(DailySafetyMeeting m) async {
+    final text = await showDialog<String>(
+      context: context,
+      builder: (_) => _SummaryDialog(initial: m.summary ?? ''),
+    );
+    if (text == null || !mounted) return;
+    await _attempt(
+      context,
+      context.l10n.fdSummarySaved,
+      () => _s.meeting.setMeetingSummary(
+        organizationId: _org,
+        meetingId: _id,
+        summary: text,
+      ),
+    );
+  }
 
   Widget _ahaCard(DailySafetyMeeting m, bool open) {
     final covered = m.baselineAhaIds.toSet();
@@ -740,10 +753,7 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
                 '${p.note == null ? '' : ' — ${p.note}'}',
           ),
           for (final sub in p.subPoints)
-            AccentDetail(
-              icon: Icons.subdirectory_arrow_right,
-              text: sub,
-            ),
+            AccentDetail(icon: Icons.subdirectory_arrow_right, text: sub),
         ],
       ],
       actions: [
@@ -773,28 +783,74 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
       stream: _evidence,
       builder: (context, snapshot) {
         final files = snapshot.data ?? const <MeetingEvidence>[];
+        _hasAudio = files.any((e) => e.isAudio);
+        final unsent = _unsent;
+        Widget add(
+          String key,
+          IconData icon,
+          String label,
+          Future<MeetingFile?> Function() choose,
+        ) => OutlinedButton.icon(
+          key: ValueKey(key),
+          onPressed: _sending || unsent != null
+              ? null
+              : () async => _addEvidence(m, await choose()),
+          icon: Icon(icon),
+          label: Text(label),
+        );
         return AccentCard(
           color: AppColors.reports,
           icon: Icons.attach_file,
           title: l10n.smAttachmentsTitle,
+          body: l10n.mrEvidenceBody,
           details: [
+            if (_sending)
+              AccentDetail(
+                icon: Icons.cloud_upload_outlined,
+                text: l10n.ovFilesUploading,
+              ),
             for (final e in files)
               AccentDetail(
-                icon: e.isImage
-                    ? Icons.image_outlined
-                    : Icons.picture_as_pdf_outlined,
+                icon: meetingFileIcon(e),
                 text: e.storagePath.split('/').last,
               ),
           ],
           actions: [
             for (final e in files)
               TextButton(
-                onPressed: () => _openEvidence(e),
+                onPressed: () => openMeetingFile(context, e),
                 child: Text(e.storagePath.split('/').last),
               ),
-            TextButton(
-              onPressed: () => _addEvidence(m),
-              child: Text(l10n.smAddAttachment),
+            if (unsent != null && !_sending)
+              FilledButton.icon(
+                key: const ValueKey('evidence-send-again'),
+                onPressed: () => _addEvidence(m, unsent),
+                icon: const Icon(Icons.refresh),
+                label: Text(l10n.mrSendAgain(unsent.name)),
+              ),
+            add(
+              'evidence-photo',
+              Icons.photo_camera,
+              l10n.mrTakePhoto,
+              () => takeMeetingPhoto(context),
+            ),
+            add(
+              'evidence-record',
+              Icons.mic,
+              l10n.mrTitle,
+              () => widget.record(context),
+            ),
+            add(
+              'evidence-audio',
+              Icons.audio_file_outlined,
+              l10n.mrAudioFile,
+              () => pickMeetingFile(context, audio: true),
+            ),
+            add(
+              'evidence-file',
+              Icons.attach_file,
+              l10n.smAddAttachment,
+              () => pickMeetingFile(context, audio: false),
             ),
             if (editable)
               for (final e in files)
@@ -810,48 +866,37 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
     );
   }
 
-  Future<void> _openEvidence(MeetingEvidence e) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final failedText = context.l10n.smOpenAttachmentFailed;
-    try {
-      if (!await launchUrlString(e.downloadUrl)) {
-        messenger.showSnackBar(SnackBar(content: Text(failedText)));
-      }
-    } on Object {
-      messenger.showSnackBar(SnackBar(content: Text(failedText)));
-    }
-  }
-
-  Future<void> _addEvidence(DailySafetyMeeting m) async {
-    final l10n = context.l10n;
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
-      withData: true,
-    );
-    final file = result?.files.singleOrNull;
-    final bytes = file?.bytes;
-    if (file == null || bytes == null || !mounted) return;
-    if (bytes.length > 10 * 1024 * 1024) {
-      _snack(context, l10n.smAttachmentTooLarge);
-      return;
-    }
-    final ext = (file.extension ?? '').toLowerCase();
-    final contentType = switch (ext) {
-      'pdf' => 'application/pdf',
-      'png' => 'image/png',
-      _ => 'image/jpeg',
-    };
-    await _attempt(context, l10n.fdAttachmentAdded, () async {
-      await _s.meeting.uploadMeetingEvidence(
-        organizationId: _org,
-        meetingId: _id,
-        evidenceType: MeetingEvidenceType.document,
-        fileName: file.name,
-        bytes: bytes,
-        fileType: contentType,
-      );
+  Future<void> _addEvidence(DailySafetyMeeting m, MeetingFile? file) async {
+    if (file == null || !mounted) return;
+    setState(() {
+      _unsent = file;
+      _sending = true;
     });
+    final sent = await _attempt(
+      context,
+      context.l10n.fdAttachmentAdded,
+      () async {
+        await _s.meeting.uploadMeetingEvidence(
+          organizationId: _org,
+          meetingId: _id,
+          evidenceType: MeetingEvidenceType.document,
+          fileName: file.name,
+          bytes: file.bytes,
+          fileType: file.contentType,
+        );
+      },
+    );
+    if (!mounted) return;
+    setState(() {
+      _sending = false;
+      if (sent) _unsent = null;
+    });
+    // Not everyone speaks the crew's language: ask for the summary at once.
+    if (sent &&
+        file.contentType.startsWith('audio/') &&
+        (m.summary ?? '').trim().isEmpty) {
+      await _editSummary(m);
+    }
   }
 
   Future<void> _removeEvidence(MeetingEvidence e) async {
@@ -1058,6 +1103,10 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
   }
 
   Future<void> _complete(DailySafetyMeeting m) async {
+    if (_hasAudio && (m.summary ?? '').trim().isEmpty) {
+      _snack(context, context.l10n.mrSummaryNeeded);
+      return _editSummary(m);
+    }
     final r = await showDialog<(PreStartOutcome, String?)>(
       context: context,
       builder: (_) => const _CompleteDialog(),
@@ -1348,10 +1397,7 @@ class _TextChoiceDialogState extends State<_TextChoiceDialog> {
                 ListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
-                  leading: const Icon(
-                    Icons.subdirectory_arrow_right,
-                    size: 18,
-                  ),
+                  leading: const Icon(Icons.subdirectory_arrow_right, size: 18),
                   title: Text(sub),
                   trailing: IconButton(
                     icon: const Icon(Icons.close),
