@@ -371,3 +371,14 @@ Functions were deployed together.
 | Deploy note | The clean copy also needs `functions/.env.jva-safety` (not in git), or the AI extraction settings are lost |
 | Hosting | https://jva-safety.web.app; live `main.dart.js` identical to the build (sha256 prefix `3ef4b50a86580fa8`) |
 | Not changed | Firestore rules and indexes, Storage rules, IAM, production data |
+
+## 2026-12-17 — Workers' PIN on the Foreman's device, incident handover (commit `cd2b69f`)
+
+| Step | Result |
+|---|---|
+| Verification | Flutter: 1,830 tests passed. Server: 1,265 passed |
+| New functions | `getCrewToday`, `startCrewSession`, `endCrewSession`, `setOwnSafetyOfficerName`, `recordIncidentActionsTaken`, `saveIncidentReview`, `addIncidentAttachment`, `removeIncidentAttachment` |
+| Updated functions | `getDailyBriefings`, `acknowledgeDailyBriefing`, `getMyPreStartCheck`, `submitPreStartCheck`, `createHazard`, `createIncident`, `setLoginPin`, `completeDailySafetyMeeting`, `publishDailySafetyMeeting` |
+| Checked | Latest ready revision equals latest created for these 17 services; each answers and refuses a call without a sign-in |
+| Hosting | https://jva-safety.web.app, released 10:32 UTC; live `main.dart.js` identical to the build (sha256 prefix `dc7e60a5d21f37e2`) |
+| Not changed | Firestore rules and indexes, Storage rules, IAM, production data |
