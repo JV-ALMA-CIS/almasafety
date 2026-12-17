@@ -359,3 +359,15 @@ Functions were deployed together.
 | Hosting | https://jva-safety.web.app; live `main.dart.js` identical to the build (sha256 prefix `af05446ff35a2b57`) |
 | Storage rules | Nothing deployed. Checked: the live rules are identical to `storage.rules` and were published on 2026-12-15, so the D2 M1a rules are already live. Earlier notes in this repository that say otherwise are out of date |
 | Not changed | Firestore rules and indexes, production data |
+
+## 2026-12-17 — Advisory notes decided first, meeting recording, PIN sign-in, officer titles (commit `351c8ee`)
+
+| Step | Result |
+|---|---|
+| Verification | Flutter: 1,815 tests passed. Server: 1,251 passed |
+| New functions | `setLoginPin`, `trustPinDevice`, `signInWithPin` (runs as the existing Firebase Admin SDK account; no IAM change), `setOfficerTitle`, `decideSafetyPlanAdvisoryNote` |
+| Updated functions | `approvePendingAccount`, `listOrganizationUsers`, `changeMembershipRole`, `startScheduledMeeting`, `addMeetingEvidence`, `completeDailySafetyMeeting`, `getSafetyPlanAiExtraction`, `adoptAllSafetyPlanAiProposals`, `resolveSafetyPlanIssue`, `verifyAllSafetyPlanItems`, `completeSafetyPlanReview`, `getSafetyPlanVersionSummary`, `getSafetyPlanReviewQueue`, `getSafetyPlanPublicationQueue`, `onSafetyPlanVersionTransition` |
+| Checked | Latest ready revision equals latest created for every us-central1 service; the new functions answer and refuse callers without a sign-in or PIN |
+| Deploy note | The clean copy also needs `functions/.env.jva-safety` (not in git), or the AI extraction settings are lost |
+| Hosting | https://jva-safety.web.app; live `main.dart.js` identical to the build (sha256 prefix `3ef4b50a86580fa8`) |
+| Not changed | Firestore rules and indexes, Storage rules, IAM, production data |
