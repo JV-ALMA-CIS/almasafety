@@ -7088,6 +7088,168 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your PIN is ready. Use it next time you sign in on this device.';
 
   @override
+  String get crewDeviceTitle => 'My crew on this device';
+
+  @override
+  String get crewDeviceSubtitle =>
+      'Workers without a phone tap their name and confirm with their own PIN.';
+
+  @override
+  String get crewDeviceEmpty =>
+      'Nobody is in your crew here yet. Add them under Workers.';
+
+  @override
+  String crewDeviceDone(int done, int total) {
+    return '$done of $total are done for today';
+  }
+
+  @override
+  String get crewBriefed => 'Briefing confirmed';
+
+  @override
+  String get crewBriefingToConfirm => 'Briefing to confirm';
+
+  @override
+  String get crewPreStartToDo => 'Pre-Start to do';
+
+  @override
+  String get crewNoPinYet => 'No PIN yet. Tap to choose one.';
+
+  @override
+  String get crewForgotPin => 'Forgot my PIN';
+
+  @override
+  String get crewPinLocked =>
+      'Too many wrong PINs. Wait 15 minutes and try again.';
+
+  @override
+  String get crewPinAgain =>
+      'Time is up. Press Done, then enter your PIN again.';
+
+  @override
+  String crewChoosePinTitle(String name) {
+    return '$name, choose your PIN';
+  }
+
+  @override
+  String get crewChoosePinBody =>
+      'Only once: sign in with your own email and password, so we know it is you. Your Foreman stays signed in.';
+
+  @override
+  String crewSignInFailed(String name) {
+    return 'That did not work. Use the email and password of $name.';
+  }
+
+  @override
+  String get crewMemberSubtitle =>
+      'This is your page. What you confirm here is saved in your name.';
+
+  @override
+  String get crewNoBriefing => 'No crew briefing for you today.';
+
+  @override
+  String get crewBriefedByForeman =>
+      'Did your Foreman go through this with you? If not, read it first.';
+
+  @override
+  String get crewIAmReady => 'I was briefed. I\'m ready';
+
+  @override
+  String get crewReadIt => 'Read it';
+
+  @override
+  String get crewReportHeading => 'Something to report?';
+
+  @override
+  String get crewDone => 'Done. Next person';
+
+  @override
+  String get crewReportTitle => 'A worker is reporting';
+
+  @override
+  String get crewReportBody =>
+      'They tap their name and enter their own PIN. You cannot report for them.';
+
+  @override
+  String get ownSafetyOfficerTitle => 'Your company\'s Safety Officer';
+
+  @override
+  String get ownSafetyOfficerHint =>
+      'The person who shares this account with you. Both names are kept on the record. Leave empty if there is nobody.';
+
+  @override
+  String ownSafetyOfficerLine(String name) {
+    return 'Safety Officer: $name';
+  }
+
+  @override
+  String get ownSafetyOfficerNone => 'Add their name';
+
+  @override
+  String get ownSafetyOfficerSaved =>
+      'Saved. The name goes on your records from now on.';
+
+  @override
+  String incOnDeviceOf(String name) {
+    return 'with their own PIN on $name\'s device';
+  }
+
+  @override
+  String get incHandoverTitle => 'For the Site Manager';
+
+  @override
+  String get incActionsTaken => 'Actions taken';
+
+  @override
+  String get incActionsNone => 'The Foreman has not written anything yet.';
+
+  @override
+  String get incWriteActions => 'Write what was done';
+
+  @override
+  String get incActionsHint =>
+      'What did you do to make it safe, and to stop it happening again?';
+
+  @override
+  String get incActionsSaved => 'Saved. The Safety Officer is told.';
+
+  @override
+  String get incOfficerReport => 'Safety Officer\'s report';
+
+  @override
+  String get incOfficerReportNone => 'Not written yet.';
+
+  @override
+  String get incNotSentYet => 'Not sent yet';
+
+  @override
+  String incSentOn(String when) {
+    return 'Sent to the Site Manager $when';
+  }
+
+  @override
+  String get incReviewAndSend => 'Review and send';
+
+  @override
+  String get incReviewAgain => 'Change and send again';
+
+  @override
+  String get incReviewBody =>
+      'Edit the text for the Site Manager. The original report stays as it was written.';
+
+  @override
+  String get incSaveForLater => 'Save for later';
+
+  @override
+  String get incSendToSiteManager => 'Send to Site Manager';
+
+  @override
+  String get incReportSaved => 'Saved. Not sent yet.';
+
+  @override
+  String get incReportSent => 'Sent to the Site Manager.';
+
+  @override
   String get authSignOut => 'Sign out';
 
   @override

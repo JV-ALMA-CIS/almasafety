@@ -111,7 +111,7 @@ Implemented locally. Not committed or deployed.
 - **Emergency button (2026-12-16):** anyone on site raises a fire, collapse, burst water, storm, electrical or other danger in two taps. Everyone on the site (crew, Foremen) plus the Safety Officers and the Site Manager is alerted at once, in English and Kiswahili. It is a Stop Work for the whole site, so the headcount and the Safety Officer's all-clear apply; the crew also gets the all-clear. Repeats of the same emergency within 30 minutes join one record. With no signal the app says nobody has been alerted. The instructions are fixed texts a Safety Officer and a Kiswahili speaker have not yet checked.
 - **Storm watch (2026-12-16):** every hour from 06:00 to 17:00 the people at work that day, and the Safety Officers, are warned when hail or a likely thunderstorm (60% or more) is forecast for the site's town in the next three hours, at most once per half day.
 - **Safety Officer edits a sent daily meeting (2026-12-16):** the review list shows the Foreman's summary with "Edit summary" before "Publish". The Foreman's own version stays in the submission. Attachments and audio wait for D2.
-- **PIN per worker (user, 2026-12-16):** decided: each worker confirms with a PIN on the Foreman's device; a Foreman never confirms for them. Sites without phones do allow the Foreman's device (phone, tablet or computer). Not built.
+- **PIN per worker (user, 2026-12-16):** decided: each worker confirms with a PIN on the Foreman's device; a Foreman never confirms for them. Sites without phones do allow the Foreman's device (phone, tablet or computer). Built 2026-12-17, see "Workers on the Foreman's device".
 - **Crew briefings as picture cards (2026-12-16):** the crew goes through the work, each hazard with its controls, the PPE and the approved wording, then confirms they are ready. The Safety Officer can preview it as the crew sees it. Pictures are chosen from words in the plan; they illustrate and never replace the text. Past days are collapsed.
 - **Pre-Start follows the day's work (2026-12-16):** PPE, tools and controls are asked only when the plan names them for the activities scheduled that day.
 - **Safety Officer plan review in three steps (2026-12-16):** put every item in its place, check the items, confirm and send to the Site Manager. The officer may now also adopt, reject or defer proposals while the version is in review. Verifying a draft opens the review. An officer still cannot verify wording they changed.
@@ -419,4 +419,15 @@ Implemented locally. Not committed or deployed.
 - Five wrong PINs lock it on that device for 15 minutes; ten need the password again. Changing the password also needs the password once more on each device.
 - A year of birth is allowed. Repeated digits and runs such as 1234 are refused.
 - Nobody can see or set another person's PIN. The server keeps only a scrambled form.
-- Not built yet: workers confirming with their PIN on the Foreman's device.
+
+**Workers on the Foreman's device.** The Foreman opens "My crew on this device". A worker taps their name and enters their PIN, and gets their own page: confirm today's briefing, do the Pre-Start Check, report a hazard, near miss or incident. "Done" passes the device on.
+- The PIN opens a session for that worker only (`crew_sessions`, 20 minutes). The server then treats each action as the worker's own and keeps whose device it was (`onForemanDevice`). Without the PIN there is no session, so the Foreman cannot confirm for anyone.
+- The list holds the Foreman's crew and whoever is scheduled under them today.
+- First time, or a forgotten PIN: the worker chooses one there with their own email and password, while the Foreman stays signed in. This does not let the worker sign in on that device.
+- Five wrong PINs lock it for 15 minutes, ten need a new PIN. Counted per worker, on all devices together.
+- It needs a connection: nothing a worker confirms is kept on the Foreman's device to send later.
+- Safety videos and project induction on the Foreman's device still ask for the worker's email and password.
+
+**Incident, from the worker to the Site Manager.** The worker reports (their own account, or their PIN on the Foreman's device). The Foreman adds the actions taken. The company Safety Officer edits a report that starts from both texts, adds files, and sends it to the Site Manager. The original report is never changed, and earlier versions of the officer's text stay in the audit log. The Site Manager is still alerted the moment an incident is reported and can investigate without waiting. A Foreman can still report what happened to themselves.
+
+**Both names.** A Foreman enters the name of the Safety Officer who shares their account, once (Settings, or when writing actions taken). It is kept on daily meetings when they are sent and on incident actions.

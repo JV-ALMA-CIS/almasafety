@@ -57,6 +57,7 @@ class DailySafetyMeeting {
     this.submissionCount = 0,
     this.reviewState,
     this.recorderDesignation,
+    this.safetyOfficerName,
     this.correction,
     this.returns = const [],
   });
@@ -81,6 +82,9 @@ class DailySafetyMeeting {
   /// the shared Foreman account). Null on meetings recorded before
   /// designations existed.
   final String? recorderDesignation;
+
+  /// The Safety Officer who shares the recording Foreman's account.
+  final String? safetyOfficerName;
 
   /// The Site Manager's open request for correction, while returned.
   final MeetingCorrection? correction;
@@ -294,6 +298,7 @@ class DailySafetyMeeting {
       submissionCount: (data['submissionCount'] as num?)?.toInt() ?? 0,
       reviewState: (data['review'] as Map?)?['state'] as String?,
       recorderDesignation: data['recorderDesignation'] as String?,
+      safetyOfficerName: data['safetyOfficerName'] as String?,
       correction: MeetingCorrection.tryFrom(data['correction']),
       returns: [
         for (final r in (data['returns'] as List?) ?? const [])

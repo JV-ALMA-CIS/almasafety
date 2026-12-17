@@ -23,6 +23,7 @@ import {CallableRequest, HttpsError, onCall} from
   "firebase-functions/v2/https";
 import {currentProvider} from "./ai_extraction_provider";
 import {coversSite, hasRoleCapability, operationalScope} from "./permissions";
+import {crewCallable, deviceFields} from "./crew_session";
 import {createNotification} from "./notification_callable";
 import {listMessage} from "./alert_model";
 import {eligibleRecipients} from "./notification_pipeline";
@@ -441,7 +442,7 @@ export async function prepareNextWeekBriefings(now = new Date(),
 }
 
 /** Supervisors see a site's drafts and published briefings; crew sees own. */
-export const getDailyBriefings = onCall(async (request) => {
+export const getDailyBriefings = crewCallable(async (request) => {
   const org = text((request.data ?? {}).organizationId, 120);
   const siteId = text((request.data ?? {}).siteId, 120);
   if (!org || !siteId) {
@@ -669,7 +670,8 @@ export const reviewDailyBriefing = onCall({timeoutSeconds: 120},
  * Each worker or foreman records only their own acknowledgement. `ready` is
  * kept when the app asked them to confirm they are ready for the work.
  */
-export const acknowledgeDailyBriefing = onCall(async (request) => {
+export const acknowledgeDailyBriefing = crewCallable(async (request,
+  device) => {
   const org = text((request.data ?? {}).organizationId, 120);
   const siteId = text((request.data ?? {}).siteId, 120);
   const id = text((request.data ?? {}).briefingId, 200);
@@ -698,12 +700,14 @@ export const acknowledgeDailyBriefing = onCall(async (request) => {
     tx.create(acknowledgement, {organizationId: org, siteId,
       briefingId: id, workerUid: who.uid,
       ready: (request.data ?? {}).ready === true,
+      ...deviceFields(device),
       acknowledgedAt: FieldValue.serverTimestamp()});
     tx.create(audit, {organizationId: org, actorUid: who.uid,
       action: "dailyBriefing.acknowledged", entityType: "dailyBriefing",
       targetCollection: "daily_briefings", targetDocId: id,
       entityId: id, siteId, createdAt: FieldValue.serverTimestamp(),
-      metadata: {day: data.day, activityItemId: data.activityItemId}});
+      metadata: {day: data.day, activityItemId: data.activityItemId,
+        ...deviceFields(device)}});
   });
   await reconcileForWorker(org, who.uid, {
     cause: "dailyTextBriefingAcknowledged", actorUid: who.uid,

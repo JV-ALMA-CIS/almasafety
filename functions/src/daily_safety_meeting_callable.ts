@@ -1007,6 +1007,11 @@ export const completeDailySafetyMeeting = onCall(async (request) => {
 
   const now = FieldValue.serverTimestamp();
   const db = getFirestore();
+  // A subcontractor's Safety Officer shares the Foreman's account: the
+  // record names both.
+  const safetyOfficerName = (await db.doc(
+    `users/${foremanId}/memberships/${organizationId}`).get())
+    .data()?.safetyOfficerName ?? null;
   // R4/P5 (Area D): every completion is a SUBMISSION — an immutable
   // snapshot for the Site Manager's review (see meeting_review_callable).
   const parts = await readSubmissionParts(organizationId, id);
@@ -1030,7 +1035,8 @@ export const completeDailySafetyMeeting = onCall(async (request) => {
   const batch = db.batch();
   const submission = snapshotSubmission(batch, {organizationId,
     meetingId: id, meeting, parts, submittedBy: foremanId,
-    completion: {status: "completed", crewOutcome, crewOutcomeNote}});
+    completion: {status: "completed", crewOutcome, crewOutcomeNote,
+      safetyOfficerName}});
   batch.update(
     db.doc(`organizations/${organizationId}/daily_safety_meetings/${id}`),
     {
@@ -1039,6 +1045,7 @@ export const completeDailySafetyMeeting = onCall(async (request) => {
       completedAt: now,
       crewOutcome,
       crewOutcomeNote,
+      safetyOfficerName,
       ...submission.update,
     }
   );
@@ -2081,7 +2088,7 @@ function optionalString(
 }
 
 /** PDF, pictures, and sound recordings of the meeting. */
-const EVIDENCE_FILE_TYPES = new Set([
+export const EVIDENCE_FILE_TYPES = new Set([
   "application/pdf",
   "image/jpeg",
   "image/png",
@@ -2105,7 +2112,9 @@ const MAX_EVIDENCE_BYTES = 25 * 1024 * 1024;
  * @param {string} storagePath where the client says it uploaded the file.
  * @return {Promise<number>} the file's size in bytes.
  */
-async function requireUploadedFile(storagePath: string): Promise<number> {
+export async function requireUploadedFile(
+  storagePath: string
+): Promise<number> {
   const metadata = await getStorage().bucket().file(storagePath)
     .getMetadata().then(([m]) => m).catch(() => null);
   const sizeBytes = Number(metadata?.size ?? 0);

@@ -59,6 +59,7 @@ import {
   createCorrectiveActionForIncident,
   requireIncidentInvestigator,
 } from "./corrective_action_callable";
+import {crewCallable, deviceFields} from "./crew_session";
 import {requireReporterAtSite} from "./hazard_callable";
 import {requireReportingComplete} from "./incident_reporting";
 import {recordIncidentStopWork} from "./stop_work_callable";
@@ -228,7 +229,7 @@ async function requireOrganizationIncident(
  * photo-upload-first reason as `createHazard`; creation fails if a document
  * already exists at that id.
  */
-export const createIncident = onCall(async (request) => {
+export const createIncident = crewCallable(async (request, device) => {
   const organizationId = requireString(request, "organizationId");
   const siteId = requireString(request, "siteId");
   const incidentId = requireString(request, "incidentId");
@@ -264,6 +265,7 @@ export const createIncident = onCall(async (request) => {
     projectId,
     siteId,
     reportedByUid: reporterId,
+    ...deviceFields(device),
     type,
     description,
     occurredAt,

@@ -110,6 +110,34 @@ Future<Uint8List> buildIncidentPdf({
           PdfReport.text(incident.immediateAction ?? '-'),
         ),
 
+        _section(
+          'ACTIONS TAKEN BY THE FOREMAN',
+          pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              if (incident.actionsTaken.isEmpty) PdfReport.text('-'),
+              for (final action in incident.actionsTaken)
+                PdfReport.text(
+                  '${action.text} (${[action.byName, if (action.safetyOfficerName != null) 'Safety Officer: ${action.safetyOfficerName}', dateTime(action.at)].join(', ')})',
+                ),
+            ],
+          ),
+        ),
+        if (incident.officerReport case final report?)
+          _section(
+            "SAFETY OFFICER'S REPORT",
+            PdfReport.text(
+              '${report.text} (${report.byName}, ${dateTime(report.at)})',
+            ),
+          ),
+        if (incident.attachments.isNotEmpty)
+          _section(
+            'ATTACHMENTS',
+            PdfReport.text(
+              incident.attachments.map((file) => file.name).join(', '),
+            ),
+          ),
+
         // ---- Reporting (Section 8) ----
         PdfReport.text(
           'REPORTING (SAFETY PLAN SECTION 8)',

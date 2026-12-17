@@ -57,7 +57,11 @@ class ReportHazardScreen extends StatefulWidget {
     this.siteRepository,
     this.initialKind = HazardKind.hazard,
     this.initialSiteId,
+    this.onlySiteId,
   });
+
+  /// The one site a worker on their Foreman's device reports at.
+  final String? onlySiteId;
 
   /// What the form starts on — [HazardKind.nearMiss] when the incident
   /// form sends someone here ("nobody hurt, nothing damaged").
@@ -369,7 +373,9 @@ class _ReportHazardScreenState extends State<ReportHazardScreen> {
       isPlatformAdministrator:
           sessionController.profile?.isPlatformAdministrator ?? false,
       role: membership?.role,
-      assignedSiteIds: membership?.siteIds ?? const [],
+      assignedSiteIds: widget.onlySiteId != null
+          ? [widget.onlySiteId!]
+          : membership?.siteIds ?? const [],
     );
 
     if (organizationId == null || (siteIds != null && siteIds.isEmpty)) {

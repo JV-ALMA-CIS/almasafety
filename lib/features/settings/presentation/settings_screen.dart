@@ -21,6 +21,7 @@ import '../../../core/widgets/live_stream_builder.dart';
 import '../../../core/services/language_controller.dart';
 import '../../../l10n/l10n.dart';
 import '../../authentication/domain/app_role.dart';
+import '../../incidents/data/incident_service.dart';
 import '../../authentication/domain/user_profile.dart';
 import '../../authentication/presentation/pin_widgets.dart';
 import '../../organizations/data/site_repository.dart';
@@ -136,6 +137,11 @@ class SettingsScreen extends StatelessWidget {
               trailing: const Icon(Icons.chevron_right),
               onTap: () => choosePin(context),
             ),
+            if (membership != null && membership.role == AppRole.foreman)
+              _OwnSafetyOfficerTile(
+                organizationId: membership.organizationId,
+                name: membership.safetyOfficerName ?? '',
+              ),
           ],
         ),
         const SizedBox(height: AppSpacing.lg),
@@ -216,6 +222,72 @@ class SettingsScreen extends StatelessWidget {
     );
     if (confirmed == true) await session.signOut();
   }
+}
+
+/// A Foreman's own Safety Officer, who shares the account: their name goes
+/// on what it records.
+class _OwnSafetyOfficerTile extends StatelessWidget {
+  const _OwnSafetyOfficerTile({
+    required this.organizationId,
+    required this.name,
+  });
+
+  final String organizationId;
+  final String name;
+
+  Future<void> _change(BuildContext context) async {
+    final l10n = context.l10n;
+    final messenger = ScaffoldMessenger.of(context);
+    var typed = name;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.ownSafetyOfficerTitle),
+        scrollable: true,
+        content: TextFormField(
+          initialValue: name,
+          autofocus: true,
+          maxLength: 120,
+          decoration: InputDecoration(
+            helperText: l10n.ownSafetyOfficerHint,
+            helperMaxLines: 4,
+          ),
+          onChanged: (value) => typed = value,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(l10n.commonCancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(typed.trim()),
+            child: Text(l10n.actionSave),
+          ),
+        ],
+      ),
+    );
+    if (result == null || result == name) return;
+    String message;
+    try {
+      await IncidentService().setOwnSafetyOfficerName(
+        organizationId: organizationId,
+        name: result,
+      );
+      message = l10n.ownSafetyOfficerSaved;
+    } on AppException catch (e) {
+      message = localizedError(l10n, e);
+    }
+    messenger.showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    leading: const Icon(Icons.health_and_safety_outlined),
+    title: Text(context.l10n.ownSafetyOfficerTitle),
+    subtitle: Text(name.isEmpty ? context.l10n.ownSafetyOfficerNone : name),
+    trailing: const Icon(Icons.chevron_right),
+    onTap: () => _change(context),
+  );
 }
 
 class _SectionTitle extends StatelessWidget {

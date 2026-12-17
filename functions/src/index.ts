@@ -407,6 +407,19 @@ export {
   closeSafetyFinding,
 } from "./safety_review_callable";
 
+// From the reporter to the Site Manager.
+export {
+  setOwnSafetyOfficerName,
+  recordIncidentActionsTaken,
+  saveIncidentReview,
+  addIncidentAttachment,
+  removeIncidentAttachment,
+} from "./incident_report_callable";
+
+// Workers without a phone, on their Foreman's device, each with their PIN.
+export {getCrewToday, startCrewSession, endCrewSession} from
+  "./crew_session";
+
 // Sign in with a 4-digit PIN on a trusted device.
 export {
   setLoginPin,

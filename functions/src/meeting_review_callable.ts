@@ -134,7 +134,8 @@ export async function readSubmissionParts(organizationId: string,
 const SNAPSHOT_FIELDS = ["siteId", "projectId", "date", "foremanId",
   "startedLocalTime", "summary", "activityIds", "meetingPointIds",
   "ahaIds", "baselineAhaIds", "scheduleEntryIds", "scheduleLinks",
-  "supplementaryBriefings", "concernCount", "foremanPointCount", "source"];
+  "supplementaryBriefings", "concernCount", "foremanPointCount", "source",
+  "safetyOfficerName"];
 
 /**
  * Adds the next submission snapshot, and the meeting's review state, to

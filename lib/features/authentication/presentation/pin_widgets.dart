@@ -32,6 +32,41 @@ final _digitsOnly = [
   LengthLimitingTextInputFormatter(4),
 ];
 
+/// Entering one's PIN. Four digits are the whole PIN: no button to press.
+class PinEntryField extends StatelessWidget {
+  const PinEntryField({
+    super.key,
+    required this.controller,
+    required this.focusNode,
+    required this.busy,
+    required this.onEntered,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final bool busy;
+  final VoidCallback onEntered;
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    controller: controller,
+    focusNode: focusNode,
+    autofocus: true,
+    // Read-only rather than disabled while it checks, so the number keys
+    // stay up for another try.
+    readOnly: busy,
+    obscureText: true,
+    keyboardType: TextInputType.number,
+    textAlign: TextAlign.center,
+    style: const TextStyle(fontSize: 32, letterSpacing: 18),
+    inputFormatters: _digitsOnly,
+    decoration: InputDecoration(labelText: context.l10n.pinLabel),
+    onChanged: (value) {
+      if (isFourDigits(value)) onEntered();
+    },
+  );
+}
+
 /// Choosing a PIN: registration, Settings and the dashboard card.
 class NewPinField extends StatefulWidget {
   const NewPinField({
@@ -250,23 +285,11 @@ class _PinSignInState extends State<PinSignIn> {
         textAlign: TextAlign.center,
       ),
       const SizedBox(height: AppSpacing.md),
-      TextField(
+      PinEntryField(
         controller: _pin,
         focusNode: _pinFocus,
-        autofocus: true,
-        // Read-only rather than disabled while it checks, so the number
-        // keys stay up for another try.
-        readOnly: _busy,
-        obscureText: true,
-        keyboardType: TextInputType.number,
-        textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 32, letterSpacing: 18),
-        inputFormatters: _digitsOnly,
-        decoration: InputDecoration(labelText: l10n.pinLabel),
-        // Four digits are the whole PIN: no button to press.
-        onChanged: (value) {
-          if (isFourDigits(value)) _submit(account);
-        },
+        busy: _busy,
+        onEntered: () => _submit(account),
       ),
       if (_busy) ...[
         const SizedBox(height: AppSpacing.md),

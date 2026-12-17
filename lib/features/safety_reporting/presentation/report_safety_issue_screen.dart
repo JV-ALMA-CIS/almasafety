@@ -1,5 +1,9 @@
 import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../../core/services/session_controller.dart';
+import '../../authentication/domain/app_role.dart';
+import '../../crew_device/presentation/crew_today_screen.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
@@ -50,6 +54,21 @@ class ReportSafetyIssueScreen extends StatelessWidget {
     } else {
       navigator.pushReplacement(route);
     }
+  }
+
+  /// A Foreman never reports for a worker: the worker does it here, with
+  /// their own PIN.
+  Widget? _crewButton(BuildContext context) {
+    final membership = context.watch<SessionController?>()?.activeMembership;
+    if (membership?.role != AppRole.foreman || membership!.siteIds.isEmpty) {
+      return null;
+    }
+    return CrewDeviceButton(
+      organizationId: membership.organizationId,
+      siteIds: membership.siteIds,
+      title: context.l10n.crewReportTitle,
+      subtitle: context.l10n.crewReportBody,
+    );
   }
 
   @override
@@ -107,6 +126,10 @@ class ReportSafetyIssueScreen extends StatelessWidget {
             ReportIncidentScreen(organizationId: organizationId),
           ),
         ),
+        if (_crewButton(context) case final button?) ...[
+          const SizedBox(height: AppSpacing.sm),
+          button,
+        ],
         const SizedBox(height: AppSpacing.md),
         Text(
           l10n.issueNotSure,

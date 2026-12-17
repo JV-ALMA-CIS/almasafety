@@ -132,9 +132,12 @@ List<String> _strings(Object? value) =>
     value is List ? value.whereType<String>().toList() : const [];
 
 class DailyBriefingService {
-  DailyBriefingService({this._functions});
+  DailyBriefingService({this._functions, this._crew = const {}});
 
   final FirebaseFunctions? _functions;
+
+  /// `CrewSession.payload` for a worker on their Foreman's device.
+  final Map<String, Object?> _crew;
 
   Future<List<DailyBriefing>> list(String organizationId, String siteId) async {
     final result = await _call('getDailyBriefings', {
@@ -199,7 +202,10 @@ class DailyBriefingService {
   ) async {
     try {
       final functions = _functions ?? FirebaseFunctions.instance;
-      final result = await functions.httpsCallable(name).call(data);
+      final result = await functions.httpsCallable(name).call({
+        ...data,
+        ..._crew,
+      });
       final value = result.data;
       if (value is Map) return Map<Object?, Object?>.from(value);
       return const {};

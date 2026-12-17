@@ -569,6 +569,48 @@ class WorkerCredentialConfirmer {
   Future<({String uid, String idToken})> confirm(
     String email,
     String password,
+  ) => _asWorker(email, password, (app, user) async {
+    final token = await user.getIdToken(true);
+    if (token == null) {
+      throw const DataException('That sign-in could not be confirmed.');
+    }
+    return (uid: user.uid, idToken: token);
+  });
+
+  /// Sets the 4-digit PIN of [workerUid], who signs in here themselves. This
+  /// device does not become one they can sign in on.
+  Future<void> choosePin({
+    required String workerUid,
+    required String email,
+    required String password,
+    required String pin,
+  }) => _asWorker(email, password, (app, user) async {
+    if (user.uid != workerUid) {
+      throw const DataException(
+        'That is somebody else\'s account. Use your own email and password.',
+      );
+    }
+    final functions = FirebaseFunctions.instanceFor(app: app);
+    if (FirebaseTarget.useEmulators) {
+      functions.useFunctionsEmulator(
+        FirebaseTarget.emulatorHost,
+        FirebaseTarget.functionsPort,
+      );
+    }
+    try {
+      await functions.httpsCallable('setLoginPin').call<Object?>({
+        'pin': pin,
+        'trustDevice': false,
+      });
+    } on FirebaseFunctionsException catch (e) {
+      throw OrganizationAdminService.mapCallableError(e);
+    }
+  });
+
+  Future<T> _asWorker<T>(
+    String email,
+    String password,
+    Future<T> Function(FirebaseApp app, User user) action,
   ) async {
     final app = await Firebase.initializeApp(
       name: 'worker-confirm-${DateTime.now().microsecondsSinceEpoch}',
@@ -587,13 +629,21 @@ class WorkerCredentialConfirmer {
         password: password,
       );
       final user = credential.user;
-      final token = await user?.getIdToken(true);
-      await auth.signOut();
-      if (user == null || token == null) {
+      if (user == null) {
         throw const DataException('That sign-in could not be confirmed.');
       }
-      return (uid: user.uid, idToken: token);
-    } on FirebaseAuthException {
+      try {
+        return await action(app, user);
+      } finally {
+        await auth.signOut();
+      }
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'network-request-failed') {
+        throw NetworkException(
+          'Network error. Check your connection and try again.',
+          cause: e,
+        );
+      }
       throw const DataException(
         'That email and password did not work. The worker must sign in '
         'with their own account.',

@@ -523,3 +523,45 @@ class Outbox extends ChangeNotifier {
     return FirebaseAuth.instance.currentUser?.uid;
   }
 }
+
+/// Sends at once as a crew member on their Foreman's device and never saves
+/// anything on that device: the person's PIN confirms what they send now,
+/// not something that leaves later. [payload] says who they are.
+class CrewOutbox extends Outbox {
+  CrewOutbox(this.payload, {super.caller, super.uploader});
+
+  final Map<String, Object?> payload;
+
+  @override
+  Future<Object?> send({
+    required String callable,
+    required Map<String, Object?> data,
+    required String label,
+    OutboxPhoto? photo,
+    OutboxCaller? caller,
+  }) async {
+    try {
+      final url = photo == null
+          ? null
+          : await _uploader(
+              photo.storagePath,
+              photo.bytes,
+            ).timeout(callTimeout * 2);
+      return await (caller ?? _caller)(callable, {
+        ...data,
+        if (photo != null) photo.field: url,
+        ...payload,
+      }).timeout(callTimeout);
+    } catch (e) {
+      // Received already, and only the answer was lost.
+      if (e is FirebaseFunctionsException && e.code == 'already-exists') {
+        return null;
+      }
+      if (!Outbox.isConnectionError(e)) rethrow;
+      throw NetworkException(
+        'Network error. Check your connection and try again.',
+        cause: e,
+      );
+    }
+  }
+}

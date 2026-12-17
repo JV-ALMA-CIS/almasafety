@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../core/errors/app_exception.dart';
 import 'incident_enums.dart';
+import 'incident_handover.dart';
 import 'incident_reporting.dart';
 
 /// Something that ACTUALLY happened on site — someone hurt, something
@@ -43,7 +44,24 @@ class Incident {
     this.createdAt,
     this.reportingLevel,
     this.reportingSteps = const [],
+    this.actionsTaken = const [],
+    this.attachments = const [],
+    this.officerReport,
+    this.sentToSiteManagerAt,
+    this.onDeviceOf,
   });
+
+  /// What the Foreman did about it, oldest first.
+  final List<IncidentActionTaken> actionsTaken;
+  final List<IncidentAttachment> attachments;
+
+  /// The company Safety Officer's report for the Site Manager.
+  final IncidentOfficerReport? officerReport;
+  final DateTime? sentToSiteManagerAt;
+
+  /// The Foreman on whose device the reporter used their own PIN; null when
+  /// they reported on their own.
+  final String? onDeviceOf;
 
   final String id;
   final String organizationId;
@@ -161,6 +179,18 @@ class Incident {
         for (final raw in (data['reportingSteps'] as List?) ?? const [])
           ?ReportingStep.fromMap(raw),
       ],
+      actionsTaken: handoverList(
+        data['actionsTaken'],
+        IncidentActionTaken.tryFromMap,
+      ),
+      attachments: handoverList(
+        data['attachments'],
+        IncidentAttachment.tryFromMap,
+      ),
+      officerReport: IncidentOfficerReport.tryFromMap(data['officerReport']),
+      sentToSiteManagerAt: (data['sentToSiteManagerAt'] as Timestamp?)
+          ?.toDate(),
+      onDeviceOf: (data['onForemanDevice'] as Map?)?['foremanName'] as String?,
     );
   }
 }

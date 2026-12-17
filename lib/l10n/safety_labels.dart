@@ -15,6 +15,7 @@ import '../features/authentication/domain/worker_type.dart';
 import '../features/corrective_actions/domain/corrective_action_evidence.dart';
 import '../features/corrective_actions/domain/corrective_action_status.dart';
 import '../features/corrective_actions/presentation/report_progress.dart';
+import '../features/daily_safety_meetings/domain/daily_safety_meeting.dart';
 import '../features/daily_safety_meetings/data/meeting_review_service.dart';
 import '../features/daily_safety_meetings/domain/daily_safety_meeting_status.dart';
 import '../features/daily_safety_meetings/domain/field_day.dart';
@@ -233,6 +234,8 @@ String localizedRelativeTime(
 /// common failures get a translated message, and anything else keeps the
 /// service's English message rather than guessing.
 String localizedError(AppLocalizations l10n, AppException error) {
+  // A crew member's turn on the Foreman's device is over.
+  if (error.message == 'Enter your PIN again.') return l10n.crewPinAgain;
   if (l10n.localeName.startsWith('en')) return error.message;
   return switch (error) {
     StillWorkingException() => l10n.errorStillWorking,
@@ -276,6 +279,17 @@ String localizedRecorderDesignation(
   'admin' => l10n.roleAdmin,
   _ => '',
 };
+
+/// The recorder's designation and, for a shared Foreman account, the name
+/// of the Safety Officer who shares it. Empty when there is neither.
+String localizedMeetingRecorder(
+  AppLocalizations l10n,
+  DailySafetyMeeting meeting,
+) => [
+  localizedRecorderDesignation(l10n, meeting.recorderDesignation),
+  if (meeting.safetyOfficerName case final name?)
+    l10n.ownSafetyOfficerLine(name),
+].where((part) => part.isNotEmpty).join(' · ');
 
 String localizedInspectionResult(
   AppLocalizations l10n,
@@ -497,13 +511,12 @@ String localizedPlanIssueResolution(AppLocalizations l10n, String resolution) =>
 
 /// What an advisory note is about: a finding's category, or the type of an
 /// issue (also what findings read before 2026-12-08 carry).
-String localizedNoteKind(AppLocalizations l10n, String? kind) =>
-    switch (kind) {
-      'extractionUncertainty' || 'ambiguity' => l10n.axUnclear,
-      'sourceInconsistency' || 'conflict' => l10n.axDiffer,
-      'sourceStatedIncomplete' || 'gap' => l10n.axPending,
-      _ => l10n.axNote,
-    };
+String localizedNoteKind(AppLocalizations l10n, String? kind) => switch (kind) {
+  'extractionUncertainty' || 'ambiguity' => l10n.axUnclear,
+  'sourceInconsistency' || 'conflict' => l10n.axDiffer,
+  'sourceStatedIncomplete' || 'gap' => l10n.axPending,
+  _ => l10n.axNote,
+};
 
 /// [AiProposalFlag.label] in the reader's language.
 String localizedAiFlag(AppLocalizations l10n, AiProposalFlag flag) =>

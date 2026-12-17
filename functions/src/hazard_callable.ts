@@ -83,6 +83,7 @@
 
 import {FieldValue, getFirestore} from "firebase-admin/firestore";
 import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
+import {crewCallable, deviceFields} from "./crew_session";
 import {
   createCorrectiveActionForHazard,
   requireForemanSiteScope,
@@ -462,7 +463,7 @@ async function requireSiteProjectId(
  * sequencing" note. Creation fails if a document already exists at that id,
  * so a caller cannot use this to overwrite an existing hazard.
  */
-export const createHazard = onCall(async (request) => {
+export const createHazard = crewCallable(async (request, device) => {
   const organizationId = requireString(request, "organizationId");
   const siteId = requireString(request, "siteId");
   const hazardId = requireString(request, "hazardId");
@@ -502,6 +503,7 @@ export const createHazard = onCall(async (request) => {
     projectId,
     siteId,
     reportedByUid: reporterId,
+    ...deviceFields(device),
     kind,
     category,
     description,

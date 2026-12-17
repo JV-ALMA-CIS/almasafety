@@ -10,6 +10,7 @@ import '../../organizations/presentation/site_emergency_contacts.dart';
 
 import '../../incidents/domain/incident.dart';
 import '../../incidents/data/incident_repository.dart';
+import '../../crew_device/presentation/crew_today_screen.dart';
 import '../../safety_reporting/presentation/report_safety_issue_screen.dart';
 import '../../../core/widgets/live_stream_builder.dart';
 import 'package:go_router/go_router.dart';
@@ -314,6 +315,8 @@ class _ForemanDashboardScreenState extends State<ForemanDashboardScreen> {
             },
           ),
         ),
+        const SizedBox(height: AppSpacing.lg),
+        CrewDeviceButton(organizationId: organizationId, siteIds: siteIds),
         const SizedBox(height: AppSpacing.lg),
         DashboardSection(
           title: l10n.dashCrewPreStartChecks,

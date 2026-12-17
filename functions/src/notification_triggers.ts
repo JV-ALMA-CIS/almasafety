@@ -140,7 +140,7 @@ export async function foremenAt(
  * @param {object} message the notification.
  * @return {Promise<number>} how many were sent.
  */
-async function notify(
+export async function notify(
   recipients: string[],
   exclude: string | null | undefined,
   message: {

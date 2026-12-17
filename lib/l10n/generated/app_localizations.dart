@@ -11850,6 +11850,282 @@ abstract class AppLocalizations {
   /// **'Your PIN is ready. Use it next time you sign in on this device.'**
   String get pinSaved;
 
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'My crew on this device'**
+  String get crewDeviceTitle;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Workers without a phone tap their name and confirm with their own PIN.'**
+  String get crewDeviceSubtitle;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Nobody is in your crew here yet. Add them under Workers.'**
+  String get crewDeviceEmpty;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'{done} of {total} are done for today'**
+  String crewDeviceDone(int done, int total);
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Briefing confirmed'**
+  String get crewBriefed;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Briefing to confirm'**
+  String get crewBriefingToConfirm;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Pre-Start to do'**
+  String get crewPreStartToDo;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'No PIN yet. Tap to choose one.'**
+  String get crewNoPinYet;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Forgot my PIN'**
+  String get crewForgotPin;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many wrong PINs. Wait 15 minutes and try again.'**
+  String get crewPinLocked;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Time is up. Press Done, then enter your PIN again.'**
+  String get crewPinAgain;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'{name}, choose your PIN'**
+  String crewChoosePinTitle(String name);
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Only once: sign in with your own email and password, so we know it is you. Your Foreman stays signed in.'**
+  String get crewChoosePinBody;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'That did not work. Use the email and password of {name}.'**
+  String crewSignInFailed(String name);
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'This is your page. What you confirm here is saved in your name.'**
+  String get crewMemberSubtitle;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'No crew briefing for you today.'**
+  String get crewNoBriefing;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Did your Foreman go through this with you? If not, read it first.'**
+  String get crewBriefedByForeman;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'I was briefed. I\'m ready'**
+  String get crewIAmReady;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Read it'**
+  String get crewReadIt;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Something to report?'**
+  String get crewReportHeading;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Done. Next person'**
+  String get crewDone;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'A worker is reporting'**
+  String get crewReportTitle;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'They tap their name and enter their own PIN. You cannot report for them.'**
+  String get crewReportBody;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Your company\'s Safety Officer'**
+  String get ownSafetyOfficerTitle;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'The person who shares this account with you. Both names are kept on the record. Leave empty if there is nobody.'**
+  String get ownSafetyOfficerHint;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Safety Officer: {name}'**
+  String ownSafetyOfficerLine(String name);
+
+  /// The Safety Officer who shares a Foreman account.
+  ///
+  /// In en, this message translates to:
+  /// **'Add their name'**
+  String get ownSafetyOfficerNone;
+
+  /// The Safety Officer who shares a Foreman account.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved. The name goes on your records from now on.'**
+  String get ownSafetyOfficerSaved;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'with their own PIN on {name}\'s device'**
+  String incOnDeviceOf(String name);
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'For the Site Manager'**
+  String get incHandoverTitle;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Actions taken'**
+  String get incActionsTaken;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'The Foreman has not written anything yet.'**
+  String get incActionsNone;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Write what was done'**
+  String get incWriteActions;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'What did you do to make it safe, and to stop it happening again?'**
+  String get incActionsHint;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved. The Safety Officer is told.'**
+  String get incActionsSaved;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Safety Officer\'s report'**
+  String get incOfficerReport;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Not written yet.'**
+  String get incOfficerReportNone;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Not sent yet'**
+  String get incNotSentYet;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Sent to the Site Manager {when}'**
+  String incSentOn(String when);
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Review and send'**
+  String get incReviewAndSend;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Change and send again'**
+  String get incReviewAgain;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit the text for the Site Manager. The original report stays as it was written.'**
+  String get incReviewBody;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Save for later'**
+  String get incSaveForLater;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Send to Site Manager'**
+  String get incSendToSiteManager;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved. Not sent yet.'**
+  String get incReportSaved;
+
+  /// Workers without a phone, on their Foreman's device.
+  ///
+  /// In en, this message translates to:
+  /// **'Sent to the Site Manager.'**
+  String get incReportSent;
+
   /// Phase 3c: sign-in, registration, account approval and settings.
   ///
   /// In en, this message translates to:

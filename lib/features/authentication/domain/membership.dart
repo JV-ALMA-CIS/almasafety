@@ -45,6 +45,7 @@ class Membership {
     required this.status,
     this.workerType,
     this.officerTitle,
+    this.safetyOfficerName,
     this.trade,
     this.siteIds = const [],
     this.approvedAt,
@@ -59,6 +60,9 @@ class Membership {
 
   /// A Safety Officer's title (SSHO or Site Engineer); display only.
   final OfficerTitle? officerTitle;
+
+  /// A Foreman's own company Safety Officer, who shares this account.
+  final String? safetyOfficerName;
   final String? trade;
   final List<String> siteIds;
 
@@ -103,6 +107,7 @@ class Membership {
       status: status,
       workerType: WorkerType.tryFromId(data['workerType'] as String?),
       officerTitle: OfficerTitle.tryFromId(data['officerTitle']),
+      safetyOfficerName: data['safetyOfficerName'] as String?,
       trade: data['trade'] as String?,
       siteIds: () {
         final rawSiteIds = data['siteIds'];

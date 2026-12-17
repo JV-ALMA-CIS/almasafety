@@ -9636,6 +9636,223 @@
   "@pinSaved": {
     "description": "Signing in with a 4-digit PIN."
   },
+  "crewDeviceTitle": "My crew on this device",
+  "@crewDeviceTitle": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "crewDeviceSubtitle": "Workers without a phone tap their name and confirm with their own PIN.",
+  "@crewDeviceSubtitle": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "crewDeviceEmpty": "Nobody is in your crew here yet. Add them under Workers.",
+  "@crewDeviceEmpty": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "crewDeviceDone": "{done} of {total} are done for today",
+  "@crewDeviceDone": {
+    "description": "Workers without a phone, on their Foreman's device.",
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "crewBriefed": "Briefing confirmed",
+  "@crewBriefed": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "crewBriefingToConfirm": "Briefing to confirm",
+  "@crewBriefingToConfirm": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "crewPreStartToDo": "Pre-Start to do",
+  "@crewPreStartToDo": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "crewNoPinYet": "No PIN yet. Tap to choose one.",
+  "@crewNoPinYet": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "crewForgotPin": "Forgot my PIN",
+  "@crewForgotPin": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "crewPinLocked": "Too many wrong PINs. Wait 15 minutes and try again.",
+  "@crewPinLocked": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "crewPinAgain": "Time is up. Press Done, then enter your PIN again.",
+  "@crewPinAgain": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "crewChoosePinTitle": "{name}, choose your PIN",
+  "@crewChoosePinTitle": {
+    "description": "Workers without a phone, on their Foreman's device.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "crewChoosePinBody": "Only once: sign in with your own email and password, so we know it is you. Your Foreman stays signed in.",
+  "@crewChoosePinBody": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "crewSignInFailed": "That did not work. Use the email and password of {name}.",
+  "@crewSignInFailed": {
+    "description": "Workers without a phone, on their Foreman's device.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "crewMemberSubtitle": "This is your page. What you confirm here is saved in your name.",
+  "@crewMemberSubtitle": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "crewNoBriefing": "No crew briefing for you today.",
+  "@crewNoBriefing": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "crewBriefedByForeman": "Did your Foreman go through this with you? If not, read it first.",
+  "@crewBriefedByForeman": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "crewIAmReady": "I was briefed. I'm ready",
+  "@crewIAmReady": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "crewReadIt": "Read it",
+  "@crewReadIt": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "crewReportHeading": "Something to report?",
+  "@crewReportHeading": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "crewDone": "Done. Next person",
+  "@crewDone": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "crewReportTitle": "A worker is reporting",
+  "@crewReportTitle": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "crewReportBody": "They tap their name and enter their own PIN. You cannot report for them.",
+  "@crewReportBody": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "ownSafetyOfficerTitle": "Your company's Safety Officer",
+  "@ownSafetyOfficerTitle": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "ownSafetyOfficerHint": "The person who shares this account with you. Both names are kept on the record. Leave empty if there is nobody.",
+  "@ownSafetyOfficerHint": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "ownSafetyOfficerLine": "Safety Officer: {name}",
+  "@ownSafetyOfficerLine": {
+    "description": "Workers without a phone, on their Foreman's device.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "ownSafetyOfficerNone": "Add their name",
+  "@ownSafetyOfficerNone": {
+    "description": "The Safety Officer who shares a Foreman account."
+  },
+  "ownSafetyOfficerSaved": "Saved. The name goes on your records from now on.",
+  "@ownSafetyOfficerSaved": {
+    "description": "The Safety Officer who shares a Foreman account."
+  },
+  "incOnDeviceOf": "with their own PIN on {name}'s device",
+  "@incOnDeviceOf": {
+    "description": "Workers without a phone, on their Foreman's device.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "incHandoverTitle": "For the Site Manager",
+  "@incHandoverTitle": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "incActionsTaken": "Actions taken",
+  "@incActionsTaken": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "incActionsNone": "The Foreman has not written anything yet.",
+  "@incActionsNone": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "incWriteActions": "Write what was done",
+  "@incWriteActions": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "incActionsHint": "What did you do to make it safe, and to stop it happening again?",
+  "@incActionsHint": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "incActionsSaved": "Saved. The Safety Officer is told.",
+  "@incActionsSaved": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "incOfficerReport": "Safety Officer's report",
+  "@incOfficerReport": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "incOfficerReportNone": "Not written yet.",
+  "@incOfficerReportNone": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "incNotSentYet": "Not sent yet",
+  "@incNotSentYet": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "incSentOn": "Sent to the Site Manager {when}",
+  "@incSentOn": {
+    "description": "Workers without a phone, on their Foreman's device.",
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "incReviewAndSend": "Review and send",
+  "@incReviewAndSend": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "incReviewAgain": "Change and send again",
+  "@incReviewAgain": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "incReviewBody": "Edit the text for the Site Manager. The original report stays as it was written.",
+  "@incReviewBody": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "incSaveForLater": "Save for later",
+  "@incSaveForLater": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "incSendToSiteManager": "Send to Site Manager",
+  "@incSendToSiteManager": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "incReportSaved": "Saved. Not sent yet.",
+  "@incReportSaved": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
+  "incReportSent": "Sent to the Site Manager.",
+  "@incReportSent": {
+    "description": "Workers without a phone, on their Foreman's device."
+  },
   "authSignOut": "Sign out",
   "@authSignOut": {
     "description": "Phase 3c: sign-in, registration, account approval and settings."

@@ -537,7 +537,7 @@ class _ScheduledMeetingWorkspaceState extends State<ScheduledMeetingWorkspace> {
                 title: l10n.fdLedTitle,
                 body:
                     '${l10n.fdLedBody}'
-                    '${localizedRecorderDesignation(l10n, m.recorderDesignation).isEmpty ? '' : '\n${localizedRecorderDesignation(l10n, m.recorderDesignation)}'}',
+                    '${localizedMeetingRecorder(l10n, m).isEmpty ? '' : '\n${localizedMeetingRecorder(l10n, m)}'}',
               ),
               if (waiting) ...[
                 const SizedBox(height: AppSpacing.md),

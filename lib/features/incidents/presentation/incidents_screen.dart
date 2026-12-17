@@ -37,6 +37,7 @@ import '../data/incident_service.dart';
 import '../domain/incident.dart';
 import '../domain/incident_enums.dart';
 import '../domain/incident_reporting.dart';
+import 'incident_handover_section.dart';
 import 'incident_reporting_section.dart';
 import 'incident_style.dart';
 import '../../../core/widgets/mobile_title.dart';
@@ -854,7 +855,14 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
           _DetailRow(l10n.incPersonHurt, incident.injuredPersonName!),
         if (incident.immediateAction != null)
           _DetailRow(l10n.incDoneStraightAwayLabel, incident.immediateAction!),
-        _DetailRow(l10n.hzReportedBy, _personName(incident.reportedByUid)),
+        _DetailRow(
+          l10n.hzReportedBy,
+          [
+            _personName(incident.reportedByUid),
+            if (incident.onDeviceOf case final foreman?)
+              l10n.incOnDeviceOf(foreman),
+          ].join(' · '),
+        ),
         if (incident.rootCause != null)
           _DetailRow(l10n.incRootCause, incident.rootCause!),
         if (incident.closingNotes != null)
@@ -862,6 +870,19 @@ class _IncidentDetailScreenState extends State<IncidentDetailScreen> {
         if (incident.closedAt != null)
           _DetailRow(l10n.incClosed, _formatDateTime(incident.closedAt!)),
         const SizedBox(height: AppSpacing.md),
+        Builder(
+          builder: (context) {
+            final session = context.watch<SessionController>();
+            final membership = session.activeMembership;
+            return IncidentHandoverSection(
+              incident: incident,
+              role: membership?.role,
+              uid: session.profile?.uid,
+              ownSafetyOfficerName: membership?.safetyOfficerName,
+              service: _service,
+            );
+          },
+        ),
         if (widget._canView || incident.reportingLevel != null) ...[
           IncidentReportingSection(
             incident: incident,

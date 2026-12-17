@@ -7161,6 +7161,168 @@ class AppLocalizationsSw extends AppLocalizations {
       'PIN yako iko tayari. Itumie wakati ujao unapoingia kwenye kifaa hiki.';
 
   @override
+  String get crewDeviceTitle => 'Wafanyakazi wangu kwenye kifaa hiki';
+
+  @override
+  String get crewDeviceSubtitle =>
+      'Wafanyakazi wasio na simu wanagusa jina lao na kuthibitisha kwa PIN yao wenyewe.';
+
+  @override
+  String get crewDeviceEmpty =>
+      'Bado hakuna mtu kwenye kikosi chako hapa. Waongeze chini ya Wafanyakazi.';
+
+  @override
+  String crewDeviceDone(int done, int total) {
+    return '$done kati ya $total wamemaliza kwa leo';
+  }
+
+  @override
+  String get crewBriefed => 'Maelezo yamethibitishwa';
+
+  @override
+  String get crewBriefingToConfirm => 'Maelezo ya kuthibitisha';
+
+  @override
+  String get crewPreStartToDo => 'Pre-Start bado';
+
+  @override
+  String get crewNoPinYet => 'Bado hana PIN. Gusa ili kuchagua.';
+
+  @override
+  String get crewForgotPin => 'Nimesahau PIN yangu';
+
+  @override
+  String get crewPinLocked =>
+      'PIN zisizo sahihi ni nyingi mno. Subiri dakika 15 kisha ujaribu tena.';
+
+  @override
+  String get crewPinAgain =>
+      'Muda umeisha. Bonyeza Nimemaliza, kisha uweke PIN yako tena.';
+
+  @override
+  String crewChoosePinTitle(String name) {
+    return '$name, chagua PIN yako';
+  }
+
+  @override
+  String get crewChoosePinBody =>
+      'Mara moja tu: ingia kwa barua pepe na nenosiri lako mwenyewe, ili tujue ni wewe. Fomeni wako anabaki ameingia.';
+
+  @override
+  String crewSignInFailed(String name) {
+    return 'Haikufanikiwa. Tumia barua pepe na nenosiri la $name.';
+  }
+
+  @override
+  String get crewMemberSubtitle =>
+      'Huu ni ukurasa wako. Unachothibitisha hapa kinahifadhiwa kwa jina lako.';
+
+  @override
+  String get crewNoBriefing => 'Hakuna maelezo ya kikosi kwako leo.';
+
+  @override
+  String get crewBriefedByForeman =>
+      'Je, Fomeni wako amekueleza haya? Kama hapana, yasome kwanza.';
+
+  @override
+  String get crewIAmReady => 'Nimeelezwa. Niko tayari';
+
+  @override
+  String get crewReadIt => 'Yasome';
+
+  @override
+  String get crewReportHeading => 'Una jambo la kuripoti?';
+
+  @override
+  String get crewDone => 'Nimemaliza. Mtu mwingine';
+
+  @override
+  String get crewReportTitle => 'Mfanyakazi anaripoti';
+
+  @override
+  String get crewReportBody =>
+      'Anagusa jina lake na kuweka PIN yake mwenyewe. Huwezi kuripoti kwa niaba yake.';
+
+  @override
+  String get ownSafetyOfficerTitle => 'Afisa Usalama wa kampuni yako';
+
+  @override
+  String get ownSafetyOfficerHint =>
+      'Mtu anayetumia akaunti hii pamoja nawe. Majina yote mawili yanahifadhiwa kwenye kumbukumbu. Acha wazi kama hakuna.';
+
+  @override
+  String ownSafetyOfficerLine(String name) {
+    return 'Afisa Usalama: $name';
+  }
+
+  @override
+  String get ownSafetyOfficerNone => 'Weka jina lake';
+
+  @override
+  String get ownSafetyOfficerSaved =>
+      'Imehifadhiwa. Jina litawekwa kwenye kumbukumbu zako kuanzia sasa.';
+
+  @override
+  String incOnDeviceOf(String name) {
+    return 'kwa PIN yake kwenye kifaa cha $name';
+  }
+
+  @override
+  String get incHandoverTitle => 'Kwa Meneja wa Eneo';
+
+  @override
+  String get incActionsTaken => 'Hatua zilizochukuliwa';
+
+  @override
+  String get incActionsNone => 'Fomeni bado hajaandika chochote.';
+
+  @override
+  String get incWriteActions => 'Andika kilichofanyika';
+
+  @override
+  String get incActionsHint =>
+      'Ulifanya nini ili kuweka usalama, na ili isitokee tena?';
+
+  @override
+  String get incActionsSaved => 'Imehifadhiwa. Afisa Usalama ameambiwa.';
+
+  @override
+  String get incOfficerReport => 'Ripoti ya Afisa Usalama';
+
+  @override
+  String get incOfficerReportNone => 'Bado haijaandikwa.';
+
+  @override
+  String get incNotSentYet => 'Bado haijatumwa';
+
+  @override
+  String incSentOn(String when) {
+    return 'Imetumwa kwa Meneja wa Eneo $when';
+  }
+
+  @override
+  String get incReviewAndSend => 'Kagua na utume';
+
+  @override
+  String get incReviewAgain => 'Badilisha na utume tena';
+
+  @override
+  String get incReviewBody =>
+      'Hariri maandishi kwa ajili ya Meneja wa Eneo. Ripoti ya awali inabaki kama ilivyoandikwa.';
+
+  @override
+  String get incSaveForLater => 'Hifadhi kwa baadaye';
+
+  @override
+  String get incSendToSiteManager => 'Tuma kwa Meneja wa Eneo';
+
+  @override
+  String get incReportSaved => 'Imehifadhiwa. Bado haijatumwa.';
+
+  @override
+  String get incReportSent => 'Imetumwa kwa Meneja wa Eneo.';
+
+  @override
   String get authSignOut => 'Toka';
 
   @override

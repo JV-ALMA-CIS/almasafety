@@ -61,6 +61,7 @@ import {
 } from "./field_operations";
 import {withActiveAccounts} from "./notification_pipeline";
 import {isSafetyOversightMembership} from "./safety_oversight";
+import {crewCallable, deviceFields} from "./crew_session";
 import {meetingAuditEntry} from "./meeting_audit";
 import {changeConcerns} from "./meeting_concern_count";
 import {readMembership, todaysMeetingDate} from "./field_day_context";
@@ -549,7 +550,7 @@ export async function attachPendingPreStartStops(
  * re-derived server-side) and, if they have already submitted today, that
  * submission.
  */
-export const getMyPreStartCheck = onCall(async (request) => {
+export const getMyPreStartCheck = crewCallable(async (request) => {
   const organizationId = requireString(request, "organizationId");
   const worker = await requireActiveWorkerRole(request, organizationId);
   const date = todaysMeetingDate();
@@ -624,7 +625,7 @@ async function inductionView(
  * required for any answer other than "yes". The outcome is computed here,
  * never accepted from the client.
  */
-export const submitPreStartCheck = onCall(async (request) => {
+export const submitPreStartCheck = crewCallable(async (request, device) => {
   const organizationId = requireString(request, "organizationId");
   const worker = await requireActiveWorkerRole(request, organizationId);
   const date = todaysMeetingDate();
@@ -757,6 +758,7 @@ export const submitPreStartCheck = onCall(async (request) => {
     concernId: null as string | null,
     // UPGRADE PHASE 3a: the induction status when submitted (a snapshot).
     inductionStatus: induction.status,
+    ...deviceFields(device),
     submittedAt: FieldValue.serverTimestamp(),
     createdAt: FieldValue.serverTimestamp(),
     // P5: which scheduled activities this check was for, and what their

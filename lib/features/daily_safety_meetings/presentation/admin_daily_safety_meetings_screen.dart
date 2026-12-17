@@ -282,8 +282,7 @@ class _AdminDailySafetyMeetingsScreenState
                       MeetingOversightPanel(
                         organizationId: widget.organization.id,
                         canReview: membershipRole == AppRole.siteManager,
-                        canPublish:
-                            membershipRole == AppRole.safetyOfficer,
+                        canPublish: membershipRole == AppRole.safetyOfficer,
                         service: widget.reviewService,
                       ),
                       const SizedBox(height: AppSpacing.lg),
@@ -418,7 +417,7 @@ class _AdminMeetingCard extends StatelessWidget {
           icon: Icons.person,
           text:
               '${l10n.dsmProjectForeman(projectName, foremanName ?? meeting.foremanId)}'
-              '${localizedRecorderDesignation(l10n, meeting.recorderDesignation).isEmpty ? '' : ' · ${localizedRecorderDesignation(l10n, meeting.recorderDesignation)}'}',
+              '${localizedMeetingRecorder(l10n, meeting).isEmpty ? '' : ' · ${localizedMeetingRecorder(l10n, meeting)}'}',
         ),
         AccentDetail(
           icon: Icons.checklist,
@@ -714,65 +713,59 @@ class _DailySafetyMeetingSummaryScreenState
                                                       'Daily safety meeting - '
                                                       '${widget.site?.name ?? meeting.siteId} - '
                                                       '${meeting.date}',
-                                                  build: (format) =>
-                                                      buildDailyMeetingPdf(
-                                                        organizationName: widget
-                                                            .organization
-                                                            .name,
-                                                        format: format,
-                                                        report: dailyMeetingReport(
-                                                          meeting: meeting,
-                                                          siteName:
-                                                              widget
-                                                                  .site
-                                                                  ?.name ??
-                                                              meeting.siteId,
-                                                          projectName:
-                                                              widget
-                                                                  .project
-                                                                  ?.name ??
-                                                              meeting.projectId,
-                                                            foremanName:
-                                                              _nameFor(
-                                                                meeting
-                                                                    .foremanId,
-                                                              ) ??
-                                                              'Foreman',
-                                                          recorderDesignationLabel:
-                                                              localizedRecorderDesignation(
-                                                                l10n,
-                                                                meeting
-                                                                    .recorderDesignation,
-                                                              ),
-                                                          activityNames: {
-                                                            for (final a
-                                                                in activitiesById
-                                                                    .values)
-                                                              a.id: a.name,
-                                                          },
-                                                          pointTitles: {
-                                                            for (final p
-                                                                in pointsById
-                                                                    .values)
-                                                              p.id: p.title,
-                                                          },
-                                                          pointNotes: {
-                                                            for (final n
-                                                                in notesByPointId
-                                                                    .values)
-                                                              n.meetingPointId:
-                                                                  n.note,
-                                                          },
-                                                          foremanPoints:
-                                                              foremanPoints,
-                                                          attendance:
-                                                              attendance,
-                                                          concerns: concerns,
-                                                          correctiveActions:
-                                                              actions,
-                                                          nameFor: _nameFor,
-                                                        ),
-                                                      ),
+                                                  build: (format) => buildDailyMeetingPdf(
+                                                    organizationName: widget
+                                                        .organization
+                                                        .name,
+                                                    format: format,
+                                                    report: dailyMeetingReport(
+                                                      meeting: meeting,
+                                                      siteName:
+                                                          widget.site?.name ??
+                                                          meeting.siteId,
+                                                      projectName:
+                                                          widget
+                                                              .project
+                                                              ?.name ??
+                                                          meeting.projectId,
+                                                      foremanName:
+                                                          _nameFor(
+                                                            meeting.foremanId,
+                                                          ) ??
+                                                          'Foreman',
+                                                      recorderDesignationLabel:
+                                                          localizedMeetingRecorder(
+                                                            l10n,
+                                                            meeting,
+                                                          ),
+                                                      activityNames: {
+                                                        for (final a
+                                                            in activitiesById
+                                                                .values)
+                                                          a.id: a.name,
+                                                      },
+                                                      pointTitles: {
+                                                        for (final p
+                                                            in pointsById
+                                                                .values)
+                                                          p.id: p.title,
+                                                      },
+                                                      pointNotes: {
+                                                        for (final n
+                                                            in notesByPointId
+                                                                .values)
+                                                          n.meetingPointId:
+                                                              n.note,
+                                                      },
+                                                      foremanPoints:
+                                                          foremanPoints,
+                                                      attendance: attendance,
+                                                      concerns: concerns,
+                                                      correctiveActions:
+                                                          actions,
+                                                      nameFor: _nameFor,
+                                                    ),
+                                                  ),
                                                 ),
                                           ),
                                           const SizedBox(height: AppSpacing.md),
@@ -801,7 +794,7 @@ class _DailySafetyMeetingSummaryScreenState
                                               _InfoRow(
                                                 l10n.dsmForeman,
                                                 '${_nameFor(meeting.foremanId) ?? meeting.foremanId}'
-                                                '${localizedRecorderDesignation(l10n, meeting.recorderDesignation).isEmpty ? '' : ' · ${localizedRecorderDesignation(l10n, meeting.recorderDesignation)}'}',
+                                                '${localizedMeetingRecorder(l10n, meeting).isEmpty ? '' : ' · ${localizedMeetingRecorder(l10n, meeting)}'}',
                                               ),
                                               _InfoRow(
                                                 l10n.dsmStatus,

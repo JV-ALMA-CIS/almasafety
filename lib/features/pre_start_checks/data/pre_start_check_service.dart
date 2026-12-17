@@ -33,12 +33,16 @@ class PreStartCheckService {
     this._outbox,
     this._preferences,
     this._now,
+    this._crew = const {},
   }) : _injected = functions;
 
   final FirebaseFunctions? _injected;
   final Outbox? _outbox;
   final Future<SharedPreferences> Function()? _preferences;
   final DateTime Function()? _now;
+
+  /// `CrewSession.payload` for a worker on their Foreman's device.
+  final Map<String, Object?> _crew;
 
   FirebaseFunctions? get _functions {
     if (_injected != null) return _injected;
@@ -69,12 +73,16 @@ class PreStartCheckService {
     try {
       final result = await _require()
           .httpsCallable('getMyPreStartCheck')
-          .call<Map<Object?, Object?>>({'organizationId': organizationId});
-      await _remember(key, result.data);
+          .call<Map<Object?, Object?>>({
+            'organizationId': organizationId,
+            ..._crew,
+          });
+      // Another person's questions are never kept on the Foreman's device.
+      if (_crew.isEmpty) await _remember(key, result.data);
       return MyPreStartCheck.fromMap(result.data);
     } catch (e) {
       if (Outbox.isConnectionError(e)) {
-        final remembered = await _remembered(key);
+        final remembered = _crew.isEmpty ? await _remembered(key) : null;
         if (remembered != null &&
             remembered.date == meetingDate((_now ?? DateTime.now)())) {
           return remembered;

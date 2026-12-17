@@ -3,10 +3,12 @@ import 'dart:typed_data';
 
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import '../../../core/constants/firestore_paths.dart';
 import '../../corrective_actions/domain/corrective_action_evidence.dart';
 import '../../../core/errors/app_exception.dart';
 import '../../../core/services/firestore_service.dart';
+import '../../../core/services/storage_service.dart';
 import '../../organizations/data/organization_admin_service.dart';
 
 /// Client for the incident callables in `functions/src/incident_callable.ts`
@@ -19,13 +21,16 @@ class IncidentService {
     FirebaseFunctions? functions,
     FirestoreService? firestoreService,
     Outbox? outbox,
+    StorageService? storageService,
   }) : _injected = functions,
+       _storageService = storageService ?? StorageService(),
        _firestoreService = firestoreService ?? FirestoreService(),
        _outbox = outbox ?? Outbox.instance;
 
   final FirebaseFunctions? _injected;
   final FirestoreService _firestoreService;
   final Outbox _outbox;
+  final StorageService _storageService;
 
   FirebaseFunctions _require() {
     final injected = _injected;
@@ -167,6 +172,85 @@ class IncidentService {
     'incidentId': incidentId,
     'rootCause': rootCause,
     'closingNotes': ?closingNotes,
+  });
+
+  /// A Foreman names the Safety Officer who shares their account; shown on
+  /// what the account records from now on.
+  Future<void> setOwnSafetyOfficerName({
+    required String organizationId,
+    required String name,
+  }) => _call<Object?>('setOwnSafetyOfficerName', {
+    'organizationId': organizationId,
+    'name': name,
+  });
+
+  /// The Foreman adds what was done about the incident.
+  Future<void> recordActionsTaken({
+    required String organizationId,
+    required String incidentId,
+    required String text,
+  }) => _call<Object?>('recordIncidentActionsTaken', {
+    'organizationId': organizationId,
+    'incidentId': incidentId,
+    'text': text,
+  });
+
+  /// The Safety Officer's report: saved, or sent to the Site Manager.
+  Future<void> saveReview({
+    required String organizationId,
+    required String incidentId,
+    required String text,
+    required bool send,
+  }) => _call<Object?>('saveIncidentReview', {
+    'organizationId': organizationId,
+    'incidentId': incidentId,
+    'text': text,
+    'send': send,
+  });
+
+  /// Uploads a file, then records it on the incident.
+  Future<void> addAttachment({
+    required String organizationId,
+    required String incidentId,
+    required String fileName,
+    required Uint8List bytes,
+    required String fileType,
+  }) async {
+    final attachmentId = _firestoreService.require
+        .collection(FirestorePaths.incidentsCollection(organizationId))
+        .doc()
+        .id;
+    final path = 'incidents/$incidentId/$attachmentId/$fileName';
+    final String downloadUrl;
+    try {
+      final ref = _storageService.orgRef(organizationId).child(path);
+      await ref.putData(bytes, SettableMetadata(contentType: fileType));
+      downloadUrl = await ref.getDownloadURL();
+    } on Object catch (e) {
+      throw DataException(
+        'The file did not finish uploading. Please try again.',
+        cause: e,
+      );
+    }
+    await _call<Object?>('addIncidentAttachment', {
+      'organizationId': organizationId,
+      'incidentId': incidentId,
+      'attachmentId': attachmentId,
+      'name': fileName,
+      'storagePath': 'organizations/$organizationId/$path',
+      'downloadUrl': downloadUrl,
+      'fileType': fileType,
+    });
+  }
+
+  Future<void> removeAttachment({
+    required String organizationId,
+    required String incidentId,
+    required String attachmentId,
+  }) => _call<Object?>('removeIncidentAttachment', {
+    'organizationId': organizationId,
+    'incidentId': incidentId,
+    'attachmentId': attachmentId,
   });
 
   Future<T> _call<T>(String name, [Map<String, Object?>? data]) async {

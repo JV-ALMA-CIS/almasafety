@@ -34,7 +34,7 @@ import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
 const FRESH_PASSWORD_SECONDS = 10 * 60;
 export const PIN_LOCK_AFTER = 5;
 export const PIN_PASSWORD_AFTER = 10;
-const PIN_LOCK_MINUTES = 15;
+export const PIN_LOCK_MINUTES = 15;
 const MAX_DEVICES = 10;
 
 /**
@@ -52,7 +52,7 @@ export function isObviousPin(pin: string): boolean {
  * @param {unknown} value the submitted PIN.
  * @return {string} the PIN, when it is four digits.
  */
-function pinArg(value: unknown): string {
+export function pinArg(value: unknown): string {
   if (typeof value !== "string" || !/^\d{4}$/.test(value)) {
     throw new HttpsError("invalid-argument", "The PIN is 4 digits.");
   }
@@ -64,7 +64,7 @@ function pinArg(value: unknown): string {
  * @param {string} salt its random salt.
  * @return {Buffer} the stored form.
  */
-function hashPin(pin: string, salt: string): Buffer {
+export function hashPin(pin: string, salt: string): Buffer {
   return scryptSync(pin, salt, 32);
 }
 
@@ -72,7 +72,7 @@ function hashPin(pin: string, salt: string): Buffer {
  * @param {string} secret a device secret (already random, so no salt).
  * @return {Buffer} the stored form.
  */
-function hashSecret(secret: string): Buffer {
+export function hashSecret(secret: string): Buffer {
   return createHash("sha256").update(secret).digest();
 }
 
@@ -81,7 +81,7 @@ function hashSecret(secret: string): Buffer {
  * @param {Buffer} actual the hash to compare.
  * @return {boolean} whether they match, in constant time.
  */
-function sameHash(storedHex: unknown, actual: Buffer): boolean {
+export function sameHash(storedHex: unknown, actual: Buffer): boolean {
   if (typeof storedHex !== "string") return false;
   const stored = Buffer.from(storedHex, "hex");
   return stored.length === actual.length && timingSafeEqual(stored, actual);
@@ -146,7 +146,11 @@ async function trustDevice(
   return {deviceId: deviceRef.id, deviceSecret};
 }
 
-/** The signed-in person chooses (or changes) their own PIN. */
+/**
+ * The signed-in person chooses (or changes) their own PIN. With
+ * `trustDevice: false` (a worker at their Foreman's device) the device
+ * does not become one they can sign in on.
+ */
 export const setLoginPin = onCall(async (request) => {
   const uid = await requireFreshPassword(request);
   const pin = pinArg((request.data ?? {}).pin);
@@ -174,6 +178,7 @@ export const setLoginPin = onCall(async (request) => {
     createdAt: FieldValue.serverTimestamp(),
   });
   await batch.commit();
+  if ((request.data ?? {}).trustDevice === false) return {saved: true};
   return trustDevice(pinRef);
 });
 

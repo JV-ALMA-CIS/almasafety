@@ -43,7 +43,15 @@ class ReportIncidentScreen extends StatefulWidget {
     this.now,
     this.organizationId,
     this.siteRepository,
+    this.onlySiteId,
+    this.nearMissForm,
   });
+
+  /// The one site a worker on their Foreman's device reports at.
+  final String? onlySiteId;
+
+  /// The near-miss form to offer instead of the usual one.
+  final WidgetBuilder? nearMissForm;
 
   /// The organization to report in — passed by a System Administrator's
   /// [IncidentsScreen], who has no organization of their own. Everyone else
@@ -197,7 +205,9 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
       isPlatformAdministrator:
           session.profile?.isPlatformAdministrator ?? false,
       role: session.activeMembership?.role,
-      assignedSiteIds: session.activeMembership?.siteIds ?? const [],
+      assignedSiteIds: widget.onlySiteId != null
+          ? [widget.onlySiteId!]
+          : session.activeMembership?.siteIds ?? const [],
     );
 
     Widget body;
@@ -303,7 +313,7 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _NearMissLink(siteId: _siteId),
+                    _NearMissLink(siteId: _siteId, form: widget.nearMissForm),
                     const SizedBox(height: AppSpacing.sm),
                     ChoiceList<IncidentType>(
                       items: [
@@ -464,9 +474,10 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
 /// hazard report of kind near-miss. Opens it with near-miss chosen and the
 /// same site.
 class _NearMissLink extends StatelessWidget {
-  const _NearMissLink({required this.siteId});
+  const _NearMissLink({required this.siteId, this.form});
 
   final String? siteId;
+  final WidgetBuilder? form;
 
   @override
   Widget build(BuildContext context) {
@@ -480,10 +491,12 @@ class _NearMissLink extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         onTap: () => Navigator.of(context).pushReplacement(
           MaterialPageRoute<void>(
-            builder: (_) => ReportHazardScreen(
-              initialKind: HazardKind.nearMiss,
-              initialSiteId: siteId,
-            ),
+            builder:
+                form ??
+                (_) => ReportHazardScreen(
+                  initialKind: HazardKind.nearMiss,
+                  initialSiteId: siteId,
+                ),
           ),
         ),
         child: Padding(
