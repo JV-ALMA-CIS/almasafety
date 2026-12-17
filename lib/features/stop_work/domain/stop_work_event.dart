@@ -37,6 +37,24 @@ enum StopWorkCaller {
   }
 }
 
+/// A danger everyone on the site must be told about at once — the ids
+/// `site_emergency_alert.ts` accepts.
+enum EmergencyKind {
+  fire,
+  collapse,
+  water,
+  storm,
+  electrical,
+  other;
+
+  static EmergencyKind? tryFromId(Object? id) {
+    for (final value in values) {
+      if (value.name == id) return value;
+    }
+    return null;
+  }
+}
+
 /// What may be recorded as done in an emergency — the ids
 /// `stop_work_callable.ts` accepts.
 enum EmergencyAction {
@@ -133,6 +151,27 @@ class StopWorkHeadcount {
   ]..sort((a, b) => (a.name ?? '').compareTo(b.name ?? ''));
 }
 
+/// Someone else who raised the same emergency, and what they added.
+class AlsoRaised {
+  const AlsoRaised({this.name, this.location, this.details, this.at});
+
+  final String? name;
+  final String? location;
+  final String? details;
+  final DateTime? at;
+
+  static List<AlsoRaised> listFrom(Object? raw) => [
+    for (final item in raw is List ? raw : const <Object?>[])
+      if (item is Map)
+        AlsoRaised(
+          name: item['name'] as String?,
+          location: item['location'] as String?,
+          details: item['details'] as String?,
+          at: (item['at'] as Timestamp?)?.toDate(),
+        ),
+  ];
+}
+
 /// One stop of work at a site: `organizations/{org}/stop_work_events/{id}`.
 /// Written only by `functions/src/stop_work_callable.ts`; never deleted.
 class StopWorkEvent {
@@ -157,6 +196,8 @@ class StopWorkEvent {
     this.resumptionNote,
     this.emergency,
     this.headcounts = const [],
+    this.emergencyKind,
+    this.alsoRaisedBy = const [],
   });
 
   final String id;
@@ -191,6 +232,12 @@ class StopWorkEvent {
   /// What happened, or null until it is recorded.
   final StopWorkEmergency? emergency;
   final List<StopWorkHeadcount> headcounts;
+
+  /// Set when this is an emergency everyone on the site was alerted to.
+  final EmergencyKind? emergencyKind;
+
+  /// Others who raised the same emergency.
+  final List<AlsoRaised> alsoRaisedBy;
 
   /// Throws a [FormatException] on a record without its core fields. A
   /// status this app does not know counts as still stopped.
@@ -232,6 +279,8 @@ class StopWorkEvent {
       resumptionNote: text(data['resumptionNote']),
       emergency: StopWorkEmergency.fromMap(data['emergency']),
       headcounts: StopWorkHeadcount.listFrom(data['headcounts']),
+      emergencyKind: EmergencyKind.tryFromId(data['emergencyKind']),
+      alsoRaisedBy: AlsoRaised.listFrom(data['alsoRaisedBy']),
     );
   }
 }

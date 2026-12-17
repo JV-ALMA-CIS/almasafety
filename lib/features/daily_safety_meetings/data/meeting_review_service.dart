@@ -18,6 +18,7 @@ class OversightRow {
     required this.state,
     required this.submissionCount,
     this.correctionReason,
+    this.summary,
   });
 
   final String siteId;
@@ -33,6 +34,9 @@ class OversightRow {
   final String state;
   final int submissionCount;
   final String? correctionReason;
+
+  /// The summary of a meeting that has been sent; null before that.
+  final String? summary;
 
   bool get needsAttention =>
       state == 'missing' || state == 'overdue' || state == 'returned';
@@ -67,6 +71,7 @@ class OversightRow {
     state: m['state'] as String? ?? 'missing',
     submissionCount: (m['submissionCount'] as num?)?.toInt() ?? 0,
     correctionReason: m['correctionReason'] as String?,
+    summary: m['summary'] as String?,
   );
 }
 
@@ -119,6 +124,15 @@ class MeetingReviewService {
     'meetingId': meetingId,
     'reason': reason,
   });
+
+  /// Safety Officer: changes the summary of a sent meeting before
+  /// publishing it. The Foreman's own version stays in the submission.
+  Future<void> setSummary(String org, String meetingId, String summary) =>
+      _call('setMeetingSummary', {
+        'organizationId': org,
+        'meetingId': meetingId,
+        'summary': summary,
+      });
 
   /// Safety Officer: publish a submitted meeting to the Site Manager.
   Future<void> publish(String org, String meetingId) => _call(

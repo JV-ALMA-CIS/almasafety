@@ -330,6 +330,8 @@ export interface OversightRow {
   state: string;
   submissionCount: number;
   correctionReason: string | null;
+  /** The summary of a submitted meeting, read before publishing it. */
+  summary: string | null;
 }
 
 /**
@@ -400,7 +402,9 @@ export const getMeetingOversight = onCall(async (request) => {
         date: g.date, foremanUid: g.foremanUid, foremanName: "",
         meetingId: ids[i], activityNames: Array.from(g.activityNames).sort(),
         state, submissionCount: Number(m?.submissionCount ?? 0),
-        correctionReason: m?.correction?.reason ?? null});
+        correctionReason: m?.correction?.reason ?? null,
+        summary: m?.status === "completed" &&
+          typeof m.summary === "string" ? m.summary : null});
     });
   }
   const names = new Map<string, string>();

@@ -1,3 +1,4 @@
+import '../../stop_work/presentation/raise_emergency_screen.dart';
 import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'safety_reports_card.dart';
@@ -132,6 +133,8 @@ class WorkerDashboardScreen extends StatelessWidget {
           icon: Icons.engineering,
         ),
         const SizedBox(height: AppSpacing.md),
+        const EmergencyButton(),
+        const SizedBox(height: AppSpacing.sm),
         // Always within reach: one button for anything wrong on site — the
         // chooser behind it files a hazard, near-miss or incident.
         const ReportSafetyIssueButton(),

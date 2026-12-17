@@ -214,6 +214,11 @@ class StopWorkCard extends StatelessWidget {
       onTap: onTap,
       dimmed: !event.isStopped,
       badges: [
+        if (event.emergencyKind case final kind?)
+          AccentBadge(
+            label: '${l10n.sosTitle}: ${kind.label(l10n)}',
+            color: kind.color,
+          ),
         AccentBadge(
           label: event.isStopped
               ? l10n.stopWorkStatusStopped

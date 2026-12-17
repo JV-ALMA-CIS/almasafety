@@ -268,6 +268,102 @@ describe("recordStopWork — anyone on site stops work", () => {
   });
 });
 
+describe("an emergency reaches everyone on the site", () => {
+  const raise = (uid, overrides = {}) => record(uid, {
+    description: undefined, severity: undefined, emergencyKind: "fire",
+    ...overrides});
+
+  test("a Worker raises one with no typing; the crew, Foremen, Site " +
+    "Manager and Safety Officers are told, nobody else", async () => {
+    await seedPerson("worker-3", JV, {role: "worker", siteIds: ["site-1"]});
+    await db.doc(`organizations/${JV}/sites/site-1`).set(
+      {emergency: {assemblyPoint: "Main gate"}}, {merge: true});
+    const {id} = await raise("worker-1");
+    const stop = await event(id);
+    expect(stop).toMatchObject({status: "stopped", severity: "critical",
+      emergencyKind: "fire", description: "FIRE",
+      baselineActivityItemId: null});
+    const sent = await notificationsFor(id);
+    expect(sent.map((n) => n.recipientUid).sort())
+      .toEqual(["foreman-1", "sm-1", "so-1", "so-2", "worker-3"]);
+    expect(sent[0].title)
+      .toBe("EMERGENCY / DHARURA: FIRE / MOTO - Rosslyn");
+    expect(sent[0].message).toContain("assembly point: Main gate");
+    expect(sent[0].message).toContain("Ondoka sasa");
+    expect(sent[0].message).not.toContain("sent late");
+  });
+
+  test("only at the person's own sites, and only a known kind", async () => {
+    await expect(raise("worker-1", {siteId: "site-2"}))
+      .rejects.toMatchObject({code: "permission-denied"});
+    await expect(raise("admin-1"))
+      .rejects.toMatchObject({code: "permission-denied"});
+    await expect(raise("worker-1", {emergencyKind: "party"}))
+      .rejects.toMatchObject({code: "invalid-argument"});
+  });
+
+  test("several people raising the same fire make one record and one " +
+    "alert; new details are kept and passed on", async () => {
+    const first = await raise("worker-1");
+    const before = (await notificationsFor(first.id)).length;
+    const second = await raise("foreman-1",
+      {clientSubmissionId: "outbox-0002"});
+    expect(second).toMatchObject({id: first.id, alreadyRecorded: true});
+    expect(await notificationsFor(first.id)).toHaveLength(before);
+    const third = await raise("sm-1", {description: "Two on the roof",
+      clientSubmissionId: "outbox-0003"});
+    await raise("sm-1", {description: "Two on the roof",
+      clientSubmissionId: "outbox-0003"});
+    expect(third.id).toBe(first.id);
+    const stop = await event(first.id);
+    expect(stop.alsoRaisedBy.map((o) => [o.uid, o.details])).toEqual([
+      ["foreman-1", null], ["sm-1", "Two on the roof"]]);
+    const extra = (await notificationsFor(first.id))
+      .filter((n) => n.title.includes("more information"));
+    expect(extra.map((n) => n.recipientUid).sort())
+      .toEqual(["foreman-1", "so-1", "so-2"]);
+    expect(extra[0].message).toContain("Two on the roof");
+  });
+
+  test("a different emergency, or one long after, is its own record",
+    async () => {
+      const fire = await raise("worker-1");
+      const water = await raise("foreman-1", {emergencyKind: "water"});
+      expect(water.id).not.toBe(fire.id);
+      await db.doc(`organizations/${JV}/stop_work_events/${fire.id}`)
+        .update({recordedAt: new Date(Date.now() - 31 * 60000)});
+      expect((await raise("foreman-1")).id).not.toBe(fire.id);
+    });
+
+  test("one sent late still alerts everyone, and says when it was raised",
+    async () => {
+      const {id} = await raise("worker-1",
+        {raisedAt: new Date(Date.now() - 3600000).toISOString()});
+      const sent = await notificationsFor(id);
+      expect(sent.map((n) => n.recipientUid)).toContain("foreman-1");
+      expect(sent[0].message).toMatch(/Raised at \d\d:\d\d, sent late/);
+      expect((await raise("foreman-1", {emergencyKind: "storm",
+        raisedAt: "not a time"})).alreadyRecorded).toBe(false);
+    });
+
+  test("the crew gets the all-clear too, from a Safety Officer only",
+    async () => {
+      const {id} = await raise("foreman-1");
+      await recordStopWorkEmergency.run(callRequest("foreman-1", {
+        organizationId: JV, stopWorkId: id, danger: false, actions: [],
+        hurtCount: 0, hospitalCount: 0}));
+      const resume = (uid) => authorizeStopWorkResumption.run(
+        callRequest(uid, {organizationId: JV, stopWorkId: id,
+          resumptionNote: "Small bin fire, put out."}));
+      await expect(resume("foreman-1"))
+        .rejects.toMatchObject({code: "permission-denied"});
+      await resume("so-1");
+      const clear = (await notificationsFor(id))
+        .filter((n) => n.title.startsWith("Work may resume"));
+      expect(clear.map((n) => n.recipientUid)).toContain("worker-1");
+    });
+});
+
 describe("reportedBy — who originally called the stop", () => {
   test("is optional and null when absent", async () => {
     const {id} = await record("foreman-1");

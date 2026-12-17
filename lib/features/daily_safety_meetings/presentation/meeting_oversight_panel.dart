@@ -189,9 +189,35 @@ class _MeetingOversightPanelState extends State<MeetingOversightPanel> {
           icon: Icons.undo,
           text: l10n.ovReturnedReason(r.correctionReason!),
         ),
+      if (r.summary != null || r.state == 'submitted')
+        AccentDetail(icon: Icons.notes, text: r.summary ?? l10n.ovNoSummary),
     ],
     actions: [
-      if (widget.canPublish && r.state == 'submitted')
+      if (widget.canPublish && r.state == 'submitted') ...[
+        OutlinedButton.icon(
+          onPressed: _busy
+              ? null
+              : () async {
+                  final summary = await promptForText(
+                    context,
+                    title: l10n.ovEditSummary,
+                    label: l10n.ovSummaryLabel,
+                    initial: r.summary ?? '',
+                    maxLength: 2000,
+                  );
+                  if (summary == null || summary == r.summary) return;
+                  await _act(
+                    l10n.ovSummarySaved,
+                    () => _service.setSummary(
+                      widget.organizationId,
+                      r.meetingId,
+                      summary,
+                    ),
+                  );
+                },
+          icon: const Icon(Icons.edit),
+          label: Text(l10n.ovEditSummary),
+        ),
         ElevatedButton(
           onPressed: _busy
               ? null
@@ -201,6 +227,7 @@ class _MeetingOversightPanelState extends State<MeetingOversightPanel> {
                 ),
           child: Text(l10n.ovPublish),
         ),
+      ],
       if (widget.canReview && r.state == 'published') ...[
         TextButton(
           onPressed: _busy

@@ -340,3 +340,12 @@ Functions were deployed together.
 | Hosting | https://jva-safety.web.app; live `main.dart.js` identical to the local build (sha256 prefix `ff64ee8d`). It went live before the last 18 functions were current |
 | Google Cloud | The Google Maps Platform Weather API (`weather.googleapis.com`) was enabled on the project |
 | Not changed | Firestore rules, Firestore indexes, Storage rules, production data |
+
+## 2026-12-16 — Meeting recorders and 07:00/19:00 reminders (commit `0f7c457`)
+
+| Step | Result |
+|---|---|
+| Verification | Flutter: 1,775 tests passed. Server: 1,203 passed |
+| Functions | The three that use the changed code: `startScheduledMeeting`, `getMyFieldDay`, `sendDailyActivityReminders`, from a clean copy of the commit. Checked: latest ready revision equals latest created; the reminder job runs at `0 7,19 * * *` |
+| Hosting | https://jva-safety.web.app; live `main.dart.js` identical to the build (sha256 prefix `4f6e25909edf9d49`) |
+| Not changed | Firestore rules and indexes, Storage rules, production data |

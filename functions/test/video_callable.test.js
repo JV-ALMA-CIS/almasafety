@@ -1506,6 +1506,8 @@ describe("R4/P5 acceptance — five roles, synthetic, end to end", () => {
       {days: 1});
     expect(over.rows.find((r) => r.meetingId === id).state)
       .toBe("accepted");
+    expect(over.rows.find((r) => r.meetingId === id)).toHaveProperty(
+      "summary");
     // Attendance never satisfied learning (independence).
     expect((await requirement("worker-2")).status).toBe("required");
     expect((await requirement("worker-6")).status).toBe("required");

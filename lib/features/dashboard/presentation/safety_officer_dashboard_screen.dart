@@ -36,6 +36,7 @@ import '../../safety_plans/domain/safety_plan_models.dart';
 import '../../safety_reporting/presentation/report_safety_issue_screen.dart';
 import '../../stop_work/data/stop_work_repository.dart';
 import '../../stop_work/domain/stop_work_event.dart';
+import '../../stop_work/presentation/raise_emergency_screen.dart';
 import '../../work_schedule/data/safety_review_service.dart';
 import '../../work_schedule/domain/safety_review_models.dart';
 
@@ -203,6 +204,8 @@ class _SafetyOfficerDashboardScreenState
         if (organizationId == null)
           Text(l10n.dashSoNoOrganization, style: AppTextStyles.bodyMedium)
         else ...[
+          const EmergencyButton(),
+          const SizedBox(height: AppSpacing.md),
           _PlanReviewsCard(
             organizationId: organizationId,
             reviews: _planReviews,

@@ -65,6 +65,13 @@ void main() {
     );
   });
 
+  testWidgets('the emergency button comes first', (tester) async {
+    await openChooser(tester);
+    await tester.tap(find.text('EMERGENCY'));
+    await tester.pumpAndSettle();
+    expect(find.text('ALERT EVERYONE NOW'), findsOneWidget);
+  });
+
   testWidgets('a Worker can stop work from here', (tester) async {
     await openChooser(tester);
     await tester.tap(find.text('Work must STOP now'));
@@ -130,6 +137,7 @@ void main() {
       expect(find.text(sw.issueCouldTitle), findsOneWidget);
       expect(find.text(sw.issueNearlyTitle), findsOneWidget);
       expect(find.text(sw.issueActuallyTitle), findsOneWidget);
+      await tester.scrollUntilVisible(find.text(sw.issueNotSure), 200);
       expect(find.text(sw.issueNotSure), findsOneWidget);
       expect(find.text('Something COULD happen'), findsNothing);
       expect(tester.takeException(), isNull);

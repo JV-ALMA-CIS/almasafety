@@ -8,6 +8,7 @@ import '../../hazards/domain/hazard_kind.dart';
 import '../../hazards/presentation/report_hazard_screen.dart';
 import '../../incidents/presentation/report_incident_screen.dart';
 import '../../../core/widgets/mobile_title.dart';
+import '../../stop_work/presentation/raise_emergency_screen.dart';
 import '../../stop_work/presentation/record_stop_work_screen.dart';
 
 /// The single way in for anyone reporting something on site: **⚠️ Report
@@ -15,6 +16,7 @@ import '../../stop_work/presentation/record_stop_work_screen.dart';
 /// a "hazard" and an "incident" at the worst moment, it asks one plain
 /// question and opens the right form:
 ///
+/// - EMERGENCY → alerts everyone on the site at once,
 /// - ✋ Work must STOP now → Stop Work record (anyone on site),
 /// - ⚠️ Something COULD happen → hazard report,
 /// - 😮 Something NEARLY happened → hazard report of kind near-miss,
@@ -65,6 +67,8 @@ class ReportSafetyIssueScreen extends StatelessWidget {
         const SizedBox(height: AppSpacing.md),
         // First: it cannot wait. An administrator has no part in site work.
         if (organizationId == null) ...[
+          const EmergencyButton(),
+          const SizedBox(height: AppSpacing.sm),
           _IssueChoice(
             emoji: '✋',
             title: l10n.issueStopTitle,
@@ -196,7 +200,9 @@ class ReportSafetyIssueButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const color = AppColors.stop;
+    // Orange, so the red EMERGENCY button above it stands out.
+    const color = AppColors.hazards;
+    final onColor = AppColors.onColor(color);
     return Material(
       color: color,
       borderRadius: BorderRadius.circular(16),
@@ -222,20 +228,20 @@ class ReportSafetyIssueButton extends StatelessWidget {
                   children: [
                     Text(
                       context.l10n.navReportSafetyIssue,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: onColor,
                         fontSize: 18,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
                     Text(
                       context.l10n.issueButtonSubtitle,
-                      style: const TextStyle(color: Colors.white),
+                      style: TextStyle(color: onColor),
                     ),
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right, color: Colors.white),
+              Icon(Icons.chevron_right, color: onColor),
             ],
           ),
         ),

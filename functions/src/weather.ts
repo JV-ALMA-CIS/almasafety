@@ -216,3 +216,50 @@ export async function siteWeatherLines(
   }
   return weatherLines(await weather, town, when);
 }
+
+/** A storm warning looks this many hours ahead. */
+const STORM_HOURS = 3;
+
+/** The chance of a thunderstorm from which a site is warned, percent. */
+const STORM_PERCENT = 60;
+
+/**
+ * Whether hail or a likely thunderstorm is forecast in the next hours.
+ *
+ * @param {unknown} raw the service's hourly answer.
+ * @return {boolean} true when the site should be warned.
+ */
+export function stormIn(raw: unknown): boolean {
+  const all = (raw as {forecastHours?: unknown})?.forecastHours;
+  return Array.isArray(all) && all.slice(0, STORM_HOURS).some((h) =>
+    Number(h?.thunderstormProbability ?? 0) >= STORM_PERCENT ||
+    /HAIL|HEAVY_THUNDERSTORM/.test(String(h?.weatherCondition?.type ?? "")));
+}
+
+/**
+ * Whether a storm is expected soon at a site. Never throws: with no known
+ * town or no answer it is false, and nobody is warned by the app.
+ *
+ * @param {unknown} location the site's location text.
+ * @param {Map<string, Promise<boolean>>} cache one request per town and run.
+ * @return {Promise<boolean>} true when the site should be warned.
+ */
+export async function stormSoon(
+  location: unknown, cache: Map<string, Promise<boolean>>,
+): Promise<boolean> {
+  const town = townOf(location);
+  if (!town) return false;
+  let storm = cache.get(town);
+  if (!storm) {
+    const [lat, lon] = TOWNS[town];
+    storm = fetcher(`${URL}?location.latitude=${lat}` +
+      `&location.longitude=${lon}&hours=${STORM_HOURS}`)
+      .then(stormIn)
+      .catch((error) => {
+        logger.warn("The storm check could not run", {error: String(error)});
+        return false;
+      });
+    cache.set(town, storm);
+  }
+  return storm;
+}

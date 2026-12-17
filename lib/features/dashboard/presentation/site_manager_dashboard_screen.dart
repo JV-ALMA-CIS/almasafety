@@ -1,3 +1,4 @@
+import '../../stop_work/presentation/raise_emergency_screen.dart';
 import '../../../l10n/l10n.dart';
 import '../../../l10n/safety_labels.dart';
 import 'package:flutter/material.dart';
@@ -175,6 +176,8 @@ class _SiteManagerDashboardScreenState
             userName: sessionController.profile?.name,
             icon: Icons.engineering,
           ),
+          const SizedBox(height: AppSpacing.md),
+          const EmergencyButton(),
           const SizedBox(height: AppSpacing.md),
           SiteEmergencyContactsSection(
             organizationId: organizationId,

@@ -1190,6 +1190,71 @@ class AppLocalizationsEn extends AppLocalizations {
       'Something wrong, nearly happened, or happened';
 
   @override
+  String get sosTitle => 'EMERGENCY';
+
+  @override
+  String get sosButtonSubtitle =>
+      'Fire, falling roof, burst water, storm: alert everyone now';
+
+  @override
+  String get sosHeaderSubtitle =>
+      'Everyone on the site is alerted at once. Get to safety first.';
+
+  @override
+  String get sosWhat => 'What is happening?';
+
+  @override
+  String get sosFire => 'Fire';
+
+  @override
+  String get sosCollapse => 'Falling roof or structure';
+
+  @override
+  String get sosWater => 'Burst water or flood';
+
+  @override
+  String get sosStorm => 'Storm or hail';
+
+  @override
+  String get sosElectrical => 'Electrical danger';
+
+  @override
+  String get sosOther => 'Another danger';
+
+  @override
+  String get sosDetails =>
+      'Where, and is anyone trapped or hurt? (you can skip this)';
+
+  @override
+  String get sosDetailsHint => 'e.g. Second floor, near the stairs';
+
+  @override
+  String get sosSend => 'ALERT EVERYONE NOW';
+
+  @override
+  String get sosChoose => 'Choose what is happening and the site.';
+
+  @override
+  String get sosSent => 'Everyone on the site is being alerted';
+
+  @override
+  String get sosSentBody =>
+      'Also warn people by voice or siren: some may have no phone. Work is stopped until a Safety Officer says it is safe.';
+
+  @override
+  String get sosOffline =>
+      'NO SIGNAL: nobody has been alerted yet. Shout or sound the siren now, and call for help. This is saved and will be sent by itself when there is signal.';
+
+  @override
+  String get sosNotSent =>
+      'The alert was NOT sent. Shout or sound the siren now, then try again.';
+
+  @override
+  String sosAlsoRaised(String name) {
+    return 'Also raised by $name';
+  }
+
+  @override
   String get siteLoadFailed => 'Could not load your sites. Please try again.';
 
   @override
@@ -3121,6 +3186,19 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ovPublishedDone => 'Published to the Site Manager.';
+
+  @override
+  String get ovEditSummary => 'Edit summary';
+
+  @override
+  String get ovSummaryLabel => 'Summary of the meeting';
+
+  @override
+  String get ovSummarySaved =>
+      'Summary saved. The Foreman\'s own version is kept.';
+
+  @override
+  String get ovNoSummary => 'No summary was written.';
 
   @override
   String get ovStatePublished => 'Published — awaiting Site Manager acceptance';

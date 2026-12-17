@@ -14,15 +14,24 @@ import '../domain/safety_plan_models.dart';
 /// rule (required fields, citations, allowed values, states) is checked by
 /// the R2 callables, whose refusal messages the workspace shows.
 
-/// Asks for a required free-text reason. Null when cancelled.
+/// Asks for a required free text, starting from [initial]. Null when
+/// cancelled.
 Future<String?> promptForText(
   BuildContext context, {
   required String title,
   required String label,
   String? action,
+  String initial = '',
+  int? maxLength,
 }) => showDialog<String>(
   context: context,
-  builder: (_) => _TextPromptDialog(title: title, label: label, action: action),
+  builder: (_) => _TextPromptDialog(
+    title: title,
+    label: label,
+    action: action,
+    initial: initial,
+    maxLength: maxLength,
+  ),
 );
 
 class _TextPromptDialog extends StatefulWidget {
@@ -30,18 +39,22 @@ class _TextPromptDialog extends StatefulWidget {
     required this.title,
     required this.label,
     required this.action,
+    required this.initial,
+    required this.maxLength,
   });
 
   final String title;
   final String label;
   final String? action;
+  final String initial;
+  final int? maxLength;
 
   @override
   State<_TextPromptDialog> createState() => _TextPromptDialogState();
 }
 
 class _TextPromptDialogState extends State<_TextPromptDialog> {
-  final _controller = TextEditingController();
+  late final _controller = TextEditingController(text: widget.initial);
   String? _validationError;
 
   @override
@@ -59,6 +72,7 @@ class _TextPromptDialogState extends State<_TextPromptDialog> {
         controller: _controller,
         autofocus: true,
         maxLines: 4,
+        maxLength: widget.maxLength,
         decoration: InputDecoration(
           labelText: widget.label,
           errorText: _validationError,

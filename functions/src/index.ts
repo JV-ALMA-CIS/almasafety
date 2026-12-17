@@ -333,6 +333,7 @@ export {
   onPublishedEntryAssignmentChanged,
   sendSafetyAlert,
   sendDailyActivityReminders,
+  watchForStorms,
 } from "./alert_engine";
 
 // UPGRADE PHASE 3a: project induction (induction_callable.ts).

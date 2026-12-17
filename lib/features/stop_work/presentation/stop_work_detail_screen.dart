@@ -298,6 +298,11 @@ class _StopWorkDetailScreenState extends State<StopWorkDetailScreen> {
             icon: icon,
             color: color,
             chips: [
+              if (event.emergencyKind case final kind?)
+                FeatureChip(
+                  icon: kind.icon,
+                  label: '${l10n.sosTitle}: ${kind.label(l10n)}',
+                ),
               FeatureChip(
                 icon: icon,
                 label: event.isStopped
@@ -350,6 +355,22 @@ class _StopWorkDetailScreenState extends State<StopWorkDetailScreen> {
               ],
             ),
           ),
+          for (final other in event.alsoRaisedBy) ...[
+            const SizedBox(height: AppSpacing.sm),
+            AccentCard(
+              color: AppColors.hazards,
+              icon: Icons.campaign,
+              title: l10n.sosAlsoRaised(other.name ?? ''),
+              body: [?other.location, ?other.details].join(' - '),
+              details: [
+                if (other.at != null)
+                  AccentDetail(
+                    icon: Icons.schedule,
+                    text: formatStopWorkTime(other.at!),
+                  ),
+              ],
+            ),
+          ],
           if (event.isFromIncident) ...[
             const SizedBox(height: AppSpacing.sm),
             Text(l10n.stopWorkFromIncident, style: AppTextStyles.bodyMedium),

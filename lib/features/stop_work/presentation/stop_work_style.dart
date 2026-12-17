@@ -34,6 +34,35 @@ extension StopWorkCallerLabel on StopWorkCaller {
   };
 }
 
+extension EmergencyKindStyle on EmergencyKind {
+  String label(AppLocalizations l10n) => switch (this) {
+    EmergencyKind.fire => l10n.sosFire,
+    EmergencyKind.collapse => l10n.sosCollapse,
+    EmergencyKind.water => l10n.sosWater,
+    EmergencyKind.storm => l10n.sosStorm,
+    EmergencyKind.electrical => l10n.sosElectrical,
+    EmergencyKind.other => l10n.sosOther,
+  };
+
+  IconData get icon => switch (this) {
+    EmergencyKind.fire => Icons.local_fire_department,
+    EmergencyKind.collapse => Icons.foundation,
+    EmergencyKind.water => Icons.flood,
+    EmergencyKind.storm => Icons.thunderstorm,
+    EmergencyKind.electrical => Icons.electric_bolt,
+    EmergencyKind.other => Icons.warning,
+  };
+
+  Color get color => switch (this) {
+    EmergencyKind.fire => AppColors.stop,
+    EmergencyKind.collapse => AppColors.hazards,
+    EmergencyKind.water => AppColors.info,
+    EmergencyKind.storm => AppColors.learning,
+    EmergencyKind.electrical => AppColors.warning,
+    EmergencyKind.other => AppColors.people,
+  };
+}
+
 extension EmergencyActionLabel on EmergencyAction {
   String label(AppLocalizations l10n) => switch (this) {
     EmergencyAction.evacuated => l10n.stopWorkDidEvacuate,

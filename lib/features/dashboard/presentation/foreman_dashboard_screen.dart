@@ -1,3 +1,4 @@
+import '../../stop_work/presentation/raise_emergency_screen.dart';
 import '../../../l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import '../../../core/utils/meeting_date.dart';
@@ -206,6 +207,8 @@ class _ForemanDashboardScreenState extends State<ForemanDashboardScreen> {
           icon: Icons.groups,
         ),
         const SizedBox(height: AppSpacing.md),
+        const EmergencyButton(),
+        const SizedBox(height: AppSpacing.sm),
         const ReportSafetyIssueButton(),
         const SizedBox(height: AppSpacing.lg),
         DashboardSection(

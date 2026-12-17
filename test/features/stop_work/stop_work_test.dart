@@ -15,6 +15,7 @@ import 'package:jva_safety/features/organizations/data/site_repository.dart';
 import 'package:jva_safety/features/stop_work/data/stop_work_repository.dart';
 import 'package:jva_safety/features/stop_work/data/stop_work_service.dart';
 import 'package:jva_safety/features/stop_work/domain/stop_work_event.dart';
+import 'package:jva_safety/features/stop_work/presentation/raise_emergency_screen.dart';
 import 'package:jva_safety/features/stop_work/presentation/stop_work_screen.dart';
 import 'package:jva_safety/features/work_schedule/data/schedule_service.dart';
 import 'package:jva_safety/features/work_schedule/domain/schedule_models.dart';
@@ -82,6 +83,21 @@ class _Service extends StopWorkService {
     'activity': baselineActivityItemId,
     'calledBy': calledBy,
     'calledByName': calledByName,
+  });
+
+  @override
+  Future<void> raiseEmergency({
+    required String organizationId,
+    required String siteId,
+    required String submissionId,
+    required EmergencyKind kind,
+    required DateTime raisedAt,
+    String? details,
+  }) => _log({
+    'raise': kind,
+    'siteId': siteId,
+    'submissionId': submissionId,
+    'details': details,
   });
 
   @override
@@ -667,6 +683,125 @@ void main() {
     expect(find.text(sw.stopWorkWhoCalled), findsOneWidget);
   });
 
+  group('EMERGENCY', () {
+    Future<void> open(
+      WidgetTester tester,
+      _Service service, {
+      Size size = const Size(390, 844),
+      double textScale = 1,
+    }) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ChangeNotifierProvider<SessionController>(
+          create: (_) => _Session(AppRole.worker),
+          child: MaterialApp(
+            locale: TestLocale.locale,
+            supportedLocales: TestLocale.supported,
+            localizationsDelegates: TestLocale.delegates,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(textScale)),
+              child: TestLocale.builder(context, child),
+            ),
+            home: RaiseEmergencyScreen(
+              service: service,
+              siteRepository: SiteRepository(
+                firestoreService: FirestoreService(firestore: firestore),
+                organizationId: 'alpha',
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a Worker alerts everyone with two taps', (tester) async {
+      final service = _Service();
+      await open(tester, service);
+      await tester.tap(find.text('ALERT EVERYONE NOW'));
+      await tester.pumpAndSettle();
+      expect(service.calls, isEmpty);
+      expect(
+        find.text('Choose what is happening and the site.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Fire'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ALERT EVERYONE NOW'));
+      await tester.pumpAndSettle();
+      expect(service.calls.single['raise'], EmergencyKind.fire);
+      expect(service.calls.single['siteId'], 'site-1');
+      expect(service.calls.single['details'], isNull);
+      expect(
+        find.text('Everyone on the site is being alerted'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('with no signal it never claims anyone was alerted', (
+      tester,
+    ) async {
+      await open(tester, _Service(failWith: const SavedOfflineException()));
+      await tester.tap(find.text('Storm or hail'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ALERT EVERYONE NOW'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('nobody has been alerted yet'),
+        findsOneWidget,
+      );
+      expect(find.text('Everyone on the site is being alerted'), findsNothing);
+    });
+
+    testWidgets('a refused alert says so and can be sent again', (
+      tester,
+    ) async {
+      final service = _Service(failWith: const DataException('SYNTHETIC'));
+      await open(tester, service);
+      await tester.tap(find.text('Fire'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ALERT EVERYONE NOW'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('The alert was NOT sent'), findsOneWidget);
+      service.failWith = null;
+      await tester.tap(find.text('ALERT EVERYONE NOW'));
+      await tester.pumpAndSettle();
+      expect(service.calls.map((c) => c['submissionId']).toSet(), hasLength(1));
+      expect(
+        find.text('Everyone on the site is being alerted'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('fits a small phone with large text', (tester) async {
+      await open(
+        tester,
+        _Service(),
+        size: const Size(320, 568),
+        textScale: 1.6,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    test('a stored emergency is read back, with who else raised it', () async {
+      await seedStop('fire');
+      final ref = firestore.doc('organizations/alpha/stop_work_events/fire');
+      await ref.update({
+        'emergencyKind': 'fire',
+        'alsoRaisedBy': [
+          {'name': 'SYNTHETIC B', 'details': 'Two on the roof'},
+        ],
+      });
+      final event = StopWorkEvent.fromFirestore(await ref.get());
+      expect(event.emergencyKind, EmergencyKind.fire);
+      expect(event.alsoRaisedBy.single.details, 'Two on the roof');
+    });
+  });
+
   test('the service sends what the callable accepts, through the '
       'outbox', () async {
     SharedPreferences.setMockInitialValues({});
@@ -700,6 +835,21 @@ void main() {
       'description': 'SYNTHETIC',
       'severity': 'critical',
       'reportedBy': {'name': 'SYNTHETIC Client', 'relationship': 'client'},
+    });
+    await service.raiseEmergency(
+      organizationId: 'alpha',
+      siteId: 'site-1',
+      submissionId: 'abcdefgh',
+      kind: EmergencyKind.water,
+      raisedAt: DateTime.utc(2026, 12, 16, 9),
+    );
+    expect(sent.last.$1, 'recordStopWork');
+    expect(sent.last.$2, {
+      'organizationId': 'alpha',
+      'siteId': 'site-1',
+      'clientSubmissionId': 'abcdefgh',
+      'emergencyKind': 'water',
+      'raisedAt': '2026-12-16T09:00:00.000Z',
     });
   });
 

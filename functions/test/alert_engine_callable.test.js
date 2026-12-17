@@ -558,6 +558,42 @@ describe("daily run: short safety reminders and occupant prompt", () => {
     expect(titles).toHaveLength(2);
   });
 
+  test("a storm warns the people at work today once, and only where one " +
+    "is forecast", async () => {
+    const weather = require("../lib/weather");
+    await seedToday({
+      "e-paint": entry("e-paint", "SYNTHETIC painting",
+        ["foreman-1", "worker-1"], groundReq),
+    });
+    await db.doc(`${O}/sites/site-1`).set(
+      {location: "SYNTHETIC Lane, Nairobi"}, {merge: true});
+    const storms = async (uid) => (await inbox(uid))
+      .filter((n) => n.title.startsWith("Storm may be coming"));
+    const at = new Date("2026-12-15T09:00:00Z");
+    const answer = (hour) => weather.setWeatherFetchForTesting(
+      async () => ({forecastHours: [hour]}));
+    try {
+      answer({thunderstormProbability: 20});
+      await engine.runStormWatch(at);
+      expect(await storms("worker-1")).toHaveLength(0);
+      answer({thunderstormProbability: 75});
+      await engine.runStormWatch(at);
+      await engine.runStormWatch(new Date("2026-12-15T10:00:00Z"));
+      expect(await storms("worker-1")).toHaveLength(1);
+      expect(await storms("foreman-1")).toHaveLength(1);
+      expect(await storms("so-1")).toHaveLength(1);
+      expect(await storms("worker-2")).toHaveLength(0);
+      expect(weather.stormIn({forecastHours: [
+        {weatherCondition: {type: "HAIL_SHOWERS"}}]})).toBe(true);
+      weather.setWeatherFetchForTesting(async () => {
+        throw new Error("SYNTHETIC outage");
+      });
+      await engine.runStormWatch(new Date("2026-12-16T09:00:00Z"));
+    } finally {
+      weather.setWeatherFetchForTesting(null);
+    }
+  });
+
   test("the reminder uses the town's weather", async () => {
     const weather = require("../lib/weather");
     weather.setWeatherFetchForTesting(async () => ({forecastHours: [{

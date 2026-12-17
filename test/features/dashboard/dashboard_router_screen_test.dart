@@ -320,6 +320,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text(sw.dashMyBriefings), findsOneWidget);
+      await tester.scrollUntilVisible(find.text(sw.dashTodaysMeeting), 200);
       expect(find.text(sw.dashTodaysMeeting), findsOneWidget);
       expect(find.text('My Briefings'), findsNothing);
     });
@@ -364,8 +365,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(find.text(sw.dashSafetyOverview), findsOneWidget);
       expect(find.text(sw.roleSafetyOfficer), findsWidgets);
+      await tester.scrollUntilVisible(find.text(sw.dashSafetyOverview), 200);
+      expect(find.text(sw.dashSafetyOverview), findsOneWidget);
       for (final label in [
         sw.dashKpiOpenHazards,
         sw.dashKpiOpenIncidents,

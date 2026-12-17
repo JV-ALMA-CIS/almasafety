@@ -54,7 +54,8 @@
  * stop.
  */
 
-import {FieldValue, getFirestore} from "firebase-admin/firestore";
+import {FieldValue, Timestamp, getFirestore} from
+  "firebase-admin/firestore";
 import {logger} from "firebase-functions";
 import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
 import {createNotification} from "./notification_callable";
@@ -67,6 +68,13 @@ import {
   hasRoleCapability,
   RoleCapability,
 } from "./permissions";
+import {
+  EMERGENCY_KINDS,
+  EmergencyKind,
+  SAME_EMERGENCY_MS,
+  emergencyAlert,
+  emergencyName,
+} from "./site_emergency_alert";
 
 export const STOP_WORK_SEVERITIES = [
   "low",
@@ -77,6 +85,38 @@ export const STOP_WORK_SEVERITIES = [
 type StopWorkSeverity = (typeof STOP_WORK_SEVERITIES)[number];
 
 const COLLECTION = "stop_work_events";
+
+/**
+ * Reads the optional `emergencyKind` argument: an emergency rather than an
+ * ordinary stop.
+ *
+ * @param {CallableRequest} request the incoming callable request.
+ * @return {EmergencyKind | null} the kind, or null.
+ */
+function optionalEmergencyKind(request: CallableRequest):
+  EmergencyKind | null {
+  const value = (request.data ?? {}).emergencyKind;
+  if (value === undefined || value === null) return null;
+  if (!(EMERGENCY_KINDS as readonly unknown[]).includes(value)) {
+    throw new HttpsError("invalid-argument",
+      "emergencyKind must be one of: " + EMERGENCY_KINDS.join(", "));
+  }
+  return value as EmergencyKind;
+}
+
+/**
+ * When the person raised the emergency, by their phone; null when absent
+ * or unreadable (it must never stop the alert).
+ *
+ * @param {CallableRequest} request the incoming callable request.
+ * @return {Date | null} the time.
+ */
+function optionalRaisedAt(request: CallableRequest): Date | null {
+  const value = (request.data ?? {}).raisedAt;
+  if (typeof value !== "string") return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
 
 /** How the original reporter of a stop relates to the site. */
 export const STOP_WORK_REPORTER_RELATIONSHIPS = [
@@ -386,15 +426,18 @@ function auditEntry(event: {
 /**
  * Who is told about a stop at [siteId]: active Safety Officers and Site
  * Managers of the organization, and active Foremen assigned to the site —
- * each with an ACTIVE account.
+ * each with an ACTIVE account. An EMERGENCY, and its all-clear, also go to
+ * the site's crew.
  *
  * @param {string} organizationId the organization.
  * @param {string} siteId the site.
+ * @param {boolean} [withCrew] whether the site's Workers are told too.
  * @return {Promise<string[]>} their uids, without duplicates.
  */
 export async function stopWorkRecipients(
   organizationId: string,
-  siteId: string
+  siteId: string,
+  withCrew = false
 ): Promise<string[]> {
   const memberships = await getFirestore()
     .collectionGroup("memberships")
@@ -408,7 +451,8 @@ export async function stopWorkRecipients(
     const wanted =
       data.role === "safetyOfficer" ||
       data.role === "siteManager" ||
-      (data.role === "foreman" && siteIds.includes(siteId));
+      ((data.role === "foreman" || (withCrew && data.role === "worker")) &&
+        siteIds.includes(siteId));
     const uid = doc.ref.parent.parent?.id;
     if (wanted && uid) uids.add(uid);
   }
@@ -594,19 +638,32 @@ async function loadEvent(
 /**
  * Records a stop of work at a site. A Worker or Foreman may record one at
  * their own sites; a Site Manager or Safety Officer at any site.
+ *
+ * With `emergencyKind` it is an EMERGENCY (`site_emergency_alert.ts`): the
+ * whole site stops, the severity is critical, no description is needed, and
+ * the crew is alerted as well. Several people pressing the button for the
+ * same emergency make ONE record and one alert; details a later person adds
+ * are kept and passed on.
  */
 export const recordStopWork = onCall(async (request) => {
   const organizationId = requireText(request, "organizationId");
   const siteId = requireText(request, "siteId");
-  const description = requireText(request, "description", 2000);
-  const severity = requireSeverity(request);
-  const activityId = optionalText(request, "activityId");
+  const emergencyKind = optionalEmergencyKind(request);
+  const details = emergencyKind ?
+    optionalText(request, "description", 2000) : null;
+  const description = emergencyKind ?
+    details ?? emergencyName(emergencyKind) :
+    requireText(request, "description", 2000);
+  const severity = emergencyKind ? "critical" : requireSeverity(request);
+  const activityId = emergencyKind ? null :
+    optionalText(request, "activityId");
   // R3: the published-baseline activity the stop applies to. Without one,
   // the stop applies to the whole site (and blocks all its scheduled work).
-  const baselineActivityItemId = optionalText(request,
-    "baselineActivityItemId");
+  const baselineActivityItemId = emergencyKind ? null :
+    optionalText(request, "baselineActivityItemId");
   const location = optionalText(request, "location");
   const clientSubmissionId = optionalSubmissionId(request);
+  const raisedAt = optionalRaisedAt(request);
 
   const actor = await requireActor(
     request,
@@ -657,15 +714,41 @@ export const recordStopWork = onCall(async (request) => {
     collection.doc(`${actor.uid}_${clientSubmissionId}`) :
     collection.doc();
 
-  const created = await db.runTransaction(async (transaction) => {
+  const {id, created, added} = await db.runTransaction(async (
+    transaction): Promise<{id: string; created: boolean; added: boolean}> => {
     const existing = await transaction.get(ref);
-    if (existing.exists) return false;
+    if (existing.exists) return {id: ref.id, created: false, added: false};
+    // "Other" may be a different danger each time, so it is never merged.
+    const same = emergencyKind && emergencyKind !== "other" ?
+      (await transaction.get(collection.where("siteId", "==", siteId)
+        .where("status", "==", "stopped"))).docs.find((doc) =>
+        doc.data().emergencyKind === emergencyKind &&
+        Date.now() - (doc.data().recordedAt?.toMillis?.() ?? 0) <
+          SAME_EMERGENCY_MS) : undefined;
+    if (same) {
+      const others = (same.data().alsoRaisedBy ?? []) as Array<{
+        submission: string}>;
+      const submission = ref.id;
+      if (others.some((o) => o.submission === submission)) {
+        return {id: same.id, created: false, added: false};
+      }
+      transaction.update(same.ref, {
+        alsoRaisedBy: FieldValue.arrayUnion({submission, uid: actor.uid,
+          name: actor.name, details, location, at: Timestamp.now()}),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      return {id: same.id, created: false,
+        added: details !== null || location !== null};
+    }
     const now = FieldValue.serverTimestamp();
     transaction.create(ref, {
       organizationId,
       projectId: typeof site.projectId === "string" ? site.projectId : null,
       siteId,
       siteName: typeof site.name === "string" ? site.name : null,
+      emergencyKind,
+      raisedAt: emergencyKind && raisedAt ? Timestamp.fromDate(raisedAt) :
+        null,
       activityId,
       baselineActivityItemId,
       location,
@@ -699,13 +782,38 @@ export const recordStopWork = onCall(async (request) => {
         severity,
         role: actor.role,
         reportedByRelationship: reportedBy?.relationship ?? null,
+        ...(emergencyKind ? {emergencyKind} : {}),
       },
     });
     transaction.set(audit.ref, audit.data);
-    return true;
+    return {id: ref.id, created: true, added: false};
   });
 
-  if (created) {
+  const siteName = typeof site.name === "string" ? site.name : "site";
+  if (created && emergencyKind) {
+    const assemblyPoint: unknown = site.emergency?.assemblyPoint;
+    const alert = emergencyAlert({kind: emergencyKind, site: siteName,
+      details, location, by: actor.name, raisedAt,
+      assemblyPoint: typeof assemblyPoint === "string" &&
+        assemblyPoint.trim() ? assemblyPoint.trim() : null,
+      timeZone: siteTimeZone(site), now: new Date()});
+    await notifyAll(
+      organizationId,
+      (await stopWorkRecipients(organizationId, siteId, true))
+        .filter((uid) => uid !== actor.uid),
+      id, alert.title, alert.message, siteId
+    );
+  } else if (added) {
+    await notifyAll(
+      organizationId,
+      (await stopWorkRecipients(organizationId, siteId))
+        .filter((uid) => uid !== actor.uid),
+      id, `EMERGENCY - more information - ${siteName}`,
+      `${actor.name ?? "Someone"}: ` +
+        [location, details].filter(Boolean).join(" - ").slice(0, 500),
+      siteId
+    );
+  } else if (created) {
     const recipients = (
       await stopWorkRecipients(organizationId, siteId)
     ).filter((uid) => uid !== actor.uid);
@@ -721,7 +829,7 @@ export const recordStopWork = onCall(async (request) => {
     );
   }
 
-  return {id: ref.id, organizationId, alreadyRecorded: !created};
+  return {id, organizationId, alreadyRecorded: !created};
 });
 
 /**
@@ -1124,7 +1232,8 @@ export const authorizeStopWorkResumption = onCall(async (request) => {
   });
 
   const recipients = new Set(
-    await stopWorkRecipients(organizationId, event.siteId)
+    await stopWorkRecipients(organizationId, event.siteId,
+      Boolean(event.emergencyKind))
   );
   if (typeof event.recordedBy === "string") recipients.add(event.recordedBy);
   recipients.delete(actor.uid);

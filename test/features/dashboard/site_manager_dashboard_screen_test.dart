@@ -234,6 +234,7 @@ void main() {
 
     expect(find.text('Dashboard'), findsOneWidget);
     expect(find.text('Site KPIs'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('View briefing compliance'), 200);
     expect(find.text('Briefing Compliance'), findsOneWidget);
     expect(find.text('View briefing compliance'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Safety Reports'), 200);

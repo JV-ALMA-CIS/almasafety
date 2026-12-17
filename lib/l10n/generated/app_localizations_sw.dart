@@ -1198,6 +1198,71 @@ class AppLocalizationsSw extends AppLocalizations {
       'Kitu kibaya, kilichokaribia kutokea, au kilichotokea';
 
   @override
+  String get sosTitle => 'DHARURA';
+
+  @override
+  String get sosButtonSubtitle =>
+      'Moto, paa linaanguka, maji, dhoruba: waarifu wote sasa';
+
+  @override
+  String get sosHeaderSubtitle =>
+      'Watu wote kwenye eneo wanaarifiwa mara moja. Nenda mahali salama kwanza.';
+
+  @override
+  String get sosWhat => 'Nini kinatokea?';
+
+  @override
+  String get sosFire => 'Moto';
+
+  @override
+  String get sosCollapse => 'Paa au jengo linaanguka';
+
+  @override
+  String get sosWater => 'Maji yamepasuka au mafuriko';
+
+  @override
+  String get sosStorm => 'Dhoruba au mvua ya mawe';
+
+  @override
+  String get sosElectrical => 'Hatari ya umeme';
+
+  @override
+  String get sosOther => 'Hatari nyingine';
+
+  @override
+  String get sosDetails =>
+      'Wapi, na je kuna aliyenaswa au kuumia? (unaweza kuruka)';
+
+  @override
+  String get sosDetailsHint => 'mfano: Ghorofa ya pili, karibu na ngazi';
+
+  @override
+  String get sosSend => 'WAARIFU WOTE SASA';
+
+  @override
+  String get sosChoose => 'Chagua kinachotokea na eneo la kazi.';
+
+  @override
+  String get sosSent => 'Watu wote kwenye eneo wanaarifiwa';
+
+  @override
+  String get sosSentBody =>
+      'Pia waonye watu kwa sauti au king\'ora: wengine huenda hawana simu. Kazi imesimamishwa hadi Afisa wa Usalama aseme ni salama.';
+
+  @override
+  String get sosOffline =>
+      'HAKUNA MTANDAO: hakuna aliyearifiwa bado. Piga kelele au king\'ora sasa, na uite msaada. Imehifadhiwa na itatumwa yenyewe mtandao ukirudi.';
+
+  @override
+  String get sosNotSent =>
+      'Arifa HAIKUTUMWA. Piga kelele au king\'ora sasa, kisha jaribu tena.';
+
+  @override
+  String sosAlsoRaised(String name) {
+    return 'Pia imetolewa na $name';
+  }
+
+  @override
   String get siteLoadFailed =>
       'Imeshindwa kupakia maeneo yako. Tafadhali jaribu tena.';
 
@@ -3149,6 +3214,19 @@ class AppLocalizationsSw extends AppLocalizations {
 
   @override
   String get ovPublishedDone => 'Imetangazwa kwa Meneja wa Eneo.';
+
+  @override
+  String get ovEditSummary => 'Hariri muhtasari';
+
+  @override
+  String get ovSummaryLabel => 'Muhtasari wa mkutano';
+
+  @override
+  String get ovSummarySaved =>
+      'Muhtasari umehifadhiwa. Nakala ya Fomeni imehifadhiwa pia.';
+
+  @override
+  String get ovNoSummary => 'Hakuna muhtasari ulioandikwa.';
 
   @override
   String get ovStatePublished =>

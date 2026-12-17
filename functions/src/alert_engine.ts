@@ -49,6 +49,7 @@ import {
   DayWeather,
   UNKNOWN_WEATHER_LINES,
   siteWeatherLines,
+  stormSoon,
 } from "./weather";
 
 type Data = FirebaseFirestore.DocumentData;
@@ -789,3 +790,81 @@ export const sendDailyActivityReminders = onSchedule(
     const hour = new Date(now.getTime() + 3 * 3600000).getUTCHours();
     await runDailyActivityReminders(now, hour < 12 ? "morning" : "evening");
   });
+
+/**
+ * STORM WATCH: warns the people at work today when hail or a likely
+ * thunderstorm is forecast for their site's town in the next three hours.
+ * One warning per site and half day, so a long wet day does not repeat it.
+ * It is advice: only a person on site stops work or raises an emergency.
+ *
+ * @param {Date} now the time of the check.
+ */
+export async function runStormWatch(now: Date): Promise<void> {
+  const db = getFirestore();
+  const local = new Date(now.getTime() + 3 * 3600000).toISOString();
+  const day = local.slice(0, 10);
+  const half = Number(local.slice(11, 13)) < 12 ? "am" : "pm";
+  const cache = new Map<string, Promise<boolean>>();
+  for (const org of (await db.collection("organizations").get()).docs) {
+    const organizationId = org.id;
+    try {
+      const weeks = await db.collection(
+        `organizations/${organizationId}/work_schedules`)
+        .where("status", "==", "issued").get();
+      const bySite = new Map<string, Set<string>>();
+      for (const week of weeks.docs) {
+        const siteId: unknown = week.data().siteId;
+        if (typeof siteId !== "string" || !siteId) continue;
+        const entries = await week.ref.collection("entries")
+          .where("status", "==", "scheduled").get();
+        for (const entry of entries.docs) {
+          const days: unknown = entry.data().days;
+          if (!Array.isArray(days) || !days.includes(day)) continue;
+          const people = bySite.get(siteId) ?? new Set<string>();
+          const {foremanUid, crewUids} = entry.data();
+          for (const uid of [foremanUid, ...(crewUids ?? [])]) {
+            if (typeof uid === "string" && uid) people.add(uid);
+          }
+          bySite.set(siteId, people);
+        }
+      }
+      for (const [siteId, people] of bySite) {
+        const site = (await db.doc(
+          `organizations/${organizationId}/sites/${siteId}`).get()).data();
+        if (!await stormSoon(site?.location, cache)) continue;
+        const recipients = await eligibleRecipients(organizationId,
+          [...people, ...await safetyOfficersOf(organizationId)]);
+        const results = await Promise.allSettled(recipients.map((uid) =>
+          createNotification({
+            organizationId, recipientUid: uid, type: "safetyAlert",
+            title: "Storm may be coming / Dhoruba inaweza kuja - " +
+              `${site?.name ?? "your site"}`.slice(0, 80),
+            message: "Get ready to come down from heights and stop lifting. " +
+              "Tie down loose materials. If you see lightning or hail, take " +
+              "shelter in a strong building.\n" +
+              "Jitayarishe kushuka kutoka juu na kuacha kuinua mizigo. " +
+              "Funga vifaa vilivyolegea. Ukiona radi au mvua ya mawe, " +
+              "jikinge ndani ya jengo imara.\n" +
+              "Weather: Google Maps.",
+            relatedEntityType: "safetyAlert", relatedEntityId: siteId,
+            id: `storm-${siteId}-${day}-${half}-${uid}`
+              .replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 128),
+            urgent: true,
+            alert: {kind: "safetyAlert", siteId},
+          })));
+        const failed = results.filter((r) => r.status === "rejected").length;
+        if (failed > 0) {
+          logger.error("Storm warnings failed", {organizationId, siteId,
+            failed});
+        }
+      }
+    } catch (e) {
+      logger.error(`The storm watch failed for ${organizationId}`, e);
+    }
+  }
+}
+
+/** Every hour of the working day, 06:00 to 17:00 — see [runStormWatch]. */
+export const watchForStorms = onSchedule(
+  {schedule: "0 6-17 * * *", timeZone: "Africa/Nairobi"},
+  () => runStormWatch(new Date()));

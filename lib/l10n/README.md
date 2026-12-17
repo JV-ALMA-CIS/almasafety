@@ -15,7 +15,7 @@ Keys are grouped by prefix: `nav…` (menus, tabs, page titles), `role…`,
 `language…` and `signOut…`. Phase 3c adds `common…`, `error…`, `time…`,
 `hazard…`/`hz…` (hazards and near-misses), `incident…`/`inc…`/`reporting…`
 (incidents), `ca…`/`progress…` (corrective actions), `issue…` (the Report a
-Safety Issue chooser, including `issueStop…`), `person…` (person picker) and `emergency…`.
+Safety Issue chooser, including `issueStop…`), `person…` (person picker) and `emergency…`, `sos…` (the EMERGENCY button and its screen).
 Inspections add `inspection…`/`insp…` (inspections) and `def…` (Deficiency
 Log), and `loadError…` (the shared load-error view).
 Meetings add `meeting…` (weekly/monthly kinds, schedules, audiences and

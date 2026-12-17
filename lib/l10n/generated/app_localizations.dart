@@ -2006,6 +2006,120 @@ abstract class AppLocalizations {
   /// **'Something wrong, nearly happened, or happened'**
   String get issueButtonSubtitle;
 
+  /// The Emergency button and its screens.
+  ///
+  /// In en, this message translates to:
+  /// **'EMERGENCY'**
+  String get sosTitle;
+
+  /// The Emergency button and its screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Fire, falling roof, burst water, storm: alert everyone now'**
+  String get sosButtonSubtitle;
+
+  /// The Emergency button and its screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Everyone on the site is alerted at once. Get to safety first.'**
+  String get sosHeaderSubtitle;
+
+  /// The Emergency button and its screens.
+  ///
+  /// In en, this message translates to:
+  /// **'What is happening?'**
+  String get sosWhat;
+
+  /// The Emergency button and its screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Fire'**
+  String get sosFire;
+
+  /// The Emergency button and its screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Falling roof or structure'**
+  String get sosCollapse;
+
+  /// The Emergency button and its screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Burst water or flood'**
+  String get sosWater;
+
+  /// The Emergency button and its screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Storm or hail'**
+  String get sosStorm;
+
+  /// The Emergency button and its screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Electrical danger'**
+  String get sosElectrical;
+
+  /// The Emergency button and its screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Another danger'**
+  String get sosOther;
+
+  /// The Emergency button and its screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Where, and is anyone trapped or hurt? (you can skip this)'**
+  String get sosDetails;
+
+  /// The Emergency button and its screens.
+  ///
+  /// In en, this message translates to:
+  /// **'e.g. Second floor, near the stairs'**
+  String get sosDetailsHint;
+
+  /// The Emergency button and its screens.
+  ///
+  /// In en, this message translates to:
+  /// **'ALERT EVERYONE NOW'**
+  String get sosSend;
+
+  /// The Emergency button and its screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose what is happening and the site.'**
+  String get sosChoose;
+
+  /// The Emergency button and its screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Everyone on the site is being alerted'**
+  String get sosSent;
+
+  /// The Emergency button and its screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Also warn people by voice or siren: some may have no phone. Work is stopped until a Safety Officer says it is safe.'**
+  String get sosSentBody;
+
+  /// The Emergency button and its screens.
+  ///
+  /// In en, this message translates to:
+  /// **'NO SIGNAL: nobody has been alerted yet. Shout or sound the siren now, and call for help. This is saved and will be sent by itself when there is signal.'**
+  String get sosOffline;
+
+  /// The Emergency button and its screens.
+  ///
+  /// In en, this message translates to:
+  /// **'The alert was NOT sent. Shout or sound the siren now, then try again.'**
+  String get sosNotSent;
+
+  /// The Emergency button and its screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Also raised by {name}'**
+  String sosAlsoRaised(String name);
+
   /// Phase 3c: hazards, incidents and corrective actions.
   ///
   /// In en, this message translates to:
@@ -5275,6 +5389,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Published to the Site Manager.'**
   String get ovPublishedDone;
+
+  /// Daily meeting oversight: the Safety Officer edits the summary.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit summary'**
+  String get ovEditSummary;
+
+  /// Daily meeting oversight: the Safety Officer edits the summary.
+  ///
+  /// In en, this message translates to:
+  /// **'Summary of the meeting'**
+  String get ovSummaryLabel;
+
+  /// Daily meeting oversight: the Safety Officer edits the summary.
+  ///
+  /// In en, this message translates to:
+  /// **'Summary saved. The Foreman\'s own version is kept.'**
+  String get ovSummarySaved;
+
+  /// Daily meeting oversight: the Safety Officer edits the summary.
+  ///
+  /// In en, this message translates to:
+  /// **'No summary was written.'**
+  String get ovNoSummary;
 
   /// No description provided for @ovStatePublished.
   ///

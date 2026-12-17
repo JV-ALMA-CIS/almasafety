@@ -43,26 +43,47 @@ class StopWorkService {
     String? calledByName,
     StopWorkCaller? calledBy,
     String? calledByOrganization,
-  }) async {
+  }) => _send('Stop Work', {
+    'organizationId': organizationId,
+    'siteId': siteId,
+    'clientSubmissionId': submissionId,
+    'description': description,
+    'severity': severity.name,
+    'baselineActivityItemId': ?baselineActivityItemId,
+    'location': ?location,
+    if (calledBy != null && calledByName != null)
+      'reportedBy': {
+        'name': calledByName,
+        'relationship': calledBy.name,
+        'organizationName': ?calledByOrganization,
+      },
+  });
+
+  /// Raises an emergency: everyone on the site is alerted at once and the
+  /// whole site is stopped. [raisedAt] lets a late alert (no signal) say
+  /// when it was raised. Throws [SavedOfflineException] like [record].
+  Future<void> raiseEmergency({
+    required String organizationId,
+    required String siteId,
+    required String submissionId,
+    required EmergencyKind kind,
+    required DateTime raisedAt,
+    String? details,
+  }) => _send('EMERGENCY', {
+    'organizationId': organizationId,
+    'siteId': siteId,
+    'clientSubmissionId': submissionId,
+    'emergencyKind': kind.name,
+    'raisedAt': raisedAt.toUtc().toIso8601String(),
+    'description': ?details,
+  });
+
+  Future<void> _send(String label, Map<String, Object?> data) async {
     try {
       await _outbox.send(
         callable: 'recordStopWork',
-        label: 'Stop Work',
-        data: {
-          'organizationId': organizationId,
-          'siteId': siteId,
-          'clientSubmissionId': submissionId,
-          'description': description,
-          'severity': severity.name,
-          'baselineActivityItemId': ?baselineActivityItemId,
-          'location': ?location,
-          if (calledBy != null && calledByName != null)
-            'reportedBy': {
-              'name': calledByName,
-              'relationship': calledBy.name,
-              'organizationName': ?calledByOrganization,
-            },
-        },
+        label: label,
+        data: data,
         caller: _functions == null
             ? null
             : (name, data) async =>

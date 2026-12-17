@@ -1436,6 +1436,87 @@
   "@issueButtonSubtitle": {
     "description": "Phase 3c: hazards, incidents and corrective actions."
   },
+  "sosTitle": "EMERGENCY",
+  "@sosTitle": {
+    "description": "The Emergency button and its screens."
+  },
+  "sosButtonSubtitle": "Fire, falling roof, burst water, storm: alert everyone now",
+  "@sosButtonSubtitle": {
+    "description": "The Emergency button and its screens."
+  },
+  "sosHeaderSubtitle": "Everyone on the site is alerted at once. Get to safety first.",
+  "@sosHeaderSubtitle": {
+    "description": "The Emergency button and its screens."
+  },
+  "sosWhat": "What is happening?",
+  "@sosWhat": {
+    "description": "The Emergency button and its screens."
+  },
+  "sosFire": "Fire",
+  "@sosFire": {
+    "description": "The Emergency button and its screens."
+  },
+  "sosCollapse": "Falling roof or structure",
+  "@sosCollapse": {
+    "description": "The Emergency button and its screens."
+  },
+  "sosWater": "Burst water or flood",
+  "@sosWater": {
+    "description": "The Emergency button and its screens."
+  },
+  "sosStorm": "Storm or hail",
+  "@sosStorm": {
+    "description": "The Emergency button and its screens."
+  },
+  "sosElectrical": "Electrical danger",
+  "@sosElectrical": {
+    "description": "The Emergency button and its screens."
+  },
+  "sosOther": "Another danger",
+  "@sosOther": {
+    "description": "The Emergency button and its screens."
+  },
+  "sosDetails": "Where, and is anyone trapped or hurt? (you can skip this)",
+  "@sosDetails": {
+    "description": "The Emergency button and its screens."
+  },
+  "sosDetailsHint": "e.g. Second floor, near the stairs",
+  "@sosDetailsHint": {
+    "description": "The Emergency button and its screens."
+  },
+  "sosSend": "ALERT EVERYONE NOW",
+  "@sosSend": {
+    "description": "The Emergency button and its screens."
+  },
+  "sosChoose": "Choose what is happening and the site.",
+  "@sosChoose": {
+    "description": "The Emergency button and its screens."
+  },
+  "sosSent": "Everyone on the site is being alerted",
+  "@sosSent": {
+    "description": "The Emergency button and its screens."
+  },
+  "sosSentBody": "Also warn people by voice or siren: some may have no phone. Work is stopped until a Safety Officer says it is safe.",
+  "@sosSentBody": {
+    "description": "The Emergency button and its screens."
+  },
+  "sosOffline": "NO SIGNAL: nobody has been alerted yet. Shout or sound the siren now, and call for help. This is saved and will be sent by itself when there is signal.",
+  "@sosOffline": {
+    "description": "The Emergency button and its screens."
+  },
+  "sosNotSent": "The alert was NOT sent. Shout or sound the siren now, then try again.",
+  "@sosNotSent": {
+    "description": "The Emergency button and its screens."
+  },
+  "sosAlsoRaised": "Also raised by {name}",
+  "@sosAlsoRaised": {
+    "description": "The Emergency button and its screens.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "siteLoadFailed": "Could not load your sites. Please try again.",
   "@siteLoadFailed": {
     "description": "Phase 3c: hazards, incidents and corrective actions."
@@ -4072,6 +4153,22 @@
   "ovShortPublished": "published",
   "ovPublish": "Publish",
   "ovPublishedDone": "Published to the Site Manager.",
+  "ovEditSummary": "Edit summary",
+  "@ovEditSummary": {
+    "description": "Daily meeting oversight: the Safety Officer edits the summary."
+  },
+  "ovSummaryLabel": "Summary of the meeting",
+  "@ovSummaryLabel": {
+    "description": "Daily meeting oversight: the Safety Officer edits the summary."
+  },
+  "ovSummarySaved": "Summary saved. The Foreman's own version is kept.",
+  "@ovSummarySaved": {
+    "description": "Daily meeting oversight: the Safety Officer edits the summary."
+  },
+  "ovNoSummary": "No summary was written.",
+  "@ovNoSummary": {
+    "description": "Daily meeting oversight: the Safety Officer edits the summary."
+  },
   "ovStatePublished": "Published — awaiting Site Manager acceptance",
   "@ovShortAccepted": {
     "description": "Phase 3c: daily, weekly and monthly meetings."
