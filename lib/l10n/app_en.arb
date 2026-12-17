@@ -12906,6 +12906,37 @@
       }
     }
   },
+  "notifGroupAlerts": "Safety alerts ({count})",
+  "@notifGroupAlerts": {
+    "description": "Notifications page: what is listed.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "notifGroupBriefings": "Crew briefings ({count})",
+  "@notifGroupBriefings": {
+    "description": "Notifications page: what is listed.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "notifGroupOther": "Other ({count})",
+  "@notifGroupOther": {
+    "description": "Notifications page: what is listed.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "notifReadAll": "Read all",
+  "@notifReadAll": {
+    "description": "Notifications page: what is listed."
+  },
   "notifNoUnread": "No unread notifications — you are all caught up.",
   "@notifNoUnread": {
     "description": "Phase 3c: notifications and camera."

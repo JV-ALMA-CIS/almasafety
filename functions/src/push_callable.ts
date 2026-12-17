@@ -62,6 +62,13 @@ export const registerPushToken = onCall(async (request) => {
     typeof rawPlatform === "string" ? rawPlatform.slice(0, 20) : "unknown";
   const db = getFirestore();
   const mine = db.doc(`users/${uid}/push_tokens/${tokenId(token)}`);
+  // A browser goes on handing out a token after it has stopped working.
+  // Saving it would look registered while no alert ever pops up, so the
+  // app is told to get a new one.
+  if (pushAdapter.isLive && !await pushAdapter.isLive(token)) {
+    await mine.delete();
+    return {registered: false, renew: true};
+  }
   // The same device on anyone else's account (shared device; a sign-out
   // without signal) — it is now the caller's alone.
   const elsewhere = await db.collectionGroup("push_tokens")
@@ -138,12 +145,31 @@ export function pushRoute(type?: string | null, id?: string | null,
   return (type && ROUTES[type]) || "/notifications";
 }
 
-/** Error codes meaning a token will never work again. */
+/**
+ * Error codes meaning a token will never work again. NOT
+ * `messaging/invalid-argument`: that is also the answer to a message that is
+ * too long, and one such message removed every device it was sent to.
+ */
 export const DEAD_TOKEN_CODES = new Set([
   "messaging/registration-token-not-registered",
   "messaging/invalid-registration-token",
-  "messaging/invalid-argument",
 ]);
+
+/** The most of a message a pop-up carries; the whole text is in the app. */
+export const MAX_PUSH_BODY = 240;
+
+/**
+ * The start of [message], short enough for a pop-up. The push service
+ * refuses anything over 4 KB.
+ *
+ * @param {string} message the notification's text.
+ * @return {string} the pop-up's text.
+ */
+export function pushBody(message: string): string {
+  const body = message.replace(/\n{2,}/g, "\n").trim();
+  if (body.length <= MAX_PUSH_BODY) return body;
+  return body.slice(0, MAX_PUSH_BODY).replace(/\s+\S*$/, "") + "…";
+}
 
 /** The push content for one recipient — same as before P2a. */
 export interface PushContent {
@@ -178,10 +204,26 @@ export interface PushTokenResult {
  */
 export interface PushAdapter {
   send(tokens: string[], content: PushContent): Promise<PushTokenResult[]>;
+  /** Whether [token] still works. Sends nothing to the device. */
+  isLive?(token: string): Promise<boolean>;
 }
 
 /** The FCM adapter — the exact message P2a inherited, per token. */
 export const fcmPushAdapter: PushAdapter = {
+  async isLive(token) {
+    if (process.env.FIRESTORE_EMULATOR_HOST) return true;
+    try {
+      // A dry run: checked by the service, never delivered.
+      await getMessaging().send({token, data: {check: "1"}}, true);
+      return true;
+    } catch (e) {
+      const code = String((e as {code?: unknown})?.code ?? "");
+      // This tiny message is valid, so here an invalid argument IS the
+      // token. Anything else (e.g. the network) says nothing about it.
+      return !(DEAD_TOKEN_CODES.has(code) ||
+        code === "messaging/invalid-argument");
+    }
+  },
   async send(tokens, content) {
     const route = pushRoute(content.relatedEntityType,
       content.relatedEntityId, content.route);
@@ -189,7 +231,7 @@ export const fcmPushAdapter: PushAdapter = {
     const link = `https://${project}.web.app/#${route}`;
     const response = await getMessaging().sendEachForMulticast({
       tokens,
-      notification: {title: content.title, body: content.message},
+      notification: {title: content.title, body: pushBody(content.message)},
       data: {
         route,
         urgent: content.urgent ? "1" : "0",
@@ -200,6 +242,8 @@ export const fcmPushAdapter: PushAdapter = {
           {organizationId: content.organizationId} : {}),
       },
       webpush: {
+        // Without this a resting phone may hold the pop-up back.
+        headers: {Urgency: "high"},
         // Clicks are handled in web/firebase-messaging-sw.js (opens the
         // page on whichever address the app is used from); this link is
         // only the fallback.

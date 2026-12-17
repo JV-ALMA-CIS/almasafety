@@ -40,6 +40,7 @@ import {onDocumentUpdated, onDocumentWritten} from
   "firebase-functions/v2/firestore";
 import {onSchedule} from "firebase-functions/v2/scheduler";
 import {AlertKind, listMessage} from "./alert_model";
+import {crewLines, isForCrew} from "./crew_text";
 import {createNotification} from "./notification_callable";
 import {eligibleRecipients} from "./notification_pipeline";
 import {foremenAt, managersOf, safetyOfficersOf} from
@@ -365,6 +366,36 @@ export function activityReminderLine(entry: Data): string {
   return parts.length ? `${name} — ${parts.join(" · ")}` : name;
 }
 
+/** A plan line may hold several sentences: each gets its own line. */
+const SENTENCE_END = /(?<=[.!?])\s+(?=[A-Z])/;
+
+/**
+ * One activity's reminder as the crew reads it: what to wear, what to watch
+ * out for and what to do, one point per line, quoted from the plan. The
+ * plan's own paperwork is left out (crew_text.ts).
+ *
+ * @param {Data} entry the schedule entry.
+ * @return {string} the text.
+ */
+export function activityReminderText(entry: Data): string {
+  const req = (entry.requirements ?? {}) as Data;
+  const lines = (xs: unknown) => crewLines((Array.isArray(xs) ? xs : [])
+    .map((x) => typeof x === "string" ? x : String(x?.description ?? "")));
+  const ppe = lines(req.ppe);
+  const worn = new Set(ppe);
+  const section = (title: string, points: string[]) => points.length ?
+    [`${title}:\n${points.map((p) => `• ${p}`).join("\n")}`] : [];
+  const subs = (Array.isArray(entry.subActivities) ?
+    entry.subActivities : []).map(String).filter(Boolean);
+  return [
+    ...section("Work", subs),
+    ...section("Wear", ppe.flatMap((p) => p.split(SENTENCE_END))),
+    ...section("Watch out for", lines(req.hazards)),
+    ...section("Do this", lines(req.controls).filter((c) => !worn.has(c))),
+    "If anything is unsafe, stop and tell your Foreman.",
+  ].join("\n\n");
+}
+
 /**
  * Sends the category C reminders of a published week: each assigned
  * person gets one grouped alert of their activities.
@@ -400,7 +431,7 @@ export async function sendActivityReminders(
       assigned.filter((u) => only.people.includes(u)) : assigned;
     if (people.length === 0) continue;
     const recipients = await eligibleRecipients(organizationId, people);
-    const line = activityReminderLine(entry);
+    const body = activityReminderText(entry);
     const urgent = entry.urgent === true;
     const name = String(entry.activityName ?? "");
     for (const uid of recipients) {
@@ -409,8 +440,8 @@ export async function sendActivityReminders(
           organizationId, recipientUid: uid, type: "riskAssessment",
           title: (urgent ? `URGENT work: ${name}` :
             `Safety reminder: ${name}`).slice(0, 140),
-          message: urgent ? `${(entry.days ?? []).join(", ")}\n${line}` :
-            line,
+          message: urgent ?
+            `Days: ${(entry.days ?? []).join(", ")}\n\n${body}` : body,
           relatedEntityType: "workSchedule",
           relatedEntityId: scheduleId,
           id: (`${urgent ? "urgent-work" : "activity-reminder"}-` +
@@ -420,11 +451,14 @@ export async function sendActivityReminders(
             kind: "activityReminder", siteId: site,
             group: {
               key: `activityReminder:${scheduleId}`,
-              item: {key: doc.id, label: line},
+              item: {key: doc.id, label: name || "Activity"},
               title: (count) => count === 1 ?
                 `Safety reminder: ${String(entry.activityName ?? "")}` :
                 `${count} activity safety reminders this week`,
-              message: (labels) => listMessage(labels, 8),
+              // Several activities: the crew briefing of each has the
+              // detail, so this stays short enough to read.
+              message: (labels) => `${listMessage(labels, 8)}\n\n` +
+                "Read the crew briefing for each one before you start.",
             }},
         });
         sent++;
@@ -624,7 +658,7 @@ export function dailyReminder(
       e.requirements.ppe : []) {
       const label = String(typeof item === "string" ? item :
         item?.description ?? "").trim();
-      if (label && !ppe.has(label.toLowerCase())) {
+      if (isForCrew(label) && !ppe.has(label.toLowerCase())) {
         ppe.set(label.toLowerCase(), label);
       }
     }
@@ -749,7 +783,8 @@ export async function runDailyActivityReminders(
         const todayText = lines.join("\n");
         if (siteId && officers.length > 0) {
           const message = [
-            ...lines,
+            ...todays.map((d) => `• ${String(d.data().activityName ?? "") ||
+              "Activity"}`),
             ...(OCCUPANCY_RISK.test(todayText) ?
               ["Reminder: check occupants, visitors, access controls " +
               "and welfare facilities for " +

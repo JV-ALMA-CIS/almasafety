@@ -429,6 +429,12 @@ Implemented locally. Not committed or deployed.
 - Project induction on the conductor's or assisting Foreman's device takes the person's own PIN in the same way. The wrong-PIN count is the same one. The record keeps `confirmedWith` (`pin`, or `password` from an older app version).
 - The assisted acknowledgement of a safety video or an in-person briefing also takes the PIN. No screen opens it at present: the video library only plays videos, and daily briefings are text.
 
+**Notifications people can use (2026-12-17).**
+- The inbox lists Safety alerts, Crew briefings and Other apart, next to All, Unread and To acknowledge.
+- A reminder has short sections (Wear, Watch out for, Do this), one point per line. A long one opens with "Read all", and only then can be acknowledged.
+- Lines about running the plan itself (Admin uploads, Gemini, adoption, publication) and section titles are kept in the plan but never shown to Foremen and workers (`crew_text.ts`). The patterns are narrow: a line that may be a safety instruction is always shown.
+- Pop-ups: a message over 4 KB used to be refused, and the server then removed every device it was meant for. Pop-ups now carry the start of the message, and a refused message removes nothing. A device address that stopped working is replaced when the app is opened.
+
 **Incident, from the worker to the Site Manager.** The worker reports (their own account, or their PIN on the Foreman's device). The Foreman adds the actions taken. The company Safety Officer edits a report that starts from both texts, adds files, and sends it to the Site Manager. The original report is never changed, and earlier versions of the officer's text stay in the audit log. The Site Manager is still alerted the moment an incident is reported and can investigate without waiting. A Foreman can still report what happened to themselves.
 
 **Both names.** A Foreman enters the name of the Safety Officer who shares their account, once (Settings, or when writing actions taken). It is kept on daily meetings when they are sent and on incident actions.

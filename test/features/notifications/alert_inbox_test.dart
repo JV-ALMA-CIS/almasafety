@@ -256,6 +256,49 @@ void main() {
     expect(find.byKey(const ValueKey('acknowledge-hz')), findsNothing);
   });
 
+  testWidgets('safety alerts and crew briefings are listed apart', (
+    tester,
+  ) async {
+    await firestore
+        .doc('organizations/org/notifications/rem')
+        .set(
+          _alertDoc(
+            title: 'Safety reminder: roofing',
+            category: 'C',
+            kind: 'activityReminder',
+            type: 'safetyAlert',
+          ),
+        );
+    await open(tester);
+    expect(find.textContaining('Other ('), findsNothing);
+    await tester.tap(find.text('Safety alerts (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hazard reported'), findsOneWidget);
+    expect(find.text('Safety reminder: roofing'), findsNothing);
+    await tester.tap(find.text('Crew briefings (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hazard reported'), findsNothing);
+    expect(find.text('Safety reminder: roofing'), findsOneWidget);
+  });
+
+  testWidgets('a long reminder is opened in full before it can be '
+      'acknowledged', (tester) async {
+    await firestore.doc('organizations/org/notifications/hz').update({
+      'message':
+          'Do this:\n${[for (var i = 1; i <= 9; i++) '• Step $i'].join('\n')}',
+    });
+    await open(tester);
+    expect(find.text('Step 4'), findsOneWidget);
+    expect(find.text('Step 9'), findsNothing);
+    expect(find.byKey(const ValueKey('acknowledge-hz')), findsNothing);
+    await tester.ensureVisible(find.byKey(const ValueKey('read-all-hz')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('read-all-hz')));
+    await tester.pumpAndSettle();
+    expect(find.text('Step 9'), findsOneWidget);
+    expect(find.byKey(const ValueKey('acknowledge-hz')), findsOneWidget);
+  });
+
   testWidgets('Cancel records nothing', (tester) async {
     final service = await open(tester);
     await tester.tap(find.byKey(const ValueKey('acknowledge-hz')));
@@ -368,10 +411,7 @@ void main() {
       final button = find.byKey(const ValueKey('who-seen-hz'));
       expect(button, oversees ? findsOneWidget : findsNothing);
       if (!oversees) return;
-      await tester.drag(
-        find.byType(ListView).first,
-        const Offset(0, -400),
-      );
+      await tester.drag(find.byType(ListView).first, const Offset(0, -400));
       await tester.pumpAndSettle();
       await tester.tap(button);
       await tester.pumpAndSettle();

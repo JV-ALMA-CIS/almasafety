@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/widgets/safety_text.dart';
 import '../../../l10n/l10n.dart';
 import '../../../l10n/safety_labels.dart';
 import '../../pre_start_checks/presentation/pre_start_visuals.dart';
@@ -326,7 +327,7 @@ class _BriefingCardsScreenState extends State<BriefingCardsScreen> {
               setState(() => _kiswahili = value.first),
         ),
         const SizedBox(height: AppSpacing.md),
-        Text(text, style: AppTextStyles.bodyLarge.copyWith(height: 1.5)),
+        SafetyText(text, style: AppTextStyles.bodyLarge.copyWith(height: 1.5)),
         if (_kiswahili) ...[
           const SizedBox(height: AppSpacing.md),
           Text(
@@ -345,9 +346,7 @@ class _BriefingCardsScreenState extends State<BriefingCardsScreen> {
     return _banner(
       AppColors.go,
       '💪',
-      widget.briefing.acknowledged
-          ? l10n.brYouAcknowledged
-          : l10n.brReadyTitle,
+      widget.briefing.acknowledged ? l10n.brYouAcknowledged : l10n.brReadyTitle,
       l10n.brReadyBody,
     );
   }

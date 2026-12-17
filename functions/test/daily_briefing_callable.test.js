@@ -195,6 +195,16 @@ describe("daily visual briefings", () => {
       expect((await seen("officer"))[0].cards).toEqual({ppe: [], hazards: [
         {hazard: "SYNTHETIC dust", controls: []},
         {hazard: "", controls: ["SYNTHETIC damp down"]}]});
+      // The plan's own paperwork and section titles are never a card.
+      await ref.update({cards: {ppe: ["Helmet", "Helmet"], hazards: [
+        {hazard: "4. General controls", controls: ["SYNTHETIC clear routes",
+          "Admin: Uploads Safety Plan and Gantt."]},
+        {hazard: "Roles and responsibilities",
+          controls: ["Adopt eligible proposals."]},
+        {hazard: "SYNTHETIC dust", controls: ["SYNTHETIC damp down"]}]}});
+      expect((await seen("officer"))[0].cards).toEqual({ppe: ["Helmet"],
+        hazards: [{hazard: "", controls: ["SYNTHETIC clear routes"]},
+          {hazard: "SYNTHETIC dust", controls: ["SYNTHETIC damp down"]}]});
     });
 
     test("publishing sends it to the crew; nobody else may", async () => {

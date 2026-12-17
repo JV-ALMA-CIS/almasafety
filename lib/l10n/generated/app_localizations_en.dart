@@ -9511,6 +9511,24 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String notifGroupAlerts(int count) {
+    return 'Safety alerts ($count)';
+  }
+
+  @override
+  String notifGroupBriefings(int count) {
+    return 'Crew briefings ($count)';
+  }
+
+  @override
+  String notifGroupOther(int count) {
+    return 'Other ($count)';
+  }
+
+  @override
+  String get notifReadAll => 'Read all';
+
+  @override
   String get notifNoUnread =>
       'No unread notifications — you are all caught up.';
 

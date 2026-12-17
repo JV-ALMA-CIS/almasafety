@@ -25,6 +25,7 @@ import '../domain/app_notification.dart';
 import '../domain/notification_type.dart';
 import '../../../core/widgets/color_choice_chips.dart';
 import '../../../core/widgets/feature_header.dart';
+import '../../../core/widgets/safety_text.dart';
 import '../../../core/widgets/safety_visual_cards.dart';
 import '../../../core/widgets/status_badge.dart';
 
@@ -194,10 +195,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   /// Foremen and crew (the server checks the role and recipients).
   Future<void> _sendAlert(String organizationId) async {
     final l10n = context.l10n;
-    final draft = await showDialog<({String siteId, String title, String message})>(
-      context: context,
-      builder: (_) => _SendSafetyAlertDialog(organizationId: organizationId),
-    );
+    final draft =
+        await showDialog<({String siteId, String title, String message})>(
+          context: context,
+          builder: (_) =>
+              _SendSafetyAlertDialog(organizationId: organizationId),
+        );
     if (draft == null || !mounted) return;
     setState(() {
       _isSaving = true;
@@ -263,10 +266,17 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         final toAcknowledge = notifications
             .where((n) => n.alert != null && !isAcknowledged(n))
             .toList();
+        List<AppNotification> inGroup(NotificationGroup group) =>
+            notifications.where((n) => n.group == group).toList();
         final shown = switch (_filter) {
           _InboxFilter.all => notifications,
           _InboxFilter.unread => unread,
           _InboxFilter.toAcknowledge => toAcknowledge,
+          _InboxFilter.safetyAlerts => inGroup(NotificationGroup.safetyAlerts),
+          _InboxFilter.crewBriefings => inGroup(
+            NotificationGroup.crewBriefings,
+          ),
+          _InboxFilter.other => inGroup(NotificationGroup.other),
         };
         final role = sessionController.activeMembership?.role;
         final canSeeAcknowledgements =
@@ -362,6 +372,36 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       color: AppColors.primaryBright,
                       icon: Icons.inbox,
                     ),
+                    for (final (value, group, label, color, icon) in [
+                      (
+                        _InboxFilter.safetyAlerts,
+                        NotificationGroup.safetyAlerts,
+                        l10n.notifGroupAlerts,
+                        AppColors.stop,
+                        Icons.campaign,
+                      ),
+                      (
+                        _InboxFilter.crewBriefings,
+                        NotificationGroup.crewBriefings,
+                        l10n.notifGroupBriefings,
+                        AppColors.learning,
+                        Icons.menu_book,
+                      ),
+                      (
+                        _InboxFilter.other,
+                        NotificationGroup.other,
+                        l10n.notifGroupOther,
+                        AppColors.correctiveActions,
+                        Icons.more_horiz,
+                      ),
+                    ])
+                      if (inGroup(group).isNotEmpty)
+                        ColorChoice(
+                          value: value,
+                          label: label(inGroup(group).length),
+                          color: color,
+                          icon: icon,
+                        ),
                     ColorChoice(
                       value: _InboxFilter.unread,
                       label: l10n.notifFilterUnread(unreadCount),
@@ -436,9 +476,16 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 }
 
-enum _InboxFilter { all, unread, toAcknowledge }
+enum _InboxFilter {
+  all,
+  safetyAlerts,
+  crewBriefings,
+  other,
+  unread,
+  toAcknowledge,
+}
 
-class _NotificationCard extends StatelessWidget {
+class _NotificationCard extends StatefulWidget {
   const _NotificationCard({
     required this.notification,
     required this.isRead,
@@ -456,6 +503,24 @@ class _NotificationCard extends StatelessWidget {
   final bool isAcknowledged;
   final VoidCallback? onAcknowledge;
   final VoidCallback? onWhoHasSeen;
+
+  @override
+  State<_NotificationCard> createState() => _NotificationCardState();
+}
+
+class _NotificationCardState extends State<_NotificationCard> {
+  /// A longer message starts with this many lines; "Read all" shows the rest.
+  static const _shortLines = 5;
+
+  bool _expanded = false;
+
+  AppNotification get notification => widget.notification;
+  bool get isRead => widget.isRead;
+  bool get isSaving => widget.isSaving;
+  VoidCallback get onTap => widget.onTap;
+  bool get isAcknowledged => widget.isAcknowledged;
+  VoidCallback? get onAcknowledge => widget.onAcknowledge;
+  VoidCallback? get onWhoHasSeen => widget.onWhoHasSeen;
 
   IconData get _typeIcon => switch (notification.type) {
     AppNotificationType.safetyAlert => Icons.campaign,
@@ -494,6 +559,16 @@ class _NotificationCard extends StatelessWidget {
     final isImmediate = alert?.category == AlertCategory.immediate;
     final isStopWork = notification.type == AppNotificationType.stopWork;
     final criticalLike = isImmediate || isStopWork;
+    final hidden =
+        !_expanded &&
+        safetyLines(notification.message).length > _shortLines + 2;
+    // What the title or the message already says is not listed again.
+    final items = [
+      for (final item in alert?.items ?? const <String>[])
+        if (!notification.title.contains(item) &&
+            !notification.message.contains(item))
+          item,
+    ];
 
     return Card(
       margin: EdgeInsets.zero,
@@ -593,13 +668,23 @@ class _NotificationCard extends StatelessWidget {
                         ),
                       ],
                       const SizedBox(height: AppSpacing.xs),
-                      Text(
+                      SafetyText(
                         notification.message,
-                        style: AppTextStyles.bodyMedium,
+                        maxLines: hidden ? _shortLines : null,
                       ),
-                      if (alert != null && alert.items.isNotEmpty) ...[
+                      if (hidden)
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: TextButton.icon(
+                            key: ValueKey('read-all-${notification.id}'),
+                            onPressed: () => setState(() => _expanded = true),
+                            icon: const Icon(Icons.expand_more),
+                            label: Text(l10n.notifReadAll),
+                          ),
+                        ),
+                      if (items.isNotEmpty) ...[
                         const SizedBox(height: AppSpacing.sm),
-                        for (final item in alert.items.take(4))
+                        for (final item in items.take(4))
                           Padding(
                             padding: const EdgeInsets.only(top: 2),
                             child: Row(
@@ -625,14 +710,14 @@ class _NotificationCard extends StatelessWidget {
                               ],
                             ),
                           ),
-                        if (alert.items.length > 4)
+                        if (items.length > 4)
                           Padding(
                             padding: const EdgeInsets.only(
                               top: AppSpacing.xs,
                               left: 24,
                             ),
                             child: Text(
-                              l10n.alertMoreItems(alert.items.length - 4),
+                              l10n.alertMoreItems(items.length - 4),
                               style: AppTextStyles.label,
                             ),
                           ),
@@ -652,14 +737,20 @@ class _NotificationCard extends StatelessWidget {
                         ],
                       ),
                       if (alert != null &&
-                          ((!isAcknowledged && onAcknowledge != null) ||
+                          ((!isAcknowledged &&
+                                  !hidden &&
+                                  onAcknowledge != null) ||
                               onWhoHasSeen != null)) ...[
                         const SizedBox(height: AppSpacing.sm),
                         Wrap(
                           spacing: AppSpacing.sm,
                           runSpacing: AppSpacing.xs,
                           children: [
-                            if (!isAcknowledged && onAcknowledge != null)
+                            // Only once all of it has been opened: they
+                            // confirm that they have seen it.
+                            if (!isAcknowledged &&
+                                !hidden &&
+                                onAcknowledge != null)
                               SizedBox(
                                 width: isImmediate ? double.infinity : null,
                                 child: FilledButton.icon(

@@ -40,6 +40,11 @@ class PushNotificationService {
 
   /// The token registered from this device in this session, if any.
   static String? _registeredToken;
+  static DateTime? _checkedAt;
+
+  /// A token can stop working while the app stays open, so it is checked
+  /// with the server again after this long.
+  static const recheckAfter = Duration(hours: 1);
   static bool _listening = false;
 
   FirebaseMessaging? get _instance {
@@ -116,8 +121,22 @@ class PushNotificationService {
       final token = await messaging.getToken(
         vapidKey: kIsWeb ? vapidKey : null,
       );
-      if (token == null || token == _registeredToken) return;
-      await _register(functions, token);
+      if (token == null) return;
+      final checkedAt = _checkedAt;
+      if (token == _registeredToken &&
+          checkedAt != null &&
+          DateTime.now().difference(checkedAt) < recheckAfter) {
+        return;
+      }
+      if (!await _register(functions, token)) {
+        // The browser keeps handing out a token that no longer works until
+        // it is told to drop it.
+        await messaging.deleteToken();
+        final fresh = await messaging.getToken(
+          vapidKey: kIsWeb ? vapidKey : null,
+        );
+        if (fresh != null) await _register(functions, fresh);
+      }
       if (!_listening) {
         _listening = true;
         messaging.onTokenRefresh.listen((fresh) => _register(functions, fresh));
@@ -127,12 +146,19 @@ class PushNotificationService {
     }
   }
 
-  Future<void> _register(FirebaseFunctions functions, String token) async {
-    await functions.httpsCallable('registerPushToken').call<Object?>({
-      'token': token,
-      'platform': kIsWeb ? 'web' : defaultTargetPlatform.name,
-    });
+  /// False when the server says [token] no longer works.
+  Future<bool> _register(FirebaseFunctions functions, String token) async {
+    final result = await functions
+        .httpsCallable('registerPushToken')
+        .call<Object?>({
+          'token': token,
+          'platform': kIsWeb ? 'web' : defaultTargetPlatform.name,
+        });
+    final data = result.data;
+    if (data is Map && data['renew'] == true) return false;
     _registeredToken = token;
+    _checkedAt = DateTime.now();
+    return true;
   }
 
   /// How long signing out waits for the device to be removed — signing

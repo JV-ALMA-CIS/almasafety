@@ -99,6 +99,7 @@ import {
   todayInSiteZone,
   weekDays,
 } from "./schedule_model";
+import {crewItems} from "./crew_text";
 
 type Data = FirebaseFirestore.DocumentData;
 type Ref = FirebaseFirestore.DocumentReference;
@@ -2009,7 +2010,10 @@ export const getScheduleWeekView = onCall(async (request) => {
       foremanUid: e.foremanUid,
       crewUids: e.crewUids ?? [],
       trade: e.trade ?? null,
-      requirements: e.requirements ?? null,
+      requirements: crewOnly && e.requirements ? {...e.requirements,
+        hazards: crewItems(e.requirements.hazards ?? []),
+        controls: crewItems(e.requirements.controls ?? [])} :
+        e.requirements ?? null,
       baselineVersionId: e.baselineVersionId,
       status: e.status,
       cancellationReason: e.cancellationReason ?? null,

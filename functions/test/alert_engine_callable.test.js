@@ -391,8 +391,8 @@ describe("category C — activity-specific reminders", () => {
       ["foreman-1", "worker-1"], {status: "cancelled"}));
   }
 
-  test("a published week sends each person one grouped reminder, quoting " +
-    "the verified PPE, hazards and controls", async () => {
+  test("a published week sends each person one grouped reminder; one " +
+    "activity alone quotes its PPE, hazards and controls", async () => {
     await seedWeek("issued");
     await engine.sendActivityReminders(ORG, "site-1_2026-12-14");
     const [w1] = await inbox("worker-1");
@@ -400,18 +400,48 @@ describe("category C — activity-specific reminders", () => {
     expect(w1.title).toBe("2 activity safety reminders this week");
     expect(w1.alert).toMatchObject({category: "C",
       kind: "activityReminder", count: 2});
-    expect(w1.message).toContain("SYNTHETIC roofing — PPE: Helmet, " +
-      "Harness · Hazards: SYNTHETIC fall from height · Controls: " +
-      "SYNTHETIC guardrail");
+    expect(w1.message).toBe("• SYNTHETIC roofing\n• SYNTHETIC scaffold" +
+      "\n\nRead the crew briefing for each one before you start.");
     expect(w1.message).not.toContain("SYNTHETIC cancelled");
     const [w2] = await inbox("worker-2");
     expect(w2.title).toBe("Safety reminder: SYNTHETIC scaffold");
+    expect(w2.message).toBe("Wear:\n• Helmet\n• Harness\n\n" +
+      "Watch out for:\n• SYNTHETIC fall from height\n\n" +
+      "Do this:\n• SYNTHETIC guardrail\n\n" +
+      "If anything is unsafe, stop and tell your Foreman.");
     expect(await inbox("foreman-1")).toHaveLength(1);
     expect(await inbox("sm-1")).toHaveLength(0);
     // Sending again (a retried trigger) changes nothing.
     await engine.sendActivityReminders(ORG, "site-1_2026-12-14");
     expect((await inbox("worker-1"))[0].alert.count).toBe(2);
     expect(await pushes()).toBe(3);
+  });
+
+  test("crews never read the plan's own paperwork, and no safety line is " +
+    "lost or repeated", () => {
+    const control = (description) => ({description});
+    const text = engine.activityReminderText({requirements: {
+      ppe: ["PPE must be confirmed. Baseline: safety helmet."],
+      hazards: ["4. General controls", "Roles and responsibilities",
+        "SYNTHETIC slips", "SYNTHETIC slips"].map(control),
+      controls: [
+        "Admin: Uploads Safety Plan and Gantt; reviews Gemini proposals.",
+        "Adopt eligible proposals. (Responsible role: Admin)",
+        "Publish verified package. (Responsible role: Site Manager)",
+        "Site Manager: publishes the verified package.",
+        "Safety verification: Review hazards, controls, risk ratings.",
+        "Weather: Stop when conditions are unsafe.",
+        "Inspect the scaffold weekly. (Responsible role: Safety Officer)",
+        "Review the lifting plan with the crane operator.",
+        "Publish the exclusion zone on the notice board.",
+      ].map(control)}});
+    expect(text).toBe("Wear:\n• PPE must be confirmed.\n" +
+      "• Baseline: safety helmet.\n\nWatch out for:\n• SYNTHETIC slips" +
+      "\n\nDo this:\n• Weather: Stop when conditions are unsafe.\n" +
+      "• Inspect the scaffold weekly. (Responsible role: Safety Officer)\n" +
+      "• Review the lifting plan with the crane operator.\n" +
+      "• Publish the exclusion zone on the notice board.\n\n" +
+      "If anything is unsafe, stop and tell your Foreman.");
   });
 
   test("nothing is sent for a draft week", async () => {

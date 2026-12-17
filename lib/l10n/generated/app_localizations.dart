@@ -15786,6 +15786,30 @@ abstract class AppLocalizations {
   /// **'Unread ({count})'**
   String notifFilterUnread(int count);
 
+  /// Notifications page: what is listed.
+  ///
+  /// In en, this message translates to:
+  /// **'Safety alerts ({count})'**
+  String notifGroupAlerts(int count);
+
+  /// Notifications page: what is listed.
+  ///
+  /// In en, this message translates to:
+  /// **'Crew briefings ({count})'**
+  String notifGroupBriefings(int count);
+
+  /// Notifications page: what is listed.
+  ///
+  /// In en, this message translates to:
+  /// **'Other ({count})'**
+  String notifGroupOther(int count);
+
+  /// Notifications page: what is listed.
+  ///
+  /// In en, this message translates to:
+  /// **'Read all'**
+  String get notifReadAll;
+
   /// Phase 3c: notifications and camera.
   ///
   /// In en, this message translates to:

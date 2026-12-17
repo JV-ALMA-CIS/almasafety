@@ -9601,6 +9601,24 @@ class AppLocalizationsSw extends AppLocalizations {
   }
 
   @override
+  String notifGroupAlerts(int count) {
+    return 'Tahadhari za usalama ($count)';
+  }
+
+  @override
+  String notifGroupBriefings(int count) {
+    return 'Maelekezo ya kazi ($count)';
+  }
+
+  @override
+  String notifGroupOther(int count) {
+    return 'Nyingine ($count)';
+  }
+
+  @override
+  String get notifReadAll => 'Soma yote';
+
+  @override
   String get notifNoUnread => 'Hakuna arifa ambazo hazijasomwa — umesoma zote.';
 
   @override

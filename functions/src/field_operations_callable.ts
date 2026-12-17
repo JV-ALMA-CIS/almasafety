@@ -34,6 +34,7 @@
 
 import {FieldValue, Timestamp, getFirestore} from "firebase-admin/firestore";
 import {CallableRequest, HttpsError, onCall} from "firebase-functions/v2/https";
+import {crewItems} from "./crew_text";
 import {
   requireActiveRecorder,
   requireOwnMeeting,
@@ -215,7 +216,11 @@ export const getMyFieldDay = onCall(async (request) => {
         kind: e.kind, foremanUid: e.foremanUid,
         foremanName: names.get(e.foremanUid) ?? e.foremanUid,
         stopWorkActive: entryStopped(e, stops),
-        ahas: e.ahas, hazards: e.hazards, controls: e.controls, ppe: e.ppe,
+        ahas: e.ahas, ppe: e.ppe,
+        hazards: me.role === "safetyOfficer" ? e.hazards :
+          crewItems(e.hazards),
+        controls: me.role === "safetyOfficer" ? e.controls :
+          crewItems(e.controls),
         myBriefing: await briefingStatus(organizationId, e, me.uid),
         crew: !isRecorder ? [] : await Promise.all(
           e.crewUids.map(async (uid) => ({

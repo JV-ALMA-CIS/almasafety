@@ -89,6 +89,19 @@ class AlertInfo {
   }
 }
 
+/// The part of the inbox a notification is listed under.
+enum NotificationGroup {
+  /// Something is wrong now, or the Safety Officer sent an alert.
+  safetyAlerts,
+
+  /// The planned work: crew briefings, safety reminders, inductions and
+  /// meetings.
+  crewBriefings,
+
+  /// Tasks and news about the records.
+  other,
+}
+
 /// One notification for one user, stored flat at
 /// `organizations/{organizationId}/notifications/{id}` — a sibling of
 /// `safety_alerts`/`corrective_actions`, matching
@@ -162,6 +175,22 @@ class AppNotification {
 
   /// UPGRADE PHASE 2: set when this notification is an alert (A–D).
   final AlertInfo? alert;
+
+  NotificationGroup get group => switch (alert?.category) {
+    AlertCategory.immediate => NotificationGroup.safetyAlerts,
+    AlertCategory.activityBriefing ||
+    AlertCategory.activityReminder ||
+    AlertCategory.training => NotificationGroup.crewBriefings,
+    null => switch (type) {
+      AppNotificationType.safetyAlert ||
+      AppNotificationType.stopWork ||
+      AppNotificationType.hazard ||
+      AppNotificationType.incident => NotificationGroup.safetyAlerts,
+      AppNotificationType.safetyLearning ||
+      AppNotificationType.safetyMeeting => NotificationGroup.crewBriefings,
+      _ => NotificationGroup.other,
+    },
+  };
 
   /// Parses a notification document. Throws [DataException] on a missing or
   /// malformed document — see [SafetyAlert.fromFirestore] for why.

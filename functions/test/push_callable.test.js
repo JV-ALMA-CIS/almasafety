@@ -86,6 +86,47 @@ test("a shared device belongs only to the person who signed in last",
     ]);
   });
 
+test("a token that stopped working is not saved: the app gets a new one",
+  async () => {
+    await fns.registerPushToken.run(call("fred", {token: "old"}));
+    fns.setPushAdapterForTesting({isLive: async (t) => t !== "old"});
+    try {
+      expect(await fns.registerPushToken.run(call("fred", {token: "old"})))
+        .toEqual({registered: false, renew: true});
+      expect(await tokens("fred")).toHaveLength(0);
+      expect(await fns.registerPushToken.run(call("fred", {token: "new"})))
+        .toEqual({registered: true});
+    } finally {
+      fns.setPushAdapterForTesting(null);
+    }
+  });
+
+test("a message the service refuses never removes the devices", async () => {
+  await fns.registerPushToken.run(call("fred", {token: "phone"}));
+  const refuse = (errorCode) => fns.setPushAdapterForTesting({
+    send: async (all) => all.map(() => ({success: false, errorCode}))});
+  const send = () => fns.sendPush({recipientUid: "fred", title: "T",
+    message: "M"});
+  try {
+    refuse("messaging/invalid-argument");
+    await send();
+    expect(await tokens("fred")).toHaveLength(1);
+    refuse("messaging/registration-token-not-registered");
+    await send();
+    expect(await tokens("fred")).toHaveLength(0);
+  } finally {
+    fns.setPushAdapterForTesting(null);
+  }
+});
+
+test("a pop-up carries the start of a long message", () => {
+  expect(fns.pushBody("Wear:\n• Helmet\n\nDo this:\n• Clip on"))
+    .toBe("Wear:\n• Helmet\nDo this:\n• Clip on");
+  const short = fns.pushBody("word ".repeat(2000));
+  expect(short.length).toBeLessThanOrEqual(fns.MAX_PUSH_BODY + 1);
+  expect(short.endsWith("word…")).toBe(true);
+});
+
 test("signing out removes the device", async () => {
   await fns.registerPushToken.run(call("fred", {token: "token-abc"}));
   await fns.unregisterPushToken.run(call("fred", {token: "token-abc"}));
